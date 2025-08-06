@@ -1,0 +1,28 @@
+mod app;
+mod file_panel;
+mod file_entry;
+mod utils;
+
+use gtk::prelude::*;
+use gtk::{glib, Application};
+use libadwaita as adw;
+
+const APP_ID: &str = "com.github.totalrustfm";
+
+fn main() -> glib::ExitCode {
+    // Инициализация libadwaita
+    adw::init().expect("Failed to initialize libadwaita");
+
+    // Создание приложения
+    let app = Application::builder()
+        .application_id(APP_ID)
+        .build();
+
+    app.connect_activate(build_ui);
+    app.run()
+}
+
+fn build_ui(app: &Application) {
+    let window = app::AppWindow::new(app);
+    window.present();
+}

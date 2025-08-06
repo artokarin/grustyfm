@@ -1,0 +1,12 @@
+[package]
+name = "totalrustfm"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gtk = { version = "0.9", package = "gtk4", features = ["v4_10"] }
+libadwaita = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
+gio = { version = "0.20", features = ["v2_76"] }
+glib = "0.20"
+tokio = { version = "1.0", features = ["full"] }
+chrono = { version = "0.4", features = ["serde"] }
