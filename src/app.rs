@@ -2,7 +2,7 @@ use gtk::prelude::*;
 use gtk::{
     ApplicationWindow, Box, HeaderBar, MenuButton, Paned, Separator,
     Orientation, Application, EventControllerKey, gdk, Window, ScrolledWindow,
-    TextView, AboutDialog, gio
+    TextView, AboutDialog, AlertDialog, gio
 };
 use std::rc::Rc;
 use std::cell::RefCell;
@@ -183,6 +183,19 @@ impl AppWindow {
                         Self::move_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
                     } else {
                         println!("Нет выбранного файла для перемещения");
+                    }
+                    return gtk::glib::Propagation::Stop;
+                }
+                // F8 - удаление файла
+                gdk::Key::F8 => {
+                    let active_side = *active_panel_clone.borrow();
+                    let active_panel_ref = match active_side {
+                        PanelSide::Left => &left_panel_clone,
+                        PanelSide::Right => &right_panel_clone,
+                    };
+                    
+                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                        Self::delete_file(&window_clone, &selected_file, active_panel_ref);
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -455,5 +468,68 @@ impl AppWindow {
                 }
             }
         }
+    }
+
+    fn delete_file(parent_window: &ApplicationWindow, file_path: &Path, source_panel: &Rc<FilePanel>) {
+        if !file_path.exists() {
+            println!("Файл/директория не существует: {:?}", file_path);
+            return;
+        }
+
+        let file_name = file_path.file_name().unwrap().to_string_lossy();
+        let file_type = if file_path.is_dir() { "директорию" } else { "файл" };
+        
+        // Создаем диалог подтверждения
+        let dialog = AlertDialog::builder()
+            .modal(true)
+            .message(&format!("Удалить {} '{}'?", file_type, file_name))
+            .detail("Файл будет перемещен в корзину.")
+            .buttons(vec!["Отмена", "Удалить"])
+            .cancel_button(0)
+            .default_button(1)
+            .build();
+
+        let file_path_clone = file_path.to_path_buf();
+        let source_panel_clone = source_panel.clone();
+        
+        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), move |result| {
+            match result {
+                Ok(1) => { // Кнопка "Удалить" нажата
+                    // Пытаемся удалить в корзину с помощью gio
+                    match std::process::Command::new("gio")
+                        .args(["trash", &file_path_clone.to_string_lossy()])
+                        .status()
+                    {
+                        Ok(status) if status.success() => {
+                            println!("Файл перемещен в корзину: {:?}", file_path_clone);
+                            source_panel_clone.refresh();
+                        }
+                        Ok(_) => {
+                            // Если gio не сработал, пробуем trash-put
+                            match std::process::Command::new("trash-put")
+                                .arg(&file_path_clone)
+                                .status()
+                            {
+                                Ok(status) if status.success() => {
+                                    println!("Файл перемещен в корзину через trash-put: {:?}", file_path_clone);
+                                    source_panel_clone.refresh();
+                                }
+                                Ok(_) | Err(_) => {
+                                    println!("Не удалось переместить файл в корзину: {:?}", file_path_clone);
+                                    println!("Убедитесь, что установлена команда 'gio' или 'trash-put'");
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            println!("Ошибка запуска команды удаления: {}", err);
+                        }
+                    }
+                }
+                _ => {
+                    // Отмена или ошибка
+                    println!("Удаление отменено");
+                }
+            }
+        });
     }
 }
