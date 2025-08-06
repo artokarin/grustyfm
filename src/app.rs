@@ -2,7 +2,7 @@ use gtk::prelude::*;
 use gtk::{
     ApplicationWindow, Box, HeaderBar, MenuButton, Paned, Separator,
     Orientation, Application, EventControllerKey, gdk, Window, ScrolledWindow,
-    TextView, TextBuffer
+    TextView, AboutDialog, gio
 };
 use std::rc::Rc;
 use std::cell::RefCell;
@@ -35,9 +35,14 @@ impl AppWindow {
         let header = HeaderBar::new();
         header.set_title_widget(Some(&gtk::Label::new(Some("TotalRustFM"))));
         
+        // Создание меню
+        let menu_model = gio::Menu::new();
+        menu_model.append(Some("О приложении"), Some("app.about"));
+        
         // Кнопка меню
         let menu_button = MenuButton::new();
         menu_button.set_icon_name("open-menu-symbolic");
+        menu_button.set_menu_model(Some(&menu_model));
         header.pack_end(&menu_button);
 
         window.set_titlebar(Some(&header));
@@ -85,11 +90,21 @@ impl AppWindow {
         let active_panel = Rc::new(RefCell::new(PanelSide::Left));
 
         let app_window = Self {
-            window,
+            window: window.clone(),
             left_panel,
             right_panel,
             active_panel,
         };
+
+        // Добавление действий для меню
+        let window_for_about = window.clone();
+        let about_action = gio::ActionEntry::builder("about")
+            .activate(move |_app: &Application, _, _| {
+                Self::show_about_dialog(&window_for_about);
+            })
+            .build();
+        
+        app.add_action_entries([about_action]);
 
         // Добавление обработчика горячих клавиш
         let key_controller = EventControllerKey::new();
@@ -162,6 +177,29 @@ impl AppWindow {
     pub fn toggle_hidden_files(&self) {
         self.left_panel.toggle_hidden_files();
         self.right_panel.toggle_hidden_files();
+    }
+
+    fn show_about_dialog(parent_window: &ApplicationWindow) {
+        let about = AboutDialog::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .program_name("TotalRustFM")
+            .version("1.0.0")
+            .comments("Двухпанельный файловый менеджер в стиле Total Commander")
+            .copyright("© 2025")
+            .license_type(gtk::License::MitX11)
+            .website("https://github.com/example/totalrustfm")
+            .website_label("GitHub")
+            .logo_icon_name("folder-manager")
+            .build();
+
+        let authors = vec!["Разработчик TotalRustFM"];
+        about.set_authors(&authors);
+
+        let artists = vec!["GTK Team"];
+        about.set_artists(&artists);
+
+        about.present();
     }
 
     fn view_file(parent_window: &ApplicationWindow, file_path: &Path) {
