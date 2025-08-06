@@ -16,6 +16,7 @@ pub struct FilePanel {
     path_entry: Entry,
     column_view: ColumnView,
     string_list: StringList,
+    selection_model: SingleSelection,
     name: String,
     file_entries: Rc<RefCell<Vec<FileEntry>>>,
     show_hidden: Rc<RefCell<bool>>,
@@ -106,6 +107,7 @@ impl FilePanel {
             path_entry,
             column_view,
             string_list,
+            selection_model: selection_model.clone(),
             name: name.to_string(),
             file_entries: file_entries.clone(),
             show_hidden: show_hidden.clone(),
@@ -254,9 +256,40 @@ impl FilePanel {
         refresh_directory(&self.string_list, &self.file_entries, &current_path_ref, *show_hidden_ref);
     }
 
+    pub fn get_selected_file(&self) -> Option<PathBuf> {
+        if let Some(selected_item) = self.selection_model.selected_item() {
+            if let Ok(string_obj) = selected_item.downcast::<gtk::StringObject>() {
+                let text = string_obj.string().to_string();
+                
+                if text == ".." {
+                    return None; // Не возвращаем родительскую директорию
+                }
+                
+                // Убираем эмодзи из названия
+                let clean_name = if text.starts_with("📁 ") {
+                    text[5..].to_string()
+                } else if text.starts_with("📄 ") {
+                    text[5..].to_string()
+                } else {
+                    text
+                };
+                
+                let selected_path = self.current_path.borrow().join(&clean_name);
+                
+                if selected_path.exists() {
+                    return Some(selected_path);
+                }
+            }
+        }
+        None
+    }
+
     pub fn get_selected_files(&self) -> Vec<PathBuf> {
-        // TODO: Реализовать получение выбранных файлов
-        Vec::new()
+        if let Some(file) = self.get_selected_file() {
+            vec![file]
+        } else {
+            Vec::new()
+        }
     }
 }
 
