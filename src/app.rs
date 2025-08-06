@@ -151,6 +151,20 @@ impl AppWindow {
                     }
                     return gtk::glib::Propagation::Stop;
                 }
+                // F5 - копирование файла
+                gdk::Key::F5 => {
+                    let active_side = *active_panel_clone.borrow();
+                    let (active_panel_ref, target_panel_ref) = match active_side {
+                        PanelSide::Left => (&left_panel_clone, &right_panel_clone),
+                        PanelSide::Right => (&right_panel_clone, &left_panel_clone),
+                    };
+                    
+                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                        let target_path = target_panel_ref.current_path();
+                        Self::copy_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                    }
+                    return gtk::glib::Propagation::Stop;
+                }
                 // Tab - переключение между панелями
                 gdk::Key::Tab => {
                     let mut active_side = active_panel_clone.borrow_mut();
@@ -166,6 +180,17 @@ impl AppWindow {
         });
 
         app_window.window.add_controller(key_controller);
+
+        // Установка коллбэков для переключения активной панели
+        let active_panel_for_left = app_window.active_panel.clone();
+        app_window.left_panel.set_on_activate_callback(move || {
+            *active_panel_for_left.borrow_mut() = PanelSide::Left;
+        });
+
+        let active_panel_for_right = app_window.active_panel.clone();
+        app_window.right_panel.set_on_activate_callback(move || {
+            *active_panel_for_right.borrow_mut() = PanelSide::Right;
+        });
 
         app_window
     }
@@ -279,5 +304,71 @@ impl AppWindow {
         // Если ни один редактор не найден, выводим сообщение
         println!("Не найден подходящий редактор для файла {:?}", file_path);
         println!("Попробуйте установить один из: {}", editors.join(", "));
+    }
+
+    fn copy_file(source_path: &Path, target_dir: &Path, _source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        if !source_path.exists() {
+            println!("Файл/директория не существует: {:?}", source_path);
+            return;
+        }
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
+
+        if target_path.exists() {
+            println!("Файл/директория уже существует в целевой директории: {:?}", target_path);
+            return;
+        }
+
+        if source_path.is_dir() {
+            // Копирование директории рекурсивно
+            match Self::copy_directory_recursive(source_path, &target_path) {
+                Ok(()) => {
+                    println!("Директория скопирована: {:?} -> {:?}", source_path, target_path);
+                    // Обновляем целевую панель
+                    target_panel.refresh();
+                }
+                Err(err) => {
+                    println!("Ошибка копирования директории {:?}: {}", source_path, err);
+                }
+            }
+        } else {
+            // Копирование файла
+            match std::fs::copy(source_path, &target_path) {
+                Ok(bytes_copied) => {
+                    println!("Скопировано {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
+                    // Обновляем целевую панель
+                    target_panel.refresh();
+                }
+                Err(err) => {
+                    println!("Ошибка копирования файла {:?}: {}", source_path, err);
+                }
+            }
+        }
+    }
+
+    fn copy_directory_recursive(source: &Path, target: &Path) -> std::io::Result<()> {
+        // Создаем целевую директорию
+        std::fs::create_dir_all(target)?;
+        
+        // Читаем содержимое исходной директории
+        let entries = std::fs::read_dir(source)?;
+        
+        for entry in entries {
+            let entry = entry?;
+            let source_path = entry.path();
+            let file_name = entry.file_name();
+            let target_path = target.join(file_name);
+            
+            if source_path.is_dir() {
+                // Рекурсивно копируем поддиректории
+                Self::copy_directory_recursive(&source_path, &target_path)?;
+            } else {
+                // Копируем файл
+                std::fs::copy(&source_path, &target_path)?;
+            }
+        }
+        
+        Ok(())
     }
 }

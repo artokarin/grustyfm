@@ -30,9 +30,16 @@ pub fn get_file_icon(path: &Path, is_dir: bool) -> &'static str {
     }
 }
 
+/// Очищает строку от null байтов для безопасного использования с GTK
+pub fn sanitize_string_for_gtk(input: &str) -> String {
+    input.chars()
+        .filter(|&c| c != '\0')
+        .collect()
+}
+
 /// Форматирует путь для отображения в UI
 pub fn format_path_for_display(path: &Path) -> String {
-    path.to_string_lossy().to_string()
+    sanitize_string_for_gtk(&path.to_string_lossy())
 }
 
 /// Проверяет права доступа на чтение директории

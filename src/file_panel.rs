@@ -2,7 +2,7 @@ use gtk::prelude::*;
 use gtk::{
     Box, Button, Entry, Label, Orientation, ScrolledWindow,
     ColumnView, ColumnViewColumn, ListItem, SignalListItemFactory,
-    SingleSelection, StringList
+    SingleSelection, StringList, Image
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,6 +21,7 @@ pub struct FilePanel {
     file_entries: Rc<RefCell<Vec<FileEntry>>>,
     show_hidden: Rc<RefCell<bool>>,
     hidden_button: Button,
+    on_activate_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
 }
 
 impl FilePanel {
@@ -49,7 +50,8 @@ impl FilePanel {
 
         // Поле ввода пути
         let path_entry = Entry::new();
-        path_entry.set_text(&initial_path.to_string_lossy());
+        let safe_initial_path = utils::format_path_for_display(&initial_path);
+        path_entry.set_text(&safe_initial_path);
         path_entry.set_hexpand(true);
 
         // Создание модели данных
@@ -61,24 +63,70 @@ impl FilePanel {
         column_view.set_hexpand(true);
         column_view.set_vexpand(true);
 
-        // Создание колонки для имен файлов
+        // Инициализация переменных состояния
+        let current_path = Rc::new(RefCell::new(initial_path.clone()));
+        let file_entries = Rc::new(RefCell::new(Vec::<FileEntry>::new()));
+        let show_hidden = Rc::new(RefCell::new(false));
+
+        // Создание колонки для имен файлов с иконками
         let name_factory = SignalListItemFactory::new();
         name_factory.connect_setup(|_, list_item| {
+            let box_widget = Box::new(Orientation::Horizontal, 5);
+            let icon = Image::new();
+            icon.set_pixel_size(16);
             let label = Label::new(None);
             label.set_halign(gtk::Align::Start);
             
+            box_widget.append(&icon);
+            box_widget.append(&label);
+            
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                list_item.set_child(Some(&label));
+                list_item.set_child(Some(&box_widget));
             }
         });
 
-        name_factory.connect_bind(|_, list_item| {
+        let file_entries_for_factory = file_entries.clone();
+        name_factory.connect_bind(move |_, list_item| {
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
                 if let Some(string_obj) = list_item.item().and_then(|item| item.downcast::<gtk::StringObject>().ok()) {
                     let text = string_obj.string();
                     
-                    if let Some(label) = list_item.child().and_then(|w| w.downcast::<Label>().ok()) {
-                        label.set_text(&text);
+                    if let Some(box_widget) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                        let icon = box_widget.first_child().and_then(|w| w.downcast::<Image>().ok()).unwrap();
+                        let label = box_widget.last_child().and_then(|w| w.downcast::<Label>().ok()).unwrap();
+                        
+                        if text == ".." {
+                            icon.set_icon_name(Some("go-up-symbolic"));
+                            label.set_text("..");
+                        } else {
+                            // Получаем оригинальное имя файла без эмодзи
+                            let clean_name = text.as_str();
+                            
+                            // Ищем файл в списке файловых записей
+                            let file_entries_ref = file_entries_for_factory.borrow();
+                            if let Some(file_entry) = file_entries_ref.iter().find(|entry| {
+                                format!("{}", entry.name) == clean_name
+                            }) {
+                                let icon_name = utils::get_file_icon(&file_entry.path, file_entry.is_dir);
+                                icon.set_icon_name(Some(icon_name));
+                                let safe_name = utils::sanitize_string_for_gtk(&file_entry.name);
+                                label.set_text(&safe_name);
+                            } else {
+                                // Резервный вариант - используем имя как есть
+                                let is_dir = text.starts_with("📁");
+                                let clean_text = if text.starts_with("📁 ") || text.starts_with("📄 ") {
+                                    &text[5..]
+                                } else {
+                                    &text
+                                };
+                                
+                                let dummy_path = PathBuf::from(clean_text);
+                                let icon_name = utils::get_file_icon(&dummy_path, is_dir);
+                                icon.set_icon_name(Some(icon_name));
+                                let safe_text = utils::sanitize_string_for_gtk(clean_text);
+                                label.set_text(&safe_text);
+                            }
+                        }
                     }
                 }
             }
@@ -96,10 +144,6 @@ impl FilePanel {
         container.append(&header_box);
         container.append(&path_entry);
         container.append(&scrolled);
-
-        let current_path = Rc::new(RefCell::new(initial_path.clone()));
-        let file_entries = Rc::new(RefCell::new(Vec::new()));
-        let show_hidden = Rc::new(RefCell::new(false));
         
         let panel = Self {
             container,
@@ -112,6 +156,7 @@ impl FilePanel {
             file_entries: file_entries.clone(),
             show_hidden: show_hidden.clone(),
             hidden_button: hidden_button.clone(),
+            on_activate_callback: Rc::new(RefCell::new(None)),
         };
 
         // Обработчики событий
@@ -125,7 +170,8 @@ impl FilePanel {
             let mut path = current_path_clone.borrow_mut();
             if let Some(parent) = path.parent() {
                 *path = parent.to_path_buf();
-                path_entry_clone.set_text(&path.to_string_lossy());
+                let safe_path = utils::format_path_for_display(&path);
+                path_entry_clone.set_text(&safe_path);
                 refresh_directory(&string_list_clone, &file_entries_clone, &path, *show_hidden_clone.borrow());
             }
         });
@@ -142,7 +188,8 @@ impl FilePanel {
                 refresh_directory(&string_list_clone, &file_entries_clone, &new_path, *show_hidden_clone.borrow());
             } else {
                 // Вернуть старый путь если новый недействителен
-                entry.set_text(&current_path_clone.borrow().to_string_lossy());
+                let safe_path = utils::format_path_for_display(&current_path_clone.borrow());
+                entry.set_text(&safe_path);
             }
         });
 
@@ -190,33 +237,35 @@ impl FilePanel {
                             let parent_path = parent.to_path_buf();
                             drop(current_path_ref);
                             *current_path_clone.borrow_mut() = parent_path.clone();
-                            path_entry_clone.set_text(&parent_path.to_string_lossy());
+                            let safe_path = utils::format_path_for_display(&parent_path);
+                            path_entry_clone.set_text(&safe_path);
                             refresh_directory(&string_list_clone, &file_entries_clone, &parent_path, *show_hidden_clone.borrow());
                         }
                     } else {
-                        // Убираем эмодзи из названия
-                        let clean_name = if text.starts_with("📁 ") {
-                            text[5..].to_string()
-                        } else if text.starts_with("📄 ") {
-                            text[5..].to_string()
-                        } else {
-                            text
-                        };
-                        
-                        let selected_path = current_path_ref.join(&clean_name);
+                        // Используем имя файла как есть, без очистки эмодзи
+                        let selected_path = current_path_ref.join(&text);
                         
                         if selected_path.is_dir() {
                             // Переход в директорию
                             drop(current_path_ref);
                             *current_path_clone.borrow_mut() = selected_path.clone();
-                            path_entry_clone.set_text(&selected_path.to_string_lossy());
+                            let safe_path = utils::format_path_for_display(&selected_path);
+                            path_entry_clone.set_text(&safe_path);
                             refresh_directory(&string_list_clone, &file_entries_clone, &selected_path, *show_hidden_clone.borrow());
                         } else if selected_path.is_file() {
-                            // Можно добавить логику открытия файлов
-                            println!("Открытие файла: {:?}", selected_path);
+                            // Открываем файл в системном приложении
+                            Self::edit_file_static(&selected_path);
                         }
                     }
                 }
+            }
+        });
+
+        // Обработчик выбора элементов для переключения активной панели
+        let on_activate_callback_clone = panel.on_activate_callback.clone();
+        panel.selection_model.connect_selection_changed(move |_, _, _| {
+            if let Some(callback) = on_activate_callback_clone.borrow().as_ref() {
+                callback();
             }
         });
 
@@ -265,16 +314,8 @@ impl FilePanel {
                     return None; // Не возвращаем родительскую директорию
                 }
                 
-                // Убираем эмодзи из названия
-                let clean_name = if text.starts_with("📁 ") {
-                    text[5..].to_string()
-                } else if text.starts_with("📄 ") {
-                    text[5..].to_string()
-                } else {
-                    text
-                };
-                
-                let selected_path = self.current_path.borrow().join(&clean_name);
+                // Используем имя как есть
+                let selected_path = self.current_path.borrow().join(&text);
                 
                 if selected_path.exists() {
                     return Some(selected_path);
@@ -290,6 +331,49 @@ impl FilePanel {
         } else {
             Vec::new()
         }
+    }
+
+    pub fn set_on_activate_callback<F>(&self, callback: F)
+    where
+        F: Fn() + 'static,
+    {
+        *self.on_activate_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    fn edit_file_static(file_path: &Path) {
+        // Сначала пробуем открыть в системном приложении по умолчанию
+        if let Ok(mut child) = std::process::Command::new("xdg-open")
+            .arg(file_path)
+            .spawn() 
+        {
+            println!("Открываем файл {:?} в системном приложении", file_path);
+            // Запускаем в фоновом режиме
+            let _ = std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return;
+        }
+
+        // Если xdg-open не работает, пробуем текстовые редакторы
+        let editors = ["code", "gedit", "nano", "vim", "emacs"];
+        
+        for editor in &editors {
+            if let Ok(mut child) = std::process::Command::new(editor)
+                .arg(file_path)
+                .spawn() 
+            {
+                println!("Открываем файл {:?} в {}", file_path, editor);
+                // Запускаем в фоновом режиме
+                let _ = std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return;
+            }
+        }
+        
+        // Если ни один способ не сработал, выводим сообщение
+        println!("Не удалось открыть файл {:?}", file_path);
+        println!("Попробуйте установить xdg-open или один из редакторов: {}", editors.join(", "));
     }
 }
 
@@ -329,14 +413,10 @@ fn refresh_directory(string_list: &StringList, file_entries_ref: &Rc<RefCell<Vec
             items.push("..".to_string());
         }
 
-        // Добавить все файлы и директории
+        // Добавить все файлы и директории (только имена, без эмодзи)
         for file_entry in &file_entries {
-            let display_name = if file_entry.is_dir {
-                format!("📁 {}", file_entry.name)
-            } else {
-                format!("📄 {}", file_entry.name)
-            };
-            items.push(display_name);
+            let safe_name = utils::sanitize_string_for_gtk(&file_entry.name);
+            items.push(safe_name);
         }
 
         // Сохранить записи файлов
