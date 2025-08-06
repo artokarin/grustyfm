@@ -35,6 +35,9 @@ impl AppWindow {
         let header = HeaderBar::new();
         header.set_title_widget(Some(&gtk::Label::new(Some("TotalRustFM"))));
         
+        // Кнопки управления окном справа в порядке minimize,maximize,close
+        header.set_decoration_layout(Some(":minimize,maximize,close"));
+        
         // Создание меню
         let menu_model = gio::Menu::new();
         menu_model.append(Some("О приложении"), Some("app.about"));
@@ -108,6 +111,7 @@ impl AppWindow {
 
         // Добавление обработчика горячих клавиш
         let key_controller = EventControllerKey::new();
+        key_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         let left_panel_clone = app_window.left_panel.clone();
         let right_panel_clone = app_window.right_panel.clone();
         let active_panel_clone = app_window.active_panel.clone();
@@ -162,6 +166,23 @@ impl AppWindow {
                     if let Some(selected_file) = active_panel_ref.get_selected_file() {
                         let target_path = target_panel_ref.current_path();
                         Self::copy_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                    }
+                    return gtk::glib::Propagation::Stop;
+                }
+                // F6 - перемещение файла
+                gdk::Key::F6 => {
+                    println!("F6 нажата - начинаем перемещение файла");
+                    let active_side = *active_panel_clone.borrow();
+                    let (active_panel_ref, target_panel_ref) = match active_side {
+                        PanelSide::Left => (&left_panel_clone, &right_panel_clone),
+                        PanelSide::Right => (&right_panel_clone, &left_panel_clone),
+                    };
+                    
+                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                        let target_path = target_panel_ref.current_path();
+                        Self::move_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                    } else {
+                        println!("Нет выбранного файла для перемещения");
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -370,5 +391,69 @@ impl AppWindow {
         }
         
         Ok(())
+    }
+
+    fn move_file(source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        if !source_path.exists() {
+            println!("Файл/директория не существует: {:?}", source_path);
+            return;
+        }
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
+
+        if target_path.exists() {
+            println!("Файл/директория уже существует в целевой директории: {:?}", target_path);
+            return;
+        }
+
+        // Сначала копируем, потом удаляем исходный файл
+        if source_path.is_dir() {
+            // Перемещение директории
+            match Self::copy_directory_recursive(source_path, &target_path) {
+                Ok(()) => {
+                    // Удаляем исходную директорию после успешного копирования
+                    match std::fs::remove_dir_all(source_path) {
+                        Ok(()) => {
+                            println!("Директория перемещена: {:?} -> {:?}", source_path, target_path);
+                            // Обновляем обе панели
+                            source_panel.refresh();
+                            target_panel.refresh();
+                        }
+                        Err(err) => {
+                            println!("Ошибка удаления исходной директории {:?}: {}", source_path, err);
+                            // Пытаемся удалить скопированную директорию чтобы не было дублирования
+                            let _ = std::fs::remove_dir_all(&target_path);
+                        }
+                    }
+                }
+                Err(err) => {
+                    println!("Ошибка копирования директории при перемещении {:?}: {}", source_path, err);
+                }
+            }
+        } else {
+            // Перемещение файла
+            match std::fs::copy(source_path, &target_path) {
+                Ok(bytes_copied) => {
+                    // Удаляем исходный файл после успешного копирования
+                    match std::fs::remove_file(source_path) {
+                        Ok(()) => {
+                            println!("Перемещено {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
+                            // Обновляем обе панели
+                            source_panel.refresh();
+                            target_panel.refresh();
+                        }
+                        Err(err) => {
+                            println!("Ошибка удаления исходного файла {:?}: {}", source_path, err);
+                            // Пытаемся удалить скопированный файл чтобы не было дублирования
+                            let _ = std::fs::remove_file(&target_path);
+                        }
+                    }
+                }
+                Err(err) => {
+                    println!("Ошибка копирования файла при перемещении {:?}: {}", source_path, err);
+                }
+            }
+        }
     }
 }
