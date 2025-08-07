@@ -95,8 +95,8 @@ impl AppWindow {
         paned.set_shrink_end_child(false);
 
         // Создание файловых панелей
-        let left_panel = Rc::new(FilePanel::new("Левая панель", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"))));
-        let right_panel = Rc::new(FilePanel::new("Правая панель", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"))));
+        let left_panel = Rc::new(FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"))));
+        let right_panel = Rc::new(FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"))));
 
         paned.set_start_child(Some(left_panel.widget()));
         paned.set_end_child(Some(right_panel.widget()));
@@ -377,8 +377,14 @@ impl AppWindow {
                 gdk::Key::Tab => {
                     let mut active_side = active_panel_clone.borrow_mut();
                     *active_side = match *active_side {
-                        PanelSide::Left => PanelSide::Right,
-                        PanelSide::Right => PanelSide::Left,
+                        PanelSide::Left => {
+                            right_panel_clone.grab_focus();
+                            PanelSide::Right
+                        },
+                        PanelSide::Right => {
+                            left_panel_clone.grab_focus();
+                            PanelSide::Left
+                        },
                     };
                     return gtk::glib::Propagation::Stop;
                 }
@@ -399,6 +405,9 @@ impl AppWindow {
         app_window.right_panel.set_on_activate_callback(move || {
             *active_panel_for_right.borrow_mut() = PanelSide::Right;
         });
+
+        // Устанавливаем начальный фокус на левую панель
+        app_window.left_panel.grab_focus();
 
         app_window
     }

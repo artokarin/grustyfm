@@ -34,25 +34,33 @@ impl FilePanel {
 
         // Заголовок панели
         let header_box = Box::new(Orientation::Horizontal, 5);
-        let title_label = Label::new(Some(name));
-        title_label.set_halign(gtk::Align::Start);
-        title_label.add_css_class("heading");
         
-        let up_button = Button::with_label("↑");
-        up_button.set_tooltip_text(Some("Перейти в родительскую директорию"));
+        // Добавляем заголовок только если имя не пустое
+        if !name.is_empty() {
+            let title_label = Label::new(Some(name));
+            title_label.set_halign(gtk::Align::Start);
+            title_label.add_css_class("heading");
+            header_box.append(&title_label);
+        }
         
         let hidden_button = Button::with_label("👁");
         hidden_button.set_tooltip_text(Some("Показать/скрыть скрытые файлы (Ctrl+H)"));
         
-        header_box.append(&title_label);
-        header_box.append(&up_button);
         header_box.append(&hidden_button);
 
-        // Поле ввода пути
+        // Контейнер для кнопки "вверх" и поля ввода пути
+        let path_box = Box::new(Orientation::Horizontal, 5);
+        
+        let up_button = Button::with_label("↑");
+        up_button.set_tooltip_text(Some("Перейти в родительскую директорию"));
+        
         let path_entry = Entry::new();
         let safe_initial_path = utils::format_path_for_display(&initial_path);
         path_entry.set_text(&safe_initial_path);
         path_entry.set_hexpand(true);
+        
+        path_box.append(&up_button);
+        path_box.append(&path_entry);
 
         // Создание модели данных
         let string_list = StringList::new(&[] as &[&str]);
@@ -142,7 +150,7 @@ impl FilePanel {
         scrolled.set_vexpand(true);
 
         container.append(&header_box);
-        container.append(&path_entry);
+        container.append(&path_box);
         container.append(&scrolled);
         
         let panel = Self {
@@ -338,6 +346,11 @@ impl FilePanel {
         F: Fn() + 'static,
     {
         *self.on_activate_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    pub fn grab_focus(&self) {
+        // Передаем фокус на ColumnView для обработки клавиатурного ввода
+        self.column_view.grab_focus();
     }
 
     fn edit_file_static(file_path: &Path) {
