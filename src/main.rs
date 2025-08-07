@@ -7,7 +7,7 @@ use gtk::prelude::*;
 use gtk::{glib, Application};
 use libadwaita as adw;
 
-const APP_ID: &str = "com.github.totalrustfm";
+const APP_ID: &str = "com.github.grustyfm";
 
 fn main() -> glib::ExitCode {
     // Инициализация libadwaita

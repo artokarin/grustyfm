@@ -391,6 +391,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "grustyfm"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "gio",
+ "glib",
+ "gtk4",
+ "libadwaita",
+ "tokio",
+]
+
+[[package]]
 name = "gsk4"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -945,18 +957,6 @@ dependencies = [
  "serde_spanned",
  "toml_datetime",
  "winnow",
-]
-
-[[package]]
-name = "totalrustfm"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "gio",
- "glib",
- "gtk4",
- "libadwaita",
- "tokio",
 ]
 
 [[package]]
