@@ -38,6 +38,9 @@ impl AppWindow {
         header.set_decoration_layout(Some(":minimize,maximize,close"));
         
         // Создание кнопок операций с файлами
+        let rename_button = gtk::Button::with_label("F2 Переименовать");
+        rename_button.set_tooltip_text(Some("Переименовать файл или папку (F2)"));
+
         let view_button = gtk::Button::with_label("F3 Просмотр");
         view_button.set_tooltip_text(Some("Просмотреть файл (F3)"));
         
@@ -49,7 +52,7 @@ impl AppWindow {
         
         let move_button = gtk::Button::with_label("F6 Переместить");
         move_button.set_tooltip_text(Some("Переместить файл (F6)"));
-        
+                
         let new_folder_button = gtk::Button::with_label("F7 Папка");
         new_folder_button.set_tooltip_text(Some("Создать новую папку (F7)"));
         
@@ -57,6 +60,7 @@ impl AppWindow {
         delete_button.set_tooltip_text(Some("Удалить в корзину (F8)"));
         
         // Добавляем кнопки в заголовок слева
+        header.pack_start(&rename_button);
         header.pack_start(&view_button);
         header.pack_start(&edit_button);
         header.pack_start(&copy_button);
@@ -204,6 +208,23 @@ impl AppWindow {
             }
         });
 
+        // F2 - Переименование
+        let active_panel_f2 = active_panel_for_buttons.clone();
+        let left_panel_f2 = left_panel_for_buttons.clone();
+        let right_panel_f2 = right_panel_for_buttons.clone();
+        let window_f2 = window_for_buttons.clone();
+        rename_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f2.borrow();
+            let active_panel_ref = match active_side {
+                PanelSide::Left => &left_panel_f2,
+                PanelSide::Right => &right_panel_f2,
+            };
+            
+            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                Self::rename_file(&window_f2, &selected_file, active_panel_ref);
+            }
+        });
+
         // F7 - Новая папка
         let active_panel_f7 = active_panel_for_buttons.clone();
         let left_panel_f7 = left_panel_for_buttons.clone();
@@ -280,6 +301,19 @@ impl AppWindow {
                         if selected_file.is_file() {
                             Self::edit_file(&selected_file);
                         }
+                    }
+                    return gtk::glib::Propagation::Stop;
+                }
+                // F2 - переименование файла/папки
+                gdk::Key::F2 => {
+                    let active_side = *active_panel_clone.borrow();
+                    let active_panel_ref = match active_side {
+                        PanelSide::Left => &left_panel_clone,
+                        PanelSide::Right => &right_panel_clone,
+                    };
+                    
+                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                        Self::rename_file(&window_clone, &selected_file, active_panel_ref);
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -441,6 +475,7 @@ impl AppWindow {
         file_ops_box.set_margin_end(16);
 
         let file_shortcuts = [
+            ("F2", "Переименование", "Переименовать файл или папку"),
             ("F3", "Просмотр", "Открыть файл в режиме просмотра"),
             ("F4", "Редактирование", "Открыть файл в редакторе"),
             ("F5", "Копирование", "Копировать в противоположную панель"),
@@ -929,6 +964,127 @@ impl AppWindow {
         let create_button_clone = create_button.clone();
         entry.connect_activate(move |_| {
             create_button_clone.emit_clicked();
+        });
+
+        // Показываем окно и устанавливаем фокус
+        dialog_window.present();
+        entry.grab_focus();
+        entry.select_region(0, -1);
+    }
+
+    fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &Rc<FilePanel>) {
+        if !file_path.exists() {
+            println!("Файл/директория не существует: {:?}", file_path);
+            return;
+        }
+
+        let current_name = file_path.file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new(""))
+            .to_string_lossy()
+            .to_string();
+        
+        let file_type = if file_path.is_dir() { "папку" } else { "файл" };
+        
+        // Создаем диалоговое окно для переименования
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title(&format!("Переименовать {}", file_type))
+            .default_width(450)
+            .default_height(150)
+            .resizable(false)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Метка
+        let label = gtk::Label::new(Some(&format!("Введите новое имя для {}:", file_type)));
+        label.set_halign(gtk::Align::Start);
+        main_box.append(&label);
+
+        // Поле ввода с текущим именем
+        let entry = gtk::Entry::new();
+        entry.set_text(&current_name);
+        entry.set_hexpand(true);
+        main_box.append(&entry);
+
+        // Контейнер для кнопок
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        button_box.set_halign(gtk::Align::End);
+
+        let cancel_button = gtk::Button::with_label("Отмена");
+        let rename_button = gtk::Button::with_label("Переименовать");
+        rename_button.add_css_class("suggested-action");
+
+        button_box.append(&cancel_button);
+        button_box.append(&rename_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+
+        let file_path_clone = file_path.to_path_buf();
+        let active_panel_clone = active_panel.clone();
+        let dialog_window_clone = dialog_window.clone();
+
+        // Обработчик кнопки "Переименовать"
+        let entry_clone = entry.clone();
+        let dialog_window_for_rename = dialog_window.clone();
+        rename_button.connect_clicked(move |_| {
+            let new_name = entry_clone.text().trim().to_string();
+            
+            if new_name.is_empty() {
+                println!("Новое имя не может быть пустым");
+                return;
+            }
+            
+            if new_name == current_name {
+                // Имя не изменилось, просто закрываем диалог
+                dialog_window_for_rename.close();
+                return;
+            }
+            
+            // Проверяем на недопустимые символы в имени
+            if new_name.contains('/') || new_name.contains('\0') {
+                println!("Недопустимые символы в имени: {}", new_name);
+                return;
+            }
+            
+            let parent_dir = file_path_clone.parent().unwrap_or_else(|| Path::new("/"));
+            let new_path = parent_dir.join(&new_name);
+            
+            if new_path.exists() {
+                println!("Файл или папка с именем '{}' уже существует", new_name);
+                return;
+            }
+            
+            // Выполняем переименование
+            match std::fs::rename(&file_path_clone, &new_path) {
+                Ok(()) => {
+                    println!("Переименовано: {:?} -> {:?}", file_path_clone, new_path);
+                    active_panel_clone.refresh();
+                    dialog_window_for_rename.close();
+                }
+                Err(err) => {
+                    println!("Ошибка переименования '{}' -> '{}': {}",
+                           file_path_clone.display(), new_name, err);
+                }
+            }
+        });
+
+        // Обработчик кнопки "Отмена"
+        cancel_button.connect_clicked(move |_| {
+            dialog_window_clone.close();
+        });
+
+        // Обработчик Enter в поле ввода
+        let rename_button_clone = rename_button.clone();
+        entry.connect_activate(move |_| {
+            rename_button_clone.emit_clicked();
         });
 
         // Показываем окно и устанавливаем фокус
