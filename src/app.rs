@@ -608,8 +608,53 @@ impl AppWindow {
         shortcuts_window.present();
     }
 
+    fn show_error_dialog<W: IsA<gtk::Window>>(parent_window: &W, title: &str, message: &str) {
+        let dialog = AlertDialog::builder()
+            .modal(true)
+            .message(title)
+            .detail(message)
+            .buttons(vec!["ОК"])
+            .default_button(0)
+            .build();
+
+        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), |_result| {
+            // Диалог закрывается автоматически
+        });
+    }
+
     fn view_file(parent_window: &ApplicationWindow, file_path: &Path) {
-        // Читаем содержимое файла
+        // Проверяем расширение файла для определения типа
+        let extension = file_path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+
+        // Список бинарных расширений, которые нельзя отображать как текст
+        let binary_extensions = [
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+            "zip", "rar", "7z", "tar", "gz", "bz2",
+            "jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp",
+            "mp3", "wav", "flac", "ogg", "mp4", "avi", "mkv", "mov",
+            "exe", "dll", "so", "dmg", "deb", "rpm",
+            "iso", "img", "bin", "db", "sqlite"
+        ];
+
+        // Если это известный бинарный файл, предлагаем открыть во внешнем приложении
+        if binary_extensions.contains(&extension.as_str()) {
+            let content = format!(
+                "Файл '{}' является бинарным файлом типа '.{}'.\n\n\
+                Встроенный просмотрщик не может отобразить содержимое этого файла.\n\n\
+                Используйте F4 для открытия во внешнем приложении или \
+                дважды щелкните по файлу для открытия в системном приложении по умолчанию.",
+                file_path.file_name().unwrap_or_default().to_string_lossy(),
+                extension
+            );
+
+            Self::show_content_viewer(parent_window, file_path, &content);
+            return;
+        }
+
+        // Для остальных файлов пробуем читать как текст
         let content = match std::fs::read_to_string(file_path) {
             Ok(content) => {
                 if content.len() > 1024 * 1024 {  // Ограничиваем размер файла 1MB
@@ -618,27 +663,40 @@ impl AppWindow {
                     content
                 }
             }
-            Err(err) => {
-                // Попробуем прочитать как бинарный файл
+            Err(_) => {
+                // Попробуем прочитать как бинарный файл и проверить, является ли он текстовым
                 match std::fs::read(file_path) {
                     Ok(bytes) => {
                         if bytes.len() > 1024 * 1024 {
                             format!("Файл слишком большой для просмотра (размер: {} байт)", bytes.len())
+                        } else if bytes.is_empty() {
+                            "Файл пуст".to_string()
                         } else {
-                            // Проверяем, является ли файл текстовым
-                            let is_text = bytes.iter().all(|&b| b.is_ascii() || b.is_ascii_whitespace() || b > 127);
-                            if is_text {
-                                String::from_utf8_lossy(&bytes).to_string()
+                            // Проверяем первые 1024 байта на наличие нулевых байтов (признак бинарного файла)
+                            let sample_size = std::cmp::min(1024, bytes.len());
+                            let sample = &bytes[..sample_size];
+                            
+                            if sample.contains(&0) {
+                                format!(
+                                    "Бинарный файл (размер: {} байт)\n\n\
+                                    Используйте F4 для открытия во внешнем приложении.",
+                                    bytes.len()
+                                )
                             } else {
-                                format!("Бинарный файл (размер: {} байт)\nИспользуйте F4 для редактирования во внешнем редакторе", bytes.len())
+                                // Пытаемся интерпретировать как UTF-8
+                                String::from_utf8_lossy(&bytes).to_string()
                             }
                         }
                     }
-                    Err(_) => format!("Ошибка чтения файла: {}", err)
+                    Err(err) => format!("Ошибка чтения файла: {}", err)
                 }
             }
         };
 
+        Self::show_content_viewer(parent_window, file_path, &content);
+    }
+
+    fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &Path, content: &str) {
         // Создаем окно просмотра
         let viewer_window = Window::builder()
             .title(&format!("Просмотр - {}", file_path.display()))
@@ -654,7 +712,7 @@ impl AppWindow {
         text_view.set_monospace(true);
         
         let text_buffer = text_view.buffer();
-        text_buffer.set_text(&content);
+        text_buffer.set_text(content);
 
         let scrolled = ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
@@ -688,8 +746,22 @@ impl AppWindow {
     }
 
     fn copy_file(source_path: &Path, target_dir: &Path, _source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        // Создаем окно для отображения ошибок - получаем его из target_panel
+        let parent_window = target_panel.widget()
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok())
+            .or_else(|| {
+                // Резервный способ получения родительского окна
+                target_panel.widget()
+                    .ancestor(gtk::Window::static_type())
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+            });
+
         if !source_path.exists() {
-            println!("Файл/директория не существует: {:?}", source_path);
+            let message = format!("Файл или директория не существует:\n{}", source_path.display());
+            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка копирования", &message);
+            }
             return;
         }
 
@@ -697,7 +769,13 @@ impl AppWindow {
         let target_path = target_dir.join(file_name);
 
         if target_path.exists() {
-            println!("Файл/директория уже существует в целевой директории: {:?}", target_path);
+            let message = format!(
+                "Файл или директория с таким именем уже существует в целевой директории:\n{}",
+                target_path.display()
+            );
+            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка копирования", &message);
+            }
             return;
         }
 
@@ -710,7 +788,14 @@ impl AppWindow {
                     target_panel.refresh();
                 }
                 Err(err) => {
-                    println!("Ошибка копирования директории {:?}: {}", source_path, err);
+                    let message = format!(
+                        "Не удалось скопировать директорию:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                    }
                 }
             }
         } else {
@@ -722,7 +807,14 @@ impl AppWindow {
                     target_panel.refresh();
                 }
                 Err(err) => {
-                    println!("Ошибка копирования файла {:?}: {}", source_path, err);
+                    let message = format!(
+                        "Не удалось скопировать файл:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                    }
                 }
             }
         }
@@ -754,8 +846,21 @@ impl AppWindow {
     }
 
     fn move_file(source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        // Получаем родительское окно
+        let parent_window = target_panel.widget()
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok())
+            .or_else(|| {
+                target_panel.widget()
+                    .ancestor(gtk::Window::static_type())
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+            });
+
         if !source_path.exists() {
-            println!("Файл/директория не существует: {:?}", source_path);
+            let message = format!("Файл или директория не существует:\n{}", source_path.display());
+            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+            }
             return;
         }
 
@@ -763,7 +868,13 @@ impl AppWindow {
         let target_path = target_dir.join(file_name);
 
         if target_path.exists() {
-            println!("Файл/директория уже существует в целевой директории: {:?}", target_path);
+            let message = format!(
+                "Файл или директория с таким именем уже существует в целевой директории:\n{}",
+                target_path.display()
+            );
+            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+            }
             return;
         }
 
@@ -781,14 +892,28 @@ impl AppWindow {
                             target_panel.refresh();
                         }
                         Err(err) => {
-                            println!("Ошибка удаления исходной директории {:?}: {}", source_path, err);
+                            let message = format!(
+                                "Директория скопирована, но не удалось удалить исходную:\n{}\n\nОшибка: {}",
+                                source_path.display(),
+                                err
+                            );
+                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                                Self::show_error_dialog(&window, "Предупреждение", &message);
+                            }
                             // Пытаемся удалить скопированную директорию чтобы не было дублирования
                             let _ = std::fs::remove_dir_all(&target_path);
                         }
                     }
                 }
                 Err(err) => {
-                    println!("Ошибка копирования директории при перемещении {:?}: {}", source_path, err);
+                    let message = format!(
+                        "Не удалось переместить директорию:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+                    }
                 }
             }
         } else {
@@ -804,14 +929,28 @@ impl AppWindow {
                             target_panel.refresh();
                         }
                         Err(err) => {
-                            println!("Ошибка удаления исходного файла {:?}: {}", source_path, err);
+                            let message = format!(
+                                "Файл скопирован, но не удалось удалить исходный:\n{}\n\nОшибка: {}",
+                                source_path.display(),
+                                err
+                            );
+                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                                Self::show_error_dialog(&window, "Предупреждение", &message);
+                            }
                             // Пытаемся удалить скопированный файл чтобы не было дублирования
                             let _ = std::fs::remove_file(&target_path);
                         }
                     }
                 }
                 Err(err) => {
-                    println!("Ошибка копирования файла при перемещении {:?}: {}", source_path, err);
+                    let message = format!(
+                        "Не удалось переместить файл:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+                    }
                 }
             }
         }
@@ -934,20 +1073,22 @@ impl AppWindow {
             let folder_name = entry_clone.text().trim().to_string();
             
             if folder_name.is_empty() {
-                println!("Имя папки не может быть пустым");
+                Self::show_error_dialog(&dialog_window_for_create, "Ошибка", "Имя папки не может быть пустым");
                 return;
             }
             
             // Проверяем на недопустимые символы в имени
             if folder_name.contains('/') || folder_name.contains('\0') {
-                println!("Недопустимые символы в имени папки: {}", folder_name);
+                let message = format!("Недопустимые символы в имени папки: {}\n\nИмя папки не может содержать символы / и \\0", folder_name);
+                Self::show_error_dialog(&dialog_window_for_create, "Ошибка", &message);
                 return;
             }
             
             let new_dir_path = current_dir_clone.join(&folder_name);
             
             if new_dir_path.exists() {
-                println!("Папка с именем '{}' уже существует", folder_name);
+                let message = format!("Папка с именем '{}' уже существует в данной директории", folder_name);
+                Self::show_error_dialog(&dialog_window_for_create, "Ошибка", &message);
                 return;
             }
             
@@ -959,7 +1100,8 @@ impl AppWindow {
                     dialog_window_for_create.close();
                 }
                 Err(err) => {
-                    println!("Ошибка создания папки '{}': {}", folder_name, err);
+                    let message = format!("Не удалось создать папку '{}':\n\nОшибка: {}", folder_name, err);
+                    Self::show_error_dialog(&dialog_window_for_create, "Ошибка создания папки", &message);
                 }
             }
         });
