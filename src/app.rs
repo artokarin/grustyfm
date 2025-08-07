@@ -26,17 +26,43 @@ impl AppWindow {
     pub fn new(app: &Application) -> Self {
         let window = ApplicationWindow::builder()
             .application(app)
-            .title("TotalRustFM")
+            .title("")
             .default_width(1200)
             .default_height(800)
             .build();
 
         // Создание заголовка
         let header = HeaderBar::new();
-        header.set_title_widget(Some(&gtk::Label::new(Some("TotalRustFM"))));
         
         // Кнопки управления окном справа в порядке minimize,maximize,close
         header.set_decoration_layout(Some(":minimize,maximize,close"));
+        
+        // Создание кнопок операций с файлами
+        let view_button = gtk::Button::with_label("F3 Просмотр");
+        view_button.set_tooltip_text(Some("Просмотреть файл (F3)"));
+        
+        let edit_button = gtk::Button::with_label("F4 Править");
+        edit_button.set_tooltip_text(Some("Редактировать файл (F4)"));
+        
+        let copy_button = gtk::Button::with_label("F5 Копия");
+        copy_button.set_tooltip_text(Some("Копировать файл (F5)"));
+        
+        let move_button = gtk::Button::with_label("F6 Переместить");
+        move_button.set_tooltip_text(Some("Переместить файл (F6)"));
+        
+        let new_folder_button = gtk::Button::with_label("F7 Папка");
+        new_folder_button.set_tooltip_text(Some("Создать новую папку (F7)"));
+        
+        let delete_button = gtk::Button::with_label("F8 Удалить");
+        delete_button.set_tooltip_text(Some("Удалить в корзину (F8)"));
+        
+        // Добавляем кнопки в заголовок слева
+        header.pack_start(&view_button);
+        header.pack_start(&edit_button);
+        header.pack_start(&copy_button);
+        header.pack_start(&move_button);
+        header.pack_start(&new_folder_button);
+        header.pack_start(&delete_button);
         
         // Создание меню
         let menu_model = gio::Menu::new();
@@ -80,7 +106,7 @@ impl AppWindow {
         status_bar.set_margin_start(10);
         status_bar.set_margin_end(10);
         
-        let status_left = gtk::Label::new(Some("F3 Просмотр  F4 Редактировать  F5 Копировать  F6 Переместить  F8 Удалить  Ctrl+H Скрытые файлы"));
+        let status_left = gtk::Label::new(Some("F3 Просмотр  F4 Редактировать  F5 Копировать  F6 Переместить  F7 Новая папка  F8 Удалить  Ctrl+H Скрытые файлы"));
         status_left.set_hexpand(true);
         status_left.set_halign(gtk::Align::Start);
         status_bar.append(&status_left);
@@ -108,6 +134,116 @@ impl AppWindow {
             .build();
         
         app.add_action_entries([about_action]);
+
+        // Обработчики для кнопок в заголовке
+        let left_panel_for_buttons = app_window.left_panel.clone();
+        let right_panel_for_buttons = app_window.right_panel.clone();
+        let active_panel_for_buttons = app_window.active_panel.clone();
+        let window_for_buttons = app_window.window.clone();
+
+        // F3 - Просмотр
+        let active_panel_f3 = active_panel_for_buttons.clone();
+        let left_panel_f3 = left_panel_for_buttons.clone();
+        let right_panel_f3 = right_panel_for_buttons.clone();
+        let window_f3 = window_for_buttons.clone();
+        view_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f3.borrow();
+            let active_panel_ref = match active_side {
+                PanelSide::Left => &left_panel_f3,
+                PanelSide::Right => &right_panel_f3,
+            };
+            
+            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                if selected_file.is_file() {
+                    Self::view_file(&window_f3, &selected_file);
+                }
+            }
+        });
+
+        // F4 - Редактирование
+        let active_panel_f4 = active_panel_for_buttons.clone();
+        let left_panel_f4 = left_panel_for_buttons.clone();
+        let right_panel_f4 = right_panel_for_buttons.clone();
+        edit_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f4.borrow();
+            let active_panel_ref = match active_side {
+                PanelSide::Left => &left_panel_f4,
+                PanelSide::Right => &right_panel_f4,
+            };
+            
+            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                if selected_file.is_file() {
+                    Self::edit_file(&selected_file);
+                }
+            }
+        });
+
+        // F5 - Копирование
+        let active_panel_f5 = active_panel_for_buttons.clone();
+        let left_panel_f5 = left_panel_for_buttons.clone();
+        let right_panel_f5 = right_panel_for_buttons.clone();
+        copy_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f5.borrow();
+            let (active_panel_ref, target_panel_ref) = match active_side {
+                PanelSide::Left => (&left_panel_f5, &right_panel_f5),
+                PanelSide::Right => (&right_panel_f5, &left_panel_f5),
+            };
+            
+            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                let target_path = target_panel_ref.current_path();
+                Self::copy_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+            }
+        });
+
+        // F6 - Перемещение
+        let active_panel_f6 = active_panel_for_buttons.clone();
+        let left_panel_f6 = left_panel_for_buttons.clone();
+        let right_panel_f6 = right_panel_for_buttons.clone();
+        move_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f6.borrow();
+            let (active_panel_ref, target_panel_ref) = match active_side {
+                PanelSide::Left => (&left_panel_f6, &right_panel_f6),
+                PanelSide::Right => (&right_panel_f6, &left_panel_f6),
+            };
+            
+            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                let target_path = target_panel_ref.current_path();
+                Self::move_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+            }
+        });
+
+        // F7 - Новая папка
+        let active_panel_f7 = active_panel_for_buttons.clone();
+        let left_panel_f7 = left_panel_for_buttons.clone();
+        let right_panel_f7 = right_panel_for_buttons.clone();
+        let window_f7 = window_for_buttons.clone();
+        new_folder_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f7.borrow();
+            let active_panel_ref = match active_side {
+                PanelSide::Left => &left_panel_f7,
+                PanelSide::Right => &right_panel_f7,
+            };
+            
+            let current_dir = active_panel_ref.current_path();
+            Self::create_directory(&window_f7, &current_dir, active_panel_ref);
+        });
+
+        // F8 - Удаление
+        let active_panel_f8 = active_panel_for_buttons.clone();
+        let left_panel_f8 = left_panel_for_buttons.clone();
+        let right_panel_f8 = right_panel_for_buttons.clone();
+        let window_f8 = window_for_buttons.clone();
+        delete_button.connect_clicked(move |_| {
+            let active_side = *active_panel_f8.borrow();
+            let active_panel_ref = match active_side {
+                PanelSide::Left => &left_panel_f8,
+                PanelSide::Right => &right_panel_f8,
+            };
+            
+            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                Self::delete_file(&window_f8, &selected_file, active_panel_ref);
+            }
+        });
 
         // Добавление обработчика горячих клавиш
         let key_controller = EventControllerKey::new();
@@ -197,6 +333,18 @@ impl AppWindow {
                     if let Some(selected_file) = active_panel_ref.get_selected_file() {
                         Self::delete_file(&window_clone, &selected_file, active_panel_ref);
                     }
+                    return gtk::glib::Propagation::Stop;
+                }
+                // F7 - создание новой директории
+                gdk::Key::F7 => {
+                    let active_side = *active_panel_clone.borrow();
+                    let active_panel_ref = match active_side {
+                        PanelSide::Left => &left_panel_clone,
+                        PanelSide::Right => &right_panel_clone,
+                    };
+                    
+                    let current_dir = active_panel_ref.current_path();
+                    Self::create_directory(&window_clone, &current_dir, active_panel_ref);
                     return gtk::glib::Propagation::Stop;
                 }
                 // Tab - переключение между панелями
@@ -531,5 +679,106 @@ impl AppWindow {
                 }
             }
         });
+    }
+
+    fn create_directory(parent_window: &ApplicationWindow, current_dir: &std::path::Path, active_panel: &Rc<FilePanel>) {
+        // Создаем окно для ввода имени директории
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title("Создать новую папку")
+            .default_width(400)
+            .default_height(150)
+            .resizable(false)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Метка
+        let label = gtk::Label::new(Some("Введите имя новой папки:"));
+        label.set_halign(gtk::Align::Start);
+        main_box.append(&label);
+
+        // Поле ввода
+        let entry = gtk::Entry::new();
+        entry.set_text("Новая папка");
+        entry.set_hexpand(true);
+        main_box.append(&entry);
+
+        // Контейнер для кнопок
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        button_box.set_halign(gtk::Align::End);
+
+        let cancel_button = gtk::Button::with_label("Отмена");
+        let create_button = gtk::Button::with_label("Создать");
+        create_button.add_css_class("suggested-action");
+
+        button_box.append(&cancel_button);
+        button_box.append(&create_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+
+        let current_dir_clone = current_dir.to_path_buf();
+        let active_panel_clone = active_panel.clone();
+        let dialog_window_clone = dialog_window.clone();
+
+        // Обработчик кнопки "Создать"
+        let entry_clone = entry.clone();
+        let dialog_window_for_create = dialog_window.clone();
+        create_button.connect_clicked(move |_| {
+            let folder_name = entry_clone.text().trim().to_string();
+            
+            if folder_name.is_empty() {
+                println!("Имя папки не может быть пустым");
+                return;
+            }
+            
+            // Проверяем на недопустимые символы в имени
+            if folder_name.contains('/') || folder_name.contains('\0') {
+                println!("Недопустимые символы в имени папки: {}", folder_name);
+                return;
+            }
+            
+            let new_dir_path = current_dir_clone.join(&folder_name);
+            
+            if new_dir_path.exists() {
+                println!("Папка с именем '{}' уже существует", folder_name);
+                return;
+            }
+            
+            // Создаем директорию
+            match std::fs::create_dir(&new_dir_path) {
+                Ok(()) => {
+                    println!("Создана папка: {:?}", new_dir_path);
+                    active_panel_clone.refresh();
+                    dialog_window_for_create.close();
+                }
+                Err(err) => {
+                    println!("Ошибка создания папки '{}': {}", folder_name, err);
+                }
+            }
+        });
+
+        // Обработчик кнопки "Отмена"
+        cancel_button.connect_clicked(move |_| {
+            dialog_window_clone.close();
+        });
+
+        // Обработчик Enter в поле ввода
+        let create_button_clone = create_button.clone();
+        entry.connect_activate(move |_| {
+            create_button_clone.emit_clicked();
+        });
+
+        // Показываем окно и устанавливаем фокус
+        dialog_window.present();
+        entry.grab_focus();
+        entry.select_region(0, -1);
     }
 }
