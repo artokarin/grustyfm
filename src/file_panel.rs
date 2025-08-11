@@ -2,7 +2,7 @@ use gtk::prelude::*;
 use gtk::{
     Box, Button, Entry, Label, Orientation, ScrolledWindow,
     ColumnView, ColumnViewColumn, ListItem, SignalListItemFactory,
-    SingleSelection, StringList, Image, DropDown, AlertDialog
+    SingleSelection, StringList, Image, DropDown, AlertDialog, Spinner
 };
 use gio::prelude::*;
 use glib;
@@ -86,6 +86,8 @@ pub struct FilePanel {
     volume_monitor: gio::VolumeMonitor,
     volumes_list: StringList,
     volumes_data: Rc<RefCell<Vec<VolumeItem>>>,
+    mounting_volumes: Rc<RefCell<std::collections::HashSet<String>>>, // Для отслеживания монтируемых томов
+    updating_dropdown: Rc<RefCell<bool>>, // Флаг для предотвращения бесконечных циклов при обновлении DropDown
     on_activate_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
 }
 
@@ -111,9 +113,9 @@ impl FilePanel {
         // Создаем выпадающий список томов
         let volumes_list = StringList::new(&[] as &[&str]);
         
-        // Создаем кастомную фабрику для отображения томов с иконками и кнопками
-        let volume_factory = SignalListItemFactory::new();
-        volume_factory.connect_setup(|_, list_item| {
+        // Создаем фабрику для кнопки DropDown (выбранный элемент)
+        let button_factory = SignalListItemFactory::new();
+        button_factory.connect_setup(|_, list_item| {
             let main_box = Box::new(Orientation::Horizontal, 8);
             main_box.set_hexpand(true);
             
@@ -130,8 +132,44 @@ impl FilePanel {
             eject_button.set_sensitive(false);
             eject_button.set_visible(false);
             
+            let spinner = Spinner::new();
+            spinner.set_visible(false);
+            
             main_box.append(&icon);
             main_box.append(&label);
+            main_box.append(&spinner);
+            main_box.append(&eject_button);
+            
+            if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
+                list_item.set_child(Some(&main_box));
+            }
+        });
+
+        // Создаем фабрику для раскрытого списка томов
+        let list_factory = SignalListItemFactory::new();
+        list_factory.connect_setup(|_, list_item| {
+            let main_box = Box::new(Orientation::Horizontal, 8);
+            main_box.set_hexpand(true);
+            
+            let icon = Image::new();
+            icon.set_pixel_size(16);
+            
+            let label = Label::new(None);
+            label.set_halign(gtk::Align::Start);
+            label.set_hexpand(true);
+            
+            let eject_button = Button::new();
+            eject_button.set_has_frame(false);
+            eject_button.add_css_class("flat");
+            eject_button.set_sensitive(false);
+            eject_button.set_visible(false);
+            
+            let spinner = Spinner::new();
+            spinner.set_visible(false);
+            
+            main_box.append(&icon);
+            main_box.append(&label);
+            main_box.append(&spinner);
             main_box.append(&eject_button);
             
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
@@ -142,15 +180,19 @@ impl FilePanel {
         // Инициализируем VolumeMonitor
         let volume_monitor = gio::VolumeMonitor::get();
         let volumes_data = Rc::new(RefCell::new(Vec::new()));
+        let mounting_volumes = Rc::new(RefCell::new(std::collections::HashSet::new()));
+        let updating_dropdown = Rc::new(RefCell::new(false));
         
-        // Добавляем bind коллбэк для установки иконок и кнопок
-        let volumes_data_for_factory = volumes_data.clone();
-        volume_factory.connect_bind(move |_, list_item| {
+        // Добавляем bind коллбэк для кнопки DropDown (только иконка, текст и спиннер)
+        let volumes_data_for_button = volumes_data.clone();
+        let mounting_volumes_for_button = mounting_volumes.clone();
+        
+        button_factory.connect_bind(move |_, list_item| {
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
                 let position = list_item.position();
                 
                 if let Some(main_box) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                    // Получаем дочерние элементы в правильном порядке
+                    // Получаем дочерние элементы: icon, label, spinner
                     let child1 = main_box.first_child();
                     let icon = child1.as_ref().and_then(|w| w.downcast_ref::<Image>()).unwrap();
                     
@@ -158,9 +200,9 @@ impl FilePanel {
                     let label = child2.as_ref().and_then(|w| w.downcast_ref::<Label>()).unwrap();
                     
                     let child3 = child2.clone().and_then(|w| w.next_sibling());
-                    let eject_button = child3.as_ref().and_then(|w| w.downcast_ref::<Button>()).unwrap();
+                    let spinner = child3.as_ref().and_then(|w| w.downcast_ref::<Spinner>()).unwrap();
                     
-                    let volumes_data_ref = volumes_data_for_factory.borrow();
+                    let volumes_data_ref = volumes_data_for_button.borrow();
                     if let Some(volume_item) = volumes_data_ref.get(position as usize) {
                         // Устанавливаем иконку в зависимости от типа тома
                         let icon_name = Self::get_volume_icon(&volume_item);
@@ -169,22 +211,83 @@ impl FilePanel {
                         // Устанавливаем текст
                         label.set_text(&volume_item.name);
                         
-                        // Показываем кнопку размонтирования/извлечения
-                        if volume_item.mount.is_some() && (volume_item.can_unmount || volume_item.can_eject) {
-                            if volume_item.can_eject {
-                                eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
-                                eject_button.set_tooltip_text(Some("Извлечь"));
-                            } else {
-                                eject_button.set_child(Some(&Image::from_icon_name("media-removable-symbolic")));
-                                eject_button.set_tooltip_text(Some("Размонтировать"));
-                            }
-                            eject_button.set_visible(true);
-                            eject_button.set_sensitive(true);
+                        // Проверяем, монтируется ли том сейчас
+                        let is_mounting = mounting_volumes_for_button.borrow().contains(&volume_item.name);
+                        
+                        if is_mounting {
+                            // Показываем спиннер во время монтирования
+                            spinner.set_visible(true);
+                            spinner.start();
+                        } else {
+                            // Скрываем спиннер
+                            spinner.set_visible(false);
+                            spinner.stop();
+                        }
+                    }
+                }
+            }
+        });
+
+        // Добавляем bind коллбэк для раскрытого списка (с кнопкой извлечения)
+        let volumes_data_for_list = volumes_data.clone();
+        let mounting_volumes_for_list = mounting_volumes.clone();
+        
+        list_factory.connect_bind(move |_, list_item| {
+            if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
+                let position = list_item.position();
+                
+                if let Some(main_box) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                    // Получаем дочерние элементы в правильном порядке: icon, label, spinner, eject_button
+                    let child1 = main_box.first_child();
+                    let icon = child1.as_ref().and_then(|w| w.downcast_ref::<Image>()).unwrap();
+                    
+                    let child2 = child1.clone().and_then(|w| w.next_sibling());
+                    let label = child2.as_ref().and_then(|w| w.downcast_ref::<Label>()).unwrap();
+                    
+                    let child3 = child2.clone().and_then(|w| w.next_sibling());
+                    let spinner = child3.as_ref().and_then(|w| w.downcast_ref::<Spinner>()).unwrap();
+                    
+                    let child4 = child3.clone().and_then(|w| w.next_sibling());
+                    let eject_button = child4.as_ref().and_then(|w| w.downcast_ref::<Button>()).unwrap();
+                    
+                    let volumes_data_ref = volumes_data_for_list.borrow();
+                    if let Some(volume_item) = volumes_data_ref.get(position as usize) {
+                        // Устанавливаем иконку в зависимости от типа тома
+                        let icon_name = Self::get_volume_icon(&volume_item);
+                        icon.set_icon_name(Some(icon_name));
+                        
+                        // Устанавливаем текст
+                        label.set_text(&volume_item.name);
+                        
+                        // Проверяем, монтируется ли том сейчас
+                        let is_mounting = mounting_volumes_for_list.borrow().contains(&volume_item.name);
+                        
+                        if is_mounting {
+                            // Показываем спиннер во время монтирования
+                            spinner.set_visible(true);
+                            spinner.start();
+                            eject_button.set_visible(false);
+                        } else {
+                            // Скрываем спиннер
+                            spinner.set_visible(false);
+                            spinner.stop();
                             
-                            // Добавляем обработчик клика для размонтирования/извлечения
-                            let volume_item_clone = volume_item.clone();
-                            
-                            eject_button.connect_clicked(move |button| {
+                            // Показываем кнопку размонтирования/извлечения для смонтированных томов
+                            if volume_item.mount.is_some() && (volume_item.can_unmount || volume_item.can_eject) {
+                                if volume_item.can_eject {
+                                    eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
+                                    eject_button.set_tooltip_text(Some("Извлечь"));
+                                } else {
+                                    eject_button.set_child(Some(&Image::from_icon_name("media-removable-symbolic")));
+                                    eject_button.set_tooltip_text(Some("Размонтировать"));
+                                }
+                                eject_button.set_visible(true);
+                                eject_button.set_sensitive(true);
+                                
+                                // Добавляем обработчик клика для размонтирования/извлечения
+                                let volume_item_clone = volume_item.clone();
+                                
+                                eject_button.connect_clicked(move |button| {
                                 if let Some(ref mount) = volume_item_clone.mount {
                                     let mount_clone = mount.clone();
                                     let volume_name = volume_item_clone.name.clone();
@@ -251,8 +354,9 @@ impl FilePanel {
                                     });
                                 }
                             });
-                        } else {
-                            eject_button.set_visible(false);
+                            } else {
+                                eject_button.set_visible(false);
+                            }
                         }
                     }
                 }
@@ -260,7 +364,8 @@ impl FilePanel {
         });
         
         let volumes_dropdown = DropDown::new(Some(volumes_list.clone()), None::<&gtk::Expression>);
-        volumes_dropdown.set_factory(Some(&volume_factory));
+        volumes_dropdown.set_factory(Some(&button_factory));      // Фабрика для кнопки
+        volumes_dropdown.set_list_factory(Some(&list_factory));   // Фабрика для раскрытого списка
         volumes_dropdown.set_tooltip_text(Some("Выбрать том для навигации"));
         volumes_dropdown.set_hexpand(false);
         
@@ -390,6 +495,8 @@ impl FilePanel {
             volume_monitor: volume_monitor.clone(),
             volumes_list: volumes_list.clone(),
             volumes_data: volumes_data.clone(),
+            mounting_volumes: mounting_volumes.clone(),
+            updating_dropdown: updating_dropdown.clone(),
             on_activate_callback: Rc::new(RefCell::new(None)),
         };
 
@@ -622,6 +729,9 @@ impl FilePanel {
     fn setup_volume_handlers(panel: &FilePanel) {
         let volumes_dropdown_clone = panel.volumes_dropdown.clone();
         let volumes_data_clone = panel.volumes_data.clone();
+        let mounting_volumes_clone = panel.mounting_volumes.clone();
+        let updating_dropdown_clone = panel.updating_dropdown.clone();
+        let volumes_list_clone = panel.volumes_list.clone();
         let current_path_clone = panel.current_path.clone();
         let string_list_clone = panel.string_list.clone();
         let path_entry_clone = panel.path_entry.clone();
@@ -630,6 +740,11 @@ impl FilePanel {
         
         // Обработчик выбора тома
         volumes_dropdown_clone.connect_selected_item_notify(move |dropdown| {
+            // Проверяем, не обновляем ли мы DropDown программно
+            if *updating_dropdown_clone.borrow() {
+                return; // Игнорируем программные обновления
+            }
+            
             let selected = dropdown.selected();
             if selected != gtk::INVALID_LIST_POSITION {
                 let volumes_data_ref = volumes_data_clone.borrow();
@@ -645,17 +760,60 @@ impl FilePanel {
                         path_entry_clone.set_text(&safe_path);
                         refresh_directory(&string_list_clone, &file_entries_clone, &mount_path, *show_hidden_clone.borrow());
                     } else if let Some(ref volume) = volume_clone.volume {
-                        // Том не смонтирован, монтируем его
+                        // Том не смонтирован, начинаем монтирование
+                        
+                        // Проверяем, не монтируется ли том уже
+                        if mounting_volumes_clone.borrow().contains(&volume_clone.name) {
+                            return; // Том уже монтируется, выходим
+                        }
+                        
+                        // Добавляем том в список монтируемых и показываем спиннер
+                        mounting_volumes_clone.borrow_mut().insert(volume_clone.name.clone());
+                        
+                        // Получаем текущий выбранный индекс
+                        let current_selected = dropdown.selected();
+                        
+                        // Обновляем интерфейс чтобы показать спиннер
+                        volumes_list_clone.items_changed(0, volumes_list_clone.n_items(), volumes_list_clone.n_items());
+                        
+                        // Принудительно обновляем кнопку DropDown
+                        *updating_dropdown_clone.borrow_mut() = true;
+                        dropdown.set_selected(gtk::INVALID_LIST_POSITION);
+                        dropdown.set_selected(current_selected);
+                        *updating_dropdown_clone.borrow_mut() = false;
+                        
                         let volume_clone_for_mount = volume.clone();
+                        let volume_name_for_mount = volume_clone.name.clone();
+                        let mounting_volumes_for_mount = mounting_volumes_clone.clone();
+                        let volumes_list_for_mount = volumes_list_clone.clone();
                         let current_path_clone_for_mount = current_path_clone.clone();
                         let string_list_clone_for_mount = string_list_clone.clone();
                         let path_entry_clone_for_mount = path_entry_clone.clone();
                         let file_entries_clone_for_mount = file_entries_clone.clone();
                         let show_hidden_clone_for_mount = show_hidden_clone.clone();
+                        let dropdown_for_async = dropdown.clone();
+                        let updating_dropdown_for_async = updating_dropdown_clone.clone();
                         
                         glib::spawn_future_local(async move {
                             match volume_clone_for_mount.mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>).await {
                                 Ok(()) => {
+                                    // Убираем том из списка монтируемых
+                                    mounting_volumes_for_mount.borrow_mut().remove(&volume_name_for_mount);
+                                    
+                                    // Обновляем интерфейс чтобы скрыть спиннер
+                                    volumes_list_for_mount.items_changed(0, volumes_list_for_mount.n_items(), volumes_list_for_mount.n_items());
+                                    
+                                    // Обновляем кнопку DropDown безопасно из main thread
+                                    let dropdown_clone = dropdown_for_async.clone();
+                                    let updating_dropdown_clone = updating_dropdown_for_async.clone();
+                                    glib::idle_add_local_once(move || {
+                                        *updating_dropdown_clone.borrow_mut() = true;
+                                        let current = dropdown_clone.selected();
+                                        dropdown_clone.set_selected(gtk::INVALID_LIST_POSITION);
+                                        dropdown_clone.set_selected(current);
+                                        *updating_dropdown_clone.borrow_mut() = false;
+                                    });
+                                    
                                     if let Some(mount) = volume_clone_for_mount.get_mount() {
                                         let mount_path = mount.default_location().path().unwrap();
                                         *current_path_clone_for_mount.borrow_mut() = mount_path.clone();
@@ -665,6 +823,23 @@ impl FilePanel {
                                     }
                                 }
                                 Err(error) => {
+                                    // Убираем том из списка монтируемых при ошибке
+                                    mounting_volumes_for_mount.borrow_mut().remove(&volume_name_for_mount);
+                                    
+                                    // Обновляем интерфейс чтобы скрыть спиннер
+                                    volumes_list_for_mount.items_changed(0, volumes_list_for_mount.n_items(), volumes_list_for_mount.n_items());
+                                    
+                                    // Обновляем кнопку DropDown безопасно из main thread
+                                    let dropdown_clone = dropdown_for_async.clone();
+                                    let updating_dropdown_clone = updating_dropdown_for_async.clone();
+                                    glib::idle_add_local_once(move || {
+                                        *updating_dropdown_clone.borrow_mut() = true;
+                                        let current = dropdown_clone.selected();
+                                        dropdown_clone.set_selected(gtk::INVALID_LIST_POSITION);
+                                        dropdown_clone.set_selected(current);
+                                        *updating_dropdown_clone.borrow_mut() = false;
+                                    });
+                                    
                                     println!("Не удалось смонтировать том: {}", error);
                                 }
                             }
