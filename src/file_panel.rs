@@ -840,7 +840,25 @@ impl FilePanel {
                                         *updating_dropdown_clone.borrow_mut() = false;
                                     });
                                     
-                                    println!("Не удалось смонтировать том: {}", error);
+                                    // Показываем диалог с ошибкой монтирования
+                                    let dialog = AlertDialog::builder()
+                                        .message(&format!("Не удалось смонтировать том \"{}\"", volume_name_for_mount))
+                                        .detail(&format!("Ошибка: {}", error))
+                                        .buttons(vec!["OK"])
+                                        .default_button(0)
+                                        .build();
+                                    
+                                    // Получаем окно для диалога
+                                    if let Some(window) = dropdown_for_async.root().and_then(|w| w.downcast::<gtk::Window>().ok()) {
+                                        glib::spawn_future_local(async move {
+                                            let _ = dialog.choose_future(Some(&window)).await;
+                                        });
+                                    } else {
+                                        // Если не можем получить окно, показываем диалог без родителя
+                                        glib::spawn_future_local(async move {
+                                            let _ = dialog.choose_future(None::<&gtk::Window>).await;
+                                        });
+                                    }
                                 }
                             }
                         });
