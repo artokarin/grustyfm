@@ -88,6 +88,7 @@ pub struct FilePanel {
     volumes_data: Rc<RefCell<Vec<VolumeItem>>>,
     mounting_volumes: Rc<RefCell<std::collections::HashSet<String>>>, // Для отслеживания монтируемых томов
     updating_dropdown: Rc<RefCell<bool>>, // Флаг для предотвращения бесконечных циклов при обновлении DropDown
+    mounting_volume_name: Rc<RefCell<Option<String>>>, // Имя монтируемого тома для точной идентификации
     on_activate_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
 }
 
@@ -182,6 +183,7 @@ impl FilePanel {
         let volumes_data = Rc::new(RefCell::new(Vec::new()));
         let mounting_volumes = Rc::new(RefCell::new(std::collections::HashSet::new()));
         let updating_dropdown = Rc::new(RefCell::new(false));
+        let mounting_volume_name = Rc::new(RefCell::new(None));
         
         // Добавляем bind коллбэк для кнопки DropDown (только иконка, текст и спиннер)
         let volumes_data_for_button = volumes_data.clone();
@@ -278,7 +280,7 @@ impl FilePanel {
                                     eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
                                     eject_button.set_tooltip_text(Some("Извлечь"));
                                 } else {
-                                    eject_button.set_child(Some(&Image::from_icon_name("media-removable-symbolic")));
+                                    eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
                                     eject_button.set_tooltip_text(Some("Размонтировать"));
                                 }
                                 eject_button.set_visible(true);
@@ -497,6 +499,7 @@ impl FilePanel {
             volumes_data: volumes_data.clone(),
             mounting_volumes: mounting_volumes.clone(),
             updating_dropdown: updating_dropdown.clone(),
+            mounting_volume_name: mounting_volume_name.clone(),
             on_activate_callback: Rc::new(RefCell::new(None)),
         };
 
@@ -737,6 +740,7 @@ impl FilePanel {
         let path_entry_clone = panel.path_entry.clone();
         let file_entries_clone = panel.file_entries.clone();
         let show_hidden_clone = panel.show_hidden.clone();
+        let mounting_volume_name_clone = panel.mounting_volume_name.clone();
         
         // Обработчик выбора тома
         volumes_dropdown_clone.connect_selected_item_notify(move |dropdown| {
@@ -770,6 +774,9 @@ impl FilePanel {
                         // Добавляем том в список монтируемых и показываем спиннер
                         mounting_volumes_clone.borrow_mut().insert(volume_clone.name.clone());
                         
+                        // Сохраняем имя монтируемого тома
+                        *mounting_volume_name_clone.borrow_mut() = Some(volume_clone.name.clone());
+                        
                         // Получаем текущий выбранный индекс
                         let current_selected = dropdown.selected();
                         
@@ -793,6 +800,8 @@ impl FilePanel {
                         let show_hidden_clone_for_mount = show_hidden_clone.clone();
                         let dropdown_for_async = dropdown.clone();
                         let updating_dropdown_for_async = updating_dropdown_clone.clone();
+                        let volumes_data_for_async = volumes_data_clone.clone();
+                        let mounting_volume_name_for_async = mounting_volume_name_clone.clone();
                         
                         glib::spawn_future_local(async move {
                             match volume_clone_for_mount.mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>).await {
@@ -800,19 +809,11 @@ impl FilePanel {
                                     // Убираем том из списка монтируемых
                                     mounting_volumes_for_mount.borrow_mut().remove(&volume_name_for_mount);
                                     
+                                    // Очищаем имя монтируемого тома
+                                    *mounting_volume_name_for_async.borrow_mut() = None;
+                                    
                                     // Обновляем интерфейс чтобы скрыть спиннер
                                     volumes_list_for_mount.items_changed(0, volumes_list_for_mount.n_items(), volumes_list_for_mount.n_items());
-                                    
-                                    // Обновляем кнопку DropDown безопасно из main thread
-                                    let dropdown_clone = dropdown_for_async.clone();
-                                    let updating_dropdown_clone = updating_dropdown_for_async.clone();
-                                    glib::idle_add_local_once(move || {
-                                        *updating_dropdown_clone.borrow_mut() = true;
-                                        let current = dropdown_clone.selected();
-                                        dropdown_clone.set_selected(gtk::INVALID_LIST_POSITION);
-                                        dropdown_clone.set_selected(current);
-                                        *updating_dropdown_clone.borrow_mut() = false;
-                                    });
                                     
                                     if let Some(mount) = volume_clone_for_mount.get_mount() {
                                         let mount_path = mount.default_location().path().unwrap();
@@ -821,10 +822,15 @@ impl FilePanel {
                                         path_entry_clone_for_mount.set_text(&safe_path);
                                         refresh_directory(&string_list_clone_for_mount, &file_entries_clone_for_mount, &mount_path, *show_hidden_clone_for_mount.borrow());
                                     }
+                                    
+                                    // НЕ обновляем выбранный элемент здесь, так как это будет сделано в обработчике mount_added
                                 }
                                 Err(error) => {
                                     // Убираем том из списка монтируемых при ошибке
                                     mounting_volumes_for_mount.borrow_mut().remove(&volume_name_for_mount);
+                                    
+                                    // Очищаем имя монтируемого тома
+                                    *mounting_volume_name_for_async.borrow_mut() = None;
                                     
                                     // Обновляем интерфейс чтобы скрыть спиннер
                                     volumes_list_for_mount.items_changed(0, volumes_list_for_mount.n_items(), volumes_list_for_mount.n_items());
@@ -879,9 +885,48 @@ impl FilePanel {
         let volume_monitor_clone = panel.volume_monitor.clone();
         let volumes_list_clone = panel.volumes_list.clone();
         let volumes_data_clone = panel.volumes_data.clone();
+        let volumes_dropdown_for_mount = panel.volumes_dropdown.clone();
+        let updating_dropdown_for_mount = panel.updating_dropdown.clone();
+        let mounting_volume_name_for_mount = panel.mounting_volume_name.clone();
+        let mounting_volumes_for_mount = panel.mounting_volumes.clone();
         
-        volume_monitor_clone.connect_mount_added(move |monitor, _mount| {
+        volume_monitor_clone.connect_mount_added(move |monitor, mount| {
+            // Сохраняем имя смонтированного тома
+            let mount_name = mount.name().to_string();
+            
+            // Обновляем список томов
             Self::update_volumes_static(monitor, &volumes_list_clone, &volumes_data_clone);
+            
+            // Проверяем, является ли это томом, который мы монтировали
+            let is_our_mount = if let Some(ref mounting_name) = *mounting_volume_name_for_mount.borrow() {
+                mounting_name == &mount_name
+            } else {
+                false
+            };
+            
+            // Устанавливаем выбор только если это том, который мы монтировали
+            if is_our_mount {
+                // Убираем том из списка монтируемых
+                mounting_volumes_for_mount.borrow_mut().remove(&mount_name);
+                
+                // Находим индекс смонтированного тома в обновленном списке
+                let volumes_data_ref = volumes_data_clone.borrow();
+                let new_index = volumes_data_ref.iter().position(|v| v.name == mount_name);
+                drop(volumes_data_ref);
+                
+                // Устанавливаем правильный выбранный элемент
+                if let Some(index) = new_index {
+                    *updating_dropdown_for_mount.borrow_mut() = true;
+                    volumes_dropdown_for_mount.set_selected(index as u32);
+                    *updating_dropdown_for_mount.borrow_mut() = false;
+                }
+                
+                // Очищаем имя монтируемого тома
+                *mounting_volume_name_for_mount.borrow_mut() = None;
+            }
+            
+            // Принудительно обновляем список, чтобы скрыть спиннер
+            volumes_list_clone.items_changed(0, volumes_list_clone.n_items(), volumes_list_clone.n_items());
         });
         
         let volume_monitor_clone2 = panel.volume_monitor.clone();
@@ -944,19 +989,32 @@ impl FilePanel {
         
         // Получаем смонтированные тома
         for mount in volume_monitor.mounts() {
-            // Пропускаем системные монты
+            // Пропускаем только действительно системные монты
             let root = mount.default_location();
-            if let Some(path) = root.path() {
+            let skip_mount = if let Some(path) = root.path() {
                 let path_str = path.to_string_lossy();
+                
+                // Пропускаем системные файловые системы
                 if path_str.starts_with("/proc") ||
                    path_str.starts_with("/sys") ||
                    path_str.starts_with("/dev") ||
                    path_str.starts_with("/run") ||
                    path_str.starts_with("/tmp") ||
-                   path_str == "/" ||
-                   path_str.starts_with("/home") {
-                    continue;
+                   path_str == "/" {
+                    true
+                } else if path_str == dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home")).to_string_lossy() {
+                    // Пропускаем саму домашнюю директорию
+                    true
+                } else {
+                    // Не пропускаем монты внутри /home - это могут быть пользовательские монты
+                    false
                 }
+            } else {
+                false
+            };
+            
+            if skip_mount {
+                continue;
             }
             
             volumes.push(VolumeItem::new_from_mount(&mount));
