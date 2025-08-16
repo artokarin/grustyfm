@@ -2,9 +2,9 @@ use gtk::prelude::*;
 use gtk::{
     Box, Button, Entry, Label, Orientation, ScrolledWindow,
     ColumnView, ColumnViewColumn, ListItem, SignalListItemFactory,
-    SingleSelection, StringList, Image, DropDown, AlertDialog, Spinner
+    SingleSelection, StringList, Image, DropDown, AlertDialog, Spinner,
+    Popover, ListBox, ListBoxRow
 };
-use gio::prelude::*;
 use glib;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -374,8 +374,36 @@ impl FilePanel {
         let hidden_button = Button::with_label("👁");
         hidden_button.set_tooltip_text(Some("Показать/скрыть скрытые файлы (Ctrl+H)"));
         
+        // Создаем кнопку закладок
+        let bookmarks_button = Button::new();
+        bookmarks_button.set_icon_name("starred-symbolic");
+        bookmarks_button.set_tooltip_text(Some("Закладки"));
+        
+        // Создаем popover для закладок
+        let bookmarks_popover = Popover::new();
+        bookmarks_popover.set_parent(&bookmarks_button);
+        bookmarks_popover.set_position(gtk::PositionType::Bottom);
+        
+        // Создаем список закладок
+        let bookmarks_list = ListBox::new();
+        bookmarks_list.set_selection_mode(gtk::SelectionMode::Single);
+        bookmarks_list.set_activate_on_single_click(true);
+        bookmarks_list.add_css_class("navigation-sidebar");
+        bookmarks_list.set_size_request(250, -1);
+        
+        // Создаем скролл для списка
+        let bookmarks_scroll = ScrolledWindow::new();
+        bookmarks_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        bookmarks_scroll.set_max_content_height(400);
+        bookmarks_scroll.set_propagate_natural_height(true);
+        bookmarks_scroll.set_child(Some(&bookmarks_list));
+        
+        // Устанавливаем содержимое popover
+        bookmarks_popover.set_child(Some(&bookmarks_scroll));
+        
         header_box.append(&volumes_dropdown);
         header_box.append(&hidden_button);
+        header_box.append(&bookmarks_button);
 
         // Контейнер для кнопки "вверх" и поля ввода пути
         let path_box = Box::new(Orientation::Horizontal, 5);
@@ -620,6 +648,36 @@ impl FilePanel {
         // Первоначальная загрузка директории
         refresh_directory(&panel.string_list, &file_entries, &initial_path, false);
 
+        // Загружаем закладки после создания панели
+        let bookmarks_data = Self::load_bookmarks_into_list(&bookmarks_list);
+        
+        // Обработчик выбора закладки
+        let current_path_for_bookmarks = current_path.clone();
+        let string_list_for_bookmarks = panel.string_list.clone();
+        let path_entry_for_bookmarks = panel.path_entry.clone();
+        let file_entries_for_bookmarks = file_entries.clone();
+        let show_hidden_for_bookmarks = show_hidden.clone();
+        let bookmarks_popover_for_close = bookmarks_popover.clone();
+        
+        bookmarks_list.connect_row_activated(move |_, row| {
+            let index = row.index() as usize;
+            if let Some(path) = bookmarks_data.get(index) {
+                if path.exists() && path.is_dir() {
+                    *current_path_for_bookmarks.borrow_mut() = path.clone();
+                    let safe_path = utils::format_path_for_display(&path);
+                    path_entry_for_bookmarks.set_text(&safe_path);
+                    refresh_directory(&string_list_for_bookmarks, &file_entries_for_bookmarks, &path, *show_hidden_for_bookmarks.borrow());
+                    bookmarks_popover_for_close.popdown();
+                }
+            }
+        });
+        
+        // Обработчик клика на кнопку закладок
+        let bookmarks_popover_clone = bookmarks_popover.clone();
+        bookmarks_button.connect_clicked(move |_| {
+            bookmarks_popover_clone.popup();
+        });
+
         panel
     }
 
@@ -800,7 +858,7 @@ impl FilePanel {
                         let show_hidden_clone_for_mount = show_hidden_clone.clone();
                         let dropdown_for_async = dropdown.clone();
                         let updating_dropdown_for_async = updating_dropdown_clone.clone();
-                        let volumes_data_for_async = volumes_data_clone.clone();
+                        let _volumes_data_for_async = volumes_data_clone.clone();
                         let mounting_volume_name_for_async = mounting_volume_name_clone.clone();
                         
                         glib::spawn_future_local(async move {
@@ -1104,6 +1162,112 @@ impl FilePanel {
             refresh_directory(string_list, file_entries, &home_path, *show_hidden.borrow());
             println!("Перешли в домашнюю папку после размонтирования тома");
         }
+    }
+
+    fn load_bookmarks_into_list(bookmarks_list: &ListBox) -> Vec<PathBuf> {
+        let mut bookmark_paths = Vec::new();
+        let mut existing_paths = std::collections::HashSet::new();
+        
+        // Сначала добавляем системные закладки
+        let standard_places = vec![
+            (dirs::document_dir(), "Документы", "folder-documents-symbolic"),
+            (dirs::download_dir(), "Загрузки", "folder-download-symbolic"),
+            (dirs::audio_dir(), "Музыка", "folder-music-symbolic"),
+            (dirs::picture_dir(), "Изображения", "folder-pictures-symbolic"),
+            (dirs::video_dir(), "Видео", "folder-videos-symbolic"),
+        ];
+        
+        // Добавляем системные места в начало
+        for (dir_opt, name, icon_name) in standard_places {
+            if let Some(dir) = dir_opt {
+                if dir.exists() {
+                    existing_paths.insert(dir.clone());
+                    
+                    let row = ListBoxRow::new();
+                    let row_box = Box::new(Orientation::Horizontal, 6);
+                    row_box.set_margin_start(12);
+                    row_box.set_margin_end(12);
+                    row_box.set_margin_top(6);
+                    row_box.set_margin_bottom(6);
+                    
+                    let icon = Image::from_icon_name(icon_name);
+                    icon.set_pixel_size(16);
+                    
+                    let label = Label::new(Some(name));
+                    label.set_halign(gtk::Align::Start);
+                    label.set_hexpand(true);
+                    
+                    row_box.append(&icon);
+                    row_box.append(&label);
+                    row.set_child(Some(&row_box));
+                    
+                    bookmarks_list.append(&row);
+                    bookmark_paths.push(dir.clone());
+                }
+            }
+        }
+        
+        // Путь к файлу закладок GTK
+        let config_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("~/.config"));
+        let bookmarks_file = config_dir.join("gtk-3.0/bookmarks");
+        
+        // Читаем файл закладок и добавляем пользовательские закладки
+        if let Ok(content) = std::fs::read_to_string(&bookmarks_file) {
+            for line in content.lines() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                
+                // Парсим строку закладки
+                let parts: Vec<&str> = line.splitn(2, ' ').collect();
+                let uri = parts[0];
+                let custom_name = parts.get(1).copied();
+                
+                // Преобразуем URI в путь
+                if let Some(path) = gio::File::for_uri(uri).path() {
+                    // Проверяем на дублирование путей
+                    if existing_paths.contains(&path) {
+                        continue;
+                    }
+                    existing_paths.insert(path.clone());
+                    
+                    // Создаем строку для списка закладок
+                    let row = ListBoxRow::new();
+                    let row_box = Box::new(Orientation::Horizontal, 6);
+                    row_box.set_margin_start(12);
+                    row_box.set_margin_end(12);
+                    row_box.set_margin_top(6);
+                    row_box.set_margin_bottom(6);
+                    
+                    // Иконка
+                    let icon = Image::from_icon_name("folder-symbolic");
+                    icon.set_pixel_size(16);
+                    
+                    // Имя закладки
+                    let name = if let Some(custom) = custom_name {
+                        custom.to_string()
+                    } else {
+                        path.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("Неизвестная папка")
+                            .to_string()
+                    };
+                    
+                    let label = Label::new(Some(&name));
+                    label.set_halign(gtk::Align::Start);
+                    label.set_hexpand(true);
+                    
+                    row_box.append(&icon);
+                    row_box.append(&label);
+                    row.set_child(Some(&row_box));
+                    
+                    bookmarks_list.append(&row);
+                    bookmark_paths.push(path.clone());
+                }
+            }
+        }
+        
+        bookmark_paths
     }
 }
 
