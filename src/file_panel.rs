@@ -371,7 +371,8 @@ impl FilePanel {
         volumes_dropdown.set_tooltip_text(Some("Выбрать том для навигации"));
         volumes_dropdown.set_hexpand(false);
         
-        let hidden_button = Button::with_label("👁");
+        let hidden_button = Button::new();
+        hidden_button.set_icon_name("view-conceal-symbolic");
         hidden_button.set_tooltip_text(Some("Показать/скрыть скрытые файлы (Ctrl+H)"));
         
         // Создаем кнопку закладок
@@ -402,8 +403,15 @@ impl FilePanel {
         bookmarks_popover.set_child(Some(&bookmarks_scroll));
         
         header_box.append(&volumes_dropdown);
-        header_box.append(&hidden_button);
+        
+        // Добавляем spacer для прижатия кнопок вправо
+        let spacer = Label::new(None);
+        spacer.set_hexpand(true);
+        header_box.append(&spacer);
+        
+        // Меняем местами и прижимаем кнопки вправо
         header_box.append(&bookmarks_button);
+        header_box.append(&hidden_button);
 
         // Контейнер для кнопки "вверх" и поля ввода пути
         let path_box = Box::new(Orientation::Horizontal, 5);
@@ -578,10 +586,10 @@ impl FilePanel {
             
             // Обновляем внешний вид кнопки
             if *show_hidden_ref {
-                hidden_button_clone.set_label("👁️‍🗨️");
+                hidden_button_clone.set_icon_name("view-reveal-symbolic");
                 hidden_button_clone.add_css_class("suggested-action");
             } else {
-                hidden_button_clone.set_label("👁");
+                hidden_button_clone.set_icon_name("view-conceal-symbolic");
                 hidden_button_clone.remove_css_class("suggested-action");
             }
             
@@ -700,10 +708,10 @@ impl FilePanel {
         
         // Обновляем внешний вид кнопки
         if *show_hidden_ref {
-            self.hidden_button.set_label("👁️‍🗨️");
+            self.hidden_button.set_icon_name("view-reveal-symbolic");
             self.hidden_button.add_css_class("suggested-action");
         } else {
-            self.hidden_button.set_label("👁");
+            self.hidden_button.set_icon_name("view-conceal-symbolic");
             self.hidden_button.remove_css_class("suggested-action");
         }
         
