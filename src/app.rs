@@ -178,6 +178,7 @@ impl AppWindow {
         let active_panel_f5 = active_panel_for_buttons.clone();
         let left_panel_f5 = left_panel_for_buttons.clone();
         let right_panel_f5 = right_panel_for_buttons.clone();
+        let window_f5 = window_for_buttons.clone();
         copy_button.connect_clicked(move |_| {
             let active_side = *active_panel_f5.borrow();
             let (active_panel_ref, target_panel_ref) = match active_side {
@@ -187,7 +188,7 @@ impl AppWindow {
             
             if let Some(selected_file) = active_panel_ref.get_selected_file() {
                 let target_path = target_panel_ref.current_path();
-                Self::copy_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                Self::show_copy_dialog(&window_f5, &selected_file, &target_path, active_panel_ref, target_panel_ref);
             }
         });
 
@@ -327,7 +328,7 @@ impl AppWindow {
                     
                     if let Some(selected_file) = active_panel_ref.get_selected_file() {
                         let target_path = target_panel_ref.current_path();
-                        Self::copy_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                        Self::show_copy_dialog(&window_clone, &selected_file, &target_path, active_panel_ref, target_panel_ref);
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -745,6 +746,86 @@ impl AppWindow {
         // Если ни один редактор не найден, выводим сообщение
         println!("Не найден подходящий редактор для файла {:?}", file_path);
         println!("Попробуйте установить один из: {}", editors.join(", "));
+    }
+
+    fn show_copy_dialog(parent_window: &ApplicationWindow, source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        let file_name = source_path.file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new(""))
+            .to_string_lossy()
+            .to_string();
+        
+        let file_type = if source_path.is_dir() { "папку" } else { "файл" };
+        
+        // Создаем диалоговое окно для копирования
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title(&format!("Копировать {}", file_type))
+            .default_width(500)
+            .default_height(200)
+            .resizable(false)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Информационная метка
+        let info_label = gtk::Label::new(Some(&format!("Копировать {} \"{}\" в:", file_type, file_name)));
+        info_label.set_halign(gtk::Align::Start);
+        main_box.append(&info_label);
+
+        // Путь назначения
+        let path_frame = gtk::Frame::new(Some("Путь назначения"));
+        let path_label = gtk::Label::new(Some(&target_dir.display().to_string()));
+        path_label.set_halign(gtk::Align::Start);
+        path_label.set_margin_top(8);
+        path_label.set_margin_bottom(8);
+        path_label.set_margin_start(12);
+        path_label.set_margin_end(12);
+        path_label.set_wrap(true);
+        path_label.add_css_class("monospace");
+        path_frame.set_child(Some(&path_label));
+        main_box.append(&path_frame);
+
+        // Контейнер для кнопок
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        button_box.set_halign(gtk::Align::End);
+
+        let cancel_button = gtk::Button::with_label("Отмена");
+        let copy_button = gtk::Button::with_label("Копировать");
+        copy_button.add_css_class("suggested-action");
+
+        button_box.append(&cancel_button);
+        button_box.append(&copy_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+
+        let source_path_clone = source_path.to_path_buf();
+        let target_dir_clone = target_dir.to_path_buf();
+        let source_panel_clone = source_panel.clone();
+        let target_panel_clone = target_panel.clone();
+        let dialog_window_clone = dialog_window.clone();
+
+        // Обработчик кнопки "Копировать"
+        copy_button.connect_clicked(move |_| {
+            Self::copy_file(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+            dialog_window_clone.close();
+        });
+
+        // Обработчик кнопки "Отмена"
+        let dialog_window_for_cancel = dialog_window.clone();
+        cancel_button.connect_clicked(move |_| {
+            dialog_window_for_cancel.close();
+        });
+
+        // Показываем окно
+        dialog_window.present();
+        copy_button.grab_focus();
     }
 
     fn copy_file(source_path: &Path, target_dir: &Path, _source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
