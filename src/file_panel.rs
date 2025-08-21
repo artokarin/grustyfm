@@ -91,6 +91,7 @@ pub struct FilePanel {
     updating_dropdown: Rc<RefCell<bool>>, // Флаг для предотвращения бесконечных циклов при обновлении DropDown
     mounting_volume_name: Rc<RefCell<Option<String>>>, // Имя монтируемого тома для точной идентификации
     on_activate_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
+    on_selection_changed_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
     // История навигации
     history: Rc<RefCell<Vec<PathBuf>>>,
     history_index: Rc<RefCell<usize>>,
@@ -555,6 +556,7 @@ impl FilePanel {
             updating_dropdown: updating_dropdown.clone(),
             mounting_volume_name: mounting_volume_name.clone(),
             on_activate_callback: Rc::new(RefCell::new(None)),
+            on_selection_changed_callback: Rc::new(RefCell::new(None)),
             history: history.clone(),
             history_index: history_index.clone(),
             back_button: back_button.clone(),
@@ -746,8 +748,12 @@ impl FilePanel {
 
         // Обработчик выбора элементов для переключения активной панели
         let on_activate_callback_clone = panel.on_activate_callback.clone();
+        let on_selection_changed_callback_clone = panel.on_selection_changed_callback.clone();
         panel.selection_model.connect_selection_changed(move |_, _, _| {
             if let Some(callback) = on_activate_callback_clone.borrow().as_ref() {
+                callback();
+            }
+            if let Some(callback) = on_selection_changed_callback_clone.borrow().as_ref() {
                 callback();
             }
         });
@@ -993,6 +999,13 @@ impl FilePanel {
         F: Fn() + 'static,
     {
         *self.on_activate_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    pub fn set_on_selection_changed_callback<F>(&self, callback: F)
+    where
+        F: Fn() + 'static,
+    {
+        *self.on_selection_changed_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
     }
 
     pub fn grab_focus(&self) {
