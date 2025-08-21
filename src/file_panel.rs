@@ -995,6 +995,24 @@ impl FilePanel {
         self.column_view.grab_focus();
     }
 
+    pub fn clear_selection(&self) {
+        // Временно отключаем callback чтобы избежать двойного заимствования
+        let old_callback = self.on_activate_callback.borrow_mut().take();
+        
+        // Очищаем выделение в панели
+        self.selection_model.set_selected(gtk::INVALID_LIST_POSITION);
+        
+        // Восстанавливаем callback
+        *self.on_activate_callback.borrow_mut() = old_callback;
+    }
+
+    pub fn select_first_item(&self) {
+        // Выделяем первый элемент в панели (делает переключение видимым)
+        if self.string_list.n_items() > 0 {
+            self.selection_model.set_selected(0);
+        }
+    }
+
     fn edit_file_static(file_path: &Path) {
         // Сначала пробуем открыть в системном приложении по умолчанию
         if let Ok(mut child) = std::process::Command::new("xdg-open")

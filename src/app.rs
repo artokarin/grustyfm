@@ -16,7 +16,7 @@ pub struct AppWindow {
     pub active_panel: Rc<RefCell<PanelSide>>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum PanelSide {
     Left,
     Right,
@@ -376,15 +376,21 @@ impl AppWindow {
                 }
                 // Tab - переключение между панелями
                 gdk::Key::Tab => {
-                    let mut active_side = active_panel_clone.borrow_mut();
-                    *active_side = match *active_side {
+                    let current_side = *active_panel_clone.borrow();
+                    match current_side {
                         PanelSide::Left => {
+                            // Переключаемся на правую панель
+                            *active_panel_clone.borrow_mut() = PanelSide::Right;
+                            left_panel_clone.clear_selection(); // Очищаем выделение в левой панели
+                            right_panel_clone.select_first_item(); // Выделяем первый элемент в правой панели
                             right_panel_clone.grab_focus();
-                            PanelSide::Right
                         },
                         PanelSide::Right => {
+                            // Переключаемся на левую панель
+                            *active_panel_clone.borrow_mut() = PanelSide::Left;
+                            right_panel_clone.clear_selection(); // Очищаем выделение в правой панели
+                            left_panel_clone.select_first_item(); // Выделяем первый элемент в левой панели
                             left_panel_clone.grab_focus();
-                            PanelSide::Left
                         },
                     };
                     return gtk::glib::Propagation::Stop;
@@ -398,13 +404,19 @@ impl AppWindow {
 
         // Установка коллбэков для переключения активной панели
         let active_panel_for_left = app_window.active_panel.clone();
+        let right_panel_for_left = app_window.right_panel.clone();
         app_window.left_panel.set_on_activate_callback(move || {
             *active_panel_for_left.borrow_mut() = PanelSide::Left;
+            // Очищаем выделение в правой панели когда активируем левую
+            right_panel_for_left.clear_selection();
         });
 
         let active_panel_for_right = app_window.active_panel.clone();
+        let left_panel_for_right = app_window.left_panel.clone();
         app_window.right_panel.set_on_activate_callback(move || {
             *active_panel_for_right.borrow_mut() = PanelSide::Right;
+            // Очищаем выделение в левой панели когда активируем правую
+            left_panel_for_right.clear_selection();
         });
 
         // Устанавливаем начальный фокус на левую панель
