@@ -186,9 +186,10 @@ impl AppWindow {
                 PanelSide::Right => (&right_panel_f5, &left_panel_f5),
             };
             
-            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+            let selected_files = active_panel_ref.get_selected_files();
+            if !selected_files.is_empty() {
                 let target_path = target_panel_ref.current_path();
-                Self::show_copy_dialog(&window_f5, &selected_file, &target_path, active_panel_ref, target_panel_ref);
+                Self::show_copy_dialog_multiple(&window_f5, &selected_files, &target_path, active_panel_ref, target_panel_ref);
             }
         });
 
@@ -203,9 +204,10 @@ impl AppWindow {
                 PanelSide::Right => (&right_panel_f6, &left_panel_f6),
             };
             
-            if let Some(selected_file) = active_panel_ref.get_selected_file() {
+            let selected_files = active_panel_ref.get_selected_files();
+            if !selected_files.is_empty() {
                 let target_path = target_panel_ref.current_path();
-                Self::move_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                Self::move_files_multiple(&selected_files, &target_path, active_panel_ref, target_panel_ref);
             }
         });
 
@@ -254,8 +256,9 @@ impl AppWindow {
                 PanelSide::Right => &right_panel_f8,
             };
             
-            if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                Self::delete_file(&window_f8, &selected_file, active_panel_ref);
+            let selected_files = active_panel_ref.get_selected_files();
+            if !selected_files.is_empty() {
+                Self::delete_files_multiple(&window_f8, &selected_files, active_panel_ref);
             }
         });
 
@@ -326,9 +329,10 @@ impl AppWindow {
                         PanelSide::Right => (&right_panel_clone, &left_panel_clone),
                     };
                     
-                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                    let selected_files = active_panel_ref.get_selected_files();
+                    if !selected_files.is_empty() {
                         let target_path = target_panel_ref.current_path();
-                        Self::show_copy_dialog(&window_clone, &selected_file, &target_path, active_panel_ref, target_panel_ref);
+                        Self::show_copy_dialog_multiple(&window_clone, &selected_files, &target_path, active_panel_ref, target_panel_ref);
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -341,11 +345,12 @@ impl AppWindow {
                         PanelSide::Right => (&right_panel_clone, &left_panel_clone),
                     };
                     
-                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
+                    let selected_files = active_panel_ref.get_selected_files();
+                    if !selected_files.is_empty() {
                         let target_path = target_panel_ref.current_path();
-                        Self::move_file(&selected_file, &target_path, active_panel_ref, target_panel_ref);
+                        Self::move_files_multiple(&selected_files, &target_path, active_panel_ref, target_panel_ref);
                     } else {
-                        println!("Нет выбранного файла для перемещения");
+                        println!("Нет выбранных файлов для перемещения");
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -357,8 +362,9 @@ impl AppWindow {
                         PanelSide::Right => &right_panel_clone,
                     };
                     
-                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                        Self::delete_file(&window_clone, &selected_file, active_panel_ref);
+                    let selected_files = active_panel_ref.get_selected_files();
+                    if !selected_files.is_empty() {
+                        Self::delete_files_multiple(&window_clone, &selected_files, active_panel_ref);
                     }
                     return gtk::glib::Propagation::Stop;
                 }
@@ -760,6 +766,122 @@ impl AppWindow {
         println!("Попробуйте установить один из: {}", editors.join(", "));
     }
 
+    fn show_copy_dialog_multiple(parent_window: &ApplicationWindow, source_paths: &[std::path::PathBuf], target_dir: &std::path::Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        let count = source_paths.len();
+        let files_text = if count == 1 {
+            let file_name = source_paths[0].file_name()
+                .unwrap_or_else(|| std::ffi::OsStr::new(""))
+                .to_string_lossy()
+                .to_string();
+            let file_type = if source_paths[0].is_dir() { "папку" } else { "файл" };
+            format!("{} \"{}\"", file_type, file_name)
+        } else {
+            format!("{} элементов", count)
+        };
+
+        // Создаем диалоговое окно для копирования
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title("Копировать файлы")
+            .default_width(500)
+            .default_height(300)
+            .resizable(false)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Информационная метка
+        let info_label = gtk::Label::new(Some(&format!("Копировать {} в:", files_text)));
+        info_label.set_halign(gtk::Align::Start);
+        main_box.append(&info_label);
+
+        // Путь назначения
+        let path_frame = gtk::Frame::new(Some("Путь назначения"));
+        let path_label = gtk::Label::new(Some(&target_dir.display().to_string()));
+        path_label.set_halign(gtk::Align::Start);
+        path_label.set_margin_top(8);
+        path_label.set_margin_bottom(8);
+        path_label.set_margin_start(12);
+        path_label.set_margin_end(12);
+        path_label.set_wrap(true);
+        path_label.add_css_class("monospace");
+        path_frame.set_child(Some(&path_label));
+        main_box.append(&path_frame);
+
+        // Список файлов (если их больше 1)
+        if count > 1 {
+            let files_frame = gtk::Frame::new(Some("Файлы для копирования"));
+            let scrolled = gtk::ScrolledWindow::new();
+            scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+            scrolled.set_max_content_height(100);
+            
+            let files_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            files_box.set_margin_top(8);
+            files_box.set_margin_bottom(8);
+            files_box.set_margin_start(12);
+            files_box.set_margin_end(12);
+            
+            for source_path in source_paths {
+                let file_name = source_path.file_name()
+                    .unwrap_or_else(|| std::ffi::OsStr::new(""))
+                    .to_string_lossy()
+                    .to_string();
+                let file_label = gtk::Label::new(Some(&file_name));
+                file_label.set_halign(gtk::Align::Start);
+                file_label.add_css_class("monospace");
+                files_box.append(&file_label);
+            }
+            
+            scrolled.set_child(Some(&files_box));
+            files_frame.set_child(Some(&scrolled));
+            main_box.append(&files_frame);
+        }
+
+        // Контейнер для кнопок
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        button_box.set_halign(gtk::Align::End);
+
+        let cancel_button = gtk::Button::with_label("Отмена");
+        let copy_button = gtk::Button::with_label("Копировать");
+        copy_button.add_css_class("suggested-action");
+
+        button_box.append(&cancel_button);
+        button_box.append(&copy_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+
+        let source_paths_clone = source_paths.to_vec();
+        let target_dir_clone = target_dir.to_path_buf();
+        let source_panel_clone = source_panel.clone();
+        let target_panel_clone = target_panel.clone();
+        let dialog_window_clone = dialog_window.clone();
+
+        // Обработчик кнопки "Копировать"
+        copy_button.connect_clicked(move |_| {
+            for source_path in &source_paths_clone {
+                Self::copy_file(source_path, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+            }
+            dialog_window_clone.close();
+        });
+
+        // Обработчик кнопки "Отмена"
+        let dialog_window_for_cancel = dialog_window.clone();
+        cancel_button.connect_clicked(move |_| {
+            dialog_window_for_cancel.close();
+        });
+
+        // Показываем окно
+        dialog_window.present();
+        copy_button.grab_focus();
+    }
+
     fn show_copy_dialog(parent_window: &ApplicationWindow, source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
         let file_name = source_path.file_name()
             .unwrap_or_else(|| std::ffi::OsStr::new(""))
@@ -940,6 +1062,12 @@ impl AppWindow {
         Ok(())
     }
 
+    fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+        for source_path in source_paths {
+            Self::move_file(source_path, target_dir, source_panel, target_panel);
+        }
+    }
+
     fn move_file(source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
         // Получаем родительское окно
         let parent_window = target_panel.widget()
@@ -1049,6 +1177,71 @@ impl AppWindow {
                 }
             }
         }
+    }
+
+    fn delete_files_multiple(parent_window: &ApplicationWindow, file_paths: &[std::path::PathBuf], source_panel: &Rc<FilePanel>) {
+        let count = file_paths.len();
+        let files_text = if count == 1 {
+            let file_name = file_paths[0].file_name().unwrap().to_string_lossy();
+            let file_type = if file_paths[0].is_dir() { "директорию" } else { "файл" };
+            format!("{} '{}'", file_type, file_name)
+        } else {
+            format!("{} элементов", count)
+        };
+        
+        // Создаем диалог подтверждения
+        let dialog = AlertDialog::builder()
+            .modal(true)
+            .message(&format!("Удалить {}?", files_text))
+            .detail("Файлы будут перемещены в корзину.")
+            .buttons(vec!["Отмена", "Удалить"])
+            .cancel_button(0)
+            .default_button(1)
+            .build();
+
+        let file_paths_clone = file_paths.to_vec();
+        let source_panel_clone = source_panel.clone();
+        
+        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), move |result| {
+            match result {
+                Ok(1) => { // Кнопка "Удалить" нажата
+                    for file_path in &file_paths_clone {
+                        // Пытаемся удалить в корзину с помощью gio
+                        match std::process::Command::new("gio")
+                            .args(["trash", &file_path.to_string_lossy()])
+                            .status()
+                        {
+                            Ok(status) if status.success() => {
+                                println!("Файл перемещен в корзину: {:?}", file_path);
+                            }
+                            Ok(_) => {
+                                // Если gio не сработал, пробуем trash-put
+                                match std::process::Command::new("trash-put")
+                                    .arg(file_path)
+                                    .status()
+                                {
+                                    Ok(status) if status.success() => {
+                                        println!("Файл перемещен в корзину через trash-put: {:?}", file_path);
+                                    }
+                                    Ok(_) | Err(_) => {
+                                        println!("Не удалось переместить файл в корзину: {:?}", file_path);
+                                        println!("Убедитесь, что установлена команда 'gio' или 'trash-put'");
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                println!("Ошибка запуска команды удаления: {}", err);
+                            }
+                        }
+                    }
+                    source_panel_clone.refresh();
+                }
+                _ => {
+                    // Отмена или ошибка
+                    println!("Удаление отменено");
+                }
+            }
+        });
     }
 
     fn delete_file(parent_window: &ApplicationWindow, file_path: &Path, source_panel: &Rc<FilePanel>) {

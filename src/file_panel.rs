@@ -2,7 +2,7 @@ use gtk::prelude::*;
 use gtk::{
     Box, Button, Entry, Label, Orientation, ScrolledWindow,
     ColumnView, ColumnViewColumn, ListItem, SignalListItemFactory,
-    SingleSelection, StringList, Image, DropDown, AlertDialog, Spinner,
+    MultiSelection, StringList, Image, DropDown, AlertDialog, Spinner,
     Popover, ListBox, ListBoxRow, EventControllerKey, GestureClick
 };
 use glib;
@@ -78,7 +78,7 @@ pub struct FilePanel {
     path_entry: Entry,
     column_view: ColumnView,
     string_list: StringList,
-    selection_model: SingleSelection,
+    selection_model: MultiSelection,
     name: String,
     file_entries: Rc<RefCell<Vec<FileEntry>>>,
     show_hidden: Rc<RefCell<bool>>,
@@ -445,7 +445,7 @@ impl FilePanel {
         let string_list = StringList::new(&[] as &[&str]);
         
         // Создание ColumnView
-        let selection_model = SingleSelection::new(Some(string_list.clone()));
+        let selection_model = MultiSelection::new(Some(string_list.clone()));
         let column_view = ColumnView::new(Some(selection_model.clone()));
         column_view.set_hexpand(true);
         column_view.set_vexpand(true);
@@ -956,31 +956,36 @@ impl FilePanel {
     }
 
     pub fn get_selected_file(&self) -> Option<PathBuf> {
-        if let Some(selected_item) = self.selection_model.selected_item() {
-            if let Ok(string_obj) = selected_item.downcast::<gtk::StringObject>() {
-                let text = string_obj.string().to_string();
-                
-                if text == ".." {
-                    return None; // Не возвращаем родительскую директорию
-                }
-                
-                // Используем имя как есть
-                let selected_path = self.current_path.borrow().join(&text);
-                
-                if selected_path.exists() {
-                    return Some(selected_path);
-                }
-            }
-        }
-        None
+        let selected_files = self.get_selected_files();
+        selected_files.into_iter().next()
     }
 
     pub fn get_selected_files(&self) -> Vec<PathBuf> {
-        if let Some(file) = self.get_selected_file() {
-            vec![file]
-        } else {
-            Vec::new()
+        let mut selected_files = Vec::new();
+        let selection = self.selection_model.selection();
+        
+        for i in 0..self.string_list.n_items() {
+            if selection.contains(i) {
+                if let Some(item) = self.string_list.item(i) {
+                    if let Ok(string_obj) = item.downcast::<gtk::StringObject>() {
+                        let text = string_obj.string().to_string();
+                        
+                        if text == ".." {
+                            continue; // Пропускаем родительскую директорию
+                        }
+                        
+                        // Используем имя как есть
+                        let selected_path = self.current_path.borrow().join(&text);
+                        
+                        if selected_path.exists() {
+                            selected_files.push(selected_path);
+                        }
+                    }
+                }
+            }
         }
+        
+        selected_files
     }
 
     pub fn set_on_activate_callback<F>(&self, callback: F)
@@ -999,8 +1004,8 @@ impl FilePanel {
         // Временно отключаем callback чтобы избежать двойного заимствования
         let old_callback = self.on_activate_callback.borrow_mut().take();
         
-        // Очищаем выделение в панели
-        self.selection_model.set_selected(gtk::INVALID_LIST_POSITION);
+        // Очищаем все выделение в панели
+        self.selection_model.unselect_all();
         
         // Восстанавливаем callback
         *self.on_activate_callback.borrow_mut() = old_callback;
@@ -1009,7 +1014,7 @@ impl FilePanel {
     pub fn select_first_item(&self) {
         // Выделяем первый элемент в панели (делает переключение видимым)
         if self.string_list.n_items() > 0 {
-            self.selection_model.set_selected(0);
+            self.selection_model.select_item(0, false);
         }
     }
 
