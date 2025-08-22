@@ -2,13 +2,15 @@ use gtk::prelude::*;
 use gtk::{
     ApplicationWindow, Box, HeaderBar, MenuButton, Paned,
     Orientation, Application, EventControllerKey, gdk, Window, ScrolledWindow,
-    TextView, AboutDialog, AlertDialog, gio
+    TextView, AboutDialog, AlertDialog, gio, Switch
 };
 use libadwaita::{ToastOverlay, Toast};
 use std::rc::Rc;
 use std::cell::RefCell;
 use std::path::Path;
 use crate::file_panel::FilePanel;
+use md5::Context;
+use std::io::Read;
 
 pub struct AppWindow {
     pub window: ApplicationWindow,
@@ -24,6 +26,16 @@ pub struct AppWindow {
 pub enum PanelSide {
     Left,
     Right,
+}
+
+#[derive(Debug, Clone)]
+struct ChecksumResult {
+    source_path: std::path::PathBuf,
+    target_path: std::path::PathBuf,
+    source_checksum: Option<String>,
+    target_checksum: Option<String>,
+    checksums_match: bool,
+    error_message: Option<String>,
 }
 
 impl AppWindow {
@@ -939,6 +951,27 @@ impl AppWindow {
             main_box.append(&files_frame);
         }
 
+        // Переключатель проверки контрольных сумм
+        let checksum_frame = gtk::Frame::new(Some("Параметры копирования"));
+        let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        checksum_box.set_margin_top(8);
+        checksum_box.set_margin_bottom(8);
+        checksum_box.set_margin_start(12);
+        checksum_box.set_margin_end(12);
+
+        let checksum_label = gtk::Label::new(Some("Проверить контрольные суммы после копирования (MD5):"));
+        checksum_label.set_halign(gtk::Align::Start);
+        checksum_label.set_hexpand(true);
+
+        let checksum_switch = Switch::new();
+        checksum_switch.set_active(false);
+        checksum_switch.set_tooltip_text(Some("Включить проверку целостности файлов с помощью MD5"));
+
+        checksum_box.append(&checksum_label);
+        checksum_box.append(&checksum_switch);
+        checksum_frame.set_child(Some(&checksum_box));
+        main_box.append(&checksum_frame);
+
         // Контейнер для кнопок
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
@@ -958,12 +991,23 @@ impl AppWindow {
         let source_panel_clone = source_panel.clone();
         let target_panel_clone = target_panel.clone();
         let dialog_window_clone = dialog_window.clone();
+        let checksum_switch_clone = checksum_switch.clone();
+        let parent_window_clone = parent_window.clone();
 
         // Обработчик кнопки "Копировать"
         copy_button.connect_clicked(move |_| {
-            for source_path in &source_paths_clone {
-                Self::copy_file(source_path, &target_dir_clone, &source_panel_clone, &target_panel_clone);
-            }
+            let verify_checksums = checksum_switch_clone.is_active();
+            
+            // Используем единую функцию для копирования нескольких файлов с единым диалогом результатов
+            Self::copy_files_multiple_with_checksum(
+                &source_paths_clone,
+                &target_dir_clone,
+                &source_panel_clone,
+                &target_panel_clone,
+                verify_checksums,
+                &parent_window_clone
+            );
+            
             dialog_window_clone.close();
         });
 
@@ -1040,10 +1084,12 @@ impl AppWindow {
         let source_panel_clone = source_panel.clone();
         let target_panel_clone = target_panel.clone();
         let dialog_window_clone = dialog_window.clone();
+        let parent_window_clone = parent_window.clone();
 
         // Обработчик кнопки "Копировать"
         copy_button.connect_clicked(move |_| {
-            Self::copy_file(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+            // Для простого диалога копирования не проверяем контрольные суммы
+            Self::copy_file_with_checksum(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, false, &parent_window_clone);
             dialog_window_clone.close();
         });
 
@@ -1156,6 +1202,86 @@ impl AppWindow {
         }
         
         Ok(())
+    }
+
+    fn copy_directory_recursive_with_checksum(source: &Path, target: &Path, verify_checksums: bool) -> std::io::Result<Vec<ChecksumResult>> {
+        // Создаем целевую директорию
+        std::fs::create_dir_all(target)?;
+        
+        let mut checksum_results = Vec::new();
+        
+        // Читаем содержимое исходной директории
+        let entries = std::fs::read_dir(source)?;
+        
+        for entry in entries {
+            let entry = entry?;
+            let source_path = entry.path();
+            let file_name = entry.file_name();
+            let target_path = target.join(file_name);
+            
+            if source_path.is_dir() {
+                // Рекурсивно копируем поддиректории
+                let mut sub_results = Self::copy_directory_recursive_with_checksum(&source_path, &target_path, verify_checksums)?;
+                checksum_results.append(&mut sub_results);
+            } else {
+                // Копируем файл
+                let source_checksum = if verify_checksums {
+                    match Self::calculate_md5_checksum(&source_path) {
+                        Ok(checksum) => Some(checksum),
+                        Err(err) => {
+                            checksum_results.push(ChecksumResult {
+                                source_path: source_path.clone(),
+                                target_path: target_path.clone(),
+                                source_checksum: None,
+                                target_checksum: None,
+                                checksums_match: false,
+                                error_message: Some(format!("Ошибка вычисления контрольной суммы исходного файла: {}", err)),
+                            });
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                // Копируем файл
+                match std::fs::copy(&source_path, &target_path) {
+                    Ok(_) => {
+                        if let Some(source_checksum) = source_checksum {
+                            // Проверяем контрольную сумму скопированного файла
+                            match Self::calculate_md5_checksum(&target_path) {
+                                Ok(target_checksum) => {
+                                    let checksums_match = source_checksum == target_checksum;
+                                    checksum_results.push(ChecksumResult {
+                                        source_path: source_path.clone(),
+                                        target_path: target_path.clone(),
+                                        source_checksum: Some(source_checksum),
+                                        target_checksum: Some(target_checksum),
+                                        checksums_match,
+                                        error_message: None,
+                                    });
+                                }
+                                Err(err) => {
+                                    checksum_results.push(ChecksumResult {
+                                        source_path: source_path.clone(),
+                                        target_path: target_path.clone(),
+                                        source_checksum: Some(source_checksum),
+                                        target_checksum: None,
+                                        checksums_match: false,
+                                        error_message: Some(format!("Ошибка вычисления контрольной суммы скопированного файла: {}", err)),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        return Err(err);
+                    }
+                }
+            }
+        }
+        
+        Ok(checksum_results)
     }
 
     fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
@@ -1667,5 +1793,932 @@ impl AppWindow {
         }
         
         None
+    }
+
+    // Копирование файла с опциональной проверкой контрольных сумм
+    fn copy_file_with_checksum(source_path: &Path, target_dir: &Path, _source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>, verify_checksums: bool, parent_window: &ApplicationWindow) {
+        // Создаем окно для отображения ошибок - получаем его из target_panel
+        let parent_window_for_errors = target_panel.widget()
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok())
+            .or_else(|| {
+                // Резервный способ получения родительского окна
+                target_panel.widget()
+                    .ancestor(gtk::Window::static_type())
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+            });
+
+        if !source_path.exists() {
+            let message = format!("Файл или директория не существует:\n{}", source_path.display());
+            if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка копирования", &message);
+            }
+            return;
+        }
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
+
+        if target_path.exists() {
+            let message = format!(
+                "Файл или директория с таким именем уже существует в целевой директории:\n{}",
+                target_path.display()
+            );
+            if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка копирования", &message);
+            }
+            return;
+        }
+
+        if source_path.is_dir() {
+            // Копирование директории рекурсивно с опциональной проверкой контрольных сумм
+            match Self::copy_directory_recursive_with_checksum(source_path, &target_path, verify_checksums) {
+                Ok(checksum_results) => {
+                    println!("Директория скопирована: {:?} -> {:?}", source_path, target_path);
+                    
+                    // Показываем результаты проверки контрольных сумм, если они есть
+                    if verify_checksums && !checksum_results.is_empty() {
+                        Self::show_directory_checksum_verification_dialog(
+                            parent_window,
+                            source_path,
+                            &target_path,
+                            checksum_results,
+                        );
+                    }
+                    
+                    // Обновляем целевую панель
+                    target_panel.refresh();
+                }
+                Err(err) => {
+                    let message = format!(
+                        "Не удалось скопировать директорию:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                    }
+                }
+            }
+        } else {
+            // Копирование файла
+            let source_checksum = if verify_checksums {
+                match Self::calculate_md5_checksum(source_path) {
+                    Ok(checksum) => Some(checksum),
+                    Err(err) => {
+                        let message = format!(
+                            "Не удалось вычислить контрольную сумму исходного файла:\n{}\n\nОшибка: {}",
+                            source_path.display(),
+                            err
+                        );
+                        if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                            Self::show_error_dialog(&window, "Ошибка вычисления контрольной суммы", &message);
+                        }
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+
+            match std::fs::copy(source_path, &target_path) {
+                Ok(bytes_copied) => {
+                    println!("Скопировано {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
+
+                    if let Some(source_checksum) = source_checksum {
+                        // Проверяем контрольную сумму скопированного файла
+                        match Self::calculate_md5_checksum(&target_path) {
+                            Ok(target_checksum) => {
+                                let checksums_match = source_checksum == target_checksum;
+                                Self::show_checksum_verification_dialog(
+                                    parent_window,
+                                    source_path,
+                                    &target_path,
+                                    &source_checksum,
+                                    &target_checksum,
+                                    checksums_match,
+                                );
+                            }
+                            Err(err) => {
+                                let message = format!(
+                                    "Не удалось вычислить контрольную сумму скопированного файла:\n{}\n\nОшибка: {}",
+                                    target_path.display(),
+                                    err
+                                );
+                                if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                                    Self::show_error_dialog(&window, "Ошибка проверки контрольной суммы", &message);
+                                }
+                            }
+                        }
+                    }
+
+                    // Обновляем целевую панель
+                    target_panel.refresh();
+                }
+                Err(err) => {
+                    let message = format!(
+                        "Не удалось скопировать файл:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                    }
+                }
+            }
+        }
+    }
+
+    // Копирование нескольких файлов с опциональной проверкой контрольных сумм
+    fn copy_files_multiple_with_checksum(source_paths: &[std::path::PathBuf], target_dir: &Path, _source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>, verify_checksums: bool, parent_window: &ApplicationWindow) {
+        let mut all_checksum_results = Vec::new();
+        let mut has_errors = false;
+        
+        for source_path in source_paths {
+            // Создаем окно для отображения ошибок - получаем его из target_panel
+            let parent_window_for_errors = target_panel.widget()
+                .root()
+                .and_then(|root| root.downcast::<gtk::Window>().ok())
+                .or_else(|| {
+                    // Резервный способ получения родительского окна
+                    target_panel.widget()
+                        .ancestor(gtk::Window::static_type())
+                        .and_then(|w| w.downcast::<gtk::Window>().ok())
+                });
+
+            if !source_path.exists() {
+                let message = format!("Файл или директория не существует:\n{}", source_path.display());
+                if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                    Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                }
+                has_errors = true;
+                continue;
+            }
+
+            let file_name = source_path.file_name().unwrap();
+            let target_path = target_dir.join(file_name);
+
+            if target_path.exists() {
+                let message = format!(
+                    "Файл или директория с таким именем уже существует в целевой директории:\n{}",
+                    target_path.display()
+                );
+                if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                    Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                }
+                has_errors = true;
+                continue;
+            }
+
+            if source_path.is_dir() {
+                // Копирование директории рекурсивно с опциональной проверкой контрольных сумм
+                match Self::copy_directory_recursive_with_checksum(source_path, &target_path, verify_checksums) {
+                    Ok(mut checksum_results) => {
+                        println!("Директория скопирована: {:?} -> {:?}", source_path, target_path);
+                        all_checksum_results.append(&mut checksum_results);
+                    }
+                    Err(err) => {
+                        let message = format!(
+                            "Не удалось скопировать директорию:\n{}\n\nОшибка: {}",
+                            source_path.display(),
+                            err
+                        );
+                        if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                            Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                        }
+                        has_errors = true;
+                        continue;
+                    }
+                }
+            } else {
+                // Копирование файла
+                let source_checksum = if verify_checksums {
+                    match Self::calculate_md5_checksum(source_path) {
+                        Ok(checksum) => Some(checksum),
+                        Err(err) => {
+                            all_checksum_results.push(ChecksumResult {
+                                source_path: source_path.clone(),
+                                target_path: target_path.clone(),
+                                source_checksum: None,
+                                target_checksum: None,
+                                checksums_match: false,
+                                error_message: Some(format!("Ошибка вычисления контрольной суммы исходного файла: {}", err)),
+                            });
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                match std::fs::copy(source_path, &target_path) {
+                    Ok(bytes_copied) => {
+                        println!("Скопировано {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
+
+                        if let Some(source_checksum) = source_checksum {
+                            // Проверяем контрольную сумму скопированного файла
+                            match Self::calculate_md5_checksum(&target_path) {
+                                Ok(target_checksum) => {
+                                    let checksums_match = source_checksum == target_checksum;
+                                    all_checksum_results.push(ChecksumResult {
+                                        source_path: source_path.clone(),
+                                        target_path: target_path.clone(),
+                                        source_checksum: Some(source_checksum),
+                                        target_checksum: Some(target_checksum),
+                                        checksums_match,
+                                        error_message: None,
+                                    });
+                                }
+                                Err(err) => {
+                                    all_checksum_results.push(ChecksumResult {
+                                        source_path: source_path.clone(),
+                                        target_path: target_path.clone(),
+                                        source_checksum: Some(source_checksum),
+                                        target_checksum: None,
+                                        checksums_match: false,
+                                        error_message: Some(format!("Ошибка вычисления контрольной суммы скопированного файла: {}", err)),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        let message = format!(
+                            "Не удалось скопировать файл:\n{}\n\nОшибка: {}",
+                            source_path.display(),
+                            err
+                        );
+                        if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                            Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                        }
+                        has_errors = true;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // Показываем единый диалог результатов проверки контрольных сумм для всех файлов
+        if verify_checksums && !all_checksum_results.is_empty() {
+            Self::show_multiple_files_checksum_verification_dialog(
+                parent_window,
+                source_paths,
+                target_dir,
+                all_checksum_results,
+            );
+        }
+
+        // Обновляем целевую панель
+        target_panel.refresh();
+    }
+
+    // Вычисление MD5 контрольной суммы файла
+    fn calculate_md5_checksum(file_path: &Path) -> std::io::Result<String> {
+        let mut file = std::fs::File::open(file_path)?;
+        let mut context = Context::new();
+        let mut buffer = [0; 8192]; // Буфер 8KB для чтения по частям
+
+        loop {
+            let bytes_read = file.read(&mut buffer)?;
+            if bytes_read == 0 {
+                break;
+            }
+            context.consume(&buffer[..bytes_read]);
+        }
+
+        let digest = context.compute();
+        Ok(format!("{:x}", digest))
+    }
+
+    // Показ диалога с результатом проверки контрольных сумм
+    fn show_checksum_verification_dialog(
+        parent_window: &ApplicationWindow,
+        source_path: &Path,
+        target_path: &Path,
+        source_checksum: &str,
+        target_checksum: &str,
+        checksums_match: bool,
+    ) {
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title("Результат проверки контрольных сумм")
+            .default_width(600)
+            .default_height(400)
+            .resizable(false)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Заголовок с результатом
+        let result_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        
+        let status_icon = gtk::Image::new();
+        if checksums_match {
+            status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+            status_icon.add_css_class("success");
+        } else {
+            status_icon.set_icon_name(Some("dialog-error-symbolic"));
+            status_icon.add_css_class("error");
+        }
+        status_icon.set_pixel_size(32);
+
+        let result_label = gtk::Label::new(Some(if checksums_match {
+            "Проверка контрольных сумм прошла успешно!"
+        } else {
+            "ОШИБКА: Контрольные суммы не совпадают!"
+        }));
+        result_label.add_css_class("heading");
+        if checksums_match {
+            result_label.add_css_class("success");
+        } else {
+            result_label.add_css_class("error");
+        }
+
+        result_box.append(&status_icon);
+        result_box.append(&result_label);
+        main_box.append(&result_box);
+
+        // Информация о файлах
+        let files_frame = gtk::Frame::new(Some("Информация о файлах"));
+        let files_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        files_box.set_margin_top(12);
+        files_box.set_margin_bottom(12);
+        files_box.set_margin_start(16);
+        files_box.set_margin_end(16);
+
+        // Исходный файл
+        let source_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let source_title = gtk::Label::new(Some("Исходный файл:"));
+        source_title.add_css_class("heading");
+        source_title.set_halign(gtk::Align::Start);
+        
+        let source_path_label = gtk::Label::new(Some(&source_path.display().to_string()));
+        source_path_label.add_css_class("monospace");
+        source_path_label.set_halign(gtk::Align::Start);
+        source_path_label.set_wrap(true);
+        source_path_label.set_selectable(true);
+
+        source_box.append(&source_title);
+        source_box.append(&source_path_label);
+        files_box.append(&source_box);
+
+        // Целевой файл
+        let target_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let target_title = gtk::Label::new(Some("Скопированный файл:"));
+        target_title.add_css_class("heading");
+        target_title.set_halign(gtk::Align::Start);
+        
+        let target_path_label = gtk::Label::new(Some(&target_path.display().to_string()));
+        target_path_label.add_css_class("monospace");
+        target_path_label.set_halign(gtk::Align::Start);
+        target_path_label.set_wrap(true);
+        target_path_label.set_selectable(true);
+
+        target_box.append(&target_title);
+        target_box.append(&target_path_label);
+        files_box.append(&target_box);
+
+        files_frame.set_child(Some(&files_box));
+        main_box.append(&files_frame);
+
+        // Контрольные суммы
+        let checksums_frame = gtk::Frame::new(Some("Контрольные суммы MD5"));
+        let checksums_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        checksums_box.set_margin_top(12);
+        checksums_box.set_margin_bottom(12);
+        checksums_box.set_margin_start(16);
+        checksums_box.set_margin_end(16);
+
+        // Контрольная сумма исходного файла
+        let source_checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let source_checksum_title = gtk::Label::new(Some("Исходный файл:"));
+        source_checksum_title.set_halign(gtk::Align::Start);
+        
+        let source_checksum_label = gtk::Label::new(Some(source_checksum));
+        source_checksum_label.add_css_class("monospace");
+        source_checksum_label.set_halign(gtk::Align::Start);
+        source_checksum_label.set_selectable(true);
+
+        source_checksum_box.append(&source_checksum_title);
+        source_checksum_box.append(&source_checksum_label);
+        checksums_box.append(&source_checksum_box);
+
+        // Контрольная сумма целевого файла
+        let target_checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let target_checksum_title = gtk::Label::new(Some("Скопированный файл:"));
+        target_checksum_title.set_halign(gtk::Align::Start);
+        
+        let target_checksum_label = gtk::Label::new(Some(target_checksum));
+        target_checksum_label.add_css_class("monospace");
+        target_checksum_label.set_halign(gtk::Align::Start);
+        target_checksum_label.set_selectable(true);
+
+        if checksums_match {
+            target_checksum_label.add_css_class("success");
+        } else {
+            target_checksum_label.add_css_class("error");
+        }
+
+        target_checksum_box.append(&target_checksum_title);
+        target_checksum_box.append(&target_checksum_label);
+        checksums_box.append(&target_checksum_box);
+
+        checksums_frame.set_child(Some(&checksums_box));
+        main_box.append(&checksums_frame);
+
+        // Кнопка закрытия
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        button_box.set_halign(gtk::Align::Center);
+        
+        let close_button = gtk::Button::with_label("Закрыть");
+        if checksums_match {
+            close_button.add_css_class("suggested-action");
+        } else {
+            close_button.add_css_class("destructive-action");
+        }
+        close_button.set_size_request(120, -1);
+
+        let dialog_window_clone = dialog_window.clone();
+        close_button.connect_clicked(move |_| {
+            dialog_window_clone.destroy();
+        });
+
+        button_box.append(&close_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+        dialog_window.present();
+    }
+
+    // Показ диалога с результатами проверки контрольных сумм для директории
+    fn show_directory_checksum_verification_dialog(
+        parent_window: &ApplicationWindow,
+        source_path: &Path,
+        target_path: &Path,
+        checksum_results: Vec<ChecksumResult>,
+    ) {
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title("Результат проверки контрольных сумм директории")
+            .default_width(800)
+            .default_height(600)
+            .resizable(true)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Подсчет статистики
+        let total_files = checksum_results.len();
+        let successful_matches = checksum_results.iter().filter(|r| r.checksums_match).count();
+        let failed_matches = checksum_results.iter().filter(|r| !r.checksums_match).count();
+        let errors = checksum_results.iter().filter(|r| r.error_message.is_some()).count();
+
+        // Заголовок с общим результатом
+        let result_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        
+        let status_icon = gtk::Image::new();
+        if failed_matches == 0 && errors == 0 {
+            status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+            status_icon.add_css_class("success");
+        } else {
+            status_icon.set_icon_name(Some("dialog-error-symbolic"));
+            status_icon.add_css_class("error");
+        }
+        status_icon.set_pixel_size(32);
+
+        let result_label = gtk::Label::new(Some(&format!(
+            "Проверка завершена: {} файлов скопировано",
+            total_files
+        )));
+        result_label.add_css_class("heading");
+
+        result_box.append(&status_icon);
+        result_box.append(&result_label);
+        main_box.append(&result_box);
+
+        // Статистика
+        let stats_frame = gtk::Frame::new(Some("Статистика"));
+        let stats_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        stats_box.set_margin_top(12);
+        stats_box.set_margin_bottom(12);
+        stats_box.set_margin_start(16);
+        stats_box.set_margin_end(16);
+
+        let stats_labels = vec![
+            format!("Всего файлов: {}", total_files),
+            format!("Успешно проверено: {}", successful_matches),
+            if failed_matches > 0 {
+                format!("Ошибки проверки: {}", failed_matches)
+            } else {
+                "Ошибки проверки: отсутствуют".to_string()
+            },
+            if errors > 0 {
+                format!("Технические ошибки: {}", errors)
+            } else {
+                "Технические ошибки: отсутствуют".to_string()
+            },
+        ];
+
+        for (i, stat_text) in stats_labels.iter().enumerate() {
+            let stat_label = gtk::Label::new(Some(stat_text));
+            stat_label.set_halign(gtk::Align::Start);
+            
+            // Выделяем цветом проблемные статистики
+            if i == 2 && failed_matches > 0 {
+                stat_label.add_css_class("error");
+            } else if i == 3 && errors > 0 {
+                stat_label.add_css_class("error");
+            }
+            
+            stats_box.append(&stat_label);
+        }
+
+        stats_frame.set_child(Some(&stats_box));
+        main_box.append(&stats_frame);
+
+        // Информация о директориях
+        let dirs_frame = gtk::Frame::new(Some("Скопированные директории"));
+        let dirs_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        dirs_box.set_margin_top(12);
+        dirs_box.set_margin_bottom(12);
+        dirs_box.set_margin_start(16);
+        dirs_box.set_margin_end(16);
+
+        let source_label = gtk::Label::new(Some(&format!("Из: {}", source_path.display())));
+        source_label.add_css_class("monospace");
+        source_label.set_halign(gtk::Align::Start);
+        source_label.set_wrap(true);
+        source_label.set_selectable(true);
+
+        let target_label = gtk::Label::new(Some(&format!("В: {}", target_path.display())));
+        target_label.add_css_class("monospace");
+        target_label.set_halign(gtk::Align::Start);
+        target_label.set_wrap(true);
+        target_label.set_selectable(true);
+
+        dirs_box.append(&source_label);
+        dirs_box.append(&target_label);
+        dirs_frame.set_child(Some(&dirs_box));
+        main_box.append(&dirs_frame);
+
+        // Список файлов с результатами (только если есть ошибки или не все файлы прошли проверку)
+        if failed_matches > 0 || errors > 0 {
+            let files_frame = gtk::Frame::new(Some("Детали проверки файлов"));
+            let scrolled = gtk::ScrolledWindow::new();
+            scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+            scrolled.set_vexpand(true);
+            scrolled.set_min_content_height(200);
+
+            let files_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            files_box.set_margin_top(12);
+            files_box.set_margin_bottom(12);
+            files_box.set_margin_start(16);
+            files_box.set_margin_end(16);
+
+            // Показываем только файлы с проблемами
+            for result in checksum_results.iter().filter(|r| !r.checksums_match || r.error_message.is_some()) {
+                let file_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                file_box.add_css_class("card");
+                file_box.set_margin_top(8);
+                file_box.set_margin_bottom(8);
+                file_box.set_margin_start(12);
+                file_box.set_margin_end(12);
+
+                // Имя файла с иконкой статуса
+                let file_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                
+                let file_status_icon = gtk::Image::new();
+                if result.checksums_match && result.error_message.is_none() {
+                    file_status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+                } else {
+                    file_status_icon.set_icon_name(Some("dialog-error-symbolic"));
+                }
+                file_status_icon.set_pixel_size(16);
+
+                let file_name = result.source_path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                let file_name_label = gtk::Label::new(Some(&file_name));
+                file_name_label.add_css_class("heading");
+                file_name_label.set_halign(gtk::Align::Start);
+
+                file_header.append(&file_status_icon);
+                file_header.append(&file_name_label);
+                file_box.append(&file_header);
+
+                // Показываем сообщение об ошибке, если есть
+                if let Some(error_message) = &result.error_message {
+                    let error_label = gtk::Label::new(Some(error_message));
+                    error_label.add_css_class("error");
+                    error_label.set_halign(gtk::Align::Start);
+                    error_label.set_wrap(true);
+                    file_box.append(&error_label);
+                }
+
+                // Показываем контрольные суммы, если есть
+                if let (Some(source_checksum), Some(target_checksum)) = (&result.source_checksum, &result.target_checksum) {
+                    let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                    
+                    let source_checksum_label = gtk::Label::new(Some(&format!("Исходный: {}", source_checksum)));
+                    source_checksum_label.add_css_class("monospace");
+                    source_checksum_label.add_css_class("caption");
+                    source_checksum_label.set_halign(gtk::Align::Start);
+                    
+                    let target_checksum_label = gtk::Label::new(Some(&format!("Целевой:  {}", target_checksum)));
+                    target_checksum_label.add_css_class("monospace");
+                    target_checksum_label.add_css_class("caption");
+                    target_checksum_label.set_halign(gtk::Align::Start);
+                    
+                    if !result.checksums_match {
+                        target_checksum_label.add_css_class("error");
+                    }
+
+                    checksum_box.append(&source_checksum_label);
+                    checksum_box.append(&target_checksum_label);
+                    file_box.append(&checksum_box);
+                }
+
+                files_box.append(&file_box);
+            }
+
+            scrolled.set_child(Some(&files_box));
+            files_frame.set_child(Some(&scrolled));
+            main_box.append(&files_frame);
+        }
+
+        // Кнопка закрытия
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        button_box.set_halign(gtk::Align::Center);
+        
+        let close_button = gtk::Button::with_label("Закрыть");
+        if failed_matches == 0 && errors == 0 {
+            close_button.add_css_class("suggested-action");
+        } else {
+            close_button.add_css_class("destructive-action");
+        }
+        close_button.set_size_request(120, -1);
+
+        let dialog_window_clone = dialog_window.clone();
+        close_button.connect_clicked(move |_| {
+            dialog_window_clone.destroy();
+        });
+
+        button_box.append(&close_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+        dialog_window.present();
+    }
+
+    // Показ диалога с результатами проверки контрольных сумм для нескольких файлов
+    fn show_multiple_files_checksum_verification_dialog(
+        parent_window: &ApplicationWindow,
+        source_paths: &[std::path::PathBuf],
+        target_dir: &Path,
+        checksum_results: Vec<ChecksumResult>,
+    ) {
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title("Результат проверки контрольных сумм файлов")
+            .default_width(800)
+            .default_height(600)
+            .resizable(true)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Подсчет статистики
+        let total_files = checksum_results.len();
+        let successful_matches = checksum_results.iter().filter(|r| r.checksums_match).count();
+        let failed_matches = checksum_results.iter().filter(|r| !r.checksums_match).count();
+        let errors = checksum_results.iter().filter(|r| r.error_message.is_some()).count();
+
+        // Заголовок с общим результатом
+        let result_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        
+        let status_icon = gtk::Image::new();
+        if failed_matches == 0 && errors == 0 {
+            status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+            status_icon.add_css_class("success");
+        } else {
+            status_icon.set_icon_name(Some("dialog-error-symbolic"));
+            status_icon.add_css_class("error");
+        }
+        status_icon.set_pixel_size(32);
+
+        let result_label = gtk::Label::new(Some(&format!(
+            "Проверка завершена: {} файлов скопировано",
+            total_files
+        )));
+        result_label.add_css_class("heading");
+
+        result_box.append(&status_icon);
+        result_box.append(&result_label);
+        main_box.append(&result_box);
+
+        // Статистика
+        let stats_frame = gtk::Frame::new(Some("Статистика"));
+        let stats_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        stats_box.set_margin_top(12);
+        stats_box.set_margin_bottom(12);
+        stats_box.set_margin_start(16);
+        stats_box.set_margin_end(16);
+
+        let stats_labels = vec![
+            format!("Всего файлов: {}", total_files),
+            format!("Успешно проверено: {}", successful_matches),
+            if failed_matches > 0 {
+                format!("Ошибки проверки: {}", failed_matches)
+            } else {
+                "Ошибки проверки: отсутствуют".to_string()
+            },
+            if errors > 0 {
+                format!("Технические ошибки: {}", errors)
+            } else {
+                "Технические ошибки: отсутствуют".to_string()
+            },
+        ];
+
+        for (i, stat_text) in stats_labels.iter().enumerate() {
+            let stat_label = gtk::Label::new(Some(stat_text));
+            stat_label.set_halign(gtk::Align::Start);
+            
+            // Выделяем цветом проблемные статистики
+            if i == 2 && failed_matches > 0 {
+                stat_label.add_css_class("error");
+            } else if i == 3 && errors > 0 {
+                stat_label.add_css_class("error");
+            }
+            
+            stats_box.append(&stat_label);
+        }
+
+        stats_frame.set_child(Some(&stats_box));
+        main_box.append(&stats_frame);
+
+        // Информация о копировании
+        let copy_info_frame = gtk::Frame::new(Some("Информация о копировании"));
+        let copy_info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        copy_info_box.set_margin_top(12);
+        copy_info_box.set_margin_bottom(12);
+        copy_info_box.set_margin_start(16);
+        copy_info_box.set_margin_end(16);
+
+        let target_label = gtk::Label::new(Some(&format!("Целевая директория: {}", target_dir.display())));
+        target_label.add_css_class("monospace");
+        target_label.set_halign(gtk::Align::Start);
+        target_label.set_wrap(true);
+        target_label.set_selectable(true);
+
+        let source_count_label = gtk::Label::new(Some(&format!("Скопировано элементов: {}", source_paths.len())));
+        source_count_label.set_halign(gtk::Align::Start);
+
+        copy_info_box.append(&target_label);
+        copy_info_box.append(&source_count_label);
+        copy_info_frame.set_child(Some(&copy_info_box));
+        main_box.append(&copy_info_frame);
+
+        // Список файлов с результатами
+        if !checksum_results.is_empty() {
+            let files_frame = gtk::Frame::new(Some("Детали проверки файлов"));
+            let scrolled = gtk::ScrolledWindow::new();
+            scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+            scrolled.set_vexpand(true);
+            scrolled.set_min_content_height(200);
+
+            let files_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            files_box.set_margin_top(12);
+            files_box.set_margin_bottom(12);
+            files_box.set_margin_start(16);
+            files_box.set_margin_end(16);
+
+            // Показываем файлы с проблемами в начале, затем успешные
+            let mut sorted_results = checksum_results.clone();
+            sorted_results.sort_by(|a, b| {
+                // Сначала ошибки и несовпадения, потом успешные
+                let a_priority = if !a.checksums_match || a.error_message.is_some() { 0 } else { 1 };
+                let b_priority = if !b.checksums_match || b.error_message.is_some() { 0 } else { 1 };
+                a_priority.cmp(&b_priority)
+            });
+
+            for result in sorted_results.iter() {
+                let file_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                file_box.add_css_class("card");
+                file_box.set_margin_top(4);
+                file_box.set_margin_bottom(4);
+                file_box.set_margin_start(8);
+                file_box.set_margin_end(8);
+
+                // Имя файла с иконкой статуса
+                let file_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                
+                let file_status_icon = gtk::Image::new();
+                if result.checksums_match && result.error_message.is_none() {
+                    file_status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+                } else {
+                    file_status_icon.set_icon_name(Some("dialog-error-symbolic"));
+                }
+                file_status_icon.set_pixel_size(16);
+
+                let file_name = result.source_path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                let file_name_label = gtk::Label::new(Some(&file_name));
+                file_name_label.add_css_class("heading");
+                file_name_label.set_halign(gtk::Align::Start);
+
+                file_header.append(&file_status_icon);
+                file_header.append(&file_name_label);
+                file_box.append(&file_header);
+
+                // Показываем сообщение об ошибке, если есть
+                if let Some(error_message) = &result.error_message {
+                    let error_label = gtk::Label::new(Some(error_message));
+                    error_label.add_css_class("error");
+                    error_label.set_halign(gtk::Align::Start);
+                    error_label.set_wrap(true);
+                    file_box.append(&error_label);
+                } else if result.checksums_match {
+                    // Для успешных файлов показываем краткую информацию
+                    let success_label = gtk::Label::new(Some("✓ Контрольная сумма совпадает"));
+                    success_label.add_css_class("success");
+                    success_label.add_css_class("caption");
+                    success_label.set_halign(gtk::Align::Start);
+                    file_box.append(&success_label);
+                }
+
+                // Показываем контрольные суммы для всех файлов, если они есть
+                if let (Some(source_checksum), Some(target_checksum)) = (&result.source_checksum, &result.target_checksum) {
+                    let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                    
+                    let source_checksum_label = gtk::Label::new(Some(&format!("Исходный: {}", source_checksum)));
+                    source_checksum_label.add_css_class("monospace");
+                    source_checksum_label.add_css_class("caption");
+                    source_checksum_label.set_halign(gtk::Align::Start);
+                    
+                    let target_checksum_label = gtk::Label::new(Some(&format!("Целевой:  {}", target_checksum)));
+                    target_checksum_label.add_css_class("monospace");
+                    target_checksum_label.add_css_class("caption");
+                    target_checksum_label.set_halign(gtk::Align::Start);
+                    
+                    if result.checksums_match {
+                        target_checksum_label.add_css_class("success");
+                    } else {
+                        target_checksum_label.add_css_class("error");
+                    }
+
+                    checksum_box.append(&source_checksum_label);
+                    checksum_box.append(&target_checksum_label);
+                    file_box.append(&checksum_box);
+                }
+
+                files_box.append(&file_box);
+            }
+
+            scrolled.set_child(Some(&files_box));
+            files_frame.set_child(Some(&scrolled));
+            main_box.append(&files_frame);
+        }
+
+        // Кнопка закрытия
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        button_box.set_halign(gtk::Align::Center);
+        
+        let close_button = gtk::Button::with_label("Закрыть");
+        if failed_matches == 0 && errors == 0 {
+            close_button.add_css_class("suggested-action");
+        } else {
+            close_button.add_css_class("destructive-action");
+        }
+        close_button.set_size_request(120, -1);
+
+        let dialog_window_clone = dialog_window.clone();
+        close_button.connect_clicked(move |_| {
+            dialog_window_clone.destroy();
+        });
+
+        button_box.append(&close_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+        dialog_window.present();
     }
 }

@@ -11,3 +11,4 @@ glib = "0.20"
 tokio = { version = "1.0", features = ["full"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5.0"
+md5 = "0.7"
