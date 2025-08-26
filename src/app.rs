@@ -558,7 +558,16 @@ impl AppWindow {
     }
 
     fn show_about_dialog(parent_window: &ApplicationWindow) {
-        let about = AboutDialog::builder()
+        // Загружаем кастомную иконку из SVG файла
+        let logo_texture = match gtk::gdk::Texture::from_filename("assets/icons/org.github.grustyfm.svg") {
+            Ok(texture) => Some(texture),
+            Err(e) => {
+                eprintln!("Не удалось загрузить иконку: {}", e);
+                None
+            }
+        };
+
+        let mut about_builder = AboutDialog::builder()
             .transient_for(parent_window)
             .modal(true)
             .program_name("GRustyFM")
@@ -566,10 +575,18 @@ impl AppWindow {
             .comments("Двухпанельный файловый менеджер в стиле Total Commander")
             .copyright("© 2025")
             .license_type(gtk::License::MitX11)
-            .website("https://github.com/example/grustyfm")
-            .website_label("GitHub")
-            .logo_icon_name("folder-manager")
-            .build();
+            .website("https://github.com/artokarin/grustyfm")
+            .website_label("GitHub");
+
+        // Устанавливаем кастомную иконку если удалось загрузить
+        if let Some(texture) = logo_texture {
+            about_builder = about_builder.logo(&texture);
+        } else {
+            // Резервная иконка если не удалось загрузить SVG
+            about_builder = about_builder.logo_icon_name("folder-manager");
+        }
+
+        let about = about_builder.build();
 
         let authors = vec!["Oleg Lomakin <art.okarin@yandex.ru>"];
         about.set_authors(&authors);
