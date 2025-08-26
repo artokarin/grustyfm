@@ -1298,7 +1298,7 @@ impl AppWindow {
     }
 
     fn copy_files_multiple_sequential(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>, verify_checksums: bool, parent_window: &ApplicationWindow) {
-        Self::process_copy_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), parent_window.clone(), 0, false, verify_checksums);
+        Self::process_copy_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), parent_window.clone(), 0, false, verify_checksums, Rc::new(RefCell::new(Vec::new())));
     }
 
     fn process_copy_files_sequentially(
@@ -1309,10 +1309,21 @@ impl AppWindow {
         parent_window: ApplicationWindow,
         index: usize,
         replace_all_mode: bool,
-        verify_checksums: bool
+        verify_checksums: bool,
+        accumulated_checksum_results: Rc<RefCell<Vec<ChecksumResult>>>
     ) {
         if index >= source_paths.len() {
-            return; // Все файлы обработаны
+            // Все файлы обработаны - показываем результаты контрольных сумм если есть
+            let results = accumulated_checksum_results.borrow();
+            if verify_checksums && !results.is_empty() {
+                Self::show_multiple_files_checksum_verification_dialog(
+                    &parent_window,
+                    &source_paths,
+                    &target_dir,
+                    results.clone(),
+                );
+            }
+            return;
         }
 
         let source_path = &source_paths[index];
@@ -1321,7 +1332,7 @@ impl AppWindow {
             let message = format!("Файл или директория не существует:\n{}", source_path.display());
             Self::show_error_dialog(&parent_window, "Ошибка копирования", &message);
             // Переходим к следующему файлу
-            Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums);
+            Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums, accumulated_checksum_results);
             return;
         }
 
@@ -1331,9 +1342,11 @@ impl AppWindow {
         if target_path.exists() {
             if replace_all_mode {
                 // В режиме "Заменить все" - просто заменяем без диалога
-                Self::perform_copy_operation(source_path, &target_dir, &source_panel, &target_panel, verify_checksums, &parent_window);
+                if let Some(mut new_results) = Self::perform_copy_operation_with_results(source_path, &target_dir, &source_panel, &target_panel, verify_checksums, &parent_window) {
+                    accumulated_checksum_results.borrow_mut().append(&mut new_results);
+                }
                 // Переходим к следующему файлу
-                Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums);
+                Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums, accumulated_checksum_results);
                 return;
             }
             
@@ -1347,6 +1360,7 @@ impl AppWindow {
             
             // Показываем кнопку "Заменить все" только если есть еще файлы для обработки
             let has_more_files = index + 1 < source_paths.len();
+            let accumulated_results_for_callback = accumulated_checksum_results.clone();
             
             Self::show_replace_dialog(
                 &parent_window,
@@ -1358,19 +1372,23 @@ impl AppWindow {
                     match replace_decision {
                         ReplaceDecision::Replace => {
                             // Продолжаем копирование с заменой
-                            Self::perform_copy_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone);
+                            if let Some(mut new_results) = Self::perform_copy_operation_with_results(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone) {
+                                accumulated_results_for_callback.borrow_mut().append(&mut new_results);
+                            }
                             // Переходим к следующему файлу
-                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, false, verify_checksums);
+                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, false, verify_checksums, accumulated_results_for_callback.clone());
                         },
                         ReplaceDecision::ReplaceAll => {
                             // Включаем режим "Заменить все" и копируем текущий файл
-                            Self::perform_copy_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone);
+                            if let Some(mut new_results) = Self::perform_copy_operation_with_results(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone) {
+                                accumulated_results_for_callback.borrow_mut().append(&mut new_results);
+                            }
                             // Переходим к следующему файлу в режиме "Заменить все"
-                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, true, verify_checksums);
+                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, true, verify_checksums, accumulated_results_for_callback.clone());
                         },
                         ReplaceDecision::Skip => {
                             // Пропускаем файл, переходим к следующему
-                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, false, verify_checksums);
+                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, false, verify_checksums, accumulated_results_for_callback.clone());
                         },
                         ReplaceDecision::Cancel => {
                             // Отменяем всю операцию
@@ -1383,10 +1401,12 @@ impl AppWindow {
         }
 
         // Файл не существует, просто копируем
-        Self::perform_copy_operation(source_path, &target_dir, &source_panel, &target_panel, verify_checksums, &parent_window);
+        if let Some(mut new_results) = Self::perform_copy_operation_with_results(source_path, &target_dir, &source_panel, &target_panel, verify_checksums, &parent_window) {
+            accumulated_checksum_results.borrow_mut().append(&mut new_results);
+        }
         
         // Переходим к следующему файлу
-        Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums);
+        Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums, accumulated_checksum_results);
     }
 
     fn process_move_files_sequentially(
@@ -2236,15 +2256,17 @@ impl AppWindow {
         }
     }
 
-    // Выполнение операции копирования (выделено в отдельную функцию)
-    fn perform_copy_operation(
+    // Выполнение операции копирования с возвратом результатов проверки контрольных сумм
+    fn perform_copy_operation_with_results(
         source_path: &Path,
         target_dir: &Path,
         _source_panel: &Rc<FilePanel>,
         target_panel: &Rc<FilePanel>,
         verify_checksums: bool,
         parent_window: &ApplicationWindow
-    ) {
+    ) -> Option<Vec<ChecksumResult>> {
+        let mut checksum_results = Vec::new();
+        
         let parent_window_for_errors = target_panel.widget()
             .root()
             .and_then(|root| root.downcast::<gtk::Window>().ok())
@@ -2260,18 +2282,9 @@ impl AppWindow {
         if source_path.is_dir() {
             // Копирование директории рекурсивно с опциональной проверкой контрольных сумм
             match Self::copy_directory_recursive_with_checksum(source_path, &target_path, verify_checksums) {
-                Ok(checksum_results) => {
+                Ok(mut dir_checksum_results) => {
                     println!("Директория скопирована: {:?} -> {:?}", source_path, target_path);
-                    
-                    // Показываем результаты проверки контрольных сумм, если они есть
-                    if verify_checksums && !checksum_results.is_empty() {
-                        Self::show_directory_checksum_verification_dialog(
-                            parent_window,
-                            source_path,
-                            &target_path,
-                            checksum_results,
-                        );
-                    }
+                    checksum_results.append(&mut dir_checksum_results);
                     
                     // Обновляем целевую панель
                     target_panel.refresh();
@@ -2285,6 +2298,7 @@ impl AppWindow {
                     if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                         Self::show_error_dialog(&window, "Ошибка копирования", &message);
                     }
+                    return None;
                 }
             }
         } else {
@@ -2301,7 +2315,7 @@ impl AppWindow {
                         if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                             Self::show_error_dialog(&window, "Ошибка вычисления контрольной суммы", &message);
                         }
-                        return;
+                        return None;
                     }
                 }
             } else {
@@ -2317,31 +2331,31 @@ impl AppWindow {
                         match Self::calculate_md5_checksum(&target_path) {
                             Ok(target_checksum) => {
                                 let checksums_match = source_checksum == target_checksum;
-                                Self::show_checksum_verification_dialog(
-                                    parent_window,
-                                    source_path,
-                                    &target_path,
-                                    &source_checksum,
-                                    &target_checksum,
+                                checksum_results.push(ChecksumResult {
+                                    source_path: source_path.to_path_buf(),
+                                    target_path: target_path.clone(),
+                                    source_checksum: Some(source_checksum),
+                                    target_checksum: Some(target_checksum),
                                     checksums_match,
-                                );
+                                    error_message: None,
+                                });
                             }
                             Err(err) => {
-                                let message = format!(
-                                    "Не удалось вычислить контрольную сумму скопированного файла:\n{}\n\nОшибка: {}",
-                                    target_path.display(),
-                                    err
-                                );
-                                if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                                    Self::show_error_dialog(&window, "Ошибка проверки контрольной суммы", &message);
-                                }
+                                checksum_results.push(ChecksumResult {
+                                    source_path: source_path.to_path_buf(),
+                                    target_path: target_path.clone(),
+                                    source_checksum: Some(source_checksum),
+                                    target_checksum: None,
+                                    checksums_match: false,
+                                    error_message: Some(format!("Ошибка вычисления контрольной суммы скопированного файла: {}", err)),
+                                });
                             }
+                        }
                     }
-                }
 
-                // Обновляем целевую панель
-                target_panel.refresh();
-            }
+                    // Обновляем целевую панель
+                    target_panel.refresh();
+                }
                 Err(err) => {
                     let message = format!(
                         "Не удалось скопировать файл:\n{}\n\nОшибка: {}",
@@ -2350,6 +2364,52 @@ impl AppWindow {
                     );
                     if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                         Self::show_error_dialog(&window, "Ошибка копирования", &message);
+                    }
+                    return None;
+                }
+            }
+        }
+        
+        if checksum_results.is_empty() {
+            None
+        } else {
+            Some(checksum_results)
+        }
+    }
+
+    // Выполнение операции копирования (выделено в отдельную функцию)
+    fn perform_copy_operation(
+        source_path: &Path,
+        target_dir: &Path,
+        _source_panel: &Rc<FilePanel>,
+        target_panel: &Rc<FilePanel>,
+        verify_checksums: bool,
+        parent_window: &ApplicationWindow
+    ) {
+        // Используем новую функцию для получения результатов
+        if let Some(checksum_results) = Self::perform_copy_operation_with_results(source_path, target_dir, _source_panel, target_panel, verify_checksums, parent_window) {
+            // Показываем диалоги для одиночных операций
+            if verify_checksums && !checksum_results.is_empty() {
+                if source_path.is_dir() {
+                    // Показываем диалог для директории
+                    Self::show_directory_checksum_verification_dialog(
+                        parent_window,
+                        source_path,
+                        &target_dir.join(source_path.file_name().unwrap()),
+                        checksum_results,
+                    );
+                } else if checksum_results.len() == 1 {
+                    // Показываем диалог для одного файла
+                    let result = &checksum_results[0];
+                    if let (Some(source_checksum), Some(target_checksum)) = (&result.source_checksum, &result.target_checksum) {
+                        Self::show_checksum_verification_dialog(
+                            parent_window,
+                            source_path,
+                            &result.target_path,
+                            source_checksum,
+                            target_checksum,
+                            result.checksums_match,
+                        );
                     }
                 }
             }
