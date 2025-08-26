@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::file_panel::FilePanel;
 use md5::Context;
 use std::io::Read;
+use chrono::{DateTime, Local};
 
 pub struct AppWindow {
     pub window: ApplicationWindow,
@@ -36,6 +37,14 @@ struct ChecksumResult {
     target_checksum: Option<String>,
     checksums_match: bool,
     error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ReplaceDecision {
+    Replace,
+    Skip,
+    Cancel,
+    ReplaceAll,
 }
 
 impl AppWindow {
@@ -998,8 +1007,8 @@ impl AppWindow {
         copy_button.connect_clicked(move |_| {
             let verify_checksums = checksum_switch_clone.is_active();
             
-            // Используем единую функцию для копирования нескольких файлов с единым диалогом результатов
-            Self::copy_files_multiple_with_checksum(
+            // Используем новую последовательную функцию для обработки конфликтов
+            Self::copy_files_multiple_sequential(
                 &source_paths_clone,
                 &target_dir_clone,
                 &source_panel_clone,
@@ -1285,9 +1294,198 @@ impl AppWindow {
     }
 
     fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
-        for source_path in source_paths {
-            Self::move_file(source_path, target_dir, source_panel, target_panel);
+        Self::process_move_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), 0, false);
+    }
+
+    fn copy_files_multiple_sequential(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>, verify_checksums: bool, parent_window: &ApplicationWindow) {
+        Self::process_copy_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), parent_window.clone(), 0, false, verify_checksums);
+    }
+
+    fn process_copy_files_sequentially(
+        source_paths: Vec<std::path::PathBuf>,
+        target_dir: std::path::PathBuf,
+        source_panel: Rc<FilePanel>,
+        target_panel: Rc<FilePanel>,
+        parent_window: ApplicationWindow,
+        index: usize,
+        replace_all_mode: bool,
+        verify_checksums: bool
+    ) {
+        if index >= source_paths.len() {
+            return; // Все файлы обработаны
         }
+
+        let source_path = &source_paths[index];
+        
+        if !source_path.exists() {
+            let message = format!("Файл или директория не существует:\n{}", source_path.display());
+            Self::show_error_dialog(&parent_window, "Ошибка копирования", &message);
+            // Переходим к следующему файлу
+            Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums);
+            return;
+        }
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
+
+        if target_path.exists() {
+            if replace_all_mode {
+                // В режиме "Заменить все" - просто заменяем без диалога
+                Self::perform_copy_operation(source_path, &target_dir, &source_panel, &target_panel, verify_checksums, &parent_window);
+                // Переходим к следующему файлу
+                Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums);
+                return;
+            }
+            
+            // Показываем диалог замены файла
+            let source_path_clone = source_path.clone();
+            let target_dir_clone = target_dir.clone();
+            let source_panel_clone = source_panel.clone();
+            let target_panel_clone = target_panel.clone();
+            let source_paths_clone = source_paths.clone();
+            let parent_window_clone = parent_window.clone();
+            
+            // Показываем кнопку "Заменить все" только если есть еще файлы для обработки
+            let has_more_files = index + 1 < source_paths.len();
+            
+            Self::show_replace_dialog(
+                &parent_window,
+                &source_path,
+                &target_path,
+                "копирования",
+                has_more_files,
+                move |replace_decision| {
+                    match replace_decision {
+                        ReplaceDecision::Replace => {
+                            // Продолжаем копирование с заменой
+                            Self::perform_copy_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone);
+                            // Переходим к следующему файлу
+                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, false, verify_checksums);
+                        },
+                        ReplaceDecision::ReplaceAll => {
+                            // Включаем режим "Заменить все" и копируем текущий файл
+                            Self::perform_copy_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone);
+                            // Переходим к следующему файлу в режиме "Заменить все"
+                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, true, verify_checksums);
+                        },
+                        ReplaceDecision::Skip => {
+                            // Пропускаем файл, переходим к следующему
+                            Self::process_copy_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), parent_window_clone.clone(), index + 1, false, verify_checksums);
+                        },
+                        ReplaceDecision::Cancel => {
+                            // Отменяем всю операцию
+                            return;
+                        }
+                    }
+                }
+            );
+            return;
+        }
+
+        // Файл не существует, просто копируем
+        Self::perform_copy_operation(source_path, &target_dir, &source_panel, &target_panel, verify_checksums, &parent_window);
+        
+        // Переходим к следующему файлу
+        Self::process_copy_files_sequentially(source_paths, target_dir, source_panel, target_panel, parent_window, index + 1, replace_all_mode, verify_checksums);
+    }
+
+    fn process_move_files_sequentially(
+        source_paths: Vec<std::path::PathBuf>,
+        target_dir: std::path::PathBuf,
+        source_panel: Rc<FilePanel>,
+        target_panel: Rc<FilePanel>,
+        index: usize,
+        replace_all_mode: bool
+    ) {
+        if index >= source_paths.len() {
+            return; // Все файлы обработаны
+        }
+
+        let source_path = &source_paths[index];
+        
+        // Получаем родительское окно
+        let parent_window = target_panel.widget()
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok())
+            .or_else(|| {
+                target_panel.widget()
+                    .ancestor(gtk::Window::static_type())
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+            });
+
+        if !source_path.exists() {
+            let message = format!("Файл или директория не существует:\n{}", source_path.display());
+            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+            }
+            // Переходим к следующему файлу
+            Self::process_move_files_sequentially(source_paths, target_dir, source_panel, target_panel, index + 1, replace_all_mode);
+            return;
+        }
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
+
+        if target_path.exists() {
+            if replace_all_mode {
+                // В режиме "Заменить все" - просто заменяем без диалога
+                Self::perform_move_operation(source_path, &target_dir, &source_panel, &target_panel);
+                // Переходим к следующему файлу
+                Self::process_move_files_sequentially(source_paths, target_dir, source_panel, target_panel, index + 1, replace_all_mode);
+                return;
+            }
+            
+            // Показываем диалог замены файла
+            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                let source_path_clone = source_path.clone();
+                let target_dir_clone = target_dir.clone();
+                let source_panel_clone = source_panel.clone();
+                let target_panel_clone = target_panel.clone();
+                let source_paths_clone = source_paths.clone();
+                
+                // Показываем кнопку "Заменить все" только если есть еще файлы для обработки
+                let has_more_files = index + 1 < source_paths.len();
+                
+                Self::show_replace_dialog(
+                    &window,
+                    &source_path,
+                    &target_path,
+                    "перемещения",
+                    has_more_files,
+                    move |replace_decision| {
+                        match replace_decision {
+                            ReplaceDecision::Replace => {
+                                // Продолжаем перемещение с заменой
+                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+                                // Переходим к следующему файлу
+                                Self::process_move_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), index + 1, false);
+                            },
+                            ReplaceDecision::ReplaceAll => {
+                                // Включаем режим "Заменить все" и перемещаем текущий файл
+                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+                                // Переходим к следующему файлу в режиме "Заменить все"
+                                Self::process_move_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), index + 1, true);
+                            },
+                            ReplaceDecision::Skip => {
+                                // Пропускаем файл, переходим к следующему
+                                Self::process_move_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), index + 1, false);
+                            },
+                            ReplaceDecision::Cancel => {
+                                // Отменяем всю операцию
+                                return;
+                            }
+                        }
+                    }
+                );
+            }
+            return;
+        }
+
+        // Файл не существует, просто перемещаем
+        Self::perform_move_operation(source_path, &target_dir, &source_panel, &target_panel);
+        
+        // Переходим к следующему файлу
+        Self::process_move_files_sequentially(source_paths, target_dir, source_panel, target_panel, index + 1, replace_all_mode);
     }
 
     fn move_file(source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
@@ -1313,92 +1511,45 @@ impl AppWindow {
         let target_path = target_dir.join(file_name);
 
         if target_path.exists() {
-            let message = format!(
-                "Файл или директория с таким именем уже существует в целевой директории:\n{}",
-                target_path.display()
-            );
+            // Показываем диалог замены файла
             if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+                let source_path_clone = source_path.to_path_buf();
+                let target_dir_clone = target_dir.to_path_buf();
+                let source_panel_clone = source_panel.clone();
+                let target_panel_clone = target_panel.clone();
+                
+                Self::show_replace_dialog(
+                    &window,
+                    &source_path,
+                    &target_path,
+                    "перемещения",
+                    false, // Для единичного файла не показываем "Заменить все"
+                    move |replace_decision| {
+                        match replace_decision {
+                            ReplaceDecision::Replace => {
+                                // Продолжаем перемещение с заменой
+                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+                            },
+                            ReplaceDecision::ReplaceAll => {
+                                // Для единичного файла ReplaceAll работает как Replace
+                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
+                            },
+                            ReplaceDecision::Skip => {
+                                // Пропускаем файл
+                                return;
+                            },
+                            ReplaceDecision::Cancel => {
+                                // Отменяем операцию
+                                return;
+                            }
+                        }
+                    }
+                );
             }
             return;
         }
 
-        // Сначала копируем, потом удаляем исходный файл
-        if source_path.is_dir() {
-            // Перемещение директории
-            match Self::copy_directory_recursive(source_path, &target_path) {
-                Ok(()) => {
-                    // Удаляем исходную директорию после успешного копирования
-                    match std::fs::remove_dir_all(source_path) {
-                        Ok(()) => {
-                            println!("Директория перемещена: {:?} -> {:?}", source_path, target_path);
-                            // Обновляем обе панели
-                            source_panel.refresh();
-                            target_panel.refresh();
-                        }
-                        Err(err) => {
-                            let message = format!(
-                                "Директория скопирована, но не удалось удалить исходную:\n{}\n\nОшибка: {}",
-                                source_path.display(),
-                                err
-                            );
-                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                                Self::show_error_dialog(&window, "Предупреждение", &message);
-                            }
-                            // Пытаемся удалить скопированную директорию чтобы не было дублирования
-                            let _ = std::fs::remove_dir_all(&target_path);
-                        }
-                    }
-                }
-                Err(err) => {
-                    let message = format!(
-                        "Не удалось переместить директорию:\n{}\n\nОшибка: {}",
-                        source_path.display(),
-                        err
-                    );
-                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
-                    }
-                }
-            }
-        } else {
-            // Перемещение файла
-            match std::fs::copy(source_path, &target_path) {
-                Ok(bytes_copied) => {
-                    // Удаляем исходный файл после успешного копирования
-                    match std::fs::remove_file(source_path) {
-                        Ok(()) => {
-                            println!("Перемещено {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
-                            // Обновляем обе панели
-                            source_panel.refresh();
-                            target_panel.refresh();
-                        }
-                        Err(err) => {
-                            let message = format!(
-                                "Файл скопирован, но не удалось удалить исходный:\n{}\n\nОшибка: {}",
-                                source_path.display(),
-                                err
-                            );
-                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                                Self::show_error_dialog(&window, "Предупреждение", &message);
-                            }
-                            // Пытаемся удалить скопированный файл чтобы не было дублирования
-                            let _ = std::fs::remove_file(&target_path);
-                        }
-                    }
-                }
-                Err(err) => {
-                    let message = format!(
-                        "Не удалось переместить файл:\n{}\n\nОшибка: {}",
-                        source_path.display(),
-                        err
-                    );
-                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
-                    }
-                }
-            }
-        }
+        Self::perform_move_operation(source_path, target_dir, source_panel, target_panel);
     }
 
     fn delete_files_multiple(parent_window: &ApplicationWindow, file_paths: &[std::path::PathBuf], source_panel: &Rc<FilePanel>) {
@@ -1820,15 +1971,291 @@ impl AppWindow {
         let target_path = target_dir.join(file_name);
 
         if target_path.exists() {
-            let message = format!(
-                "Файл или директория с таким именем уже существует в целевой директории:\n{}",
-                target_path.display()
+            // Клонируем данные для использования в callback
+            let source_path_clone = source_path.to_path_buf();
+            let target_dir_clone = target_dir.to_path_buf();
+            let source_panel_clone = _source_panel.clone();
+            let target_panel_clone = target_panel.clone();
+            let parent_window_clone = parent_window.clone();
+            
+            // Показываем диалог замены файла
+            Self::show_replace_dialog(
+                parent_window,
+                &source_path,
+                &target_path,
+                "копирования",
+                false, // Для единичных файлов не показываем "Заменить все"
+                move |replace_decision| {
+                    match replace_decision {
+                        ReplaceDecision::Replace => {
+                            // Продолжаем копирование с заменой
+                            Self::perform_copy_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone);
+                        },
+                        ReplaceDecision::ReplaceAll => {
+                            // Для единичного файла ReplaceAll работает как Replace
+                            Self::perform_copy_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, verify_checksums, &parent_window_clone);
+                        },
+                        ReplaceDecision::Skip => {
+                            // Пропускаем файл
+                            return;
+                        },
+                        ReplaceDecision::Cancel => {
+                            // Отменяем операцию
+                            return;
+                        }
+                    }
+                }
             );
-            if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                Self::show_error_dialog(&window, "Ошибка копирования", &message);
-            }
             return;
         }
+
+        Self::perform_copy_operation(source_path, target_dir, _source_panel, target_panel, verify_checksums, parent_window);
+    }
+
+    // Показ диалога замены файла
+    fn show_replace_dialog<F>(
+        parent_window: &ApplicationWindow,
+        source_path: &Path,
+        target_path: &Path,
+        operation_name: &str,
+        show_replace_all: bool,
+        callback: F,
+    ) where
+        F: Fn(ReplaceDecision) + 'static,
+    {
+        let _source_name = source_path.file_name().unwrap_or_default().to_string_lossy();
+        let target_name = target_path.file_name().unwrap_or_default().to_string_lossy();
+        
+        let dialog_window = Window::builder()
+            .transient_for(parent_window)
+            .modal(true)
+            .title(&format!("Конфликт при {}", operation_name))
+            .default_width(600)
+            .default_height(350)
+            .resizable(false)
+            .build();
+
+        // Основной контейнер
+        let main_box = Box::new(Orientation::Vertical, 16);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Заголовок с иконкой предупреждения
+        let header_box = Box::new(Orientation::Horizontal, 12);
+        
+        let warning_icon = gtk::Image::new();
+        warning_icon.set_icon_name(Some("dialog-warning-symbolic"));
+        warning_icon.set_pixel_size(32);
+        
+        // Определяем тип объекта (файл или папка)
+        let is_directory = source_path.is_dir();
+        let object_type = if is_directory { "папка" } else { "файл" };
+        let object_type_capitalized = if is_directory { "Папка" } else { "Файл" };
+        
+        let title_label = gtk::Label::new(Some(&format!("{} уже существует", object_type_capitalized)));
+        title_label.add_css_class("heading");
+        title_label.set_halign(gtk::Align::Start);
+        
+        header_box.append(&warning_icon);
+        header_box.append(&title_label);
+        main_box.append(&header_box);
+        
+        // Описание конфликта
+        let description = format!(
+            "{} с именем \"{}\" уже существует в целевой папке.\n\nЧто вы хотите сделать?",
+            object_type_capitalized, target_name
+        );
+        let desc_label = gtk::Label::new(Some(&description));
+        desc_label.set_halign(gtk::Align::Start);
+        desc_label.set_wrap(true);
+        main_box.append(&desc_label);
+
+        // Информация о файлах/папках
+        let info_frame_title = if is_directory { "Информация о папках" } else { "Информация о файлах" };
+        let files_frame = gtk::Frame::new(Some(info_frame_title));
+        let files_box = Box::new(Orientation::Vertical, 12);
+        files_box.set_margin_top(12);
+        files_box.set_margin_bottom(12);
+        files_box.set_margin_start(16);
+        files_box.set_margin_end(16);
+
+        // Исходный объект
+        let source_box = Box::new(Orientation::Vertical, 4);
+        let source_title_text = if is_directory { "Исходная папка:" } else { "Исходный файл:" };
+        let source_title = gtk::Label::new(Some(source_title_text));
+        source_title.add_css_class("heading");
+        source_title.set_halign(gtk::Align::Start);
+        
+        let source_path_label = gtk::Label::new(Some(&source_path.display().to_string()));
+        source_path_label.add_css_class("monospace");
+        source_path_label.set_halign(gtk::Align::Start);
+        source_path_label.set_wrap(true);
+        source_path_label.set_selectable(true);
+
+        // Дополнительная информация о исходном объекте
+        let source_info = Self::get_file_info(source_path);
+        let source_info_label = gtk::Label::new(Some(&source_info));
+        source_info_label.add_css_class("caption");
+        source_info_label.set_halign(gtk::Align::Start);
+
+        source_box.append(&source_title);
+        source_box.append(&source_path_label);
+        source_box.append(&source_info_label);
+        files_box.append(&source_box);
+
+        // Существующий объект
+        let target_box = Box::new(Orientation::Vertical, 4);
+        let target_title_text = if is_directory { "Существующая папка:" } else { "Существующий файл:" };
+        let target_title = gtk::Label::new(Some(target_title_text));
+        target_title.add_css_class("heading");
+        target_title.set_halign(gtk::Align::Start);
+        
+        let target_path_label = gtk::Label::new(Some(&target_path.display().to_string()));
+        target_path_label.add_css_class("monospace");
+        target_path_label.set_halign(gtk::Align::Start);
+        target_path_label.set_wrap(true);
+        target_path_label.set_selectable(true);
+
+        // Дополнительная информация о существующем объекте
+        let target_info = Self::get_file_info(target_path);
+        let target_info_label = gtk::Label::new(Some(&target_info));
+        target_info_label.add_css_class("caption");
+        target_info_label.set_halign(gtk::Align::Start);
+
+        target_box.append(&target_title);
+        target_box.append(&target_path_label);
+        target_box.append(&target_info_label);
+        files_box.append(&target_box);
+
+        files_frame.set_child(Some(&files_box));
+        main_box.append(&files_frame);
+
+        // Кнопки
+        let button_box = Box::new(Orientation::Horizontal, 6);
+        button_box.set_halign(gtk::Align::End);
+
+        let cancel_button = gtk::Button::with_label("Отмена");
+        let skip_button = gtk::Button::with_label("Пропустить");
+        let replace_button = gtk::Button::with_label("Заменить");
+        replace_button.add_css_class("destructive-action");
+
+        button_box.append(&cancel_button);
+        button_box.append(&skip_button);
+        button_box.append(&replace_button);
+
+        // Добавляем кнопку "Заменить все" только если нужно (ДО установки содержимого диалога)
+        let replace_all_button = if show_replace_all {
+            let button = gtk::Button::with_label("Заменить все");
+            button.add_css_class("destructive-action");
+            button_box.append(&button);
+            Some(button)
+        } else {
+            None
+        };
+
+        main_box.append(&button_box);
+        dialog_window.set_child(Some(&main_box));
+
+        // Обработчики кнопок
+        let dialog_clone = dialog_window.clone();
+        let callback_clone = Rc::new(callback);
+        
+        // Подключаем обработчик для кнопки "Заменить все", если она есть
+        if let Some(replace_all_btn) = replace_all_button {
+            let callback_for_replace_all = callback_clone.clone();
+            let dialog_for_replace_all = dialog_clone.clone();
+            replace_all_btn.connect_clicked(move |_| {
+                callback_for_replace_all(ReplaceDecision::ReplaceAll);
+                dialog_for_replace_all.close();
+            });
+        }
+        
+        let callback_for_cancel = callback_clone.clone();
+        let dialog_for_cancel = dialog_clone.clone();
+        cancel_button.connect_clicked(move |_| {
+            callback_for_cancel(ReplaceDecision::Cancel);
+            dialog_for_cancel.close();
+        });
+
+        let callback_for_skip = callback_clone.clone();
+        let dialog_for_skip = dialog_clone.clone();
+        skip_button.connect_clicked(move |_| {
+            callback_for_skip(ReplaceDecision::Skip);
+            dialog_for_skip.close();
+        });
+
+        let callback_for_replace = callback_clone.clone();
+        let dialog_for_replace = dialog_clone.clone();
+        replace_button.connect_clicked(move |_| {
+            callback_for_replace(ReplaceDecision::Replace);
+            dialog_for_replace.close();
+        });
+
+        dialog_window.present();
+        cancel_button.grab_focus();
+    }
+
+    // Получение информации о файле (размер, дата изменения)
+    fn get_file_info(file_path: &Path) -> String {
+        if let Ok(metadata) = file_path.metadata() {
+            let size = if metadata.is_dir() {
+                "Папка".to_string()
+            } else {
+                let size_bytes = metadata.len();
+                Self::format_file_size(size_bytes)
+            };
+
+            if let Ok(modified) = metadata.modified() {
+                let datetime: DateTime<Local> = modified.into();
+                format!("{}, {}", size, datetime.format("%d.%m.%Y %H:%M"))
+            } else {
+                size
+            }
+        } else {
+            "Недоступно".to_string()
+        }
+    }
+
+    // Форматирование размера файла
+    fn format_file_size(size: u64) -> String {
+        const UNITS: &[&str] = &["Б", "КБ", "МБ", "ГБ", "ТБ"];
+        let mut size = size as f64;
+        let mut unit_index = 0;
+
+        while size >= 1024.0 && unit_index < UNITS.len() - 1 {
+            size /= 1024.0;
+            unit_index += 1;
+        }
+
+        if unit_index == 0 {
+            format!("{} {}", size as u64, UNITS[unit_index])
+        } else {
+            format!("{:.1} {}", size, UNITS[unit_index])
+        }
+    }
+
+    // Выполнение операции копирования (выделено в отдельную функцию)
+    fn perform_copy_operation(
+        source_path: &Path,
+        target_dir: &Path,
+        _source_panel: &Rc<FilePanel>,
+        target_panel: &Rc<FilePanel>,
+        verify_checksums: bool,
+        parent_window: &ApplicationWindow
+    ) {
+        let parent_window_for_errors = target_panel.widget()
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok())
+            .or_else(|| {
+                target_panel.widget()
+                    .ancestor(gtk::Window::static_type())
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+            });
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
 
         if source_path.is_dir() {
             // Копирование директории рекурсивно с опциональной проверкой контрольных сумм
@@ -1909,12 +2336,12 @@ impl AppWindow {
                                     Self::show_error_dialog(&window, "Ошибка проверки контрольной суммы", &message);
                                 }
                             }
-                        }
                     }
-
-                    // Обновляем целевую панель
-                    target_panel.refresh();
                 }
+
+                // Обновляем целевую панель
+                target_panel.refresh();
+            }
                 Err(err) => {
                     let message = format!(
                         "Не удалось скопировать файл:\n{}\n\nОшибка: {}",
@@ -2051,7 +2478,8 @@ impl AppWindow {
                         if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                             Self::show_error_dialog(&window, "Ошибка копирования", &message);
                         }
-                        has_errors = true;
+                        // Не используем переменную has_errors
+                        println!("Ошибка копирования: {}", message);
                         continue;
                     }
                 }
@@ -2720,5 +3148,101 @@ impl AppWindow {
 
         dialog_window.set_child(Some(&main_box));
         dialog_window.present();
+    }
+    // Выполнение операции перемещения (выделено в отдельную функцию)
+    fn perform_move_operation(
+        source_path: &Path,
+        target_dir: &Path,
+        source_panel: &Rc<FilePanel>,
+        target_panel: &Rc<FilePanel>
+    ) {
+        let parent_window = target_panel.widget()
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok())
+            .or_else(|| {
+                target_panel.widget()
+                    .ancestor(gtk::Window::static_type())
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+            });
+
+        let file_name = source_path.file_name().unwrap();
+        let target_path = target_dir.join(file_name);
+
+        // Сначала копируем, потом удаляем исходный файл
+        if source_path.is_dir() {
+            // Перемещение директории
+            match Self::copy_directory_recursive(source_path, &target_path) {
+                Ok(()) => {
+                    // Удаляем исходную директорию после успешного копирования
+                    match std::fs::remove_dir_all(source_path) {
+                        Ok(()) => {
+                            println!("Директория перемещена: {:?} -> {:?}", source_path, target_path);
+                            // Обновляем обе панели
+                            source_panel.refresh();
+                            target_panel.refresh();
+                        }
+                        Err(err) => {
+                            let message = format!(
+                                "Директория скопирована, но не удалось удалить исходную:\n{}\n\nОшибка: {}",
+                                source_path.display(),
+                                err
+                            );
+                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                                Self::show_error_dialog(&window, "Предупреждение", &message);
+                            }
+                            // Пытаемся удалить скопированную директорию чтобы не было дублирования
+                            let _ = std::fs::remove_dir_all(&target_path);
+                        }
+                    }
+                }
+                Err(err) => {
+                    let message = format!(
+                        "Не удалось переместить директорию:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+                    }
+                }
+            }
+        } else {
+            // Перемещение файла
+            match std::fs::copy(source_path, &target_path) {
+                Ok(bytes_copied) => {
+                    // Удаляем исходный файл после успешного копирования
+                    match std::fs::remove_file(source_path) {
+                        Ok(()) => {
+                            println!("Перемещено {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
+                            // Обновляем обе панели
+                            source_panel.refresh();
+                            target_panel.refresh();
+                        }
+                        Err(err) => {
+                            let message = format!(
+                                "Файл скопирован, но не удалось удалить исходный:\n{}\n\nОшибка: {}",
+                                source_path.display(),
+                                err
+                            );
+                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                                Self::show_error_dialog(&window, "Предупреждение", &message);
+                            }
+                            // Пытаемся удалить скопированный файл чтобы не было дублирования
+                            let _ = std::fs::remove_file(&target_path);
+                        }
+                    }
+                }
+                Err(err) => {
+                    let message = format!(
+                        "Не удалось переместить файл:\n{}\n\nОшибка: {}",
+                        source_path.display(),
+                        err
+                    );
+                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+                    }
+                }
+            }
+        }
     }
 }
