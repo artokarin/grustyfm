@@ -4,6 +4,7 @@ use gtk::{
     Orientation, Application, EventControllerKey, gdk, Window, ScrolledWindow,
     TextView, AboutDialog, AlertDialog, gio, Switch
 };
+use gtk::glib;
 use libadwaita::{ToastOverlay, Toast};
 use std::rc::Rc;
 use std::cell::RefCell;
@@ -557,12 +558,29 @@ impl AppWindow {
         self.right_panel.toggle_hidden_files();
     }
 
+    // Создание текстуры из SVG строки
+    fn create_texture_from_svg_string(svg_content: &str) -> Result<gtk::gdk::Texture, std::boxed::Box<dyn std::error::Error>> {
+        // Преобразуем SVG строку в байты
+        let svg_bytes = svg_content.as_bytes();
+        
+        // Создаем glib::Bytes из байтов
+        let bytes = glib::Bytes::from(svg_bytes);
+        
+        // Создаем текстуру напрямую из байтов
+        let texture = gtk::gdk::Texture::from_bytes(&bytes)?;
+        
+        Ok(texture)
+    }
+
     fn show_about_dialog(parent_window: &ApplicationWindow) {
-        // Загружаем кастомную иконку из SVG файла
-        let logo_texture = match gtk::gdk::Texture::from_filename("assets/icons/org.github.grustyfm.svg") {
+        // Встраиваем SVG иконку как строку во время компиляции
+        const LOGO_SVG: &str = include_str!("../assets/icons/org.github.grustyfm.svg");
+        
+        // Создаем текстуру из встроенной SVG строки
+        let logo_texture = match Self::create_texture_from_svg_string(LOGO_SVG) {
             Ok(texture) => Some(texture),
             Err(e) => {
-                eprintln!("Не удалось загрузить иконку: {}", e);
+                eprintln!("Не удалось создать текстуру из встроенного SVG: {:?}", e);
                 None
             }
         };
@@ -578,11 +596,11 @@ impl AppWindow {
             .website("https://github.com/artokarin/grustyfm")
             .website_label("GitHub");
 
-        // Устанавливаем кастомную иконку если удалось загрузить
+        // Устанавливаем кастомную иконку если удалось создать
         if let Some(texture) = logo_texture {
             about_builder = about_builder.logo(&texture);
         } else {
-            // Резервная иконка если не удалось загрузить SVG
+            // Резервная иконка если не удалось создать текстуру из SVG
             about_builder = about_builder.logo_icon_name("folder-manager");
         }
 
