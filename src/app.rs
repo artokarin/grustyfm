@@ -60,9 +60,6 @@ impl AppWindow {
         // Создание заголовка
         let header = HeaderBar::new();
         
-        // Кнопки управления окном справа в порядке minimize,maximize,close
-        header.set_decoration_layout(Some(":minimize,maximize,close"));
-        
         // Создание кнопок операций с файлами
         let rename_button = gtk::Button::with_label("F2 Переименовать");
         rename_button.set_tooltip_text(Some("Переименовать файл или папку (F2)"));
