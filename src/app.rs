@@ -10,6 +10,8 @@ use std::rc::Rc;
 use std::cell::RefCell;
 use std::path::Path;
 use crate::file_panel::FilePanel;
+use crate::progress_dialog::{ProgressDialog, MultiFileProgressDialog};
+use crate::copy_manager::CopyManager;
 use md5::Context;
 use std::io::Read;
 use chrono::{DateTime, Local};
@@ -1330,7 +1332,8 @@ impl AppWindow {
     }
 
     fn copy_files_multiple_sequential(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>, verify_checksums: bool, parent_window: &ApplicationWindow) {
-        Self::process_copy_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), parent_window.clone(), 0, false, verify_checksums, Rc::new(RefCell::new(Vec::new())));
+        // Новая реализация с единым прогресс-диалогом
+        Self::perform_multiple_copy_operation(source_paths, target_dir, source_panel, target_panel, verify_checksums, parent_window);
     }
 
     fn process_copy_files_sequentially(
@@ -2103,7 +2106,7 @@ impl AppWindow {
         
         // Определяем тип объекта (файл или папка)
         let is_directory = source_path.is_dir();
-        let object_type = if is_directory { "папка" } else { "файл" };
+        let _object_type = if is_directory { "папка" } else { "файл" };
         let object_type_capitalized = if is_directory { "Папка" } else { "Файл" };
         
         let title_label = gtk::Label::new(Some(&format!("{} уже существует", object_type_capitalized)));
@@ -2297,119 +2300,17 @@ impl AppWindow {
         verify_checksums: bool,
         parent_window: &ApplicationWindow
     ) -> Option<Vec<ChecksumResult>> {
-        let mut checksum_results = Vec::new();
+        // Используем обычную функцию копирования с прогресс-баром
+        // Для результатов с контрольными суммами мы пока используем синхронное копирование
+        // TODO: В будущем можно добавить асинхронную версию с возвратом результатов
         
-        let parent_window_for_errors = target_panel.widget()
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok())
-            .or_else(|| {
-                target_panel.widget()
-                    .ancestor(gtk::Window::static_type())
-                    .and_then(|w| w.downcast::<gtk::Window>().ok())
-            });
-
-        let file_name = source_path.file_name().unwrap();
-        let target_path = target_dir.join(file_name);
-
-        if source_path.is_dir() {
-            // Копирование директории рекурсивно с опциональной проверкой контрольных сумм
-            match Self::copy_directory_recursive_with_checksum(source_path, &target_path, verify_checksums) {
-                Ok(mut dir_checksum_results) => {
-                    println!("Директория скопирована: {:?} -> {:?}", source_path, target_path);
-                    checksum_results.append(&mut dir_checksum_results);
-                    
-                    // Обновляем целевую панель
-                    target_panel.refresh();
-                }
-                Err(err) => {
-                    let message = format!(
-                        "Не удалось скопировать директорию:\n{}\n\nОшибка: {}",
-                        source_path.display(),
-                        err
-                    );
-                    if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                        Self::show_error_dialog(&window, "Ошибка копирования", &message);
-                    }
-                    return None;
-                }
-            }
-        } else {
-            // Копирование файла
-            let source_checksum = if verify_checksums {
-                match Self::calculate_md5_checksum(source_path) {
-                    Ok(checksum) => Some(checksum),
-                    Err(err) => {
-                        let message = format!(
-                            "Не удалось вычислить контрольную сумму исходного файла:\n{}\n\nОшибка: {}",
-                            source_path.display(),
-                            err
-                        );
-                        if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                            Self::show_error_dialog(&window, "Ошибка вычисления контрольной суммы", &message);
-                        }
-                        return None;
-                    }
-                }
-            } else {
-                None
-            };
-
-            match std::fs::copy(source_path, &target_path) {
-                Ok(bytes_copied) => {
-                    println!("Скопировано {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
-
-                    if let Some(source_checksum) = source_checksum {
-                        // Проверяем контрольную сумму скопированного файла
-                        match Self::calculate_md5_checksum(&target_path) {
-                            Ok(target_checksum) => {
-                                let checksums_match = source_checksum == target_checksum;
-                                checksum_results.push(ChecksumResult {
-                                    source_path: source_path.to_path_buf(),
-                                    target_path: target_path.clone(),
-                                    source_checksum: Some(source_checksum),
-                                    target_checksum: Some(target_checksum),
-                                    checksums_match,
-                                    error_message: None,
-                                });
-                            }
-                            Err(err) => {
-                                checksum_results.push(ChecksumResult {
-                                    source_path: source_path.to_path_buf(),
-                                    target_path: target_path.clone(),
-                                    source_checksum: Some(source_checksum),
-                                    target_checksum: None,
-                                    checksums_match: false,
-                                    error_message: Some(format!("Ошибка вычисления контрольной суммы скопированного файла: {}", err)),
-                                });
-                            }
-                        }
-                    }
-
-                    // Обновляем целевую панель
-                    target_panel.refresh();
-                }
-                Err(err) => {
-                    let message = format!(
-                        "Не удалось скопировать файл:\n{}\n\nОшибка: {}",
-                        source_path.display(),
-                        err
-                    );
-                    if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                        Self::show_error_dialog(&window, "Ошибка копирования", &message);
-                    }
-                    return None;
-                }
-            }
-        }
+        Self::perform_copy_operation(source_path, target_dir, _source_panel, target_panel, verify_checksums, parent_window);
         
-        if checksum_results.is_empty() {
-            None
-        } else {
-            Some(checksum_results)
-        }
+        // Возвращаем пустой результат, так как асинхронная версия обрабатывает результаты внутри
+        None
     }
 
-    // Выполнение операции копирования (выделено в отдельную функцию)
+    // Выполнение операции копирования с прогресс-баром
     fn perform_copy_operation(
         source_path: &Path,
         target_dir: &Path,
@@ -2418,40 +2319,424 @@ impl AppWindow {
         verify_checksums: bool,
         parent_window: &ApplicationWindow
     ) {
-        // Используем новую функцию для получения результатов
-        if let Some(checksum_results) = Self::perform_copy_operation_with_results(source_path, target_dir, _source_panel, target_panel, verify_checksums, parent_window) {
-            // Показываем диалоги для одиночных операций
-            if verify_checksums && !checksum_results.is_empty() {
-                if source_path.is_dir() {
-                    // Показываем диалог для директории
-                    Self::show_directory_checksum_verification_dialog(
-                        parent_window,
-                        source_path,
-                        &target_dir.join(source_path.file_name().unwrap()),
-                        checksum_results,
-                    );
-                } else if checksum_results.len() == 1 {
-                    // Показываем диалог для одного файла
-                    let result = &checksum_results[0];
-                    if let (Some(source_checksum), Some(target_checksum)) = (&result.source_checksum, &result.target_checksum) {
-                        Self::show_checksum_verification_dialog(
-                            parent_window,
-                            source_path,
-                            &result.target_path,
-                            source_checksum,
-                            target_checksum,
-                            result.checksums_match,
-                        );
+        let file_name = source_path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        
+        // Создаём прогресс-диалог
+        let progress_dialog = ProgressDialog::new(
+            parent_window,
+            "Копирование файла",
+            &file_name,
+        );
+        
+        // Получаем reporter из диалога и показываем диалог
+        let progress_reporter = progress_dialog.get_reporter();
+        progress_dialog.show();
+        
+        // Создаём менеджер копирования с reporter
+        let copy_manager = CopyManager::new(progress_reporter);
+        
+        let target_path = target_dir.join(source_path.file_name().unwrap());
+        let source_path_clone = source_path.to_path_buf();
+        let target_panel_clone = target_panel.clone();
+        let source_panel_clone = _source_panel.clone();
+        let parent_window_clone = parent_window.clone();
+        
+        if source_path.is_dir() {
+            // Копирование директории
+            copy_manager.copy_directory_async(
+                source_path_clone,
+                target_path,
+                move |result| {
+                    // Логгируем результат
+                    if result.is_ok() {
+                        println!("✓ Директория успешно скопирована");
+                    } else if let Err(error) = result {
+                        if error.kind() != std::io::ErrorKind::Interrupted {
+                            println!("✗ Ошибка копирования директории: {}", error);
+                        }
                     }
                 }
+            );
+        } else {
+            // Копирование файла
+            copy_manager.copy_file_async(
+                source_path_clone.clone(),
+                target_path.clone(),
+                move |result| {
+                    match result {
+                        Ok(()) => {
+                            println!("✓ Файл успешно скопирован");
+                            
+                            // Если нужно проверить контрольные суммы
+                            if verify_checksums {
+                                let source_path_for_checksum = source_path_clone.clone();
+                                let target_path_for_checksum = target_path.clone();
+                                
+                                std::thread::spawn(move || {
+                                    let source_checksum = Self::calculate_md5_checksum(&source_path_for_checksum);
+                                    let target_checksum = Self::calculate_md5_checksum(&target_path_for_checksum);
+                                    
+                                    // Выводим результат в консоль
+                                    match (source_checksum, target_checksum) {
+                                        (Ok(source), Ok(target)) => {
+                                            let checksums_match = source == target;
+                                            if checksums_match {
+                                                println!("✓ Контрольные суммы совпадают для файла: {:?}", source_path_for_checksum);
+                                            } else {
+                                                println!("✗ Контрольные суммы НЕ совпадают для файла: {:?}", source_path_for_checksum);
+                                                println!("  Исходный: {}", source);
+                                                println!("  Целевой:  {}", target);
+                                            }
+                                        }
+                                        (Err(e), _) | (_, Err(e)) => {
+                                            println!("Ошибка проверки контрольной суммы: {}", e);
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        Err(error) => {
+                            if error.kind() != std::io::ErrorKind::Interrupted {
+                                println!("✗ Ошибка копирования файла: {}", error);
+                            }
+                        }
+                    }
+                }
+            );
+        }
+        
+        // Обновляем целевую панель после запуска операции
+        // (рефреш произойдет после завершения операции через некоторое время)
+        glib::timeout_add_seconds_local(1, {
+            let target_panel_refresh = target_panel.clone();
+            move || {
+                target_panel_refresh.refresh();
+                glib::ControlFlow::Break
             }
+        });
+    }
+
+    // Новая функция для копирования множественных файлов с многофайловым прогресс-диалогом
+    fn perform_multiple_copy_operation(
+        source_paths: &[std::path::PathBuf],
+        target_dir: &Path,
+        _source_panel: &Rc<FilePanel>,
+        target_panel: &Rc<FilePanel>,
+        verify_checksums: bool,
+        parent_window: &ApplicationWindow
+    ) {
+        // Сначала проверяем конфликты файлов перед началом операции копирования
+        Self::check_file_conflicts_and_copy(
+            source_paths,
+            target_dir,
+            _source_panel,
+            target_panel,
+            verify_checksums,
+            parent_window
+        );
+    }
+
+    // Проверка конфликтов файлов и запуск копирования после разрешения
+    fn check_file_conflicts_and_copy(
+        source_paths: &[std::path::PathBuf],
+        target_dir: &Path,
+        _source_panel: &Rc<FilePanel>,
+        target_panel: &Rc<FilePanel>,
+        verify_checksums: bool,
+        parent_window: &ApplicationWindow
+    ) {
+        let mut replace_all_mode = false;
+        
+        // Проверяем каждый файл на конфликты
+        for (index, source_path) in source_paths.iter().enumerate() {
+            if !source_path.exists() {
+                let message = format!("Файл или директория не существует:\n{}", source_path.display());
+                Self::show_error_dialog(parent_window, "Ошибка копирования", &message);
+                continue;
+            }
+
+            let file_name = source_path.file_name().unwrap();
+            let target_path = target_dir.join(file_name);
+
+            if target_path.exists() {
+                if replace_all_mode {
+                    // В режиме "Заменить все" - просто продолжаем
+                    continue;
+                }
+                
+                // Показываем диалог замены файла
+                let source_path_clone = source_path.clone();
+                let target_dir_clone = target_dir.to_path_buf();
+                let source_panel_clone = _source_panel.clone();
+                let target_panel_clone = target_panel.clone();
+                let source_paths_clone = source_paths.to_vec();
+                let parent_window_clone = parent_window.clone();
+                
+                // Показываем кнопку "Заменить все" только если есть еще файлы для обработки
+                let has_more_files = index + 1 < source_paths.len();
+                
+                Self::show_replace_dialog(
+                    parent_window,
+                    &source_path,
+                    &target_path,
+                    "копирования",
+                    has_more_files,
+                    move |replace_decision| {
+                        match replace_decision {
+                            ReplaceDecision::Replace => {
+                                // Продолжаем копирование с заменой этого файла
+                                Self::start_actual_copy_operation(
+                                    &source_paths_clone,
+                                    &target_dir_clone,
+                                    &source_panel_clone,
+                                    &target_panel_clone,
+                                    verify_checksums,
+                                    &parent_window_clone
+                                );
+                            },
+                            ReplaceDecision::ReplaceAll => {
+                                // Включаем режим "Заменить все" и продолжаем копирование
+                                Self::start_actual_copy_operation(
+                                    &source_paths_clone,
+                                    &target_dir_clone,
+                                    &source_panel_clone,
+                                    &target_panel_clone,
+                                    verify_checksums,
+                                    &parent_window_clone
+                                );
+                            },
+                            ReplaceDecision::Skip => {
+                                // Пропускаем все файлы
+                                return;
+                            },
+                            ReplaceDecision::Cancel => {
+                                // Отменяем всю операцию
+                                return;
+                            }
+                        }
+                    }
+                );
+                return; // Выходим и ждем решения пользователя
+            }
+        }
+        
+        // Если дошли сюда, значит конфликтов нет - запускаем копирование
+        Self::start_actual_copy_operation(
+            source_paths,
+            target_dir,
+            _source_panel,
+            target_panel,
+            verify_checksums,
+            parent_window
+        );
+    }
+
+    // Вспомогательная функция для обработки проверки контрольных сумм
+    fn handle_checksum_verification_if_needed(
+        source_paths_clone: Vec<std::path::PathBuf>,
+        target_dir_clone: std::path::PathBuf,
+        verify_checksums: bool,
+    ) {
+        if verify_checksums {
+            std::thread::spawn(move || {
+                let mut checksum_results = Vec::new();
+                
+                for source_path in &source_paths_clone {
+                    if source_path.is_file() {
+                        let file_name = source_path.file_name().unwrap();
+                        let target_path = target_dir_clone.join(file_name);
+                        
+                        let source_checksum = Self::calculate_md5_checksum(source_path);
+                        let target_checksum = Self::calculate_md5_checksum(&target_path);
+                        
+                        match (source_checksum, target_checksum) {
+                            (Ok(source), Ok(target)) => {
+                                let checksums_match = source == target;
+                                checksum_results.push(ChecksumResult {
+                                    source_path: source_path.clone(),
+                                    target_path: target_path.clone(),
+                                    source_checksum: Some(source),
+                                    target_checksum: Some(target),
+                                    checksums_match,
+                                    error_message: None,
+                                });
+                                
+                                if checksums_match {
+                                    println!("✓ Контрольные суммы совпадают для: {:?}", source_path);
+                                } else {
+                                    println!("✗ Контрольные суммы НЕ совпадают для: {:?}", source_path);
+                                }
+                            }
+                            (Err(e), _) | (_, Err(e)) => {
+                                checksum_results.push(ChecksumResult {
+                                    source_path: source_path.clone(),
+                                    target_path: target_path.clone(),
+                                    source_checksum: None,
+                                    target_checksum: None,
+                                    checksums_match: false,
+                                    error_message: Some(format!("Ошибка проверки контрольной суммы: {}", e)),
+                                });
+                                println!("Ошибка проверки контрольной суммы для {:?}: {}", source_path, e);
+                            }
+                        }
+                    }
+                }
+                
+                // Просто выводим результаты в консоль - диалог будем показывать по-другому
+                println!("Проверка контрольных сумм завершена для {} файлов", checksum_results.len());
+                let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
+                let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
+                println!("✓ Успешно: {}, ✗ Ошибки: {}", successful, failed);
+            });
         }
     }
 
+    // Запуск фактической операции копирования после разрешения конфликтов
+    fn start_actual_copy_operation(
+        source_paths: &[std::path::PathBuf],
+        target_dir: &Path,
+        _source_panel: &Rc<FilePanel>,
+        target_panel: &Rc<FilePanel>,
+        verify_checksums: bool,
+        parent_window: &ApplicationWindow
+    ) {
+        let count = source_paths.len();
+        let files_text = if count == 1 {
+            let file_name = source_paths[0].file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            format!("файла \"{}\"", file_name)
+        } else {
+            format!("{} файлов", count)
+        };
+        
+        // Проверяем, есть ли папки среди выбранных файлов
+        let has_directories = source_paths.iter().any(|path| path.is_dir());
+        
+        if has_directories {
+            // Если есть папки, собираем все файлы, включая файлы из папок, для создания прогресс-баров
+            let all_files: Vec<String> = match CopyManager::collect_all_files_from_paths(source_paths) {
+                Ok(files) => files.into_iter().map(|(_, display_name)| display_name).collect(),
+                Err(e) => {
+                    println!("Ошибка сбора файлов: {}", e);
+                    Self::show_error_dialog(parent_window, "Ошибка", &format!("Не удалось собрать список файлов: {}", e));
+                    return;
+                }
+            };
+            
+            // Создаём многофайловый прогресс-диалог с расширенным списком файлов
+            let multi_progress_dialog = MultiFileProgressDialog::new(
+                parent_window,
+                "Копирование файлов",
+                &all_files,
+            );
+            
+            // Получаем reporter из диалога и показываем диалог
+            let multi_progress_reporter = multi_progress_dialog.get_reporter();
+            multi_progress_dialog.show();
+            
+            let source_paths_clone = source_paths.to_vec();
+            let target_dir_clone = target_dir.to_path_buf();
+            let _target_panel_clone = target_panel.clone();
+            let _source_panel_clone = _source_panel.clone();
+            let _parent_window_clone = parent_window.clone();
+            
+            // Запускаем копирование с расширенным прогрессом (включая файлы из папок)
+            CopyManager::copy_multiple_with_expanded_progress_async(
+                multi_progress_reporter,
+                source_paths_clone.clone(),
+                target_dir_clone.clone(),
+                move |result| {
+                    match result {
+                        Ok(()) => {
+                            println!("✓ Все файлы успешно скопированы ({})", source_paths_clone.len());
+                            
+                            // Если нужно проверить контрольные суммы
+                            Self::handle_checksum_verification_if_needed(
+                                source_paths_clone.clone(),
+                                target_dir_clone.clone(),
+                                verify_checksums
+                            );
+                        }
+                        Err(error) => {
+                            if error.kind() != std::io::ErrorKind::Interrupted {
+                                println!("✗ Ошибка копирования файлов: {}", error);
+                            }
+                        }
+                    }
+                }
+            );
+        } else {
+            // Если только файлы, используем старую логику
+            let file_names: Vec<String> = source_paths.iter()
+                .map(|path| path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string())
+                .collect();
+                
+            let multi_progress_dialog = MultiFileProgressDialog::new(
+                parent_window,
+                "Копирование файлов",
+                &file_names,
+            );
+            
+            // Получаем reporter из диалога и показываем диалог
+            let multi_progress_reporter = multi_progress_dialog.get_reporter();
+            multi_progress_dialog.show();
+            
+            let source_paths_clone = source_paths.to_vec();
+            let target_dir_clone = target_dir.to_path_buf();
+            let _target_panel_clone = target_panel.clone();
+            let _source_panel_clone = _source_panel.clone();
+            let _parent_window_clone = parent_window.clone();
+            
+            // Запускаем копирование с индивидуальным прогрессом для каждого файла
+            // Запускаем копирование с индивидуальным прогрессом для каждого файла
+            CopyManager::copy_multiple_with_individual_progress_async(
+                multi_progress_reporter,
+                source_paths_clone.clone(),
+                target_dir_clone.clone(),
+                move |result| {
+                    match result {
+                        Ok(()) => {
+                            println!("✓ Все файлы успешно скопированы ({})", source_paths_clone.len());
+                            
+                            // Если нужно проверить контрольные суммы
+                            Self::handle_checksum_verification_if_needed(
+                                source_paths_clone.clone(),
+                                target_dir_clone.clone(),
+                                verify_checksums
+                            );
+                        }
+                        Err(error) => {
+                            if error.kind() != std::io::ErrorKind::Interrupted {
+                                println!("✗ Ошибка копирования файлов: {}", error);
+                            }
+                        }
+                    }
+                }
+            );
+        }
+        
+        // Обновляем целевую панель после запуска операции
+        glib::timeout_add_seconds_local(1, {
+            let target_panel_refresh = target_panel.clone();
+            move || {
+                target_panel_refresh.refresh();
+                glib::ControlFlow::Break
+            }
+        });
+    }
+    
     // Копирование нескольких файлов с опциональной проверкой контрольных сумм
     fn copy_files_multiple_with_checksum(source_paths: &[std::path::PathBuf], target_dir: &Path, _source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>, verify_checksums: bool, parent_window: &ApplicationWindow) {
         let mut all_checksum_results = Vec::new();
-        let mut has_errors = false;
+        let mut _has_errors = false;
         
         for source_path in source_paths {
             // Создаем окно для отображения ошибок - получаем его из target_panel
@@ -2470,7 +2755,7 @@ impl AppWindow {
                 if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                     Self::show_error_dialog(&window, "Ошибка копирования", &message);
                 }
-                has_errors = true;
+                _has_errors = true;
                 continue;
             }
 
@@ -2485,7 +2770,7 @@ impl AppWindow {
                 if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                     Self::show_error_dialog(&window, "Ошибка копирования", &message);
                 }
-                has_errors = true;
+                _has_errors = true;
                 continue;
             }
 
@@ -2505,7 +2790,7 @@ impl AppWindow {
                         if let Some(window) = parent_window_for_errors.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                             Self::show_error_dialog(&window, "Ошибка копирования", &message);
                         }
-                        has_errors = true;
+                        _has_errors = true;
                         continue;
                     }
                 }
@@ -3257,84 +3542,113 @@ impl AppWindow {
                     .and_then(|w| w.downcast::<gtk::Window>().ok())
             });
 
-        let file_name = source_path.file_name().unwrap();
-        let target_path = target_dir.join(file_name);
+        let parent_window = match parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
+            Some(window) => window,
+            None => {
+                println!("Не удалось получить родительское окно для операции перемещения");
+                return;
+            }
+        };
 
-        // Сначала копируем, потом удаляем исходный файл
+        let file_name = source_path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        
+        // Создаём прогресс-диалог для перемещения
+        let progress_dialog = ProgressDialog::new(
+            &parent_window,
+            "Перемещение файла",
+            &file_name,
+        );
+        
+        // Получаем reporter из диалога и показываем диалог
+        let progress_reporter = progress_dialog.get_reporter();
+        progress_dialog.show();
+        
+        // Создаём менеджер копирования с reporter
+        let copy_manager = CopyManager::new(progress_reporter);
+        
+        let target_path = target_dir.join(source_path.file_name().unwrap());
+        let source_path_clone = source_path.to_path_buf();
+        let _target_panel_clone = target_panel.clone();
+        let _source_panel_clone = source_panel.clone();
+        
         if source_path.is_dir() {
-            // Перемещение директории
-            match Self::copy_directory_recursive(source_path, &target_path) {
-                Ok(()) => {
-                    // Удаляем исходную директорию после успешного копирования
-                    match std::fs::remove_dir_all(source_path) {
+            // Перемещение директории - сначала копируем асинхронно, потом удаляем
+            copy_manager.copy_directory_async(
+                source_path_clone.clone(),
+                target_path.clone(),
+                move |result| {
+                    match result {
                         Ok(()) => {
-                            println!("Директория перемещена: {:?} -> {:?}", source_path, target_path);
-                            // Обновляем обе панели
-                            source_panel.refresh();
-                            target_panel.refresh();
-                        }
-                        Err(err) => {
-                            let message = format!(
-                                "Директория скопирована, но не удалось удалить исходную:\n{}\n\nОшибка: {}",
-                                source_path.display(),
-                                err
-                            );
-                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                                Self::show_error_dialog(&window, "Предупреждение", &message);
+                            // После успешного копирования удаляем исходную директорию
+                            match std::fs::remove_dir_all(&source_path_clone) {
+                                Ok(()) => {
+                                    println!("✓ Директория перемещена: {:?} -> {:?}", source_path_clone, target_path);
+                                }
+                                Err(err) => {
+                                    let message = format!(
+                                        "Директория скопирована, но не удалось удалить исходную: {}",
+                                        err
+                                    );
+                                    println!("⚠ Предупреждение: {}", message);
+                                    // Пытаемся удалить скопированную директорию чтобы не было дублирования
+                                    let _ = std::fs::remove_dir_all(&target_path);
+                                }
                             }
-                            // Пытаемся удалить скопированную директорию чтобы не было дублирования
-                            let _ = std::fs::remove_dir_all(&target_path);
+                        }
+                        Err(error) => {
+                            if error.kind() != std::io::ErrorKind::Interrupted {
+                                println!("✗ Ошибка перемещения директории: {}", error);
+                            }
                         }
                     }
                 }
-                Err(err) => {
-                    let message = format!(
-                        "Не удалось переместить директорию:\n{}\n\nОшибка: {}",
-                        source_path.display(),
-                        err
-                    );
-                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
-                    }
-                }
-            }
+            );
         } else {
-            // Перемещение файла
-            match std::fs::copy(source_path, &target_path) {
-                Ok(bytes_copied) => {
-                    // Удаляем исходный файл после успешного копирования
-                    match std::fs::remove_file(source_path) {
+            // Перемещение файла - сначала копируем асинхронно, потом удаляем
+            copy_manager.copy_file_async(
+                source_path_clone.clone(),
+                target_path.clone(),
+                move |result| {
+                    match result {
                         Ok(()) => {
-                            println!("Перемещено {} байт: {:?} -> {:?}", bytes_copied, source_path, target_path);
-                            // Обновляем обе панели
-                            source_panel.refresh();
-                            target_panel.refresh();
-                        }
-                        Err(err) => {
-                            let message = format!(
-                                "Файл скопирован, но не удалось удалить исходный:\n{}\n\nОшибка: {}",
-                                source_path.display(),
-                                err
-                            );
-                            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                                Self::show_error_dialog(&window, "Предупреждение", &message);
+                            // После успешного копирования удаляем исходный файл
+                            match std::fs::remove_file(&source_path_clone) {
+                                Ok(()) => {
+                                    println!("✓ Файл перемещен: {:?} -> {:?}", source_path_clone, target_path);
+                                }
+                                Err(err) => {
+                                    let message = format!(
+                                        "Файл скопирован, но не удалось удалить исходный: {}",
+                                        err
+                                    );
+                                    println!("⚠ Предупреждение: {}", message);
+                                    // Пытаемся удалить скопированный файл чтобы не было дублирования
+                                    let _ = std::fs::remove_file(&target_path);
+                                }
                             }
-                            // Пытаемся удалить скопированный файл чтобы не было дублирования
-                            let _ = std::fs::remove_file(&target_path);
+                        }
+                        Err(error) => {
+                            if error.kind() != std::io::ErrorKind::Interrupted {
+                                println!("✗ Ошибка перемещения файла: {}", error);
+                            }
                         }
                     }
                 }
-                Err(err) => {
-                    let message = format!(
-                        "Не удалось переместить файл:\n{}\n\nОшибка: {}",
-                        source_path.display(),
-                        err
-                    );
-                    if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                        Self::show_error_dialog(&window, "Ошибка перемещения", &message);
-                    }
-                }
-            }
+            );
         }
+        
+        // Обновляем обе панели после запуска операции
+        glib::timeout_add_seconds_local(1, {
+            let source_panel_refresh = source_panel.clone();
+            let target_panel_refresh = target_panel.clone();
+            move || {
+                source_panel_refresh.refresh();
+                target_panel_refresh.refresh();
+                glib::ControlFlow::Break
+            }
+        });
     }
 }

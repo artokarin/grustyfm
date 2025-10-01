@@ -2,6 +2,8 @@ mod app;
 mod file_panel;
 mod file_entry;
 mod utils;
+mod progress_dialog;
+mod copy_manager;
 
 use gtk::prelude::*;
 use gtk::{glib, Application};
