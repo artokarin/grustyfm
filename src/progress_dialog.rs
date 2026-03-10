@@ -441,6 +441,8 @@ impl MultiFileProgressDialog {
             );
         }
         
+        let reporter = self.get_reporter();
+        
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             let total = total_bytes.load(Ordering::Relaxed);
             let copied = copied_bytes.load(Ordering::Relaxed);
@@ -461,18 +463,16 @@ impl MultiFileProgressDialog {
                 if copied >= total && copied > 0 {
                     overall_progress_bar.set_fraction(1.0);
                     overall_progress_bar.set_text(Some("100%"));
-                    overall_status_label.set_text("Копирование завершено");
-                    cancel_button.set_label("Закрыть");
-                    cancel_button.remove_css_class("destructive-action");
-                    cancel_button.add_css_class("suggested-action");
                     
-                    // Автоматически закрываем диалог через 1.5 секунды
-                    let window_to_close = overall_progress_bar.root().unwrap().downcast::<gtk::Window>().unwrap();
-                    glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
-                        window_to_close.close();
-                    });
-                    
-                    return glib::ControlFlow::Break;
+                    // Проверяем, находимся ли мы в фазе проверки контрольных сумм
+                    if reporter.is_in_checksum_phase() {
+                        overall_status_label.set_text("Проверка контрольных сумм...");
+                    } else {
+                        overall_status_label.set_text("Копирование завершено");
+                        cancel_button.set_label("Закрыть");
+                        cancel_button.remove_css_class("destructive-action");
+                        cancel_button.add_css_class("suggested-action");
+                    }
                 }
             } else if copied == 0 && total == 0 {
                 overall_status_label.set_text("Подготовка...");
@@ -491,6 +491,13 @@ impl MultiFileProgressDialog {
                 std::collections::HashSet::new()
             };
             
+            // Получаем текущий файл для проверки контрольных сумм
+            let checksum_current_file = if let Ok(current) = reporter.checksum_current_file.lock() {
+                current.clone()
+            } else {
+                None
+            };
+            
             // Обновляем индивидуальные прогресс-бары
             for (file_name, (progress_bar, status_label, file_copied, file_total)) in &file_progress_data {
                 let file_total_bytes = file_total.load(Ordering::Relaxed);
@@ -498,8 +505,13 @@ impl MultiFileProgressDialog {
                 
                 let is_completed = completed_files.contains(file_name);
                 let is_current = current_file.as_ref() == Some(file_name);
+                let is_checksum_current = checksum_current_file.as_ref() == Some(file_name);
                 
-                if is_completed {
+                if is_checksum_current && reporter.is_in_checksum_phase() {
+                    // Текущий файл для проверки контрольных сумм
+                    progress_bar.set_visible(false);
+                    status_label.set_text("🔍 Проверка контрольной суммы...");
+                } else if is_completed {
                     // Файл завершен - скрываем прогресс-бар
                     progress_bar.set_visible(false);
                     status_label.set_text("✓ Завершено");
@@ -562,6 +574,8 @@ impl MultiFileProgressDialog {
             }).collect(),
             current_file: self.current_file.clone(),
             completed_files: self.completed_files.clone(),
+            checksum_phase: Arc::new(AtomicBool::new(false)),
+            checksum_current_file: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 }
@@ -575,6 +589,8 @@ pub struct MultiFileProgressReporter {
     pub file_progress: HashMap<String, (Arc<AtomicU64>, Arc<AtomicU64>)>, // (copied, total) для каждого файла
     pub current_file: Arc<std::sync::Mutex<Option<String>>>, // текущий копируемый файл
     pub completed_files: Arc<std::sync::Mutex<std::collections::HashSet<String>>>, // завершенные файлы
+    pub checksum_phase: Arc<AtomicBool>, // флаг фазы проверки контрольных сумм
+    pub checksum_current_file: Arc<std::sync::Mutex<Option<String>>>, // текущий файл для проверки контрольных сумм
 }
 
 impl MultiFileProgressReporter {
@@ -645,5 +661,26 @@ impl MultiFileProgressReporter {
         } else {
             false
         }
+    }
+
+    // Методы для работы с фазой проверки контрольных сумм
+    pub fn start_checksum_phase(&self) {
+        self.checksum_phase.store(true, Ordering::Relaxed);
+    }
+
+    pub fn set_checksum_current_file(&self, file_name: &str) {
+        if let Ok(mut current) = self.checksum_current_file.lock() {
+            *current = Some(file_name.to_string());
+        }
+    }
+
+    pub fn complete_checksum_file(&self) {
+        if let Ok(mut current) = self.checksum_current_file.lock() {
+            *current = None;
+        }
+    }
+
+    pub fn is_in_checksum_phase(&self) -> bool {
+        self.checksum_phase.load(Ordering::Relaxed)
     }
 }

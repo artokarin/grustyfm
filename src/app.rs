@@ -2340,9 +2340,6 @@ impl AppWindow {
         
         let target_path = target_dir.join(source_path.file_name().unwrap());
         let source_path_clone = source_path.to_path_buf();
-        let target_panel_clone = target_panel.clone();
-        let source_panel_clone = _source_panel.clone();
-        let parent_window_clone = parent_window.clone();
         
         if source_path.is_dir() {
             // Копирование директории
@@ -2448,8 +2445,6 @@ impl AppWindow {
         verify_checksums: bool,
         parent_window: &ApplicationWindow
     ) {
-        let mut replace_all_mode = false;
-        
         // Проверяем каждый файл на конфликты
         for (index, source_path) in source_paths.iter().enumerate() {
             if !source_path.exists() {
@@ -2462,13 +2457,7 @@ impl AppWindow {
             let target_path = target_dir.join(file_name);
 
             if target_path.exists() {
-                if replace_all_mode {
-                    // В режиме "Заменить все" - просто продолжаем
-                    continue;
-                }
-                
                 // Показываем диалог замены файла
-                let source_path_clone = source_path.clone();
                 let target_dir_clone = target_dir.to_path_buf();
                 let source_panel_clone = _source_panel.clone();
                 let target_panel_clone = target_panel.clone();
@@ -2539,15 +2528,22 @@ impl AppWindow {
         source_paths_clone: Vec<std::path::PathBuf>,
         target_dir_clone: std::path::PathBuf,
         verify_checksums: bool,
+        progress_reporter: crate::progress_dialog::MultiFileProgressReporter,
     ) {
         if verify_checksums {
             std::thread::spawn(move || {
+                // Переходим в фазу проверки контрольных сумм
+                progress_reporter.start_checksum_phase();
+                
                 let mut checksum_results = Vec::new();
                 
                 for source_path in &source_paths_clone {
                     if source_path.is_file() {
-                        let file_name = source_path.file_name().unwrap();
-                        let target_path = target_dir_clone.join(file_name);
+                        let file_name = source_path.file_name().unwrap().to_string_lossy().to_string();
+                        let target_path = target_dir_clone.join(source_path.file_name().unwrap());
+                        
+                        // Устанавливаем текущий файл для проверки
+                        progress_reporter.set_checksum_current_file(&file_name);
                         
                         let source_checksum = Self::calculate_md5_checksum(source_path);
                         let target_checksum = Self::calculate_md5_checksum(&target_path);
@@ -2582,14 +2578,30 @@ impl AppWindow {
                                 println!("Ошибка проверки контрольной суммы для {:?}: {}", source_path, e);
                             }
                         }
+                        
+                        // Завершаем проверку текущего файла
+                        progress_reporter.complete_checksum_file();
                     }
                 }
                 
-                // Просто выводим результаты в консоль - диалог будем показывать по-другому
+                // Выводим результаты в консоль
                 println!("Проверка контрольных сумм завершена для {} файлов", checksum_results.len());
                 let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
                 let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
                 println!("✓ Успешно: {}, ✗ Ошибки: {}", successful, failed);
+                
+                // Показываем диалог с результатами в основном потоке GTK
+                // Используем простой подход через создание нового окна, так как ApplicationWindow не Send
+                if !checksum_results.is_empty() {
+                    glib::idle_add_once(move || {
+                        // Создаём простое диалоговое окно без привязки к родительскому окну
+                        Self::show_checksum_results_dialog(
+                            &source_paths_clone,
+                            &target_dir_clone,
+                            checksum_results,
+                        );
+                    });
+                }
             });
         }
     }
@@ -2603,16 +2615,7 @@ impl AppWindow {
         verify_checksums: bool,
         parent_window: &ApplicationWindow
     ) {
-        let count = source_paths.len();
-        let files_text = if count == 1 {
-            let file_name = source_paths[0].file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            format!("файла \"{}\"", file_name)
-        } else {
-            format!("{} файлов", count)
-        };
+        let _count = source_paths.len();
         
         // Проверяем, есть ли папки среди выбранных файлов
         let has_directories = source_paths.iter().any(|path| path.is_dir());
@@ -2641,9 +2644,9 @@ impl AppWindow {
             
             let source_paths_clone = source_paths.to_vec();
             let target_dir_clone = target_dir.to_path_buf();
-            let _target_panel_clone = target_panel.clone();
-            let _source_panel_clone = _source_panel.clone();
-            let _parent_window_clone = parent_window.clone();
+            
+            // Клонируем reporter для использования в callback
+            let multi_progress_reporter_for_callback = multi_progress_reporter.clone();
             
             // Запускаем копирование с расширенным прогрессом (включая файлы из папок)
             CopyManager::copy_multiple_with_expanded_progress_async(
@@ -2659,7 +2662,8 @@ impl AppWindow {
                             Self::handle_checksum_verification_if_needed(
                                 source_paths_clone.clone(),
                                 target_dir_clone.clone(),
-                                verify_checksums
+                                verify_checksums,
+                                multi_progress_reporter_for_callback.clone(),
                             );
                         }
                         Err(error) => {
@@ -2691,11 +2695,10 @@ impl AppWindow {
             
             let source_paths_clone = source_paths.to_vec();
             let target_dir_clone = target_dir.to_path_buf();
-            let _target_panel_clone = target_panel.clone();
-            let _source_panel_clone = _source_panel.clone();
-            let _parent_window_clone = parent_window.clone();
             
-            // Запускаем копирование с индивидуальным прогрессом для каждого файла
+            // Клонируем reporter для использования в callback
+            let multi_progress_reporter_for_callback = multi_progress_reporter.clone();
+            
             // Запускаем копирование с индивидуальным прогрессом для каждого файла
             CopyManager::copy_multiple_with_individual_progress_async(
                 multi_progress_reporter,
@@ -2710,7 +2713,8 @@ impl AppWindow {
                             Self::handle_checksum_verification_if_needed(
                                 source_paths_clone.clone(),
                                 target_dir_clone.clone(),
-                                verify_checksums
+                                verify_checksums,
+                                multi_progress_reporter_for_callback.clone(),
                             );
                         }
                         Err(error) => {
@@ -3526,6 +3530,142 @@ impl AppWindow {
         dialog_window.set_child(Some(&main_box));
         dialog_window.present();
     }
+
+    // Создание простого диалога результатов контрольных сумм без привязки к родительскому окну
+    fn show_checksum_results_dialog(
+        source_paths: &[std::path::PathBuf],
+        target_dir: &std::path::Path,
+        checksum_results: Vec<ChecksumResult>,
+    ) {
+        let dialog_window = Window::builder()
+            .title("Результат проверки контрольных сумм")
+            .default_width(800)
+            .default_height(600)
+            .resizable(true)
+            .build();
+
+        // Основной контейнер
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        // Подсчет статистики
+        let total_files = checksum_results.len();
+        let successful_matches = checksum_results.iter().filter(|r| r.checksums_match).count();
+        let failed_matches = checksum_results.iter().filter(|r| !r.checksums_match).count();
+        let errors = checksum_results.iter().filter(|r| r.error_message.is_some()).count();
+
+        // Заголовок с общим результатом
+        let result_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        
+        let status_icon = gtk::Image::new();
+        if failed_matches == 0 && errors == 0 {
+            status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+            status_icon.add_css_class("success");
+        } else {
+            status_icon.set_icon_name(Some("dialog-error-symbolic"));
+            status_icon.add_css_class("error");
+        }
+        status_icon.set_pixel_size(32);
+
+        let result_label = gtk::Label::new(Some(&format!(
+            "Проверка завершена: {} файлов скопировано",
+            total_files
+        )));
+        result_label.add_css_class("heading");
+
+        result_box.append(&status_icon);
+        result_box.append(&result_label);
+        main_box.append(&result_box);
+
+        // Статистика
+        let stats_frame = gtk::Frame::new(Some("Статистика"));
+        let stats_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        stats_box.set_margin_top(12);
+        stats_box.set_margin_bottom(12);
+        stats_box.set_margin_start(16);
+        stats_box.set_margin_end(16);
+
+        let stats_labels = vec![
+            format!("Всего файлов: {}", total_files),
+            format!("Успешно проверено: {}", successful_matches),
+            if failed_matches > 0 {
+                format!("Ошибки проверки: {}", failed_matches)
+            } else {
+                "Ошибки проверки: отсутствуют".to_string()
+            },
+            if errors > 0 {
+                format!("Технические ошибки: {}", errors)
+            } else {
+                "Технические ошибки: отсутствуют".to_string()
+            },
+        ];
+
+        for (i, stat_text) in stats_labels.iter().enumerate() {
+            let stat_label = gtk::Label::new(Some(stat_text));
+            stat_label.set_halign(gtk::Align::Start);
+            
+            // Выделяем цветом проблемные статистики
+            if i == 2 && failed_matches > 0 {
+                stat_label.add_css_class("error");
+            } else if i == 3 && errors > 0 {
+                stat_label.add_css_class("error");
+            }
+            
+            stats_box.append(&stat_label);
+        }
+
+        stats_frame.set_child(Some(&stats_box));
+        main_box.append(&stats_frame);
+
+        // Информация о копировании
+        let copy_info_frame = gtk::Frame::new(Some("Информация о копировании"));
+        let copy_info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        copy_info_box.set_margin_top(12);
+        copy_info_box.set_margin_bottom(12);
+        copy_info_box.set_margin_start(16);
+        copy_info_box.set_margin_end(16);
+
+        let target_label = gtk::Label::new(Some(&format!("Целевая директория: {}", target_dir.display())));
+        target_label.add_css_class("monospace");
+        target_label.set_halign(gtk::Align::Start);
+        target_label.set_wrap(true);
+        target_label.set_selectable(true);
+
+        let source_count_label = gtk::Label::new(Some(&format!("Скопировано элементов: {}", source_paths.len())));
+        source_count_label.set_halign(gtk::Align::Start);
+
+        copy_info_box.append(&target_label);
+        copy_info_box.append(&source_count_label);
+        copy_info_frame.set_child(Some(&copy_info_box));
+        main_box.append(&copy_info_frame);
+
+        // Кнопка закрытия
+        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        button_box.set_halign(gtk::Align::Center);
+        
+        let close_button = gtk::Button::with_label("Закрыть");
+        if failed_matches == 0 && errors == 0 {
+            close_button.add_css_class("suggested-action");
+        } else {
+            close_button.add_css_class("destructive-action");
+        }
+        close_button.set_size_request(120, -1);
+
+        let dialog_window_clone = dialog_window.clone();
+        close_button.connect_clicked(move |_| {
+            dialog_window_clone.close();
+        });
+
+        button_box.append(&close_button);
+        main_box.append(&button_box);
+
+        dialog_window.set_child(Some(&main_box));
+        dialog_window.present();
+    }
+
     // Выполнение операции перемещения (выделено в отдельную функцию)
     fn perform_move_operation(
         source_path: &Path,
