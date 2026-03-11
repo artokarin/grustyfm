@@ -114,7 +114,7 @@ where
     F: FnOnce() -> FmResult<()> + Send + 'static,
     C: Fn(FmResult<()>) + Send + 'static,
 {
-    std::thread::spawn(move || {
+    crate::thread_pool::spawn(move || {
         let result = work();
         glib::idle_add_once(move || {
             on_complete(result);

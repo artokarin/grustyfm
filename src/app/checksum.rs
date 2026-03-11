@@ -80,7 +80,7 @@ impl AppWindow {
         progress_reporter: crate::progress_dialog::MultiFileProgressReporter,
     ) {
         if verify_checksums {
-            std::thread::spawn(move || {
+            crate::thread_pool::spawn(move || {
                 progress_reporter.start_checksum_phase();
 
                 let mut checksum_results = Vec::new();

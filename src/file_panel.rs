@@ -689,7 +689,7 @@ impl FilePanel {
         {
             println!("Открываем файл {:?} в системном приложении", file_path);
             // Запускаем в фоновом режиме
-            let _ = std::thread::spawn(move || {
+            crate::thread_pool::spawn(move || {
                 let _ = child.wait();
             });
             return;
@@ -705,7 +705,7 @@ impl FilePanel {
             {
                 println!("Открываем файл {:?} в {}", file_path, editor);
                 // Запускаем в фоновом режиме
-                let _ = std::thread::spawn(move || {
+                crate::thread_pool::spawn(move || {
                     let _ = child.wait();
                 });
                 return;

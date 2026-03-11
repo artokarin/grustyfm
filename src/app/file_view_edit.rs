@@ -89,7 +89,7 @@ impl AppWindow {
             {
                 println!("Открываем файл {:?} в {}", file_path, editor);
                 // Запускаем в фоновом режиме
-                let _ = std::thread::spawn(move || {
+                crate::thread_pool::spawn(move || {
                     let _ = child.wait();
                 });
                 return;

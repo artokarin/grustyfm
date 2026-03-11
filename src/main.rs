@@ -5,6 +5,7 @@ mod file_entry;
 mod utils;
 mod progress_dialog;
 mod copy_manager;
+mod thread_pool;
 
 use gtk::prelude::*;
 use gtk::{glib, Application};
