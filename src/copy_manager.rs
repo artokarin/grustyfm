@@ -1,6 +1,6 @@
 use gtk::glib;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write, BufReader, BufWriter};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
@@ -20,30 +20,27 @@ pub struct CopyManager {
 fn copy_file_buffered(
     source_path: &Path,
     target_path: &Path,
+    buffer: &mut Vec<u8>,
     is_cancelled: impl Fn() -> bool,
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
 ) -> FmResult<()> {
-    let source_file = File::open(source_path)
+    let mut reader = File::open(source_path)
         .io_ctx(|| format!("Открытие {}", source_path.display()))?;
-    let mut reader = BufReader::with_capacity(BUFFER_SIZE, source_file);
 
-    let target_file = OpenOptions::new()
+    let mut writer = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
         .open(target_path)
         .io_ctx(|| format!("Создание {}", target_path.display()))?;
-    let mut writer = BufWriter::with_capacity(BUFFER_SIZE, target_file);
-
-    let mut buffer = vec![0u8; BUFFER_SIZE];
 
     loop {
         if is_cancelled() {
             return Err(FmError::Cancelled);
         }
 
-        let bytes_read = reader.read(&mut buffer)
+        let bytes_read = reader.read(buffer)
             .io_ctx(|| format!("Чтение {}", source_path.display()))?;
         if bytes_read == 0 {
             break;
@@ -72,7 +69,8 @@ fn copy_file_buffered(
 fn copy_directory_contents_recursive(
     source_path: &Path,
     target_path: &Path,
-    copy_single_file: &dyn Fn(&Path, &Path) -> FmResult<()>,
+    buffer: &mut Vec<u8>,
+    copy_single_file: &dyn Fn(&Path, &Path, &mut Vec<u8>) -> FmResult<()>,
     is_cancelled: &dyn Fn() -> bool,
 ) -> FmResult<()> {
     let entries = std::fs::read_dir(source_path)
@@ -95,11 +93,12 @@ fn copy_directory_contents_recursive(
             copy_directory_contents_recursive(
                 &entry_path,
                 &target_entry_path,
+                buffer,
                 copy_single_file,
                 is_cancelled,
             )?;
         } else {
-            copy_single_file(&entry_path, &target_entry_path)?;
+            copy_single_file(&entry_path, &target_entry_path, buffer)?;
         }
     }
 
@@ -253,6 +252,7 @@ impl CopyManager {
         progress_reporter.set_total(total_size);
 
         // Копируем файлы последовательно
+        let mut buffer = vec![0u8; BUFFER_SIZE];
         for (file_path, display_name) in &all_files {
             if progress_reporter.is_cancelled() {
                 return Err(FmError::Cancelled);
@@ -270,7 +270,7 @@ impl CopyManager {
             }
 
             let copy_result = Self::copy_single_file_multi(
-                file_path, &target_file_path, display_name, progress_reporter
+                file_path, &target_file_path, display_name, progress_reporter, &mut buffer
             );
 
             // Помечаем файл как завершённый независимо от результата
@@ -315,10 +315,12 @@ impl CopyManager {
         target_path: &Path,
         display_name: &str,
         reporter: &MultiFileProgressReporter,
+        buffer: &mut Vec<u8>,
     ) -> FmResult<()> {
         copy_file_buffered(
             source_path,
             target_path,
+            buffer,
             || reporter.is_cancelled(),
             |bytes| reporter.add_file_copied(display_name, bytes),
             || reporter.get_copied(),
@@ -346,6 +348,7 @@ impl CopyManager {
         }
         progress_reporter.set_total(total_size);
 
+        let mut buffer = vec![0u8; BUFFER_SIZE];
         for source_path in source_paths {
             if progress_reporter.is_cancelled() {
                 return Err(FmError::Cancelled);
@@ -361,9 +364,9 @@ impl CopyManager {
             progress_reporter.set_current_file(&file_name);
 
             let copy_result = if source_path.is_dir() {
-                Self::copy_directory_with_individual_progress(source_path, &target_path, &file_name, progress_reporter)
+                Self::copy_directory_with_individual_progress(source_path, &target_path, &file_name, progress_reporter, &mut buffer)
             } else {
-                Self::copy_single_file_multi(source_path, &target_path, &file_name, progress_reporter)
+                Self::copy_single_file_multi(source_path, &target_path, &file_name, progress_reporter, &mut buffer)
             };
 
             // Помечаем файл как завершённый независимо от результата
@@ -426,9 +429,11 @@ impl CopyManager {
                 .io_ctx(|| format!("Создание директории {}", parent.display()))?;
         }
 
+        let mut buffer = vec![0u8; BUFFER_SIZE];
         copy_file_buffered(
             source_path,
             target_path,
+            &mut buffer,
             || progress_reporter.is_cancelled(),
             |bytes| { progress_reporter.add_copied(bytes); },
             || progress_reporter.get_copied(),
@@ -439,10 +444,12 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
+        buffer: &mut Vec<u8>,
     ) -> FmResult<()> {
         copy_file_buffered(
             source_path,
             target_path,
+            buffer,
             || progress_reporter.is_cancelled(),
             |bytes| { progress_reporter.add_copied(bytes); },
             || progress_reporter.get_copied(),
@@ -461,18 +468,21 @@ impl CopyManager {
 
         std::fs::create_dir_all(target_path)
             .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
-        Self::copy_directory_contents_with_reporter(source_path, target_path, progress_reporter)
+        let mut buffer = vec![0u8; BUFFER_SIZE];
+        Self::copy_directory_contents_with_reporter(source_path, target_path, progress_reporter, &mut buffer)
     }
 
     fn copy_directory_contents_with_reporter(
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
+        buffer: &mut Vec<u8>,
     ) -> FmResult<()> {
         copy_directory_contents_recursive(
             source_path,
             target_path,
-            &|src, dst| Self::copy_single_file_with_reporter(src, dst, progress_reporter),
+            buffer,
+            &|src, dst, buf| Self::copy_single_file_with_reporter(src, dst, progress_reporter, buf),
             &|| progress_reporter.is_cancelled(),
         )
     }
@@ -482,6 +492,7 @@ impl CopyManager {
         target_path: &Path,
         file_name: &str,
         progress_reporter: &MultiFileProgressReporter,
+        buffer: &mut Vec<u8>,
     ) -> FmResult<()> {
         std::fs::create_dir_all(target_path)
             .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
@@ -489,7 +500,8 @@ impl CopyManager {
         copy_directory_contents_recursive(
             source_path,
             target_path,
-            &|src, dst| Self::copy_single_file_multi(src, dst, file_name, progress_reporter),
+            buffer,
+            &|src, dst, buf| Self::copy_single_file_multi(src, dst, file_name, progress_reporter, buf),
             &|| progress_reporter.is_cancelled(),
         )
     }
