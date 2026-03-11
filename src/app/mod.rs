@@ -36,7 +36,7 @@ pub enum PanelSide {
 }
 
 impl AppWindow {
-    pub fn new(app: &Application) -> Self {
+    pub fn new(app: &Application) -> Rc<Self> {
         let window = ApplicationWindow::builder()
             .application(app)
             .title("")
@@ -108,8 +108,8 @@ impl AppWindow {
         paned.set_shrink_end_child(false);
 
         // Создание файловых панелей
-        let left_panel = Rc::new(FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"))));
-        let right_panel = Rc::new(FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"))));
+        let left_panel = FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")));
+        let right_panel = FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")));
 
         paned.set_start_child(Some(left_panel.widget()));
         paned.set_end_child(Some(right_panel.widget()));
@@ -124,7 +124,7 @@ impl AppWindow {
 
         let active_panel = Rc::new(RefCell::new(PanelSide::Left));
 
-        let app_window = Self {
+        let app_window = Rc::new(Self {
             window: window.clone(),
             left_panel,
             right_panel,
@@ -132,7 +132,7 @@ impl AppWindow {
             view_button: view_button.clone(),
             edit_button: edit_button.clone(),
             toast_overlay: toast_overlay.clone(),
-        };
+        });
 
         // Добавление действий для меню
         let window_for_about = window.clone();
@@ -152,381 +152,69 @@ impl AppWindow {
         app.add_action_entries([about_action, shortcuts_action]);
 
         // Обработчики для кнопок в заголовке
-        let left_panel_for_buttons = app_window.left_panel.clone();
-        let right_panel_for_buttons = app_window.right_panel.clone();
-        let active_panel_for_buttons = app_window.active_panel.clone();
-        let window_for_buttons = app_window.window.clone();
-
-        // F3 - Просмотр
-        let active_panel_f3 = active_panel_for_buttons.clone();
-        let left_panel_f3 = left_panel_for_buttons.clone();
-        let right_panel_f3 = right_panel_for_buttons.clone();
-        let window_f3 = window_for_buttons.clone();
-        let toast_overlay_for_f3 = toast_overlay.clone();
-        view_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f3.borrow();
-            let active_panel_ref = match active_side {
-                PanelSide::Left => &left_panel_f3,
-                PanelSide::Right => &right_panel_f3,
-            };
-
-            if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                if selected_file.is_file() {
-                    Self::view_file(&window_f3, &selected_file);
-                } else if selected_file.is_dir() {
-                    let toast = Toast::new("Невозможно просмотреть папку");
-                    toast_overlay_for_f3.add_toast(toast);
-                }
-            }
-        });
-
-        // F4 - Редактирование
-        let active_panel_f4 = active_panel_for_buttons.clone();
-        let left_panel_f4 = left_panel_for_buttons.clone();
-        let right_panel_f4 = right_panel_for_buttons.clone();
-        let toast_overlay_for_f4 = toast_overlay.clone();
-        edit_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f4.borrow();
-            let active_panel_ref = match active_side {
-                PanelSide::Left => &left_panel_f4,
-                PanelSide::Right => &right_panel_f4,
-            };
-
-            if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                if selected_file.is_file() {
-                    Self::edit_file(&selected_file);
-                } else if selected_file.is_dir() {
-                    let toast = Toast::new("Невозможно редактировать папку");
-                    toast_overlay_for_f4.add_toast(toast);
-                }
-            }
-        });
-
-        // F5 - Копирование
-        let active_panel_f5 = active_panel_for_buttons.clone();
-        let left_panel_f5 = left_panel_for_buttons.clone();
-        let right_panel_f5 = right_panel_for_buttons.clone();
-        let window_f5 = window_for_buttons.clone();
-        copy_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f5.borrow();
-            let (active_panel_ref, target_panel_ref) = match active_side {
-                PanelSide::Left => (&left_panel_f5, &right_panel_f5),
-                PanelSide::Right => (&right_panel_f5, &left_panel_f5),
-            };
-
-            let selected_files = active_panel_ref.get_selected_files();
-            if !selected_files.is_empty() {
-                let target_path = target_panel_ref.current_path();
-                Self::show_copy_dialog_multiple(&window_f5, &selected_files, &target_path, active_panel_ref, target_panel_ref);
-            }
-        });
-
-        // F6 - Перемещение
-        let active_panel_f6 = active_panel_for_buttons.clone();
-        let left_panel_f6 = left_panel_for_buttons.clone();
-        let right_panel_f6 = right_panel_for_buttons.clone();
-        move_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f6.borrow();
-            let (active_panel_ref, target_panel_ref) = match active_side {
-                PanelSide::Left => (&left_panel_f6, &right_panel_f6),
-                PanelSide::Right => (&right_panel_f6, &left_panel_f6),
-            };
-
-            let selected_files = active_panel_ref.get_selected_files();
-            if !selected_files.is_empty() {
-                let target_path = target_panel_ref.current_path();
-                Self::move_files_multiple(&selected_files, &target_path, active_panel_ref, target_panel_ref);
-            }
-        });
-
-        // F2 - Переименование
-        let active_panel_f2 = active_panel_for_buttons.clone();
-        let left_panel_f2 = left_panel_for_buttons.clone();
-        let right_panel_f2 = right_panel_for_buttons.clone();
-        let window_f2 = window_for_buttons.clone();
-        rename_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f2.borrow();
-            let active_panel_ref = match active_side {
-                PanelSide::Left => &left_panel_f2,
-                PanelSide::Right => &right_panel_f2,
-            };
-
-            if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                Self::rename_file(&window_f2, &selected_file, active_panel_ref);
-            }
-        });
-
-        // F7 - Новая папка
-        let active_panel_f7 = active_panel_for_buttons.clone();
-        let left_panel_f7 = left_panel_for_buttons.clone();
-        let right_panel_f7 = right_panel_for_buttons.clone();
-        let window_f7 = window_for_buttons.clone();
-        new_folder_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f7.borrow();
-            let active_panel_ref = match active_side {
-                PanelSide::Left => &left_panel_f7,
-                PanelSide::Right => &right_panel_f7,
-            };
-
-            let current_dir = active_panel_ref.current_path();
-            Self::create_directory(&window_f7, &current_dir, active_panel_ref);
-        });
-
-        // F8 - Удаление
-        let active_panel_f8 = active_panel_for_buttons.clone();
-        let left_panel_f8 = left_panel_for_buttons.clone();
-        let right_panel_f8 = right_panel_for_buttons.clone();
-        let window_f8 = window_for_buttons.clone();
-        delete_button.connect_clicked(move |_| {
-            let active_side = *active_panel_f8.borrow();
-            let active_panel_ref = match active_side {
-                PanelSide::Left => &left_panel_f8,
-                PanelSide::Right => &right_panel_f8,
-            };
-
-            let selected_files = active_panel_ref.get_selected_files();
-            if !selected_files.is_empty() {
-                Self::delete_files_multiple(&window_f8, &selected_files, active_panel_ref);
-            }
-        });
+        let aw = app_window.clone();
+        view_button.connect_clicked(move |_| aw.handle_view());
+        let aw = app_window.clone();
+        edit_button.connect_clicked(move |_| aw.handle_edit());
+        let aw = app_window.clone();
+        copy_button.connect_clicked(move |_| aw.handle_copy());
+        let aw = app_window.clone();
+        move_button.connect_clicked(move |_| aw.handle_move());
+        let aw = app_window.clone();
+        rename_button.connect_clicked(move |_| aw.handle_rename());
+        let aw = app_window.clone();
+        new_folder_button.connect_clicked(move |_| aw.handle_create_dir());
+        let aw = app_window.clone();
+        delete_button.connect_clicked(move |_| aw.handle_delete());
 
         // Добавление обработчика горячих клавиш
         let key_controller = EventControllerKey::new();
         key_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let left_panel_clone = app_window.left_panel.clone();
-        let right_panel_clone = app_window.right_panel.clone();
-        let active_panel_clone = app_window.active_panel.clone();
-        let window_clone = app_window.window.clone();
-
+        let aw = app_window.clone();
         key_controller.connect_key_pressed(move |_controller, key, _code, state| {
             match key {
-                // Ctrl+H - переключение скрытых файлов
                 gdk::Key::h if state.contains(gdk::ModifierType::CONTROL_MASK) => {
-                    left_panel_clone.toggle_hidden_files();
-                    right_panel_clone.toggle_hidden_files();
-                    return gtk::glib::Propagation::Stop;
+                    aw.toggle_hidden_files();
                 }
-                // F3 - просмотр файла
-                gdk::Key::F3 => {
-                    let active_side = *active_panel_clone.borrow();
-                    let active_panel_ref = match active_side {
-                        PanelSide::Left => &left_panel_clone,
-                        PanelSide::Right => &right_panel_clone,
-                    };
-
-                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                        if selected_file.is_file() {
-                            Self::view_file(&window_clone, &selected_file);
-                        } else if selected_file.is_dir() {
-                            let toast = Toast::new("Невозможно просмотреть папку");
-                            if let Some(app_window) = window_clone.downcast_ref::<ApplicationWindow>() {
-                                if let Some(toast_overlay) = app_window.child().and_then(|w| w.downcast::<ToastOverlay>().ok()) {
-                                    toast_overlay.add_toast(toast);
-                                }
-                            }
-                        }
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                // F4 - редактирование файла
-                gdk::Key::F4 => {
-                    let active_side = *active_panel_clone.borrow();
-                    let active_panel_ref = match active_side {
-                        PanelSide::Left => &left_panel_clone,
-                        PanelSide::Right => &right_panel_clone,
-                    };
-
-                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                        if selected_file.is_file() {
-                            Self::edit_file(&selected_file);
-                        } else if selected_file.is_dir() {
-                            let toast = Toast::new("Невозможно редактировать папку");
-                            if let Some(app_window) = window_clone.downcast_ref::<ApplicationWindow>() {
-                                if let Some(toast_overlay) = app_window.child().and_then(|w| w.downcast::<ToastOverlay>().ok()) {
-                                    toast_overlay.add_toast(toast);
-                                }
-                            }
-                        }
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                // F2 - переименование файла/папки
-                gdk::Key::F2 => {
-                    let active_side = *active_panel_clone.borrow();
-                    let active_panel_ref = match active_side {
-                        PanelSide::Left => &left_panel_clone,
-                        PanelSide::Right => &right_panel_clone,
-                    };
-
-                    if let Some(selected_file) = active_panel_ref.get_selected_file() {
-                        Self::rename_file(&window_clone, &selected_file, active_panel_ref);
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                // F5 - копирование файла
-                gdk::Key::F5 => {
-                    let active_side = *active_panel_clone.borrow();
-                    let (active_panel_ref, target_panel_ref) = match active_side {
-                        PanelSide::Left => (&left_panel_clone, &right_panel_clone),
-                        PanelSide::Right => (&right_panel_clone, &left_panel_clone),
-                    };
-
-                    let selected_files = active_panel_ref.get_selected_files();
-                    if !selected_files.is_empty() {
-                        let target_path = target_panel_ref.current_path();
-                        Self::show_copy_dialog_multiple(&window_clone, &selected_files, &target_path, active_panel_ref, target_panel_ref);
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                // F6 - перемещение файла
-                gdk::Key::F6 => {
-                    println!("F6 нажата - начинаем перемещение файла");
-                    let active_side = *active_panel_clone.borrow();
-                    let (active_panel_ref, target_panel_ref) = match active_side {
-                        PanelSide::Left => (&left_panel_clone, &right_panel_clone),
-                        PanelSide::Right => (&right_panel_clone, &left_panel_clone),
-                    };
-
-                    let selected_files = active_panel_ref.get_selected_files();
-                    if !selected_files.is_empty() {
-                        let target_path = target_panel_ref.current_path();
-                        Self::move_files_multiple(&selected_files, &target_path, active_panel_ref, target_panel_ref);
-                    } else {
-                        println!("Нет выбранных файлов для перемещения");
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                // F8 - удаление файла
-                gdk::Key::F8 => {
-                    let active_side = *active_panel_clone.borrow();
-                    let active_panel_ref = match active_side {
-                        PanelSide::Left => &left_panel_clone,
-                        PanelSide::Right => &right_panel_clone,
-                    };
-
-                    let selected_files = active_panel_ref.get_selected_files();
-                    if !selected_files.is_empty() {
-                        Self::delete_files_multiple(&window_clone, &selected_files, active_panel_ref);
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                // F7 - создание новой директории
-                gdk::Key::F7 => {
-                    let active_side = *active_panel_clone.borrow();
-                    let active_panel_ref = match active_side {
-                        PanelSide::Left => &left_panel_clone,
-                        PanelSide::Right => &right_panel_clone,
-                    };
-
-                    let current_dir = active_panel_ref.current_path();
-                    Self::create_directory(&window_clone, &current_dir, active_panel_ref);
-                    return gtk::glib::Propagation::Stop;
-                }
-                // Tab - переключение между панелями
-                gdk::Key::Tab => {
-                    let current_side = *active_panel_clone.borrow();
-                    // Получаем ссылки на кнопки из окна
-                    if let Some(app_window) = window_clone.downcast_ref::<ApplicationWindow>() {
-                        if let Some(header_bar) = app_window.titlebar().and_then(|tb| tb.downcast::<HeaderBar>().ok()) {
-                            let view_button = Self::find_button_by_label(&header_bar, "F3 Просмотр");
-                            let edit_button = Self::find_button_by_label(&header_bar, "F4 Править");
-
-                            match current_side {
-                                PanelSide::Left => {
-                                    // Переключаемся на правую панель
-                                    *active_panel_clone.borrow_mut() = PanelSide::Right;
-                                    left_panel_clone.clear_selection();
-                                    right_panel_clone.select_first_item();
-                                    right_panel_clone.grab_focus();
-
-                                    // Обновляем состояние кнопок
-                                    if let (Some(view_btn), Some(edit_btn)) = (view_button, edit_button) {
-                                        Self::update_button_states(&view_btn, &edit_btn, &right_panel_clone);
-                                    }
-                                },
-                                PanelSide::Right => {
-                                    // Переключаемся на левую панель
-                                    *active_panel_clone.borrow_mut() = PanelSide::Left;
-                                    right_panel_clone.clear_selection();
-                                    left_panel_clone.select_first_item();
-                                    left_panel_clone.grab_focus();
-
-                                    // Обновляем состояние кнопок
-                                    if let (Some(view_btn), Some(edit_btn)) = (view_button, edit_button) {
-                                        Self::update_button_states(&view_btn, &edit_btn, &left_panel_clone);
-                                    }
-                                },
-                            }
-                        }
-                    }
-                    return gtk::glib::Propagation::Stop;
-                }
-                _ => {}
+                gdk::Key::F2 => aw.handle_rename(),
+                gdk::Key::F3 => aw.handle_view(),
+                gdk::Key::F4 => aw.handle_edit(),
+                gdk::Key::F5 => aw.handle_copy(),
+                gdk::Key::F6 => aw.handle_move(),
+                gdk::Key::F7 => aw.handle_create_dir(),
+                gdk::Key::F8 => aw.handle_delete(),
+                gdk::Key::Tab => aw.handle_tab(),
+                _ => return gtk::glib::Propagation::Proceed,
             }
-            gtk::glib::Propagation::Proceed
+            gtk::glib::Propagation::Stop
         });
-
         app_window.window.add_controller(key_controller);
 
         // Установка коллбэков для переключения активной панели
-        let active_panel_for_left = app_window.active_panel.clone();
-        let right_panel_for_left = app_window.right_panel.clone();
-        let view_button_for_left = app_window.view_button.clone();
-        let edit_button_for_left = app_window.edit_button.clone();
-        let left_panel_for_update = app_window.left_panel.clone();
-
+        let aw = app_window.clone();
         app_window.left_panel.set_on_activate_callback(move || {
-            *active_panel_for_left.borrow_mut() = PanelSide::Left;
-            // Очищаем выделение в правой панели когда активируем левую
-            right_panel_for_left.clear_selection();
-
-            // Обновляем состояние кнопок для левой панели
-            Self::update_button_states(&view_button_for_left, &edit_button_for_left, &left_panel_for_update);
+            aw.activate_panel(PanelSide::Left);
         });
-
-        let active_panel_for_right = app_window.active_panel.clone();
-        let left_panel_for_right = app_window.left_panel.clone();
-        let view_button_for_right = app_window.view_button.clone();
-        let edit_button_for_right = app_window.edit_button.clone();
-        let right_panel_for_update = app_window.right_panel.clone();
-
+        let aw = app_window.clone();
         app_window.right_panel.set_on_activate_callback(move || {
-            *active_panel_for_right.borrow_mut() = PanelSide::Right;
-            // Очищаем выделение в левой панели когда активируем правую
-            left_panel_for_right.clear_selection();
-
-            // Обновляем состояние кнопок для правой панели
-            Self::update_button_states(&view_button_for_right, &edit_button_for_right, &right_panel_for_update);
+            aw.activate_panel(PanelSide::Right);
         });
 
         // Устанавливаем начальный фокус на левую панель
         app_window.left_panel.grab_focus();
-
-        // Устанавливаем начальное состояние кнопок
         Self::update_button_states(&app_window.view_button, &app_window.edit_button, &app_window.left_panel);
 
-        // Устанавливаем коллбэки для обновления состояния кнопок при изменении выделения
-        let view_button_for_left_selection = app_window.view_button.clone();
-        let edit_button_for_left_selection = app_window.edit_button.clone();
-        let left_panel_for_selection = app_window.left_panel.clone();
-        let active_panel_for_left_selection = app_window.active_panel.clone();
-
+        // Коллбэки для обновления состояния кнопок при изменении выделения
+        let aw = app_window.clone();
         app_window.left_panel.set_on_selection_changed_callback(move || {
-            // Обновляем состояние кнопок только если левая панель активна
-            if *active_panel_for_left_selection.borrow() == PanelSide::Left {
-                Self::update_button_states(&view_button_for_left_selection, &edit_button_for_left_selection, &left_panel_for_selection);
+            if *aw.active_panel.borrow() == PanelSide::Left {
+                Self::update_button_states(&aw.view_button, &aw.edit_button, &aw.left_panel);
             }
         });
-
-        let view_button_for_right_selection = app_window.view_button.clone();
-        let edit_button_for_right_selection = app_window.edit_button.clone();
-        let right_panel_for_selection = app_window.right_panel.clone();
-        let active_panel_for_right_selection = app_window.active_panel.clone();
-
+        let aw = app_window.clone();
         app_window.right_panel.set_on_selection_changed_callback(move || {
-            // Обновляем состояние кнопок только если правая панель активна
-            if *active_panel_for_right_selection.borrow() == PanelSide::Right {
-                Self::update_button_states(&view_button_for_right_selection, &edit_button_for_right_selection, &right_panel_for_selection);
+            if *aw.active_panel.borrow() == PanelSide::Right {
+                Self::update_button_states(&aw.view_button, &aw.edit_button, &aw.right_panel);
             }
         });
 
@@ -540,5 +228,110 @@ impl AppWindow {
     pub fn toggle_hidden_files(&self) {
         self.left_panel.toggle_hidden_files();
         self.right_panel.toggle_hidden_files();
+    }
+
+    /// Возвращает ссылку на активную панель
+    fn active_panel_ref(&self) -> &Rc<FilePanel> {
+        match *self.active_panel.borrow() {
+            PanelSide::Left => &self.left_panel,
+            PanelSide::Right => &self.right_panel,
+        }
+    }
+
+    /// Возвращает (активную, целевую) панели
+    fn panels(&self) -> (&Rc<FilePanel>, &Rc<FilePanel>) {
+        match *self.active_panel.borrow() {
+            PanelSide::Left => (&self.left_panel, &self.right_panel),
+            PanelSide::Right => (&self.right_panel, &self.left_panel),
+        }
+    }
+
+    /// Показать toast-уведомление
+    fn show_toast(&self, message: &str) {
+        self.toast_overlay.add_toast(Toast::new(message));
+    }
+
+    fn handle_view(&self) {
+        let panel = self.active_panel_ref();
+        if let Some(selected_file) = panel.get_selected_file() {
+            if selected_file.is_file() {
+                Self::view_file(&self.window, &selected_file);
+            } else if selected_file.is_dir() {
+                self.show_toast("Невозможно просмотреть папку");
+            }
+        }
+    }
+
+    fn handle_edit(&self) {
+        let panel = self.active_panel_ref();
+        if let Some(selected_file) = panel.get_selected_file() {
+            if selected_file.is_file() {
+                Self::edit_file(&selected_file);
+            } else if selected_file.is_dir() {
+                self.show_toast("Невозможно редактировать папку");
+            }
+        }
+    }
+
+    fn handle_copy(&self) {
+        let (active, target) = self.panels();
+        let selected_files = active.get_selected_files();
+        if !selected_files.is_empty() {
+            let target_path = target.current_path();
+            Self::show_copy_dialog_multiple(&self.window, &selected_files, &target_path, active, target);
+        }
+    }
+
+    fn handle_move(&self) {
+        let (active, target) = self.panels();
+        let selected_files = active.get_selected_files();
+        if !selected_files.is_empty() {
+            let target_path = target.current_path();
+            Self::move_files_multiple(&selected_files, &target_path, active, target);
+        }
+    }
+
+    fn handle_rename(&self) {
+        let panel = self.active_panel_ref();
+        if let Some(selected_file) = panel.get_selected_file() {
+            Self::rename_file(&self.window, &selected_file, panel);
+        }
+    }
+
+    fn handle_create_dir(&self) {
+        let panel = self.active_panel_ref();
+        let current_dir = panel.current_path();
+        Self::create_directory(&self.window, &current_dir, panel);
+    }
+
+    fn handle_delete(&self) {
+        let panel = self.active_panel_ref();
+        let selected_files = panel.get_selected_files();
+        if !selected_files.is_empty() {
+            Self::delete_files_multiple(&self.window, &selected_files, panel);
+        }
+    }
+
+    fn handle_tab(&self) {
+        let current_side = *self.active_panel.borrow();
+        let (new_side, from, to) = match current_side {
+            PanelSide::Left => (PanelSide::Right, &self.left_panel, &self.right_panel),
+            PanelSide::Right => (PanelSide::Left, &self.right_panel, &self.left_panel),
+        };
+        *self.active_panel.borrow_mut() = new_side;
+        from.clear_selection();
+        to.select_first_item();
+        to.grab_focus();
+        Self::update_button_states(&self.view_button, &self.edit_button, to);
+    }
+
+    fn activate_panel(&self, side: PanelSide) {
+        *self.active_panel.borrow_mut() = side;
+        let (active, other) = match side {
+            PanelSide::Left => (&self.left_panel, &self.right_panel),
+            PanelSide::Right => (&self.right_panel, &self.left_panel),
+        };
+        other.clear_selection();
+        Self::update_button_states(&self.view_button, &self.edit_button, active);
     }
 }

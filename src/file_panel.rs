@@ -100,7 +100,7 @@ pub struct FilePanel {
 }
 
 impl FilePanel {
-    pub fn new(name: &str, initial_path: PathBuf) -> Self {
+    pub fn new(name: &str, initial_path: PathBuf) -> Rc<Self> {
         let container = Box::new(Orientation::Vertical, 5);
         container.set_margin_top(5);
         container.set_margin_bottom(5);
@@ -537,7 +537,7 @@ impl FilePanel {
         let history = Rc::new(RefCell::new(vec![initial_path.clone()]));
         let history_index = Rc::new(RefCell::new(0));
         
-        let panel = Self {
+        let panel = Rc::new(Self {
             container,
             current_path: current_path.clone(),
             path_entry,
@@ -561,184 +561,71 @@ impl FilePanel {
             history_index: history_index.clone(),
             back_button: back_button.clone(),
             forward_button: forward_button.clone(),
-        };
+        });
 
         // Обработчик кнопки "Назад"
-        let current_path_for_back = current_path.clone();
-        let string_list_for_back = panel.string_list.clone();
-        let path_entry_for_back = panel.path_entry.clone();
-        let file_entries_for_back = file_entries.clone();
-        let show_hidden_for_back = show_hidden.clone();
-        let history_for_back = history.clone();
-        let history_index_for_back = history_index.clone();
-        let back_button_for_back = panel.back_button.clone();
-        let forward_button_for_back = panel.forward_button.clone();
-        
+        let panel_for_back = panel.clone();
         back_button.connect_clicked(move |_| {
-            let mut index = history_index_for_back.borrow_mut();
-            let history_ref = history_for_back.borrow();
-            
-            if *index > 0 {
-                *index -= 1;
-                let new_path = history_ref[*index].clone();
-                drop(history_ref);
-                drop(index);
-                
-                *current_path_for_back.borrow_mut() = new_path.clone();
-                let safe_path = utils::format_path_for_display(&new_path);
-                path_entry_for_back.set_text(&safe_path);
-                refresh_directory(&string_list_for_back, &file_entries_for_back, &new_path, *show_hidden_for_back.borrow());
-                
-                // Обновляем состояние кнопок
-                Self::update_navigation_buttons(&back_button_for_back, &forward_button_for_back, &history_for_back, &history_index_for_back);
-            }
+            panel_for_back.navigate_back();
         });
-        
+
         // Обработчик кнопки "Вперед"
-        let current_path_for_forward = current_path.clone();
-        let string_list_for_forward = panel.string_list.clone();
-        let path_entry_for_forward = panel.path_entry.clone();
-        let file_entries_for_forward = file_entries.clone();
-        let show_hidden_for_forward = show_hidden.clone();
-        let history_for_forward = history.clone();
-        let history_index_for_forward = history_index.clone();
-        let back_button_for_forward = panel.back_button.clone();
-        let forward_button_for_forward = panel.forward_button.clone();
-        
+        let panel_for_forward = panel.clone();
         forward_button.connect_clicked(move |_| {
-            let mut index = history_index_for_forward.borrow_mut();
-            let history_ref = history_for_forward.borrow();
-            
-            if *index < history_ref.len() - 1 {
-                *index += 1;
-                let new_path = history_ref[*index].clone();
-                drop(history_ref);
-                drop(index);
-                
-                *current_path_for_forward.borrow_mut() = new_path.clone();
-                let safe_path = utils::format_path_for_display(&new_path);
-                path_entry_for_forward.set_text(&safe_path);
-                refresh_directory(&string_list_for_forward, &file_entries_for_forward, &new_path, *show_hidden_for_forward.borrow());
-                
-                // Обновляем состояние кнопок
-                Self::update_navigation_buttons(&back_button_for_forward, &forward_button_for_forward, &history_for_forward, &history_index_for_forward);
-            }
+            panel_for_forward.navigate_forward();
         });
         
         // Обработчик поля ввода пути
-        let current_path_for_entry = current_path.clone();
-        let string_list_for_entry = panel.string_list.clone();
-        let file_entries_for_entry = file_entries.clone();
-        let show_hidden_for_entry = show_hidden.clone();
-        let history_for_entry = history.clone();
-        let history_index_for_entry = history_index.clone();
-        let back_button_for_entry = panel.back_button.clone();
-        let forward_button_for_entry = panel.forward_button.clone();
-        
+        let panel_for_entry = panel.clone();
         panel.path_entry.connect_activate(move |entry| {
             let new_path = PathBuf::from(entry.text());
             if new_path.exists() && new_path.is_dir() {
-                Self::navigate_to_path(
-                    &new_path,
-                    &current_path_for_entry,
-                    entry,
-                    &string_list_for_entry,
-                    &file_entries_for_entry,
-                    &show_hidden_for_entry,
-                    &history_for_entry,
-                    &history_index_for_entry,
-                    &back_button_for_entry,
-                    &forward_button_for_entry,
-                );
+                panel_for_entry.navigate_to(&new_path);
             } else {
-                // Вернуть старый путь если новый недействителен
-                let safe_path = utils::format_path_for_display(&current_path_for_entry.borrow());
+                let safe_path = utils::format_path_for_display(&panel_for_entry.current_path.borrow());
                 entry.set_text(&safe_path);
             }
         });
 
         // Обработчик кнопки скрытых файлов
-        let current_path_for_hidden = current_path.clone();
-        let string_list_for_hidden = panel.string_list.clone();
-        let file_entries_for_hidden = file_entries.clone();
-        let show_hidden_for_hidden = show_hidden.clone();
-        let hidden_button_clone = hidden_button.clone();
-        
+        let panel_for_hidden = panel.clone();
         hidden_button.connect_clicked(move |_| {
-            let mut show_hidden_ref = show_hidden_for_hidden.borrow_mut();
+            let mut show_hidden_ref = panel_for_hidden.show_hidden.borrow_mut();
             *show_hidden_ref = !*show_hidden_ref;
-            
-            // Обновляем внешний вид кнопки
+
             if *show_hidden_ref {
-                hidden_button_clone.set_icon_name("view-reveal-symbolic");
-                hidden_button_clone.add_css_class("suggested-action");
+                panel_for_hidden.hidden_button.set_icon_name("view-reveal-symbolic");
+                panel_for_hidden.hidden_button.add_css_class("suggested-action");
             } else {
-                hidden_button_clone.set_icon_name("view-conceal-symbolic");
-                hidden_button_clone.remove_css_class("suggested-action");
+                panel_for_hidden.hidden_button.set_icon_name("view-conceal-symbolic");
+                panel_for_hidden.hidden_button.remove_css_class("suggested-action");
             }
-            
-            let current_path_ref = current_path_for_hidden.borrow();
-            refresh_directory(&string_list_for_hidden, &file_entries_for_hidden, &current_path_ref, *show_hidden_ref);
+
+            let current_path_ref = panel_for_hidden.current_path.borrow();
+            refresh_directory(&panel_for_hidden.string_list, &panel_for_hidden.file_entries, &current_path_ref, *show_hidden_ref);
         });
 
         // Обработка активации элемента (двойной клик или Enter)
-        let current_path_for_activate = current_path.clone();
-        let string_list_for_activate = panel.string_list.clone();
-        let path_entry_for_activate = panel.path_entry.clone();
-        let file_entries_for_activate = file_entries.clone();
-        let show_hidden_for_activate = show_hidden.clone();
-        let history_for_activate = history.clone();
-        let history_index_for_activate = history_index.clone();
-        let back_button_for_activate = panel.back_button.clone();
-        let forward_button_for_activate = panel.forward_button.clone();
-        
+        let panel_for_activate = panel.clone();
         panel.column_view.connect_activate(move |_, position| {
-            // Получаем элемент по позиции
-            if let Some(item) = string_list_for_activate.item(position) {
+            if let Some(item) = panel_for_activate.string_list.item(position) {
                 if let Ok(string_obj) = item.downcast::<gtk::StringObject>() {
                     let text = string_obj.string().to_string();
-                    let current_path_ref = current_path_for_activate.borrow();
-                    
+                    let current_path_ref = panel_for_activate.current_path.borrow();
+
                     if text == ".." {
-                        // Переход в родительскую директорию
                         if let Some(parent) = current_path_ref.parent() {
                             let parent_path = parent.to_path_buf();
                             drop(current_path_ref);
-                            
-                            Self::navigate_to_path(
-                                &parent_path,
-                                &current_path_for_activate,
-                                &path_entry_for_activate,
-                                &string_list_for_activate,
-                                &file_entries_for_activate,
-                                &show_hidden_for_activate,
-                                &history_for_activate,
-                                &history_index_for_activate,
-                                &back_button_for_activate,
-                                &forward_button_for_activate,
-                            );
+                            panel_for_activate.navigate_to(&parent_path);
                         }
                     } else {
-                        // Используем имя файла как есть, без очистки эмодзи
                         let selected_path = current_path_ref.join(&text);
                         drop(current_path_ref);
-                        
+
                         if selected_path.is_dir() {
-                            // Переход в директорию с историей
-                            Self::navigate_to_path(
-                                &selected_path,
-                                &current_path_for_activate,
-                                &path_entry_for_activate,
-                                &string_list_for_activate,
-                                &file_entries_for_activate,
-                                &show_hidden_for_activate,
-                                &history_for_activate,
-                                &history_index_for_activate,
-                                &back_button_for_activate,
-                                &forward_button_for_activate,
-                            );
+                            panel_for_activate.navigate_to(&selected_path);
                         } else if selected_path.is_file() {
-                            // Открываем файл в системном приложении
                             Self::edit_file_static(&selected_path);
                         }
                     }
@@ -769,33 +656,13 @@ impl FilePanel {
         let bookmarks_data = Self::load_bookmarks_into_list(&bookmarks_list);
         
         // Обработчик выбора закладки
-        let current_path_for_bookmarks = current_path.clone();
-        let string_list_for_bookmarks = panel.string_list.clone();
-        let path_entry_for_bookmarks = panel.path_entry.clone();
-        let file_entries_for_bookmarks = file_entries.clone();
-        let show_hidden_for_bookmarks = show_hidden.clone();
-        let history_for_bookmarks = history.clone();
-        let history_index_for_bookmarks = history_index.clone();
-        let back_button_for_bookmarks = panel.back_button.clone();
-        let forward_button_for_bookmarks = panel.forward_button.clone();
+        let panel_for_bookmarks = panel.clone();
         let bookmarks_popover_for_close = bookmarks_popover.clone();
-        
         bookmarks_list.connect_row_activated(move |_, row| {
             let index = row.index() as usize;
             if let Some(path) = bookmarks_data.get(index) {
                 if path.exists() && path.is_dir() {
-                    Self::navigate_to_path(
-                        &path,
-                        &current_path_for_bookmarks,
-                        &path_entry_for_bookmarks,
-                        &string_list_for_bookmarks,
-                        &file_entries_for_bookmarks,
-                        &show_hidden_for_bookmarks,
-                        &history_for_bookmarks,
-                        &history_index_for_bookmarks,
-                        &back_button_for_bookmarks,
-                        &forward_button_for_bookmarks,
-                    );
+                    panel_for_bookmarks.navigate_to(path);
                     bookmarks_popover_for_close.popdown();
                 }
             }
@@ -809,123 +676,33 @@ impl FilePanel {
 
         // Добавляем контроллер клавиатуры для горячих клавиш навигации
         let key_controller = EventControllerKey::new();
-        let current_path_for_keys = current_path.clone();
-        let string_list_for_keys = panel.string_list.clone();
-        let path_entry_for_keys = panel.path_entry.clone();
-        let file_entries_for_keys = file_entries.clone();
-        let show_hidden_for_keys = show_hidden.clone();
-        let history_for_keys = history.clone();
-        let history_index_for_keys = history_index.clone();
-        let back_button_for_keys = panel.back_button.clone();
-        let forward_button_for_keys = panel.forward_button.clone();
-        
+        let panel_for_keys = panel.clone();
         key_controller.connect_key_pressed(move |_, key, _code, modifier| {
-            // Alt + Left Arrow (Назад)
             if modifier.contains(ModifierType::ALT_MASK) && key == Key::Left {
-                let mut index = history_index_for_keys.borrow_mut();
-                let history_ref = history_for_keys.borrow();
-                
-                if *index > 0 {
-                    *index -= 1;
-                    let new_path = history_ref[*index].clone();
-                    drop(history_ref);
-                    drop(index);
-                    
-                    *current_path_for_keys.borrow_mut() = new_path.clone();
-                    let safe_path = utils::format_path_for_display(&new_path);
-                    path_entry_for_keys.set_text(&safe_path);
-                    refresh_directory(&string_list_for_keys, &file_entries_for_keys, &new_path, *show_hidden_for_keys.borrow());
-                    
-                    Self::update_navigation_buttons(&back_button_for_keys, &forward_button_for_keys, &history_for_keys, &history_index_for_keys);
-                }
+                panel_for_keys.navigate_back();
                 return glib::Propagation::Stop;
             }
-            
-            // Alt + Right Arrow (Вперед)
             if modifier.contains(ModifierType::ALT_MASK) && key == Key::Right {
-                let mut index = history_index_for_keys.borrow_mut();
-                let history_ref = history_for_keys.borrow();
-                
-                if *index < history_ref.len() - 1 {
-                    *index += 1;
-                    let new_path = history_ref[*index].clone();
-                    drop(history_ref);
-                    drop(index);
-                    
-                    *current_path_for_keys.borrow_mut() = new_path.clone();
-                    let safe_path = utils::format_path_for_display(&new_path);
-                    path_entry_for_keys.set_text(&safe_path);
-                    refresh_directory(&string_list_for_keys, &file_entries_for_keys, &new_path, *show_hidden_for_keys.borrow());
-                    
-                    Self::update_navigation_buttons(&back_button_for_keys, &forward_button_for_keys, &history_for_keys, &history_index_for_keys);
-                }
+                panel_for_keys.navigate_forward();
                 return glib::Propagation::Stop;
             }
-            
             glib::Propagation::Proceed
         });
-        
         panel.column_view.add_controller(key_controller);
         
         // Добавляем контроллер мыши для дополнительных кнопок
         let mouse_controller = GestureClick::new();
         mouse_controller.set_button(0); // Слушаем все кнопки мыши
-        
-        let current_path_for_mouse = current_path.clone();
-        let string_list_for_mouse = panel.string_list.clone();
-        let path_entry_for_mouse = panel.path_entry.clone();
-        let file_entries_for_mouse = file_entries.clone();
-        let show_hidden_for_mouse = show_hidden.clone();
-        let history_for_mouse = history.clone();
-        let history_index_for_mouse = history_index.clone();
-        let back_button_for_mouse = panel.back_button.clone();
-        let forward_button_for_mouse = panel.forward_button.clone();
-        
+        let panel_for_mouse = panel.clone();
         mouse_controller.connect_pressed(move |controller, _n_press, _x, _y| {
-            // Получаем номер кнопки мыши
             let button = controller.current_button();
-            
-            // Кнопка "Назад" (обычно кнопка 8 или 4)
             if button == 8 || button == 4 {
-                    let mut index = history_index_for_mouse.borrow_mut();
-                    let history_ref = history_for_mouse.borrow();
-                    
-                    if *index > 0 {
-                        *index -= 1;
-                        let new_path = history_ref[*index].clone();
-                        drop(history_ref);
-                        drop(index);
-                        
-                        *current_path_for_mouse.borrow_mut() = new_path.clone();
-                        let safe_path = utils::format_path_for_display(&new_path);
-                        path_entry_for_mouse.set_text(&safe_path);
-                        refresh_directory(&string_list_for_mouse, &file_entries_for_mouse, &new_path, *show_hidden_for_mouse.borrow());
-                        
-                        Self::update_navigation_buttons(&back_button_for_mouse, &forward_button_for_mouse, &history_for_mouse, &history_index_for_mouse);
-                    }
-                }
-                
-            // Кнопка "Вперед" (обычно кнопка 9 или 5)
+                panel_for_mouse.navigate_back();
+            }
             if button == 9 || button == 5 {
-                let mut index = history_index_for_mouse.borrow_mut();
-                let history_ref = history_for_mouse.borrow();
-                
-                if *index < history_ref.len() - 1 {
-                    *index += 1;
-                    let new_path = history_ref[*index].clone();
-                    drop(history_ref);
-                    drop(index);
-                    
-                    *current_path_for_mouse.borrow_mut() = new_path.clone();
-                    let safe_path = utils::format_path_for_display(&new_path);
-                    path_entry_for_mouse.set_text(&safe_path);
-                    refresh_directory(&string_list_for_mouse, &file_entries_for_mouse, &new_path, *show_hidden_for_mouse.borrow());
-                    
-                    Self::update_navigation_buttons(&back_button_for_mouse, &forward_button_for_mouse, &history_for_mouse, &history_index_for_mouse);
-                }
+                panel_for_mouse.navigate_forward();
             }
         });
-        
         panel.column_view.add_controller(mouse_controller);
 
         panel
@@ -1465,19 +1242,14 @@ impl FilePanel {
         show_hidden: &Rc<RefCell<bool>>,
     ) {
         let current = current_path.borrow().clone();
-        
-        // Проверяем, находится ли текущий путь внутри размонтированного тома
         if current.starts_with(unmounted_path) {
-            // Переходим в домашнюю папку
             let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
-            Self::navigate_to_path_static(
-                &home_path,
-                current_path,
-                path_entry,
-                string_list,
-                file_entries,
-                show_hidden,
-            );
+            if home_path.exists() && home_path.is_dir() {
+                *current_path.borrow_mut() = home_path.clone();
+                let safe_path = utils::format_path_for_display(&home_path);
+                path_entry.set_text(&safe_path);
+                refresh_directory(string_list, file_entries, &home_path, *show_hidden.borrow());
+            }
             println!("Перешли в домашнюю папку после размонтирования тома");
         }
     }
@@ -1622,14 +1394,70 @@ impl FilePanel {
     ) {
         let history_ref = history.borrow();
         let index = *history_index.borrow();
-        
-        // Кнопка "Назад" активна, если есть предыдущие элементы
         back_button.set_sensitive(index > 0);
-        
-        // Кнопка "Вперед" активна, если есть следующие элементы
         forward_button.set_sensitive(index < history_ref.len() - 1);
     }
 
+    fn update_nav_buttons(&self) {
+        Self::update_navigation_buttons(&self.back_button, &self.forward_button, &self.history, &self.history_index);
+    }
+
+    /// Навигация в указанную директорию с добавлением в историю
+    pub fn navigate_to(&self, new_path: &Path) {
+        if new_path.exists() && new_path.is_dir() {
+            Self::add_to_history(&new_path.to_path_buf(), &self.history, &self.history_index);
+            self.navigate_to_path_no_history(new_path);
+        }
+    }
+
+    /// Навигация назад по истории
+    pub fn navigate_back(&self) {
+        let mut index = self.history_index.borrow_mut();
+        let history_ref = self.history.borrow();
+
+        if *index > 0 {
+            *index -= 1;
+            let new_path = history_ref[*index].clone();
+            drop(history_ref);
+            drop(index);
+            self.navigate_to_path_no_history(&new_path);
+        }
+    }
+
+    /// Навигация вперёд по истории
+    pub fn navigate_forward(&self) {
+        let mut index = self.history_index.borrow_mut();
+        let history_ref = self.history.borrow();
+
+        if *index < history_ref.len() - 1 {
+            *index += 1;
+            let new_path = history_ref[*index].clone();
+            drop(history_ref);
+            drop(index);
+            self.navigate_to_path_no_history(&new_path);
+        }
+    }
+
+    /// Обновить путь, отображение и кнопки навигации (без записи в историю)
+    fn navigate_to_path_no_history(&self, new_path: &Path) {
+        *self.current_path.borrow_mut() = new_path.to_path_buf();
+        let safe_path = utils::format_path_for_display(new_path);
+        self.path_entry.set_text(&safe_path);
+        refresh_directory(&self.string_list, &self.file_entries, new_path, *self.show_hidden.borrow());
+        self.update_nav_buttons();
+    }
+
+    /// Навигация в домашнюю папку при размонтировании тома
+    pub fn navigate_home_if_in_unmounted_path(&self, unmounted_path: &Path) {
+        let current = self.current_path.borrow().clone();
+        if current.starts_with(unmounted_path) {
+            let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
+            self.navigate_to_path_no_history(&home_path);
+            println!("Перешли в домашнюю папку после размонтирования тома");
+        }
+    }
+
+    // Статическая версия для использования внутри замыканий без Rc<FilePanel>
     fn navigate_to_path(
         new_path: &PathBuf,
         current_path: &Rc<RefCell<PathBuf>>,
@@ -1643,36 +1471,12 @@ impl FilePanel {
         forward_button: &Button,
     ) {
         if new_path.exists() && new_path.is_dir() {
-            // Добавляем в историю
             Self::add_to_history(new_path, history, history_index);
-            
-            // Обновляем текущий путь
             *current_path.borrow_mut() = new_path.clone();
             let safe_path = utils::format_path_for_display(new_path);
             path_entry.set_text(&safe_path);
-            
-            // Обновляем содержимое директории
             refresh_directory(string_list, file_entries, new_path, *show_hidden.borrow());
-            
-            // Обновляем состояние кнопок
             Self::update_navigation_buttons(back_button, forward_button, history, history_index);
-        }
-    }
-
-    fn navigate_to_path_static(
-        new_path: &PathBuf,
-        current_path: &Rc<RefCell<PathBuf>>,
-        path_entry: &Entry,
-        string_list: &StringList,
-        file_entries: &Rc<RefCell<Vec<FileEntry>>>,
-        show_hidden: &Rc<RefCell<bool>>,
-    ) {
-        if new_path.exists() && new_path.is_dir() {
-            // Навигация без добавления в историю (для системных операций)
-            *current_path.borrow_mut() = new_path.clone();
-            let safe_path = utils::format_path_for_display(new_path);
-            path_entry.set_text(&safe_path);
-            refresh_directory(string_list, file_entries, new_path, *show_hidden.borrow());
         }
     }
 }
