@@ -1,4 +1,5 @@
 mod app;
+mod errors;
 mod file_panel;
 mod file_entry;
 mod utils;

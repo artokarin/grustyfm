@@ -3,6 +3,7 @@ use gtk::{ApplicationWindow, Window, Switch};
 use gtk::glib;
 use std::rc::Rc;
 use std::path::Path;
+use crate::errors::FmResult;
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::MultiFileProgressDialog;
 use crate::copy_manager::CopyManager;
@@ -290,7 +291,7 @@ impl AppWindow {
         target_dir: std::path::PathBuf,
         verify_checksums: bool,
         reporter: crate::progress_dialog::MultiFileProgressReporter,
-    ) -> impl Fn(std::io::Result<()>) + Send + 'static {
+    ) -> impl Fn(FmResult<()>) + Send + 'static {
         move |result| {
             match result {
                 Ok(()) => {
@@ -302,10 +303,11 @@ impl AppWindow {
                         reporter.clone(),
                     );
                 }
+                Err(ref error) if error.is_cancelled() => {
+                    println!("Копирование отменено пользователем");
+                }
                 Err(error) => {
-                    if error.kind() != std::io::ErrorKind::Interrupted {
-                        println!("✗ Ошибка копирования файлов: {}", error);
-                    }
+                    println!("✗ Ошибка копирования файлов: {}", error);
                 }
             }
         }

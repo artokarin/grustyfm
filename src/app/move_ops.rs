@@ -250,10 +250,11 @@ impl AppWindow {
                                 }
                             }
                         }
+                        Err(ref error) if error.is_cancelled() => {
+                            println!("Перемещение директории отменено");
+                        }
                         Err(error) => {
-                            if error.kind() != std::io::ErrorKind::Interrupted {
-                                println!("✗ Ошибка перемещения директории: {}", error);
-                            }
+                            println!("✗ Ошибка перемещения директории: {}", error);
                         }
                     }
                 }
@@ -282,10 +283,11 @@ impl AppWindow {
                                 }
                             }
                         }
+                        Err(ref error) if error.is_cancelled() => {
+                            println!("Перемещение файла отменено");
+                        }
                         Err(error) => {
-                            if error.kind() != std::io::ErrorKind::Interrupted {
-                                println!("✗ Ошибка перемещения файла: {}", error);
-                            }
+                            println!("✗ Ошибка перемещения файла: {}", error);
                         }
                     }
                 }

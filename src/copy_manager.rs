@@ -1,7 +1,8 @@
 use gtk::glib;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write, BufReader, BufWriter, Result as IoResult};
+use std::io::{Read, Write, BufReader, BufWriter};
 use std::path::{Path, PathBuf};
+use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB буфер для чтения
@@ -22,33 +23,34 @@ fn copy_file_buffered(
     is_cancelled: impl Fn() -> bool,
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
-) -> IoResult<()> {
-    let source_file = File::open(source_path)?;
+) -> FmResult<()> {
+    let source_file = File::open(source_path)
+        .io_ctx(|| format!("Открытие {}", source_path.display()))?;
     let mut reader = BufReader::with_capacity(BUFFER_SIZE, source_file);
 
     let target_file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
-        .open(target_path)?;
+        .open(target_path)
+        .io_ctx(|| format!("Создание {}", target_path.display()))?;
     let mut writer = BufWriter::with_capacity(BUFFER_SIZE, target_file);
 
     let mut buffer = vec![0u8; BUFFER_SIZE];
 
     loop {
         if is_cancelled() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
-                "Операция отменена пользователем",
-            ));
+            return Err(FmError::Cancelled);
         }
 
-        let bytes_read = reader.read(&mut buffer)?;
+        let bytes_read = reader.read(&mut buffer)
+            .io_ctx(|| format!("Чтение {}", source_path.display()))?;
         if bytes_read == 0 {
             break;
         }
 
-        writer.write_all(&buffer[..bytes_read])?;
+        writer.write_all(&buffer[..bytes_read])
+            .io_ctx(|| format!("Запись {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
 
         // Небольшая пауза чтобы не нагружать систему
@@ -57,7 +59,8 @@ fn copy_file_buffered(
         }
     }
 
-    writer.flush()?;
+    writer.flush()
+        .io_ctx(|| format!("Сброс буфера {}", target_path.display()))?;
     Ok(())
 }
 
@@ -69,26 +72,26 @@ fn copy_file_buffered(
 fn copy_directory_contents_recursive(
     source_path: &Path,
     target_path: &Path,
-    copy_single_file: &dyn Fn(&Path, &Path) -> IoResult<()>,
+    copy_single_file: &dyn Fn(&Path, &Path) -> FmResult<()>,
     is_cancelled: &dyn Fn() -> bool,
-) -> IoResult<()> {
-    let entries = std::fs::read_dir(source_path)?;
+) -> FmResult<()> {
+    let entries = std::fs::read_dir(source_path)
+        .io_ctx(|| format!("Чтение директории {}", source_path.display()))?;
 
     for entry in entries {
-        let entry = entry?;
+        let entry = entry
+            .io_ctx(|| format!("Элемент в {}", source_path.display()))?;
         let entry_path = entry.path();
         let entry_name = entry.file_name();
         let target_entry_path = target_path.join(entry_name);
 
         if is_cancelled() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
-                "Операция отменена пользователем",
-            ));
+            return Err(FmError::Cancelled);
         }
 
         if entry_path.is_dir() {
-            std::fs::create_dir_all(&target_entry_path)?;
+            std::fs::create_dir_all(&target_entry_path)
+                .io_ctx(|| format!("Создание директории {}", target_entry_path.display()))?;
             copy_directory_contents_recursive(
                 &entry_path,
                 &target_entry_path,
@@ -108,8 +111,8 @@ fn copy_directory_contents_recursive(
 /// Запускает функцию в отдельном потоке и вызывает callback в GTK-потоке.
 fn run_in_thread<F, C>(work: F, on_complete: C)
 where
-    F: FnOnce() -> IoResult<()> + Send + 'static,
-    C: Fn(IoResult<()>) + Send + 'static,
+    F: FnOnce() -> FmResult<()> + Send + 'static,
+    C: Fn(FmResult<()>) + Send + 'static,
 {
     std::thread::spawn(move || {
         let result = work();
@@ -126,7 +129,7 @@ impl CopyManager {
 
     pub fn copy_file_async<F>(&self, source_path: PathBuf, target_path: PathBuf, on_complete: F)
     where
-        F: Fn(IoResult<()>) + 'static + Send,
+        F: Fn(FmResult<()>) + 'static + Send,
     {
         let reporter = self.progress_reporter.clone();
         run_in_thread(
@@ -137,7 +140,7 @@ impl CopyManager {
 
     pub fn copy_directory_async<F>(&self, source_path: PathBuf, target_path: PathBuf, on_complete: F)
     where
-        F: Fn(IoResult<()>) + 'static + Send,
+        F: Fn(FmResult<()>) + 'static + Send,
     {
         let reporter = self.progress_reporter.clone();
         run_in_thread(
@@ -152,7 +155,7 @@ impl CopyManager {
         target_dir: PathBuf,
         on_complete: F,
     ) where
-        F: Fn(IoResult<()>) + 'static + Send,
+        F: Fn(FmResult<()>) + 'static + Send,
     {
         run_in_thread(
             move || Self::copy_multiple_with_individual_progress(&source_paths, &target_dir, &multi_reporter),
@@ -166,7 +169,7 @@ impl CopyManager {
         target_dir: PathBuf,
         on_complete: F,
     ) where
-        F: Fn(IoResult<()>) + 'static + Send,
+        F: Fn(FmResult<()>) + 'static + Send,
     {
         run_in_thread(
             move || Self::copy_multiple_with_expanded_progress(&source_paths, &target_dir, &multi_reporter),
@@ -176,7 +179,7 @@ impl CopyManager {
 
     // === Сбор файлов из путей ===
 
-    pub fn collect_all_files_from_paths(source_paths: &[PathBuf]) -> IoResult<Vec<(PathBuf, String)>> {
+    pub fn collect_all_files_from_paths(source_paths: &[PathBuf]) -> FmResult<Vec<(PathBuf, String)>> {
         let mut all_files = Vec::new();
 
         for source_path in source_paths {
@@ -195,9 +198,10 @@ impl CopyManager {
         Ok(all_files)
     }
 
-    fn collect_files_from_directory(dir_path: &Path, prefix: &str) -> IoResult<Vec<(PathBuf, String)>> {
+    fn collect_files_from_directory(dir_path: &Path, prefix: &str) -> FmResult<Vec<(PathBuf, String)>> {
         let mut files = Vec::new();
-        let entries = std::fs::read_dir(dir_path)?;
+        let entries = std::fs::read_dir(dir_path)
+            .io_ctx(|| format!("Чтение директории {}", dir_path.display()))?;
 
         let dir_name = if prefix.is_empty() {
             dir_path.file_name()
@@ -211,7 +215,8 @@ impl CopyManager {
         };
 
         for entry in entries {
-            let entry = entry?;
+            let entry = entry
+                .io_ctx(|| format!("Элемент в {}", dir_path.display()))?;
             let entry_path = entry.path();
 
             if entry_path.is_file() {
@@ -233,13 +238,15 @@ impl CopyManager {
         source_paths: &[PathBuf],
         target_dir: &Path,
         progress_reporter: &MultiFileProgressReporter,
-    ) -> IoResult<()> {
+    ) -> FmResult<()> {
         let all_files = Self::collect_all_files_from_paths(source_paths)?;
 
         // Подсчитываем общий размер
         let mut total_size = 0u64;
         for (file_path, display_name) in &all_files {
-            let file_size = file_path.metadata()?.len();
+            let file_size = file_path.metadata()
+                .io_ctx(|| format!("Метаданные {}", file_path.display()))?
+                .len();
             total_size += file_size;
             progress_reporter.set_file_total(display_name, file_size);
         }
@@ -248,10 +255,7 @@ impl CopyManager {
         // Копируем файлы последовательно
         for (file_path, display_name) in &all_files {
             if progress_reporter.is_cancelled() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Interrupted,
-                    "Операция отменена пользователем",
-                ));
+                return Err(FmError::Cancelled);
             }
 
             progress_reporter.set_current_file(display_name);
@@ -261,7 +265,8 @@ impl CopyManager {
             )?;
 
             if let Some(parent) = target_file_path.parent() {
-                std::fs::create_dir_all(parent)?;
+                std::fs::create_dir_all(parent)
+                    .io_ctx(|| format!("Создание директории {}", parent.display()))?;
             }
 
             let copy_result = Self::copy_single_file_multi(
@@ -280,33 +285,24 @@ impl CopyManager {
         file_path: &Path,
         target_dir: &Path,
         source_paths: &[PathBuf],
-    ) -> IoResult<PathBuf> {
+    ) -> FmResult<PathBuf> {
         let source_root = source_paths.iter()
             .find(|src| file_path.starts_with(src))
-            .ok_or_else(|| std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Файл не принадлежит ни одному из исходных путей"
-            ))?;
+            .ok_or_else(|| FmError::OrphanFile(file_path.to_path_buf()))?;
 
         if source_root.is_file() {
             let file_name = source_root.file_name()
-                .ok_or_else(|| std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "Не удалось получить имя файла"
-                ))?;
+                .ok_or_else(|| FmError::NoFileName(source_root.clone()))?;
             Ok(target_dir.join(file_name))
         } else {
             let dir_name = source_root.file_name()
-                .ok_or_else(|| std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "Не удалось получить имя директории"
-                ))?;
+                .ok_or_else(|| FmError::NoFileName(source_root.clone()))?;
 
             let relative_path = file_path.strip_prefix(source_root)
-                .map_err(|_| std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "Не удалось получить относительный путь"
-                ))?;
+                .map_err(|_| FmError::StripPrefix {
+                    child: file_path.to_path_buf(),
+                    base: source_root.clone(),
+                })?;
 
             Ok(target_dir.join(dir_name).join(relative_path))
         }
@@ -319,7 +315,7 @@ impl CopyManager {
         target_path: &Path,
         display_name: &str,
         reporter: &MultiFileProgressReporter,
-    ) -> IoResult<()> {
+    ) -> FmResult<()> {
         copy_file_buffered(
             source_path,
             target_path,
@@ -335,7 +331,7 @@ impl CopyManager {
         source_paths: &[PathBuf],
         target_dir: &Path,
         progress_reporter: &MultiFileProgressReporter,
-    ) -> IoResult<()> {
+    ) -> FmResult<()> {
         // Подсчитываем общий размер и индивидуальные размеры
         let mut total_size = 0u64;
         for source_path in source_paths {
@@ -352,17 +348,15 @@ impl CopyManager {
 
         for source_path in source_paths {
             if progress_reporter.is_cancelled() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Interrupted,
-                    "Операция отменена пользователем",
-                ));
+                return Err(FmError::Cancelled);
             }
 
             let file_name = source_path.file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            let target_path = target_dir.join(source_path.file_name().unwrap());
+            let target_path = target_dir.join(source_path.file_name()
+                .ok_or_else(|| FmError::NoFileName(source_path.clone()))?);
 
             progress_reporter.set_current_file(&file_name);
 
@@ -382,27 +376,31 @@ impl CopyManager {
 
     // === Размеры файлов/директорий ===
 
-    fn calculate_total_size(path: &Path) -> IoResult<u64> {
+    fn calculate_total_size(path: &Path) -> FmResult<u64> {
         if path.is_dir() {
             Self::calculate_directory_size(path)
         } else {
-            let metadata = path.metadata()?;
+            let metadata = path.metadata()
+                .io_ctx(|| format!("Метаданные {}", path.display()))?;
             Ok(metadata.len())
         }
     }
 
-    fn calculate_directory_size(path: &Path) -> IoResult<u64> {
+    fn calculate_directory_size(path: &Path) -> FmResult<u64> {
         let mut total_size = 0u64;
-        let entries = std::fs::read_dir(path)?;
+        let entries = std::fs::read_dir(path)
+            .io_ctx(|| format!("Чтение директории {}", path.display()))?;
 
         for entry in entries {
-            let entry = entry?;
+            let entry = entry
+                .io_ctx(|| format!("Элемент в {}", path.display()))?;
             let entry_path = entry.path();
 
             if entry_path.is_dir() {
                 total_size += Self::calculate_directory_size(&entry_path)?;
             } else {
-                let metadata = entry_path.metadata()?;
+                let metadata = entry_path.metadata()
+                    .io_ctx(|| format!("Метаданные {}", entry_path.display()))?;
                 total_size += metadata.len();
             }
         }
@@ -416,14 +414,16 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
-    ) -> IoResult<()> {
-        let metadata = source_path.metadata()?;
+    ) -> FmResult<()> {
+        let metadata = source_path.metadata()
+            .io_ctx(|| format!("Метаданные {}", source_path.display()))?;
         let total_size = metadata.len();
         progress_reporter.set_total(total_size);
 
         // Создаём родительские директории если нужно
         if let Some(parent) = target_path.parent() {
-            std::fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent)
+                .io_ctx(|| format!("Создание директории {}", parent.display()))?;
         }
 
         copy_file_buffered(
@@ -439,7 +439,7 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
-    ) -> IoResult<()> {
+    ) -> FmResult<()> {
         copy_file_buffered(
             source_path,
             target_path,
@@ -455,11 +455,12 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
-    ) -> IoResult<()> {
+    ) -> FmResult<()> {
         let total_size = Self::calculate_directory_size(source_path)?;
         progress_reporter.set_total(total_size);
 
-        std::fs::create_dir_all(target_path)?;
+        std::fs::create_dir_all(target_path)
+            .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
         Self::copy_directory_contents_with_reporter(source_path, target_path, progress_reporter)
     }
 
@@ -467,7 +468,7 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
-    ) -> IoResult<()> {
+    ) -> FmResult<()> {
         copy_directory_contents_recursive(
             source_path,
             target_path,
@@ -481,8 +482,9 @@ impl CopyManager {
         target_path: &Path,
         file_name: &str,
         progress_reporter: &MultiFileProgressReporter,
-    ) -> IoResult<()> {
-        std::fs::create_dir_all(target_path)?;
+    ) -> FmResult<()> {
+        std::fs::create_dir_all(target_path)
+            .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
 
         copy_directory_contents_recursive(
             source_path,
