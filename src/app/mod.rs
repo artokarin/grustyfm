@@ -16,14 +16,14 @@ use gtk::{
 };
 use libadwaita::{ToastOverlay, Toast};
 use std::rc::Rc;
-use std::cell::RefCell;
+use std::cell::Cell;
 use crate::file_panel::FilePanel;
 
 pub struct AppWindow {
     pub window: ApplicationWindow,
     pub left_panel: Rc<FilePanel>,
     pub right_panel: Rc<FilePanel>,
-    pub active_panel: Rc<RefCell<PanelSide>>,
+    pub active_panel: Cell<PanelSide>,
     pub view_button: gtk::Button,
     pub edit_button: gtk::Button,
     pub toast_overlay: ToastOverlay,
@@ -122,7 +122,7 @@ impl AppWindow {
         // Устанавливаем ToastOverlay как дочерний элемент окна
         window.set_child(Some(&toast_overlay));
 
-        let active_panel = Rc::new(RefCell::new(PanelSide::Left));
+        let active_panel = Cell::new(PanelSide::Left);
 
         let app_window = Rc::new(Self {
             window: window.clone(),
@@ -207,13 +207,13 @@ impl AppWindow {
         // Коллбэки для обновления состояния кнопок при изменении выделения
         let aw = app_window.clone();
         app_window.left_panel.set_on_selection_changed_callback(move || {
-            if *aw.active_panel.borrow() == PanelSide::Left {
+            if aw.active_panel.get() == PanelSide::Left {
                 Self::update_button_states(&aw.view_button, &aw.edit_button, &aw.left_panel);
             }
         });
         let aw = app_window.clone();
         app_window.right_panel.set_on_selection_changed_callback(move || {
-            if *aw.active_panel.borrow() == PanelSide::Right {
+            if aw.active_panel.get() == PanelSide::Right {
                 Self::update_button_states(&aw.view_button, &aw.edit_button, &aw.right_panel);
             }
         });
@@ -232,7 +232,7 @@ impl AppWindow {
 
     /// Возвращает ссылку на активную панель
     fn active_panel_ref(&self) -> &Rc<FilePanel> {
-        match *self.active_panel.borrow() {
+        match self.active_panel.get() {
             PanelSide::Left => &self.left_panel,
             PanelSide::Right => &self.right_panel,
         }
@@ -240,7 +240,7 @@ impl AppWindow {
 
     /// Возвращает (активную, целевую) панели
     fn panels(&self) -> (&Rc<FilePanel>, &Rc<FilePanel>) {
-        match *self.active_panel.borrow() {
+        match self.active_panel.get() {
             PanelSide::Left => (&self.left_panel, &self.right_panel),
             PanelSide::Right => (&self.right_panel, &self.left_panel),
         }
@@ -313,12 +313,12 @@ impl AppWindow {
     }
 
     fn handle_tab(&self) {
-        let current_side = *self.active_panel.borrow();
+        let current_side = self.active_panel.get();
         let (new_side, from, to) = match current_side {
             PanelSide::Left => (PanelSide::Right, &self.left_panel, &self.right_panel),
             PanelSide::Right => (PanelSide::Left, &self.right_panel, &self.left_panel),
         };
-        *self.active_panel.borrow_mut() = new_side;
+        self.active_panel.set(new_side);
         from.clear_selection();
         to.select_first_item();
         to.grab_focus();
@@ -326,7 +326,7 @@ impl AppWindow {
     }
 
     fn activate_panel(&self, side: PanelSide) {
-        *self.active_panel.borrow_mut() = side;
+        self.active_panel.set(side);
         let (active, other) = match side {
             PanelSide::Left => (&self.left_panel, &self.right_panel),
             PanelSide::Right => (&self.right_panel, &self.left_panel),

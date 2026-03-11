@@ -217,26 +217,30 @@ impl MountState {
 
 pub struct FilePanel {
     container: Box,
-    current_path: Rc<RefCell<PathBuf>>,
+    current_path: RefCell<PathBuf>,
     path_entry: Entry,
     column_view: ColumnView,
     string_list: StringList,
     selection_model: MultiSelection,
     name: String,
-    file_entries: Rc<RefCell<Vec<FileEntry>>>,
+    file_entries: RefCell<Vec<FileEntry>>,
     show_hidden: Cell<bool>,
     hidden_button: Button,
     volumes_dropdown: DropDown,
     volume_monitor: gio::VolumeMonitor,
     volumes_list: StringList,
-    volumes_data: Rc<RefCell<Vec<VolumeItem>>>,
-    mount_state: Rc<RefCell<MountState>>,
+    volumes_data: RefCell<Vec<VolumeItem>>,
+    mount_state: RefCell<MountState>,
     updating_dropdown: Cell<bool>,
-    on_activate_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
-    on_selection_changed_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
-    history: Rc<RefCell<NavigationHistory>>,
+    on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
+    on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
+    history: RefCell<NavigationHistory>,
     back_button: Button,
     forward_button: Button,
+    // Фабрики хранятся для привязки connect_bind после создания Rc<Self>
+    button_factory: SignalListItemFactory,
+    list_factory: SignalListItemFactory,
+    name_factory: SignalListItemFactory,
 }
 
 impl FilePanel {
@@ -279,55 +283,8 @@ impl FilePanel {
         
         // Инициализируем VolumeMonitor
         let volume_monitor = gio::VolumeMonitor::get();
-        let volumes_data = Rc::new(RefCell::new(Vec::new()));
-        let mount_state = Rc::new(RefCell::new(MountState::new()));
-        
-        // Добавляем bind коллбэк для кнопки DropDown (только иконка, текст и спиннер)
-        let volumes_data_for_button = volumes_data.clone();
-        let mount_state_for_button = mount_state.clone();
-
-        button_factory.connect_bind(move |_, list_item| {
-            let list_item = match list_item.downcast_ref::<ListItem>() {
-                Some(li) => li,
-                None => return,
-            };
-            let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                Some(b) => b,
-                None => return,
-            };
-            let w = match VolumeRowWidgets::from_box(&main_box) {
-                Some(w) => w,
-                None => return,
-            };
-            let volumes_data_ref = volumes_data_for_button.borrow();
-            if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
-                Self::bind_volume_common(&w, volume_item, &mount_state_for_button);
-            }
-        });
-
-        // Добавляем bind коллбэк для раскрытого списка (с кнопкой извлечения)
-        let volumes_data_for_list = volumes_data.clone();
-        let mount_state_for_list = mount_state.clone();
-        
-        list_factory.connect_bind(move |_, list_item| {
-            let list_item = match list_item.downcast_ref::<ListItem>() {
-                Some(li) => li,
-                None => return,
-            };
-            let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                Some(b) => b,
-                None => return,
-            };
-            let w = match VolumeRowWidgets::from_box(&main_box) {
-                Some(w) => w,
-                None => return,
-            };
-            let volumes_data_ref = volumes_data_for_list.borrow();
-            if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
-                Self::bind_volume_common(&w, volume_item, &mount_state_for_list);
-                Self::bind_eject_button(&w, volume_item);
-            }
-        });
+        let volumes_data = RefCell::new(Vec::new());
+        let mount_state = RefCell::new(MountState::new());
         
         let volumes_dropdown = DropDown::new(Some(volumes_list.clone()), None::<&gtk::Expression>);
         volumes_dropdown.set_factory(Some(&button_factory));      // Фабрика для кнопки
@@ -409,8 +366,8 @@ impl FilePanel {
         column_view.set_vexpand(true);
 
         // Инициализация переменных состояния
-        let current_path = Rc::new(RefCell::new(initial_path.clone()));
-        let file_entries = Rc::new(RefCell::new(Vec::<FileEntry>::new()));
+        let current_path = RefCell::new(initial_path.clone());
+        let file_entries = RefCell::new(Vec::<FileEntry>::new());
         // Создание колонки для имен файлов с иконками
         let name_factory = SignalListItemFactory::new();
         name_factory.connect_setup(|_, list_item| {
@@ -428,54 +385,7 @@ impl FilePanel {
             }
         });
 
-        let file_entries_for_factory = file_entries.clone();
-        name_factory.connect_bind(move |_, list_item| {
-            if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                if let Some(string_obj) = list_item.item().and_then(|item| item.downcast::<gtk::StringObject>().ok()) {
-                    let text = string_obj.string();
-                    
-                    if let Some(box_widget) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                        let icon = box_widget.first_child().and_then(|w| w.downcast::<Image>().ok()).unwrap();
-                        let label = box_widget.last_child().and_then(|w| w.downcast::<Label>().ok()).unwrap();
-                        
-                        if text == ".." {
-                            icon.set_icon_name(Some("go-up-symbolic"));
-                            label.set_text("..");
-                        } else {
-                            // Получаем оригинальное имя файла без эмодзи
-                            let clean_name = text.as_str();
-                            
-                            // Ищем файл в списке файловых записей
-                            let file_entries_ref = file_entries_for_factory.borrow();
-                            if let Some(file_entry) = file_entries_ref.iter().find(|entry| {
-                                format!("{}", entry.name) == clean_name
-                            }) {
-                                let icon_name = utils::get_file_icon(&file_entry.path, file_entry.is_dir);
-                                icon.set_icon_name(Some(icon_name));
-                                let safe_name = utils::sanitize_string_for_gtk(&file_entry.name);
-                                label.set_text(&safe_name);
-                            } else {
-                                // Резервный вариант - используем имя как есть
-                                let is_dir = text.starts_with("📁");
-                                let clean_text = if text.starts_with("📁 ") || text.starts_with("📄 ") {
-                                    &text[5..]
-                                } else {
-                                    &text
-                                };
-                                
-                                let dummy_path = PathBuf::from(clean_text);
-                                let icon_name = utils::get_file_icon(&dummy_path, is_dir);
-                                icon.set_icon_name(Some(icon_name));
-                                let safe_text = utils::sanitize_string_for_gtk(clean_text);
-                                label.set_text(&safe_text);
-                            }
-                        }
-                    }
-                }
-            }
-        });
-
-        let name_column = ColumnViewColumn::new(Some("Имя"), Some(name_factory));
+        let name_column = ColumnViewColumn::new(Some("Имя"), Some(name_factory.clone()));
         name_column.set_expand(true);
         column_view.append_column(&name_column);
 
@@ -490,26 +400,115 @@ impl FilePanel {
         
         let panel = Rc::new(Self {
             container,
-            current_path: current_path.clone(),
+            current_path,
             path_entry,
             column_view,
             string_list,
             selection_model: selection_model.clone(),
             name: name.to_string(),
-            file_entries: file_entries.clone(),
+            file_entries,
             show_hidden: Cell::new(false),
             hidden_button: hidden_button.clone(),
             volumes_dropdown: volumes_dropdown.clone(),
             volume_monitor: volume_monitor.clone(),
             volumes_list: volumes_list.clone(),
-            volumes_data: volumes_data.clone(),
-            mount_state: mount_state.clone(),
+            volumes_data,
+            mount_state,
             updating_dropdown: Cell::new(false),
-            on_activate_callback: Rc::new(RefCell::new(None)),
-            on_selection_changed_callback: Rc::new(RefCell::new(None)),
-            history: Rc::new(RefCell::new(NavigationHistory::new(initial_path.clone()))),
+            on_activate_callback: RefCell::new(None),
+            on_selection_changed_callback: RefCell::new(None),
+            history: RefCell::new(NavigationHistory::new(initial_path.clone())),
             back_button: back_button.clone(),
             forward_button: forward_button.clone(),
+            button_factory,
+            list_factory,
+            name_factory,
+        });
+
+        // Привязка connect_bind для фабрик (после создания Rc<Self>)
+        let p = panel.clone();
+        panel.button_factory.connect_bind(move |_, list_item| {
+            let list_item = match list_item.downcast_ref::<ListItem>() {
+                Some(li) => li,
+                None => return,
+            };
+            let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                Some(b) => b,
+                None => return,
+            };
+            let w = match VolumeRowWidgets::from_box(&main_box) {
+                Some(w) => w,
+                None => return,
+            };
+            let volumes_data_ref = p.volumes_data.borrow();
+            if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
+                Self::bind_volume_common(&w, volume_item, &p.mount_state);
+            }
+        });
+
+        let p = panel.clone();
+        panel.list_factory.connect_bind(move |_, list_item| {
+            let list_item = match list_item.downcast_ref::<ListItem>() {
+                Some(li) => li,
+                None => return,
+            };
+            let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                Some(b) => b,
+                None => return,
+            };
+            let w = match VolumeRowWidgets::from_box(&main_box) {
+                Some(w) => w,
+                None => return,
+            };
+            let volumes_data_ref = p.volumes_data.borrow();
+            if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
+                Self::bind_volume_common(&w, volume_item, &p.mount_state);
+                Self::bind_eject_button(&w, volume_item);
+            }
+        });
+
+        let p = panel.clone();
+        panel.name_factory.connect_bind(move |_, list_item| {
+            if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
+                if let Some(string_obj) = list_item.item().and_then(|item| item.downcast::<gtk::StringObject>().ok()) {
+                    let text = string_obj.string();
+
+                    if let Some(box_widget) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                        let icon = box_widget.first_child().and_then(|w| w.downcast::<Image>().ok()).unwrap();
+                        let label = box_widget.last_child().and_then(|w| w.downcast::<Label>().ok()).unwrap();
+
+                        if text == ".." {
+                            icon.set_icon_name(Some("go-up-symbolic"));
+                            label.set_text("..");
+                        } else {
+                            let clean_name = text.as_str();
+
+                            let file_entries_ref = p.file_entries.borrow();
+                            if let Some(file_entry) = file_entries_ref.iter().find(|entry| {
+                                format!("{}", entry.name) == clean_name
+                            }) {
+                                let icon_name = utils::get_file_icon(&file_entry.path, file_entry.is_dir);
+                                icon.set_icon_name(Some(icon_name));
+                                let safe_name = utils::sanitize_string_for_gtk(&file_entry.name);
+                                label.set_text(&safe_name);
+                            } else {
+                                let is_dir = text.starts_with("📁");
+                                let clean_text = if text.starts_with("📁 ") || text.starts_with("📄 ") {
+                                    &text[5..]
+                                } else {
+                                    &text
+                                };
+
+                                let dummy_path = PathBuf::from(clean_text);
+                                let icon_name = utils::get_file_icon(&dummy_path, is_dir);
+                                icon.set_icon_name(Some(icon_name));
+                                let safe_text = utils::sanitize_string_for_gtk(clean_text);
+                                label.set_text(&safe_text);
+                            }
+                        }
+                    }
+                }
+            }
         });
 
         // Обработчик кнопки "Назад"
@@ -583,13 +582,12 @@ impl FilePanel {
         });
 
         // Обработчик выбора элементов для переключения активной панели
-        let on_activate_callback_clone = panel.on_activate_callback.clone();
-        let on_selection_changed_callback_clone = panel.on_selection_changed_callback.clone();
+        let p = panel.clone();
         panel.selection_model.connect_selection_changed(move |_, _, _| {
-            if let Some(callback) = on_activate_callback_clone.borrow().as_ref() {
+            if let Some(callback) = p.on_activate_callback.borrow().as_ref() {
                 callback();
             }
-            if let Some(callback) = on_selection_changed_callback_clone.borrow().as_ref() {
+            if let Some(callback) = p.on_selection_changed_callback.borrow().as_ref() {
                 callback();
             }
         });
@@ -599,7 +597,7 @@ impl FilePanel {
         panel.update_volumes();
 
         // Первоначальная загрузка директории
-        refresh_directory(&panel.string_list, &file_entries, &initial_path, false);
+        refresh_directory(&panel.string_list, &panel.file_entries, &initial_path, false);
 
         // Загружаем закладки после создания панели
         let bookmarks_data = Self::load_bookmarks_into_list(&bookmarks_list);
@@ -947,7 +945,7 @@ impl FilePanel {
     fn update_volumes_static(
         volume_monitor: &gio::VolumeMonitor,
         volumes_list: &StringList,
-        volumes_data: &Rc<RefCell<Vec<VolumeItem>>>,
+        volumes_data: &RefCell<Vec<VolumeItem>>,
     ) {
         let mut volumes = Vec::new();
         
@@ -1018,7 +1016,7 @@ impl FilePanel {
     fn bind_volume_common(
         w: &VolumeRowWidgets,
         volume_item: &VolumeItem,
-        mount_state: &Rc<RefCell<MountState>>,
+        mount_state: &RefCell<MountState>,
     ) {
         w.icon.set_icon_name(Some(Self::get_volume_icon(volume_item)));
         w.label.set_text(&volume_item.name);
@@ -1306,7 +1304,7 @@ impl FilePanel {
     }
 }
 
-fn refresh_directory(string_list: &StringList, file_entries_ref: &Rc<RefCell<Vec<FileEntry>>>, path: &Path, show_hidden: bool) {
+fn refresh_directory(string_list: &StringList, file_entries_ref: &RefCell<Vec<FileEntry>>, path: &Path, show_hidden: bool) {
     // Очистить список
     string_list.splice(0, string_list.n_items(), &[] as &[&str]);
     file_entries_ref.borrow_mut().clear();
