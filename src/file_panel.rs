@@ -13,6 +13,60 @@ use std::cell::RefCell;
 use crate::file_entry::FileEntry;
 use crate::utils;
 
+/// Виджеты одной строки в dropdown томов (создаются в setup, извлекаются в bind)
+struct VolumeRowWidgets {
+    icon: Image,
+    label: Label,
+    spinner: Spinner,
+    eject_button: Button,
+}
+
+impl VolumeRowWidgets {
+    fn setup() -> Box {
+        let main_box = Box::new(Orientation::Horizontal, 8);
+        main_box.set_hexpand(true);
+
+        let icon = Image::new();
+        icon.set_pixel_size(16);
+
+        let label = Label::new(None);
+        label.set_halign(gtk::Align::Start);
+        label.set_hexpand(true);
+
+        let eject_button = Button::new();
+        eject_button.set_has_frame(false);
+        eject_button.add_css_class("flat");
+        eject_button.set_sensitive(false);
+        eject_button.set_visible(false);
+
+        let spinner = Spinner::new();
+        spinner.set_visible(false);
+
+        main_box.append(&icon);
+        main_box.append(&label);
+        main_box.append(&spinner);
+        main_box.append(&eject_button);
+
+        main_box
+    }
+
+    fn from_box(main_box: &Box) -> Option<Self> {
+        let child1 = main_box.first_child();
+        let icon = child1.as_ref()?.downcast_ref::<Image>()?.clone();
+
+        let child2 = child1?.next_sibling();
+        let label = child2.as_ref()?.downcast_ref::<Label>()?.clone();
+
+        let child3 = child2?.next_sibling();
+        let spinner = child3.as_ref()?.downcast_ref::<Spinner>()?.clone();
+
+        let child4 = child3?.next_sibling();
+        let eject_button = child4.as_ref()?.downcast_ref::<Button>()?.clone();
+
+        Some(Self { icon, label, spinner, eject_button })
+    }
+}
+
 // Структура для представления тома в dropdown
 #[derive(Clone, Debug)]
 struct VolumeItem {
@@ -124,64 +178,16 @@ impl FilePanel {
         // Создаем фабрику для кнопки DropDown (выбранный элемент)
         let button_factory = SignalListItemFactory::new();
         button_factory.connect_setup(|_, list_item| {
-            let main_box = Box::new(Orientation::Horizontal, 8);
-            main_box.set_hexpand(true);
-            
-            let icon = Image::new();
-            icon.set_pixel_size(16);
-            
-            let label = Label::new(None);
-            label.set_halign(gtk::Align::Start);
-            label.set_hexpand(true);
-            
-            let eject_button = Button::new();
-            eject_button.set_has_frame(false);
-            eject_button.add_css_class("flat");
-            eject_button.set_sensitive(false);
-            eject_button.set_visible(false);
-            
-            let spinner = Spinner::new();
-            spinner.set_visible(false);
-            
-            main_box.append(&icon);
-            main_box.append(&label);
-            main_box.append(&spinner);
-            main_box.append(&eject_button);
-            
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                list_item.set_child(Some(&main_box));
+                list_item.set_child(Some(&VolumeRowWidgets::setup()));
             }
         });
 
         // Создаем фабрику для раскрытого списка томов
         let list_factory = SignalListItemFactory::new();
         list_factory.connect_setup(|_, list_item| {
-            let main_box = Box::new(Orientation::Horizontal, 8);
-            main_box.set_hexpand(true);
-            
-            let icon = Image::new();
-            icon.set_pixel_size(16);
-            
-            let label = Label::new(None);
-            label.set_halign(gtk::Align::Start);
-            label.set_hexpand(true);
-            
-            let eject_button = Button::new();
-            eject_button.set_has_frame(false);
-            eject_button.add_css_class("flat");
-            eject_button.set_sensitive(false);
-            eject_button.set_visible(false);
-            
-            let spinner = Spinner::new();
-            spinner.set_visible(false);
-            
-            main_box.append(&icon);
-            main_box.append(&label);
-            main_box.append(&spinner);
-            main_box.append(&eject_button);
-            
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                list_item.set_child(Some(&main_box));
+                list_item.set_child(Some(&VolumeRowWidgets::setup()));
             }
         });
         
@@ -197,43 +203,21 @@ impl FilePanel {
         let mounting_volumes_for_button = mounting_volumes.clone();
         
         button_factory.connect_bind(move |_, list_item| {
-            if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                let position = list_item.position();
-                
-                if let Some(main_box) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                    // Получаем дочерние элементы: icon, label, spinner
-                    let child1 = main_box.first_child();
-                    let icon = child1.as_ref().and_then(|w| w.downcast_ref::<Image>()).unwrap();
-                    
-                    let child2 = child1.clone().and_then(|w| w.next_sibling());
-                    let label = child2.as_ref().and_then(|w| w.downcast_ref::<Label>()).unwrap();
-                    
-                    let child3 = child2.clone().and_then(|w| w.next_sibling());
-                    let spinner = child3.as_ref().and_then(|w| w.downcast_ref::<Spinner>()).unwrap();
-                    
-                    let volumes_data_ref = volumes_data_for_button.borrow();
-                    if let Some(volume_item) = volumes_data_ref.get(position as usize) {
-                        // Устанавливаем иконку в зависимости от типа тома
-                        let icon_name = Self::get_volume_icon(&volume_item);
-                        icon.set_icon_name(Some(icon_name));
-                        
-                        // Устанавливаем текст
-                        label.set_text(&volume_item.name);
-                        
-                        // Проверяем, монтируется ли том сейчас
-                        let is_mounting = mounting_volumes_for_button.borrow().contains(&volume_item.name);
-                        
-                        if is_mounting {
-                            // Показываем спиннер во время монтирования
-                            spinner.set_visible(true);
-                            spinner.start();
-                        } else {
-                            // Скрываем спиннер
-                            spinner.set_visible(false);
-                            spinner.stop();
-                        }
-                    }
-                }
+            let list_item = match list_item.downcast_ref::<ListItem>() {
+                Some(li) => li,
+                None => return,
+            };
+            let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                Some(b) => b,
+                None => return,
+            };
+            let w = match VolumeRowWidgets::from_box(&main_box) {
+                Some(w) => w,
+                None => return,
+            };
+            let volumes_data_ref = volumes_data_for_button.borrow();
+            if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
+                Self::bind_volume_common(&w, volume_item, &mounting_volumes_for_button);
             }
         });
 
@@ -242,133 +226,22 @@ impl FilePanel {
         let mounting_volumes_for_list = mounting_volumes.clone();
         
         list_factory.connect_bind(move |_, list_item| {
-            if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                let position = list_item.position();
-                
-                if let Some(main_box) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                    // Получаем дочерние элементы в правильном порядке: icon, label, spinner, eject_button
-                    let child1 = main_box.first_child();
-                    let icon = child1.as_ref().and_then(|w| w.downcast_ref::<Image>()).unwrap();
-                    
-                    let child2 = child1.clone().and_then(|w| w.next_sibling());
-                    let label = child2.as_ref().and_then(|w| w.downcast_ref::<Label>()).unwrap();
-                    
-                    let child3 = child2.clone().and_then(|w| w.next_sibling());
-                    let spinner = child3.as_ref().and_then(|w| w.downcast_ref::<Spinner>()).unwrap();
-                    
-                    let child4 = child3.clone().and_then(|w| w.next_sibling());
-                    let eject_button = child4.as_ref().and_then(|w| w.downcast_ref::<Button>()).unwrap();
-                    
-                    let volumes_data_ref = volumes_data_for_list.borrow();
-                    if let Some(volume_item) = volumes_data_ref.get(position as usize) {
-                        // Устанавливаем иконку в зависимости от типа тома
-                        let icon_name = Self::get_volume_icon(&volume_item);
-                        icon.set_icon_name(Some(icon_name));
-                        
-                        // Устанавливаем текст
-                        label.set_text(&volume_item.name);
-                        
-                        // Проверяем, монтируется ли том сейчас
-                        let is_mounting = mounting_volumes_for_list.borrow().contains(&volume_item.name);
-                        
-                        if is_mounting {
-                            // Показываем спиннер во время монтирования
-                            spinner.set_visible(true);
-                            spinner.start();
-                            eject_button.set_visible(false);
-                        } else {
-                            // Скрываем спиннер
-                            spinner.set_visible(false);
-                            spinner.stop();
-                            
-                            // Показываем кнопку размонтирования/извлечения для смонтированных томов
-                            if volume_item.mount.is_some() && (volume_item.can_unmount || volume_item.can_eject) {
-                                if volume_item.can_eject {
-                                    eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
-                                    eject_button.set_tooltip_text(Some("Извлечь"));
-                                } else {
-                                    eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
-                                    eject_button.set_tooltip_text(Some("Размонтировать"));
-                                }
-                                eject_button.set_visible(true);
-                                eject_button.set_sensitive(true);
-                                
-                                // Добавляем обработчик клика для размонтирования/извлечения
-                                let volume_item_clone = volume_item.clone();
-                                
-                                eject_button.connect_clicked(move |button| {
-                                if let Some(ref mount) = volume_item_clone.mount {
-                                    let mount_clone = mount.clone();
-                                    let volume_name = volume_item_clone.name.clone();
-                                    let can_eject = volume_item_clone.can_eject;
-                                    let button_clone = button.clone();
-                                    
-                                    glib::spawn_future_local(async move {
-                                        let result = if can_eject {
-                                            mount_clone.eject_with_operation_future(gio::MountUnmountFlags::NONE, None::<&gio::MountOperation>).await
-                                        } else {
-                                            mount_clone.unmount_with_operation_future(gio::MountUnmountFlags::NONE, None::<&gio::MountOperation>).await
-                                        };
-                                        
-                                        match result {
-                                            Ok(()) => {
-                                                println!("Том {} успешно извлечен/размонтирован", volume_name);
-                                            }
-                                            Err(error) => {
-                                                let error_msg = error.to_string();
-                                                if error_msg.contains("заняты") || error_msg.contains("busy") || error_msg.contains("занят") {
-                                                    // Показываем диалог для принудительного отключения
-                                                    let dialog = AlertDialog::builder()
-                                                        .message(&format!("Том \"{}\" используется приложениями", volume_name))
-                                                        .detail("Вы хотите принудительно отключить его?")
-                                                        .buttons(vec!["Отмена", "Принудительно отключить"])
-                                                        .cancel_button(0)
-                                                        .default_button(0)
-                                                        .build();
-                                                    
-                                                    let mount_for_force = mount_clone.clone();
-                                                    let volume_name_for_force = volume_name.clone();
-                                                    let can_eject_for_force = can_eject;
-                                                    
-                                                    let window = button_clone.root().and_then(|w| w.downcast::<gtk::Window>().ok());
-                                                    
-                                                    glib::spawn_future_local(async move {
-                                                        if let Ok(response) = dialog.choose_future(window.as_ref()).await {
-                                                            if response == 1 { // "Принудительно отключить" button
-                                                                let mount_force_clone = mount_for_force.clone();
-                                                                let volume_name_force_clone = volume_name_for_force.clone();
-                                                                
-                                                                let force_result = if can_eject_for_force {
-                                                                    mount_force_clone.eject_with_operation_future(gio::MountUnmountFlags::FORCE, None::<&gio::MountOperation>).await
-                                                                } else {
-                                                                    mount_force_clone.unmount_with_operation_future(gio::MountUnmountFlags::FORCE, None::<&gio::MountOperation>).await
-                                                                };
-                                                                
-                                                                match force_result {
-                                                                    Ok(()) => {
-                                                                        println!("Том {} принудительно извлечен/размонтирован", volume_name_force_clone);
-                                                                    }
-                                                                    Err(force_error) => {
-                                                                        println!("Не удалось принудительно извлечь/размонтировать том {}: {}", volume_name_force_clone, force_error);
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    });
-                                                } else {
-                                                    println!("Не удалось извлечь/размонтировать том {}: {}", volume_name, error);
-                                                }
-                                            }
-                                        }
-                                    });
-                                }
-                            });
-                            } else {
-                                eject_button.set_visible(false);
-                            }
-                        }
-                    }
-                }
+            let list_item = match list_item.downcast_ref::<ListItem>() {
+                Some(li) => li,
+                None => return,
+            };
+            let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
+                Some(b) => b,
+                None => return,
+            };
+            let w = match VolumeRowWidgets::from_box(&main_box) {
+                Some(w) => w,
+                None => return,
+            };
+            let volumes_data_ref = volumes_data_for_list.borrow();
+            if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
+                Self::bind_volume_common(&w, volume_item, &mounting_volumes_for_list);
+                Self::bind_eject_button(&w, volume_item);
             }
         });
         
@@ -1193,6 +1066,106 @@ impl FilePanel {
         
         volumes_list.splice(0, volumes_list.n_items(), &volume_names.iter().map(|s| s.as_str()).collect::<Vec<_>>());
         *volumes_data.borrow_mut() = volumes;
+    }
+
+    /// Общий bind для строки тома: иконка, название, спиннер
+    fn bind_volume_common(
+        w: &VolumeRowWidgets,
+        volume_item: &VolumeItem,
+        mounting_volumes: &Rc<RefCell<std::collections::HashSet<String>>>,
+    ) {
+        w.icon.set_icon_name(Some(Self::get_volume_icon(volume_item)));
+        w.label.set_text(&volume_item.name);
+
+        let is_mounting = mounting_volumes.borrow().contains(&volume_item.name);
+        w.spinner.set_visible(is_mounting);
+        if is_mounting { w.spinner.start(); } else { w.spinner.stop(); }
+    }
+
+    /// Настроить кнопку eject/unmount (только для list_factory)
+    fn bind_eject_button(w: &VolumeRowWidgets, volume_item: &VolumeItem) {
+        let is_mounting = w.spinner.is_visible();
+        if is_mounting {
+            w.eject_button.set_visible(false);
+            return;
+        }
+
+        let show = volume_item.mount.is_some()
+            && (volume_item.can_unmount || volume_item.can_eject);
+        if !show {
+            w.eject_button.set_visible(false);
+            return;
+        }
+
+        let tooltip = if volume_item.can_eject { "Извлечь" } else { "Размонтировать" };
+        w.eject_button.set_child(Some(&Image::from_icon_name("media-eject-symbolic")));
+        w.eject_button.set_tooltip_text(Some(tooltip));
+        w.eject_button.set_visible(true);
+        w.eject_button.set_sensitive(true);
+
+        let volume_item_clone = volume_item.clone();
+        w.eject_button.connect_clicked(move |button| {
+            Self::handle_eject_click(button, &volume_item_clone);
+        });
+    }
+
+    /// Обработчик клика по кнопке eject/unmount
+    fn handle_eject_click(button: &Button, volume_item: &VolumeItem) {
+        let mount = match volume_item.mount {
+            Some(ref m) => m.clone(),
+            None => return,
+        };
+        let volume_name = volume_item.name.clone();
+        let can_eject = volume_item.can_eject;
+        let button_clone = button.clone();
+
+        glib::spawn_future_local(async move {
+            let result = Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::NONE).await;
+            match result {
+                Ok(()) => {
+                    println!("Том {} успешно извлечен/размонтирован", volume_name);
+                }
+                Err(error) => {
+                    let error_msg = error.to_string();
+                    if error_msg.contains("заняты") || error_msg.contains("busy") || error_msg.contains("занят") {
+                        Self::show_force_eject_dialog(&button_clone, &mount, &volume_name, can_eject);
+                    } else {
+                        println!("Не удалось извлечь/размонтировать том {}: {}", volume_name, error);
+                    }
+                }
+            }
+        });
+    }
+
+    async fn eject_or_unmount(mount: &gio::Mount, can_eject: bool, flags: gio::MountUnmountFlags) -> Result<(), glib::Error> {
+        if can_eject {
+            mount.eject_with_operation_future(flags, None::<&gio::MountOperation>).await
+        } else {
+            mount.unmount_with_operation_future(flags, None::<&gio::MountOperation>).await
+        }
+    }
+
+    fn show_force_eject_dialog(button: &Button, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
+        let dialog = AlertDialog::builder()
+            .message(&format!("Том \"{}\" используется приложениями", volume_name))
+            .detail("Вы хотите принудительно отключить его?")
+            .buttons(vec!["Отмена", "Принудительно отключить"])
+            .cancel_button(0)
+            .default_button(0)
+            .build();
+
+        let mount = mount.clone();
+        let volume_name = volume_name.to_owned();
+        let window = button.root().and_then(|w| w.downcast::<gtk::Window>().ok());
+
+        glib::spawn_future_local(async move {
+            if let Ok(1) = dialog.choose_future(window.as_ref()).await {
+                match Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::FORCE).await {
+                    Ok(()) => println!("Том {} принудительно извлечен/размонтирован", volume_name),
+                    Err(e) => println!("Не удалось принудительно извлечь/размонтировать том {}: {}", volume_name, e),
+                }
+            }
+        });
     }
 
     fn get_volume_icon(volume_item: &VolumeItem) -> &'static str {
