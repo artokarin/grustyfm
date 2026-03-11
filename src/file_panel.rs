@@ -9,7 +9,8 @@ use glib;
 use gtk::gdk::{ModifierType, Key};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use crate::file_entry::FileEntry;
 use crate::utils;
 
@@ -126,6 +127,94 @@ impl VolumeItem {
     }
 }
 
+/// История навигации по директориям
+struct NavigationHistory {
+    entries: Vec<PathBuf>,
+    current_index: usize,
+}
+
+impl NavigationHistory {
+    fn new(initial_path: PathBuf) -> Self {
+        Self {
+            entries: vec![initial_path],
+            current_index: 0,
+        }
+    }
+
+    fn add(&mut self, path: &Path) {
+        // Удаляем все элементы после текущего
+        if self.current_index < self.entries.len() - 1 {
+            self.entries.drain((self.current_index + 1)..);
+        }
+        // Не добавляем дубликат
+        if self.entries.last().map_or(true, |last| last != path) {
+            self.entries.push(path.to_path_buf());
+            self.current_index = self.entries.len() - 1;
+        }
+    }
+
+    fn back(&mut self) -> Option<PathBuf> {
+        if self.current_index > 0 {
+            self.current_index -= 1;
+            Some(self.entries[self.current_index].clone())
+        } else {
+            None
+        }
+    }
+
+    fn forward(&mut self) -> Option<PathBuf> {
+        if self.current_index < self.entries.len() - 1 {
+            self.current_index += 1;
+            Some(self.entries[self.current_index].clone())
+        } else {
+            None
+        }
+    }
+
+    fn can_go_back(&self) -> bool {
+        self.current_index > 0
+    }
+
+    fn can_go_forward(&self) -> bool {
+        self.current_index < self.entries.len() - 1
+    }
+}
+
+/// Состояние монтирования томов
+struct MountState {
+    in_progress: HashSet<String>,
+    current_name: Option<String>,
+}
+
+impl MountState {
+    fn new() -> Self {
+        Self {
+            in_progress: HashSet::new(),
+            current_name: None,
+        }
+    }
+
+    fn start_mounting(&mut self, name: &str) {
+        self.in_progress.insert(name.to_string());
+        self.current_name = Some(name.to_string());
+    }
+
+    fn finish_mounting(&mut self, name: &str) {
+        self.in_progress.remove(name);
+        if self.current_name.as_deref() == Some(name) {
+            self.current_name = None;
+        }
+    }
+
+    fn is_mounting(&self, name: &str) -> bool {
+        self.in_progress.contains(name)
+    }
+
+    fn is_our_mount(&self, name: &str) -> bool {
+        self.current_name.as_deref() == Some(name)
+    }
+}
+
 pub struct FilePanel {
     container: Box,
     current_path: Rc<RefCell<PathBuf>>,
@@ -135,20 +224,17 @@ pub struct FilePanel {
     selection_model: MultiSelection,
     name: String,
     file_entries: Rc<RefCell<Vec<FileEntry>>>,
-    show_hidden: Rc<RefCell<bool>>,
+    show_hidden: Cell<bool>,
     hidden_button: Button,
     volumes_dropdown: DropDown,
     volume_monitor: gio::VolumeMonitor,
     volumes_list: StringList,
     volumes_data: Rc<RefCell<Vec<VolumeItem>>>,
-    mounting_volumes: Rc<RefCell<std::collections::HashSet<String>>>, // Для отслеживания монтируемых томов
-    updating_dropdown: Rc<RefCell<bool>>, // Флаг для предотвращения бесконечных циклов при обновлении DropDown
-    mounting_volume_name: Rc<RefCell<Option<String>>>, // Имя монтируемого тома для точной идентификации
+    mount_state: Rc<RefCell<MountState>>,
+    updating_dropdown: Cell<bool>,
     on_activate_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
     on_selection_changed_callback: Rc<RefCell<Option<std::boxed::Box<dyn Fn()>>>>,
-    // История навигации
-    history: Rc<RefCell<Vec<PathBuf>>>,
-    history_index: Rc<RefCell<usize>>,
+    history: Rc<RefCell<NavigationHistory>>,
     back_button: Button,
     forward_button: Button,
 }
@@ -194,14 +280,12 @@ impl FilePanel {
         // Инициализируем VolumeMonitor
         let volume_monitor = gio::VolumeMonitor::get();
         let volumes_data = Rc::new(RefCell::new(Vec::new()));
-        let mounting_volumes = Rc::new(RefCell::new(std::collections::HashSet::new()));
-        let updating_dropdown = Rc::new(RefCell::new(false));
-        let mounting_volume_name = Rc::new(RefCell::new(None));
+        let mount_state = Rc::new(RefCell::new(MountState::new()));
         
         // Добавляем bind коллбэк для кнопки DropDown (только иконка, текст и спиннер)
         let volumes_data_for_button = volumes_data.clone();
-        let mounting_volumes_for_button = mounting_volumes.clone();
-        
+        let mount_state_for_button = mount_state.clone();
+
         button_factory.connect_bind(move |_, list_item| {
             let list_item = match list_item.downcast_ref::<ListItem>() {
                 Some(li) => li,
@@ -217,13 +301,13 @@ impl FilePanel {
             };
             let volumes_data_ref = volumes_data_for_button.borrow();
             if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
-                Self::bind_volume_common(&w, volume_item, &mounting_volumes_for_button);
+                Self::bind_volume_common(&w, volume_item, &mount_state_for_button);
             }
         });
 
         // Добавляем bind коллбэк для раскрытого списка (с кнопкой извлечения)
         let volumes_data_for_list = volumes_data.clone();
-        let mounting_volumes_for_list = mounting_volumes.clone();
+        let mount_state_for_list = mount_state.clone();
         
         list_factory.connect_bind(move |_, list_item| {
             let list_item = match list_item.downcast_ref::<ListItem>() {
@@ -240,7 +324,7 @@ impl FilePanel {
             };
             let volumes_data_ref = volumes_data_for_list.borrow();
             if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
-                Self::bind_volume_common(&w, volume_item, &mounting_volumes_for_list);
+                Self::bind_volume_common(&w, volume_item, &mount_state_for_list);
                 Self::bind_eject_button(&w, volume_item);
             }
         });
@@ -327,8 +411,6 @@ impl FilePanel {
         // Инициализация переменных состояния
         let current_path = Rc::new(RefCell::new(initial_path.clone()));
         let file_entries = Rc::new(RefCell::new(Vec::<FileEntry>::new()));
-        let show_hidden = Rc::new(RefCell::new(false));
-
         // Создание колонки для имен файлов с иконками
         let name_factory = SignalListItemFactory::new();
         name_factory.connect_setup(|_, list_item| {
@@ -406,10 +488,6 @@ impl FilePanel {
         container.append(&path_box);
         container.append(&scrolled);
         
-        // Инициализация истории навигации
-        let history = Rc::new(RefCell::new(vec![initial_path.clone()]));
-        let history_index = Rc::new(RefCell::new(0));
-        
         let panel = Rc::new(Self {
             container,
             current_path: current_path.clone(),
@@ -419,19 +497,17 @@ impl FilePanel {
             selection_model: selection_model.clone(),
             name: name.to_string(),
             file_entries: file_entries.clone(),
-            show_hidden: show_hidden.clone(),
+            show_hidden: Cell::new(false),
             hidden_button: hidden_button.clone(),
             volumes_dropdown: volumes_dropdown.clone(),
             volume_monitor: volume_monitor.clone(),
             volumes_list: volumes_list.clone(),
             volumes_data: volumes_data.clone(),
-            mounting_volumes: mounting_volumes.clone(),
-            updating_dropdown: updating_dropdown.clone(),
-            mounting_volume_name: mounting_volume_name.clone(),
+            mount_state: mount_state.clone(),
+            updating_dropdown: Cell::new(false),
             on_activate_callback: Rc::new(RefCell::new(None)),
             on_selection_changed_callback: Rc::new(RefCell::new(None)),
-            history: history.clone(),
-            history_index: history_index.clone(),
+            history: Rc::new(RefCell::new(NavigationHistory::new(initial_path.clone()))),
             back_button: back_button.clone(),
             forward_button: forward_button.clone(),
         });
@@ -463,10 +539,10 @@ impl FilePanel {
         // Обработчик кнопки скрытых файлов
         let panel_for_hidden = panel.clone();
         hidden_button.connect_clicked(move |_| {
-            let mut show_hidden_ref = panel_for_hidden.show_hidden.borrow_mut();
-            *show_hidden_ref = !*show_hidden_ref;
+            let new_val = !panel_for_hidden.show_hidden.get();
+            panel_for_hidden.show_hidden.set(new_val);
 
-            if *show_hidden_ref {
+            if new_val {
                 panel_for_hidden.hidden_button.set_icon_name("view-reveal-symbolic");
                 panel_for_hidden.hidden_button.add_css_class("suggested-action");
             } else {
@@ -475,7 +551,7 @@ impl FilePanel {
             }
 
             let current_path_ref = panel_for_hidden.current_path.borrow();
-            refresh_directory(&panel_for_hidden.string_list, &panel_for_hidden.file_entries, &current_path_ref, *show_hidden_ref);
+            refresh_directory(&panel_for_hidden.string_list, &panel_for_hidden.file_entries, &current_path_ref, new_val);
         });
 
         // Обработка активации элемента (двойной клик или Enter)
@@ -591,24 +667,24 @@ impl FilePanel {
 
     pub fn refresh(&self) {
         let path = self.current_path();
-        refresh_directory(&self.string_list, &self.file_entries, &path, *self.show_hidden.borrow());
+        refresh_directory(&self.string_list, &self.file_entries, &path, self.show_hidden.get());
     }
 
     pub fn toggle_hidden_files(&self) {
-        let mut show_hidden_ref = self.show_hidden.borrow_mut();
-        *show_hidden_ref = !*show_hidden_ref;
-        
+        let new_val = !self.show_hidden.get();
+        self.show_hidden.set(new_val);
+
         // Обновляем внешний вид кнопки
-        if *show_hidden_ref {
+        if new_val {
             self.hidden_button.set_icon_name("view-reveal-symbolic");
             self.hidden_button.add_css_class("suggested-action");
         } else {
             self.hidden_button.set_icon_name("view-conceal-symbolic");
             self.hidden_button.remove_css_class("suggested-action");
         }
-        
+
         let current_path_ref = self.current_path.borrow();
-        refresh_directory(&self.string_list, &self.file_entries, &current_path_ref, *show_hidden_ref);
+        refresh_directory(&self.string_list, &self.file_entries, &current_path_ref, new_val);
     }
 
     pub fn get_selected_file(&self) -> Option<PathBuf> {
@@ -717,280 +793,150 @@ impl FilePanel {
         println!("Попробуйте установить xdg-open или один из редакторов: {}", editors.join(", "));
     }
 
-    fn setup_volume_handlers(panel: &FilePanel) {
-        let volumes_dropdown_clone = panel.volumes_dropdown.clone();
-        let volumes_data_clone = panel.volumes_data.clone();
-        let mounting_volumes_clone = panel.mounting_volumes.clone();
-        let updating_dropdown_clone = panel.updating_dropdown.clone();
-        let volumes_list_clone = panel.volumes_list.clone();
-        let current_path_clone = panel.current_path.clone();
-        let string_list_clone = panel.string_list.clone();
-        let path_entry_clone = panel.path_entry.clone();
-        let file_entries_clone = panel.file_entries.clone();
-        let show_hidden_clone = panel.show_hidden.clone();
-        let mounting_volume_name_clone = panel.mounting_volume_name.clone();
-        // Добавляем переменные для истории навигации
-        let history_clone = panel.history.clone();
-        let history_index_clone = panel.history_index.clone();
-        let back_button_clone = panel.back_button.clone();
-        let forward_button_clone = panel.forward_button.clone();
-        
+    fn setup_volume_handlers(panel: &Rc<FilePanel>) {
         // Обработчик выбора тома
-        volumes_dropdown_clone.connect_selected_item_notify(move |dropdown| {
+        let p = panel.clone();
+        panel.volumes_dropdown.connect_selected_item_notify(move |dropdown| {
             // Проверяем, не обновляем ли мы DropDown программно
-            if *updating_dropdown_clone.borrow() {
-                return; // Игнорируем программные обновления
+            if p.updating_dropdown.get() {
+                return;
             }
-            
+
             let selected = dropdown.selected();
-            if selected != gtk::INVALID_LIST_POSITION {
-                let volumes_data_ref = volumes_data_clone.borrow();
-                if let Some(volume_item) = volumes_data_ref.get(selected as usize) {
-                    let volume_clone = volume_item.clone();
-                    drop(volumes_data_ref);
-                    
-                    if let Some(ref mount) = volume_clone.mount {
-                        // Том уже смонтирован, переходим к нему с добавлением в историю
-                        let mount_path = mount.default_location().path().unwrap();
-                        Self::navigate_to_path(
-                            &mount_path,
-                            &current_path_clone,
-                            &path_entry_clone,
-                            &string_list_clone,
-                            &file_entries_clone,
-                            &show_hidden_clone,
-                            &history_clone,
-                            &history_index_clone,
-                            &back_button_clone,
-                            &forward_button_clone,
-                        );
-                    } else if let Some(ref volume) = volume_clone.volume {
-                        // Том не смонтирован, начинаем монтирование
-                        
-                        // Проверяем, не монтируется ли том уже
-                        if mounting_volumes_clone.borrow().contains(&volume_clone.name) {
-                            return; // Том уже монтируется, выходим
-                        }
-                        
-                        // Добавляем том в список монтируемых и показываем спиннер
-                        mounting_volumes_clone.borrow_mut().insert(volume_clone.name.clone());
-                        
-                        // Сохраняем имя монтируемого тома
-                        *mounting_volume_name_clone.borrow_mut() = Some(volume_clone.name.clone());
-                        
-                        // Получаем текущий выбранный индекс
-                        let current_selected = dropdown.selected();
-                        
-                        // Обновляем интерфейс чтобы показать спиннер
-                        volumes_list_clone.items_changed(0, volumes_list_clone.n_items(), volumes_list_clone.n_items());
-                        
-                        // Принудительно обновляем кнопку DropDown
-                        *updating_dropdown_clone.borrow_mut() = true;
-                        dropdown.set_selected(gtk::INVALID_LIST_POSITION);
-                        dropdown.set_selected(current_selected);
-                        *updating_dropdown_clone.borrow_mut() = false;
-                        
-                        let volume_clone_for_mount = volume.clone();
-                        let volume_name_for_mount = volume_clone.name.clone();
-                        let mounting_volumes_for_mount = mounting_volumes_clone.clone();
-                        let volumes_list_for_mount = volumes_list_clone.clone();
-                        let current_path_clone_for_mount = current_path_clone.clone();
-                        let string_list_clone_for_mount = string_list_clone.clone();
-                        let path_entry_clone_for_mount = path_entry_clone.clone();
-                        let file_entries_clone_for_mount = file_entries_clone.clone();
-                        let show_hidden_clone_for_mount = show_hidden_clone.clone();
-                        let dropdown_for_async = dropdown.clone();
-                        let updating_dropdown_for_async = updating_dropdown_clone.clone();
-                        let _volumes_data_for_async = volumes_data_clone.clone();
-                        let mounting_volume_name_for_async = mounting_volume_name_clone.clone();
-                        // Переменные для истории навигации
-                        let history_for_mount = history_clone.clone();
-                        let history_index_for_mount = history_index_clone.clone();
-                        let back_button_for_mount = back_button_clone.clone();
-                        let forward_button_for_mount = forward_button_clone.clone();
-                        
-                        glib::spawn_future_local(async move {
-                            match volume_clone_for_mount.mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>).await {
-                                Ok(()) => {
-                                    // Убираем том из списка монтируемых
-                                    mounting_volumes_for_mount.borrow_mut().remove(&volume_name_for_mount);
-                                    
-                                    // Очищаем имя монтируемого тома
-                                    *mounting_volume_name_for_async.borrow_mut() = None;
-                                    
-                                    // Обновляем интерфейс чтобы скрыть спиннер
-                                    volumes_list_for_mount.items_changed(0, volumes_list_for_mount.n_items(), volumes_list_for_mount.n_items());
-                                    
-                                    if let Some(mount) = volume_clone_for_mount.get_mount() {
-                                        let mount_path = mount.default_location().path().unwrap();
-                                        Self::navigate_to_path(
-                                            &mount_path,
-                                            &current_path_clone_for_mount,
-                                            &path_entry_clone_for_mount,
-                                            &string_list_clone_for_mount,
-                                            &file_entries_clone_for_mount,
-                                            &show_hidden_clone_for_mount,
-                                            &history_for_mount,
-                                            &history_index_for_mount,
-                                            &back_button_for_mount,
-                                            &forward_button_for_mount,
-                                        );
-                                    }
-                                    
-                                    // НЕ обновляем выбранный элемент здесь, так как это будет сделано в обработчике mount_added
-                                }
-                                Err(error) => {
-                                    // Убираем том из списка монтируемых при ошибке
-                                    mounting_volumes_for_mount.borrow_mut().remove(&volume_name_for_mount);
-                                    
-                                    // Очищаем имя монтируемого тома
-                                    *mounting_volume_name_for_async.borrow_mut() = None;
-                                    
-                                    // Обновляем интерфейс чтобы скрыть спиннер
-                                    volumes_list_for_mount.items_changed(0, volumes_list_for_mount.n_items(), volumes_list_for_mount.n_items());
-                                    
-                                    // Обновляем кнопку DropDown безопасно из main thread
-                                    let dropdown_clone = dropdown_for_async.clone();
-                                    let updating_dropdown_clone = updating_dropdown_for_async.clone();
-                                    glib::idle_add_local_once(move || {
-                                        *updating_dropdown_clone.borrow_mut() = true;
-                                        let current = dropdown_clone.selected();
-                                        dropdown_clone.set_selected(gtk::INVALID_LIST_POSITION);
-                                        dropdown_clone.set_selected(current);
-                                        *updating_dropdown_clone.borrow_mut() = false;
-                                    });
-                                    
-                                    // Показываем диалог с ошибкой монтирования
-                                    let dialog = AlertDialog::builder()
-                                        .message(&format!("Не удалось смонтировать том \"{}\"", volume_name_for_mount))
-                                        .detail(&format!("Ошибка: {}", error))
-                                        .buttons(vec!["OK"])
-                                        .default_button(0)
-                                        .build();
-                                    
-                                    // Получаем окно для диалога
-                                    if let Some(window) = dropdown_for_async.root().and_then(|w| w.downcast::<gtk::Window>().ok()) {
-                                        glib::spawn_future_local(async move {
-                                            let _ = dialog.choose_future(Some(&window)).await;
-                                        });
-                                    } else {
-                                        // Если не можем получить окно, показываем диалог без родителя
-                                        glib::spawn_future_local(async move {
-                                            let _ = dialog.choose_future(None::<&gtk::Window>).await;
-                                        });
-                                    }
-                                }
+            if selected == gtk::INVALID_LIST_POSITION {
+                return;
+            }
+            let volumes_data_ref = p.volumes_data.borrow();
+            let volume_item = match volumes_data_ref.get(selected as usize) {
+                Some(v) => v.clone(),
+                None => return,
+            };
+            drop(volumes_data_ref);
+
+            if volume_item.mount.is_some() {
+                // Том уже смонтирован, переходим к нему с добавлением в историю
+                let mount_path = volume_item.mount.as_ref().unwrap().default_location().path().unwrap();
+                p.navigate_to(&mount_path);
+            } else if let Some(ref volume) = volume_item.volume {
+                // Том не смонтирован, начинаем монтирование
+                if p.mount_state.borrow().is_mounting(&volume_item.name) {
+                    return; // Том уже монтируется
+                }
+
+                p.mount_state.borrow_mut().start_mounting(&volume_item.name);
+
+                // Обновляем интерфейс чтобы показать спиннер
+                let current_selected = dropdown.selected();
+                p.volumes_list.items_changed(0, p.volumes_list.n_items(), p.volumes_list.n_items());
+
+                // Принудительно обновляем кнопку DropDown
+                p.updating_dropdown.set(true);
+                dropdown.set_selected(gtk::INVALID_LIST_POSITION);
+                dropdown.set_selected(current_selected);
+                p.updating_dropdown.set(false);
+
+                let volume_for_mount = volume.clone();
+                let volume_name = volume_item.name.clone();
+                let p2 = p.clone();
+                let dropdown_for_async = dropdown.clone();
+
+                glib::spawn_future_local(async move {
+                    match volume_for_mount.mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>).await {
+                        Ok(()) => {
+                            p2.mount_state.borrow_mut().finish_mounting(&volume_name);
+                            p2.volumes_list.items_changed(0, p2.volumes_list.n_items(), p2.volumes_list.n_items());
+
+                            if let Some(mount) = volume_for_mount.get_mount() {
+                                let mount_path = mount.default_location().path().unwrap();
+                                p2.navigate_to(&mount_path);
                             }
-                        });
-                    } else if let Some(ref uri) = volume_clone.uri {
-                        // Системная папка, переходим к ней с добавлением в историю
-                        if let Some(path) = gio::File::for_uri(uri).path() {
-                            Self::navigate_to_path(
-                                &path,
-                                &current_path_clone,
-                                &path_entry_clone,
-                                &string_list_clone,
-                                &file_entries_clone,
-                                &show_hidden_clone,
-                                &history_clone,
-                                &history_index_clone,
-                                &back_button_clone,
-                                &forward_button_clone,
-                            );
+                        }
+                        Err(error) => {
+                            p2.mount_state.borrow_mut().finish_mounting(&volume_name);
+                            p2.volumes_list.items_changed(0, p2.volumes_list.n_items(), p2.volumes_list.n_items());
+
+                            // Обновляем кнопку DropDown
+                            let p3 = p2.clone();
+                            let dropdown_clone = dropdown_for_async.clone();
+                            glib::idle_add_local_once(move || {
+                                p3.updating_dropdown.set(true);
+                                let current = dropdown_clone.selected();
+                                dropdown_clone.set_selected(gtk::INVALID_LIST_POSITION);
+                                dropdown_clone.set_selected(current);
+                                p3.updating_dropdown.set(false);
+                            });
+
+                            // Показываем диалог с ошибкой монтирования
+                            let dialog = AlertDialog::builder()
+                                .message(&format!("Не удалось смонтировать том \"{}\"", volume_name))
+                                .detail(&format!("Ошибка: {}", error))
+                                .buttons(vec!["OK"])
+                                .default_button(0)
+                                .build();
+
+                            if let Some(window) = dropdown_for_async.root().and_then(|w| w.downcast::<gtk::Window>().ok()) {
+                                glib::spawn_future_local(async move {
+                                    let _ = dialog.choose_future(Some(&window)).await;
+                                });
+                            } else {
+                                glib::spawn_future_local(async move {
+                                    let _ = dialog.choose_future(None::<&gtk::Window>).await;
+                                });
+                            }
                         }
                     }
+                });
+            } else if let Some(ref uri) = volume_item.uri {
+                // Системная папка, переходим к ней с добавлением в историю
+                if let Some(path) = gio::File::for_uri(uri).path() {
+                    p.navigate_to(&path);
                 }
             }
         });
 
-        // Обработчики событий VolumeMonitor
-        let volume_monitor_clone = panel.volume_monitor.clone();
-        let volumes_list_clone = panel.volumes_list.clone();
-        let volumes_data_clone = panel.volumes_data.clone();
-        let volumes_dropdown_for_mount = panel.volumes_dropdown.clone();
-        let updating_dropdown_for_mount = panel.updating_dropdown.clone();
-        let mounting_volume_name_for_mount = panel.mounting_volume_name.clone();
-        let mounting_volumes_for_mount = panel.mounting_volumes.clone();
-        
-        volume_monitor_clone.connect_mount_added(move |monitor, mount| {
-            // Сохраняем имя смонтированного тома
+        // Обработчик mount_added
+        let p = panel.clone();
+        panel.volume_monitor.connect_mount_added(move |monitor, mount| {
             let mount_name = mount.name().to_string();
-            
-            // Обновляем список томов
-            Self::update_volumes_static(monitor, &volumes_list_clone, &volumes_data_clone);
-            
-            // Проверяем, является ли это томом, который мы монтировали
-            let is_our_mount = if let Some(ref mounting_name) = *mounting_volume_name_for_mount.borrow() {
-                mounting_name == &mount_name
-            } else {
-                false
-            };
-            
-            // Устанавливаем выбор только если это том, который мы монтировали
-            if is_our_mount {
-                // Убираем том из списка монтируемых
-                mounting_volumes_for_mount.borrow_mut().remove(&mount_name);
-                
-                // Находим индекс смонтированного тома в обновленном списке
-                let volumes_data_ref = volumes_data_clone.borrow();
+            Self::update_volumes_static(monitor, &p.volumes_list, &p.volumes_data);
+
+            let is_our = p.mount_state.borrow().is_our_mount(&mount_name);
+            if is_our {
+                p.mount_state.borrow_mut().finish_mounting(&mount_name);
+
+                let volumes_data_ref = p.volumes_data.borrow();
                 let new_index = volumes_data_ref.iter().position(|v| v.name == mount_name);
                 drop(volumes_data_ref);
-                
-                // Устанавливаем правильный выбранный элемент
+
                 if let Some(index) = new_index {
-                    *updating_dropdown_for_mount.borrow_mut() = true;
-                    volumes_dropdown_for_mount.set_selected(index as u32);
-                    *updating_dropdown_for_mount.borrow_mut() = false;
+                    p.updating_dropdown.set(true);
+                    p.volumes_dropdown.set_selected(index as u32);
+                    p.updating_dropdown.set(false);
                 }
-                
-                // Очищаем имя монтируемого тома
-                *mounting_volume_name_for_mount.borrow_mut() = None;
             }
-            
-            // Принудительно обновляем список, чтобы скрыть спиннер
-            volumes_list_clone.items_changed(0, volumes_list_clone.n_items(), volumes_list_clone.n_items());
+
+            p.volumes_list.items_changed(0, p.volumes_list.n_items(), p.volumes_list.n_items());
         });
-        
-        let volume_monitor_clone2 = panel.volume_monitor.clone();
-        let volumes_list_clone2 = panel.volumes_list.clone();
-        let volumes_data_clone2 = panel.volumes_data.clone();
-        
-        let current_path_clone2 = panel.current_path.clone();
-        let path_entry_clone2 = panel.path_entry.clone();
-        let string_list_clone2 = panel.string_list.clone();
-        let file_entries_clone2 = panel.file_entries.clone();
-        let show_hidden_clone2 = panel.show_hidden.clone();
-        
-        volume_monitor_clone2.connect_mount_removed(move |monitor, mount| {
-            // Проверяем, нужно ли перейти в домашнюю папку
+
+        // Обработчик mount_removed
+        let p = panel.clone();
+        panel.volume_monitor.connect_mount_removed(move |monitor, mount| {
             if let Some(mount_path) = mount.default_location().path() {
-                Self::navigate_to_home_if_in_unmounted_path(
-                    &mount_path,
-                    &current_path_clone2,
-                    &path_entry_clone2,
-                    &string_list_clone2,
-                    &file_entries_clone2,
-                    &show_hidden_clone2,
-                );
+                p.navigate_home_if_in_unmounted_path(&mount_path);
             }
-            
-            Self::update_volumes_static(monitor, &volumes_list_clone2, &volumes_data_clone2);
+            Self::update_volumes_static(monitor, &p.volumes_list, &p.volumes_data);
         });
-        
-        let volume_monitor_clone3 = panel.volume_monitor.clone();
-        let volumes_list_clone3 = panel.volumes_list.clone();
-        let volumes_data_clone3 = panel.volumes_data.clone();
-        
-        volume_monitor_clone3.connect_volume_added(move |monitor, _volume| {
-            Self::update_volumes_static(monitor, &volumes_list_clone3, &volumes_data_clone3);
+
+        // Обработчик volume_added
+        let p = panel.clone();
+        panel.volume_monitor.connect_volume_added(move |monitor, _volume| {
+            Self::update_volumes_static(monitor, &p.volumes_list, &p.volumes_data);
         });
-        
-        let volume_monitor_clone4 = panel.volume_monitor.clone();
-        let volumes_list_clone4 = panel.volumes_list.clone();
-        let volumes_data_clone4 = panel.volumes_data.clone();
-        
-        volume_monitor_clone4.connect_volume_removed(move |monitor, _volume| {
-            Self::update_volumes_static(monitor, &volumes_list_clone4, &volumes_data_clone4);
+
+        // Обработчик volume_removed
+        let p = panel.clone();
+        panel.volume_monitor.connect_volume_removed(move |monitor, _volume| {
+            Self::update_volumes_static(monitor, &p.volumes_list, &p.volumes_data);
         });
     }
 
@@ -1072,12 +1018,12 @@ impl FilePanel {
     fn bind_volume_common(
         w: &VolumeRowWidgets,
         volume_item: &VolumeItem,
-        mounting_volumes: &Rc<RefCell<std::collections::HashSet<String>>>,
+        mount_state: &Rc<RefCell<MountState>>,
     ) {
         w.icon.set_icon_name(Some(Self::get_volume_icon(volume_item)));
         w.label.set_text(&volume_item.name);
 
-        let is_mounting = mounting_volumes.borrow().contains(&volume_item.name);
+        let is_mounting = mount_state.borrow().is_mounting(&volume_item.name);
         w.spinner.set_visible(is_mounting);
         if is_mounting { w.spinner.start(); } else { w.spinner.stop(); }
     }
@@ -1206,27 +1152,6 @@ impl FilePanel {
         }
     }
 
-    fn navigate_to_home_if_in_unmounted_path(
-        unmounted_path: &Path,
-        current_path: &Rc<RefCell<PathBuf>>,
-        path_entry: &Entry,
-        string_list: &StringList,
-        file_entries: &Rc<RefCell<Vec<FileEntry>>>,
-        show_hidden: &Rc<RefCell<bool>>,
-    ) {
-        let current = current_path.borrow().clone();
-        if current.starts_with(unmounted_path) {
-            let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
-            if home_path.exists() && home_path.is_dir() {
-                *current_path.borrow_mut() = home_path.clone();
-                let safe_path = utils::format_path_for_display(&home_path);
-                path_entry.set_text(&safe_path);
-                refresh_directory(string_list, file_entries, &home_path, *show_hidden.borrow());
-            }
-            println!("Перешли в домашнюю папку после размонтирования тома");
-        }
-    }
-
     fn load_bookmarks_into_list(bookmarks_list: &ListBox) -> Vec<PathBuf> {
         let mut bookmark_paths = Vec::new();
         let mut existing_paths = std::collections::HashSet::new();
@@ -1333,80 +1258,30 @@ impl FilePanel {
         bookmark_paths
     }
 
-    // Методы для работы с историей навигации
-    fn add_to_history(
-        path: &PathBuf,
-        history: &Rc<RefCell<Vec<PathBuf>>>,
-        history_index: &Rc<RefCell<usize>>,
-    ) {
-        let mut history_ref = history.borrow_mut();
-        let mut index_ref = history_index.borrow_mut();
-        
-        // Если это не последний элемент в истории, удаляем все элементы после текущего
-        if *index_ref < history_ref.len() - 1 {
-            history_ref.drain((*index_ref + 1)..);
-        }
-        
-        // Проверяем, не является ли это дублированием текущего пути
-        if let Some(last_path) = history_ref.last() {
-            if last_path == path {
-                return; // Не добавляем дубликат
-            }
-        }
-        
-        // Добавляем новый путь
-        history_ref.push(path.clone());
-        *index_ref = history_ref.len() - 1;
-    }
-
-    fn update_navigation_buttons(
-        back_button: &Button,
-        forward_button: &Button,
-        history: &Rc<RefCell<Vec<PathBuf>>>,
-        history_index: &Rc<RefCell<usize>>,
-    ) {
-        let history_ref = history.borrow();
-        let index = *history_index.borrow();
-        back_button.set_sensitive(index > 0);
-        forward_button.set_sensitive(index < history_ref.len() - 1);
-    }
-
     fn update_nav_buttons(&self) {
-        Self::update_navigation_buttons(&self.back_button, &self.forward_button, &self.history, &self.history_index);
+        let history = self.history.borrow();
+        self.back_button.set_sensitive(history.can_go_back());
+        self.forward_button.set_sensitive(history.can_go_forward());
     }
 
     /// Навигация в указанную директорию с добавлением в историю
     pub fn navigate_to(&self, new_path: &Path) {
         if new_path.exists() && new_path.is_dir() {
-            Self::add_to_history(&new_path.to_path_buf(), &self.history, &self.history_index);
+            self.history.borrow_mut().add(new_path);
             self.navigate_to_path_no_history(new_path);
         }
     }
 
     /// Навигация назад по истории
     pub fn navigate_back(&self) {
-        let mut index = self.history_index.borrow_mut();
-        let history_ref = self.history.borrow();
-
-        if *index > 0 {
-            *index -= 1;
-            let new_path = history_ref[*index].clone();
-            drop(history_ref);
-            drop(index);
+        if let Some(new_path) = self.history.borrow_mut().back() {
             self.navigate_to_path_no_history(&new_path);
         }
     }
 
     /// Навигация вперёд по истории
     pub fn navigate_forward(&self) {
-        let mut index = self.history_index.borrow_mut();
-        let history_ref = self.history.borrow();
-
-        if *index < history_ref.len() - 1 {
-            *index += 1;
-            let new_path = history_ref[*index].clone();
-            drop(history_ref);
-            drop(index);
+        if let Some(new_path) = self.history.borrow_mut().forward() {
             self.navigate_to_path_no_history(&new_path);
         }
     }
@@ -1416,7 +1291,7 @@ impl FilePanel {
         *self.current_path.borrow_mut() = new_path.to_path_buf();
         let safe_path = utils::format_path_for_display(new_path);
         self.path_entry.set_text(&safe_path);
-        refresh_directory(&self.string_list, &self.file_entries, new_path, *self.show_hidden.borrow());
+        refresh_directory(&self.string_list, &self.file_entries, new_path, self.show_hidden.get());
         self.update_nav_buttons();
     }
 
@@ -1427,29 +1302,6 @@ impl FilePanel {
             let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
             self.navigate_to_path_no_history(&home_path);
             println!("Перешли в домашнюю папку после размонтирования тома");
-        }
-    }
-
-    // Статическая версия для использования внутри замыканий без Rc<FilePanel>
-    fn navigate_to_path(
-        new_path: &PathBuf,
-        current_path: &Rc<RefCell<PathBuf>>,
-        path_entry: &Entry,
-        string_list: &StringList,
-        file_entries: &Rc<RefCell<Vec<FileEntry>>>,
-        show_hidden: &Rc<RefCell<bool>>,
-        history: &Rc<RefCell<Vec<PathBuf>>>,
-        history_index: &Rc<RefCell<usize>>,
-        back_button: &Button,
-        forward_button: &Button,
-    ) {
-        if new_path.exists() && new_path.is_dir() {
-            Self::add_to_history(new_path, history, history_index);
-            *current_path.borrow_mut() = new_path.clone();
-            let safe_path = utils::format_path_for_display(new_path);
-            path_entry.set_text(&safe_path);
-            refresh_directory(string_list, file_entries, new_path, *show_hidden.borrow());
-            Self::update_navigation_buttons(back_button, forward_button, history, history_index);
         }
     }
 }
