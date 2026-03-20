@@ -134,6 +134,8 @@ struct NavigationHistory {
     current_index: usize,
 }
 
+const MAX_HISTORY_ENTRIES: usize = 100;
+
 impl NavigationHistory {
     fn new(initial_path: PathBuf) -> Self {
         Self {
@@ -151,6 +153,11 @@ impl NavigationHistory {
         if self.entries.last().map_or(true, |last| last != path) {
             self.entries.push(path.to_path_buf());
             self.current_index = self.entries.len() - 1;
+            // Ограничиваем размер истории
+            if self.entries.len() > MAX_HISTORY_ENTRIES {
+                self.entries.remove(0);
+                self.current_index -= 1;
+            }
         }
     }
 
@@ -1444,6 +1451,40 @@ mod tests {
         assert_eq!(h.forward(), Some(PathBuf::from("/2")));
         assert_eq!(h.forward(), Some(PathBuf::from("/3")));
         assert_eq!(h.forward(), None);
+    }
+
+    #[test]
+    fn nav_history_limit_enforced() {
+        let mut h = NavigationHistory::new(PathBuf::from("/start"));
+        for i in 1..=110 {
+            h.add(Path::new(&format!("/{}", i)));
+        }
+        // 1 (initial) + 110 добавлений = 111, но лимит 100
+        assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
+        // Первый элемент — /11 (удалены /start и /1../10)
+        assert_eq!(h.entries[0], PathBuf::from("/11"));
+        // Последний — /110
+        assert_eq!(*h.entries.last().unwrap(), PathBuf::from("/110"));
+        // Back работает
+        assert!(h.can_go_back());
+        assert_eq!(h.back(), Some(PathBuf::from("/109")));
+    }
+
+    #[test]
+    fn nav_history_limit_after_back_and_add() {
+        let mut h = NavigationHistory::new(PathBuf::from("/start"));
+        // Набиваем до лимита
+        for i in 1..=99 {
+            h.add(Path::new(&format!("/{}", i)));
+        }
+        assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
+        // Идём назад
+        h.back();
+        h.back();
+        // Добавляем новый путь (обрезает forward + проверяет лимит)
+        h.add(Path::new("/new"));
+        assert!(h.entries.len() <= MAX_HISTORY_ENTRIES);
+        assert_eq!(*h.entries.last().unwrap(), PathBuf::from("/new"));
     }
 
     // === MountState ===
