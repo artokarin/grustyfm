@@ -203,32 +203,69 @@ impl AppWindow {
             }
         };
 
+        let target_path = target_dir.join(source_path.file_name().unwrap());
+
+        // Оптимизация: на одном томе используем fs::rename() (атомарно и мгновенно)
+        if is_same_device(source_path, target_dir) {
+            let source_path_clone = source_path.to_path_buf();
+            let target_path_clone = target_path.clone();
+
+            crate::thread_pool::spawn(move || {
+                let result = std::fs::rename(&source_path_clone, &target_path_clone);
+                glib::idle_add_once(move || {
+                    match result {
+                        Ok(()) => {
+                            info!(
+                                source = %source_path_clone.display(),
+                                target = %target_path_clone.display(),
+                                "File/directory moved via rename"
+                            );
+                        }
+                        Err(err) => {
+                            error!(
+                                source = %source_path_clone.display(),
+                                target = %target_path_clone.display(),
+                                error = %err,
+                                "rename() failed on same device"
+                            );
+                        }
+                    }
+                });
+            });
+
+            // Обновляем панели с задержкой (rename мгновенен, но ждём завершения thread)
+            glib::timeout_add_seconds_local(1, {
+                let source_panel_refresh = source_panel.clone();
+                let target_panel_refresh = target_panel.clone();
+                move || {
+                    source_panel_refresh.refresh();
+                    target_panel_refresh.refresh();
+                    glib::ControlFlow::Break
+                }
+            });
+            return;
+        }
+
+        // Разные тома — copy + delete с прогрессом
         let file_name = source_path.file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
 
-        // Создаём прогресс-диалог для перемещения
         let progress_dialog = ProgressDialog::new(
             &parent_window,
             "Перемещение файла",
             &file_name,
         );
 
-        // Получаем reporter из диалога и показываем диалог
         let progress_reporter = progress_dialog.get_reporter();
         progress_dialog.show();
 
-        // Создаём менеджер копирования с reporter
         let copy_manager = CopyManager::new(progress_reporter);
 
-        let target_path = target_dir.join(source_path.file_name().unwrap());
         let source_path_clone = source_path.to_path_buf();
-        let _target_panel_clone = target_panel.clone();
-        let _source_panel_clone = source_panel.clone();
 
         if source_path.is_dir() {
-            // Перемещение директории - сначала копируем асинхронно, потом удаляем
             copy_manager.copy_directory_async(
                 source_path_clone.clone(),
                 target_path.clone(),
@@ -236,13 +273,12 @@ impl AppWindow {
                 move |result| {
                     match result {
                         Ok(()) => {
-                            // После успешного копирования удаляем исходную директорию
                             match std::fs::remove_dir_all(&source_path_clone) {
                                 Ok(()) => {
                                     info!(
                                         source = %source_path_clone.display(),
                                         target = %target_path.display(),
-                                        "Directory moved"
+                                        "Directory moved (copy+delete)"
                                     );
                                 }
                                 Err(err) => {
@@ -251,7 +287,6 @@ impl AppWindow {
                                         error = %err,
                                         "Directory copied but failed to remove source"
                                     );
-                                    // Пытаемся удалить скопированную директорию чтобы не было дублирования
                                     if let Err(e) = std::fs::remove_dir_all(&target_path) {
                                         warn!(
                                             path = %target_path.display(),
@@ -272,20 +307,18 @@ impl AppWindow {
                 }
             );
         } else {
-            // Перемещение файла - сначала копируем асинхронно, потом удаляем
             copy_manager.copy_file_async(
                 source_path_clone.clone(),
                 target_path.clone(),
                 move |result| {
                     match result {
                         Ok(()) => {
-                            // После успешного копирования удаляем исходный файл
                             match std::fs::remove_file(&source_path_clone) {
                                 Ok(()) => {
                                     info!(
                                         source = %source_path_clone.display(),
                                         target = %target_path.display(),
-                                        "File moved"
+                                        "File moved (copy+delete)"
                                     );
                                 }
                                 Err(err) => {
@@ -294,7 +327,6 @@ impl AppWindow {
                                         error = %err,
                                         "File copied but failed to remove source"
                                     );
-                                    // Пытаемся удалить скопированный файл чтобы не было дублирования
                                     if let Err(e) = std::fs::remove_file(&target_path) {
                                         warn!(
                                             path = %target_path.display(),
@@ -326,5 +358,45 @@ impl AppWindow {
                 glib::ControlFlow::Break
             }
         });
+    }
+}
+
+/// Проверяет, находятся ли source и target на одном устройстве (разделе).
+#[cfg(unix)]
+fn is_same_device(src: &Path, dst_parent: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (src.metadata(), dst_parent.metadata()) {
+        (Ok(s), Ok(d)) => s.dev() == d.dev(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_same_device(_src: &Path, _dst_parent: &Path) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn same_device_in_tmpdir() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("test.txt");
+        std::fs::write(&file, "hello").unwrap();
+        let sub = tmp.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+
+        assert!(is_same_device(&file, &sub));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn same_device_nonexistent_returns_false() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let nonexistent = tmp.path().join("no_such_file");
+        assert!(!is_same_device(&nonexistent, tmp.path()));
     }
 }
