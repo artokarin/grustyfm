@@ -54,3 +54,80 @@ impl<T> IoContext<T> for std::io::Result<T> {
         self.map_err(|e| FmError::io(e, context()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    #[test]
+    fn io_constructor_stores_context() {
+        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "nf"), "Открытие /tmp/x");
+        match &err {
+            FmError::Io { context, .. } => assert_eq!(context, "Открытие /tmp/x"),
+            _ => panic!("expected Io variant"),
+        }
+    }
+
+    #[test]
+    fn is_cancelled_true_for_cancelled() {
+        assert!(FmError::Cancelled.is_cancelled());
+    }
+
+    #[test]
+    fn is_cancelled_false_for_io() {
+        let err = FmError::io(io::Error::new(io::ErrorKind::Other, "x"), "ctx");
+        assert!(!err.is_cancelled());
+    }
+
+    #[test]
+    fn is_cancelled_false_for_no_file_name() {
+        assert!(!FmError::NoFileName(PathBuf::from("/")).is_cancelled());
+    }
+
+    #[test]
+    fn display_io_includes_context_and_source() {
+        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "not found"), "Чтение файла");
+        let msg = err.to_string();
+        assert!(msg.contains("Чтение файла"), "got: {msg}");
+        assert!(msg.contains("not found"), "got: {msg}");
+    }
+
+    #[test]
+    fn display_no_file_name() {
+        let msg = FmError::NoFileName(PathBuf::from("/foo")).to_string();
+        assert!(msg.contains("/foo"), "got: {msg}");
+    }
+
+    #[test]
+    fn display_orphan_file() {
+        let msg = FmError::OrphanFile(PathBuf::from("/bar")).to_string();
+        assert!(msg.contains("/bar"), "got: {msg}");
+    }
+
+    #[test]
+    fn display_strip_prefix() {
+        let msg = FmError::StripPrefix {
+            child: PathBuf::from("/a/b"),
+            base: PathBuf::from("/c"),
+        }.to_string();
+        assert!(msg.contains("/a/b"), "got: {msg}");
+        assert!(msg.contains("/c"), "got: {msg}");
+    }
+
+    #[test]
+    fn io_ctx_ok_passes_through() {
+        let result: io::Result<i32> = Ok(42);
+        assert_eq!(result.io_ctx(|| "ctx".into()).unwrap(), 42);
+    }
+
+    #[test]
+    fn io_ctx_err_wraps_with_context() {
+        let result: io::Result<i32> = Err(io::Error::new(io::ErrorKind::Other, "fail"));
+        let err = result.io_ctx(|| "мой контекст".into()).unwrap_err();
+        match err {
+            FmError::Io { context, .. } => assert_eq!(context, "мой контекст"),
+            _ => panic!("expected Io variant"),
+        }
+    }
+}

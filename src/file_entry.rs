@@ -50,7 +50,7 @@ impl FileEntry {
     }
 }
 
-fn format_file_size(size: u64) -> String {
+pub(crate) fn format_file_size(size: u64) -> String {
     const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
     let mut size = size as f64;
     let mut unit_index = 0;
@@ -68,7 +68,7 @@ fn format_file_size(size: u64) -> String {
 }
 
 #[cfg(unix)]
-fn format_permissions(metadata: &std::fs::Metadata) -> String {
+pub(crate) fn format_permissions(metadata: &std::fs::Metadata) -> String {
     use std::os::unix::fs::PermissionsExt;
     let mode = metadata.permissions().mode();
     
@@ -93,10 +93,130 @@ fn format_permissions(metadata: &std::fs::Metadata) -> String {
 }
 
 #[cfg(not(unix))]
-fn format_permissions(metadata: &std::fs::Metadata) -> String {
+pub(crate) fn format_permissions(metadata: &std::fs::Metadata) -> String {
     if metadata.permissions().readonly() {
         "r--r--r--".to_string()
     } else {
         "rw-rw-rw-".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    // === format_file_size ===
+
+    #[test]
+    fn size_zero_bytes() {
+        assert_eq!(format_file_size(0), "0 B");
+    }
+
+    #[test]
+    fn size_bytes() {
+        assert_eq!(format_file_size(512), "512 B");
+    }
+
+    #[test]
+    fn size_exact_kb() {
+        assert_eq!(format_file_size(1024), "1.0 KB");
+    }
+
+    #[test]
+    fn size_mb() {
+        assert_eq!(format_file_size(1024 * 1024 + 512 * 1024), "1.5 MB");
+    }
+
+    #[test]
+    fn size_gb() {
+        assert_eq!(format_file_size(1024 * 1024 * 1024), "1.0 GB");
+    }
+
+    #[test]
+    fn size_tb() {
+        assert_eq!(format_file_size(1024u64 * 1024 * 1024 * 1024), "1.0 TB");
+    }
+
+    // === format_permissions (unix) ===
+
+    #[cfg(unix)]
+    mod unix_perms {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+
+        fn perms_string(mode: u32) -> String {
+            let tmp = tempfile::NamedTempFile::new().unwrap();
+            std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+            let metadata = tmp.path().metadata().unwrap();
+            format_permissions(&metadata)
+        }
+
+        #[test]
+        fn perms_755() {
+            assert_eq!(perms_string(0o755), "rwxr-xr-x");
+        }
+
+        #[test]
+        fn perms_644() {
+            assert_eq!(perms_string(0o644), "rw-r--r--");
+        }
+
+        #[test]
+        fn perms_000() {
+            assert_eq!(perms_string(0o000), "---------");
+        }
+    }
+
+    // === FileEntry::new ===
+
+    #[test]
+    fn file_entry_from_temp_file() {
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        write!(tmp, "hello").unwrap();
+        let entry = FileEntry::new(tmp.path().to_path_buf()).unwrap();
+        assert!(!entry.is_dir);
+        assert_eq!(entry.size, 5);
+        assert!(!entry.name.is_empty());
+    }
+
+    #[test]
+    fn file_entry_from_temp_dir() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let entry = FileEntry::new(dir.path().to_path_buf()).unwrap();
+        assert!(entry.is_dir);
+        assert_eq!(entry.size, 0);
+    }
+
+    // === format_size ===
+
+    #[test]
+    fn format_size_dir() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let entry = FileEntry::new(dir.path().to_path_buf()).unwrap();
+        assert_eq!(entry.format_size(), "<DIR>");
+    }
+
+    #[test]
+    fn format_size_file() {
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        write!(tmp, "abc").unwrap();
+        let entry = FileEntry::new(tmp.path().to_path_buf()).unwrap();
+        assert_eq!(entry.format_size(), "3 B");
+    }
+
+    // === format_date ===
+
+    #[test]
+    fn format_date_has_expected_pattern() {
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        let entry = FileEntry::new(tmp.path().to_path_buf()).unwrap();
+        let date = entry.format_date();
+        // Формат: DD.MM.YYYY HH:MM
+        assert_eq!(date.len(), 16, "unexpected date format: {date}");
+        assert_eq!(&date[2..3], ".");
+        assert_eq!(&date[5..6], ".");
+        assert_eq!(&date[10..11], " ");
+        assert_eq!(&date[13..14], ":");
     }
 }

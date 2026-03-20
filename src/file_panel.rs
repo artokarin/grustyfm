@@ -1364,3 +1364,134 @@ fn refresh_directory(string_list: &StringList, file_entries_ref: &RefCell<Vec<Fi
         string_list.splice(0, 0, &string_refs);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    // === NavigationHistory ===
+
+    #[test]
+    fn nav_new_has_initial_path() {
+        let h = NavigationHistory::new(PathBuf::from("/home"));
+        assert!(!h.can_go_back());
+        assert!(!h.can_go_forward());
+    }
+
+    #[test]
+    fn nav_add_enables_back() {
+        let mut h = NavigationHistory::new(PathBuf::from("/home"));
+        h.add(Path::new("/tmp"));
+        assert!(h.can_go_back());
+        assert!(!h.can_go_forward());
+    }
+
+    #[test]
+    fn nav_add_duplicate_ignored() {
+        let mut h = NavigationHistory::new(PathBuf::from("/home"));
+        h.add(Path::new("/home"));
+        assert!(!h.can_go_back());
+    }
+
+    #[test]
+    fn nav_back_returns_previous() {
+        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        h.add(Path::new("/b"));
+        assert_eq!(h.back(), Some(PathBuf::from("/a")));
+        assert!(h.can_go_forward());
+    }
+
+    #[test]
+    fn nav_back_at_start_returns_none() {
+        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        assert_eq!(h.back(), None);
+    }
+
+    #[test]
+    fn nav_forward_returns_next() {
+        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        h.add(Path::new("/b"));
+        h.back();
+        assert_eq!(h.forward(), Some(PathBuf::from("/b")));
+    }
+
+    #[test]
+    fn nav_forward_at_end_returns_none() {
+        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        assert_eq!(h.forward(), None);
+    }
+
+    #[test]
+    fn nav_add_after_back_truncates_forward() {
+        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        h.add(Path::new("/b"));
+        h.add(Path::new("/c"));
+        h.back(); // -> /b
+        h.add(Path::new("/d"));
+        assert!(!h.can_go_forward());
+        assert_eq!(h.back(), Some(PathBuf::from("/b")));
+    }
+
+    #[test]
+    fn nav_full_sequence() {
+        let mut h = NavigationHistory::new(PathBuf::from("/1"));
+        h.add(Path::new("/2"));
+        h.add(Path::new("/3"));
+        assert_eq!(h.back(), Some(PathBuf::from("/2")));
+        assert_eq!(h.back(), Some(PathBuf::from("/1")));
+        assert_eq!(h.back(), None);
+        assert_eq!(h.forward(), Some(PathBuf::from("/2")));
+        assert_eq!(h.forward(), Some(PathBuf::from("/3")));
+        assert_eq!(h.forward(), None);
+    }
+
+    // === MountState ===
+
+    #[test]
+    fn mount_new_is_empty() {
+        let ms = MountState::new();
+        assert!(!ms.is_mounting("vol1"));
+        assert!(!ms.is_our_mount("vol1"));
+    }
+
+    #[test]
+    fn mount_start_and_check() {
+        let mut ms = MountState::new();
+        ms.start_mounting("usb1");
+        assert!(ms.is_mounting("usb1"));
+        assert!(ms.is_our_mount("usb1"));
+        assert!(!ms.is_mounting("usb2"));
+    }
+
+    #[test]
+    fn mount_finish_clears() {
+        let mut ms = MountState::new();
+        ms.start_mounting("usb1");
+        ms.finish_mounting("usb1");
+        assert!(!ms.is_mounting("usb1"));
+        assert!(!ms.is_our_mount("usb1"));
+    }
+
+    #[test]
+    fn mount_multiple_simultaneous() {
+        let mut ms = MountState::new();
+        ms.start_mounting("usb1");
+        ms.start_mounting("usb2");
+        assert!(ms.is_mounting("usb1"));
+        assert!(ms.is_mounting("usb2"));
+        // is_our_mount отслеживает только последний
+        assert!(!ms.is_our_mount("usb1"));
+        assert!(ms.is_our_mount("usb2"));
+    }
+
+    #[test]
+    fn mount_finish_other_keeps_current_name() {
+        let mut ms = MountState::new();
+        ms.start_mounting("usb1");
+        ms.start_mounting("usb2");
+        ms.finish_mounting("usb1");
+        assert!(!ms.is_mounting("usb1"));
+        assert!(ms.is_our_mount("usb2"));
+    }
+}

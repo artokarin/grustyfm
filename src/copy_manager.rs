@@ -512,3 +512,193 @@ impl CopyManager {
     }
 
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::Arc;
+
+    fn make_temp_file(dir: &Path, name: &str, content: &[u8]) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, content).unwrap();
+        p
+    }
+
+    fn make_temp_dir(parent: &Path, name: &str) -> PathBuf {
+        let p = parent.join(name);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    // === copy_file_buffered ===
+
+    #[test]
+    fn copy_file_buffered_copies_content() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.txt", b"hello world");
+        let dst = tmp.path().join("dst.txt");
+        let mut buf = vec![0u8; 1024];
+
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
+    }
+
+    #[test]
+    fn copy_file_buffered_cancellation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.txt", b"data");
+        let dst = tmp.path().join("dst.txt");
+        let mut buf = vec![0u8; 1024];
+
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0).unwrap_err();
+        assert!(err.is_cancelled());
+    }
+
+    #[test]
+    fn copy_file_buffered_reports_progress() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = vec![42u8; 5000];
+        let src = make_temp_file(tmp.path(), "src.bin", &content);
+        let dst = tmp.path().join("dst.bin");
+        let mut buf = vec![0u8; 1024];
+        let total = Arc::new(AtomicU64::new(0));
+        let total_c = total.clone();
+
+        copy_file_buffered(
+            &src, &dst, &mut buf,
+            || false,
+            move |bytes| { total_c.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed); },
+            || 0,
+        ).unwrap();
+
+        assert_eq!(total.load(std::sync::atomic::Ordering::Relaxed), 5000);
+    }
+
+    #[test]
+    fn copy_file_buffered_empty_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "empty.txt", b"");
+        let dst = tmp.path().join("dst.txt");
+        let mut buf = vec![0u8; 1024];
+
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
+    }
+
+    // === copy_directory_contents_recursive ===
+
+    #[test]
+    fn copy_dir_recursive() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "src");
+        make_temp_file(&src, "a.txt", b"aaa");
+        let sub = make_temp_dir(&src, "sub");
+        make_temp_file(&sub, "b.txt", b"bbb");
+
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let mut buf = vec![0u8; 1024];
+
+        copy_directory_contents_recursive(
+            &src, &dst, &mut buf,
+            &|s, d, b| copy_file_buffered(s, d, b, || false, |_| {}, || 0),
+            &|| false,
+        ).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "aaa");
+        assert_eq!(std::fs::read_to_string(dst.join("sub/b.txt")).unwrap(), "bbb");
+    }
+
+    // === collect_all_files_from_paths ===
+
+    #[test]
+    fn collect_files_empty() {
+        let result = CopyManager::collect_all_files_from_paths(&[]).unwrap();
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn collect_files_mix() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let f1 = make_temp_file(tmp.path(), "one.txt", b"1");
+        let dir = make_temp_dir(tmp.path(), "mydir");
+        make_temp_file(&dir, "two.txt", b"2");
+        make_temp_file(&dir, "three.txt", b"3");
+
+        let result = CopyManager::collect_all_files_from_paths(&[f1, dir]).unwrap();
+        assert_eq!(result.len(), 3);
+        // Первый — одиночный файл
+        assert_eq!(result[0].1, "one.txt");
+    }
+
+    // === calculate_total_size / calculate_directory_size ===
+
+    #[test]
+    fn total_size_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let f = make_temp_file(tmp.path(), "data.bin", &[0u8; 1234]);
+        assert_eq!(CopyManager::calculate_total_size(&f).unwrap(), 1234);
+    }
+
+    #[test]
+    fn total_size_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = make_temp_dir(tmp.path(), "d");
+        make_temp_file(&dir, "a", &[0u8; 100]);
+        make_temp_file(&dir, "b", &[0u8; 200]);
+        assert_eq!(CopyManager::calculate_total_size(&dir).unwrap(), 300);
+    }
+
+    #[test]
+    fn directory_size_empty() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        assert_eq!(CopyManager::calculate_directory_size(tmp.path()).unwrap(), 0);
+    }
+
+    #[test]
+    fn directory_size_nested() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sub = make_temp_dir(tmp.path(), "sub");
+        make_temp_file(tmp.path(), "root.txt", &[0u8; 50]);
+        make_temp_file(&sub, "child.txt", &[0u8; 75]);
+        assert_eq!(CopyManager::calculate_directory_size(tmp.path()).unwrap(), 125);
+    }
+
+    // === determine_target_path_for_expanded_copy ===
+
+    #[test]
+    fn target_path_for_single_file() {
+        let src = PathBuf::from("/src/file.txt");
+        let target_dir = PathBuf::from("/dst");
+        let sources = vec![PathBuf::from("/src/file.txt")];
+
+        let result = CopyManager::determine_target_path_for_expanded_copy(
+            &src, &target_dir, &sources
+        ).unwrap();
+        assert_eq!(result, PathBuf::from("/dst/file.txt"));
+    }
+
+    #[test]
+    fn target_path_for_file_in_dir() {
+        let src = PathBuf::from("/src/mydir/sub/file.txt");
+        let target_dir = PathBuf::from("/dst");
+        let sources = vec![PathBuf::from("/src/mydir")];
+
+        let result = CopyManager::determine_target_path_for_expanded_copy(
+            &src, &target_dir, &sources
+        ).unwrap();
+        assert_eq!(result, PathBuf::from("/dst/mydir/sub/file.txt"));
+    }
+
+    #[test]
+    fn target_path_orphan_error() {
+        let src = PathBuf::from("/other/file.txt");
+        let target_dir = PathBuf::from("/dst");
+        let sources = vec![PathBuf::from("/src/mydir")];
+
+        let err = CopyManager::determine_target_path_for_expanded_copy(
+            &src, &target_dir, &sources
+        ).unwrap_err();
+        assert!(matches!(err, FmError::OrphanFile(_)));
+    }
+}
