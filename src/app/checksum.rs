@@ -4,6 +4,7 @@ use std::path::Path;
 use std::io::Read;
 use md5::Context;
 use gtk::glib;
+use tracing::{info, warn, error};
 
 use super::AppWindow;
 
@@ -26,9 +27,9 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
         (Ok(source), Ok(target)) => {
             let checksums_match = source == target;
             if checksums_match {
-                println!("✓ Контрольные суммы совпадают для: {:?}", source_path);
+                info!(path = %source_path.display(), "Checksums match");
             } else {
-                println!("✗ Контрольные суммы НЕ совпадают для: {:?}", source_path);
+                warn!(path = %source_path.display(), "Checksums do NOT match");
             }
             ChecksumResult {
                 source_path: source_path.to_path_buf(),
@@ -40,7 +41,7 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
             }
         }
         (Err(e), _) | (_, Err(e)) => {
-            println!("Ошибка проверки контрольной суммы для {:?}: {}", source_path, e);
+            error!(path = %source_path.display(), error = %e, "Checksum verification failed");
             ChecksumResult {
                 source_path: source_path.to_path_buf(),
                 target_path: target_path.to_path_buf(),
@@ -96,10 +97,14 @@ impl AppWindow {
                     }
                 }
 
-                println!("Проверка контрольных сумм завершена для {} файлов", checksum_results.len());
                 let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
                 let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
-                println!("✓ Успешно: {}, ✗ Ошибки: {}", successful, failed);
+                info!(
+                    total = checksum_results.len(),
+                    successful,
+                    failed,
+                    "Checksum verification completed"
+                );
 
                 if !checksum_results.is_empty() {
                     glib::idle_add_once(move || {

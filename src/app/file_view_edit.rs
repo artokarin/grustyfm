@@ -1,5 +1,6 @@
 use gtk::ApplicationWindow;
 use std::path::Path;
+use tracing::{debug, error};
 
 use super::AppWindow;
 
@@ -87,7 +88,7 @@ impl AppWindow {
                 .arg(file_path)
                 .spawn()
             {
-                println!("Открываем файл {:?} в {}", file_path, editor);
+                debug!(path = %file_path.display(), editor, "Opening file in editor");
                 // Запускаем в фоновом режиме
                 crate::thread_pool::spawn(move || {
                     let _ = child.wait();
@@ -97,7 +98,10 @@ impl AppWindow {
         }
 
         // Если ни один редактор не найден, выводим сообщение
-        println!("Не найден подходящий редактор для файла {:?}", file_path);
-        println!("Попробуйте установить один из: {}", editors.join(", "));
+        error!(
+            path = %file_path.display(),
+            editors = %editors.join(", "),
+            "No suitable editor found, try installing one of the listed editors"
+        );
     }
 }

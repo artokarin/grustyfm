@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use tracing::{info, debug, warn, error};
 use crate::file_entry::FileEntry;
 use crate::utils;
 
@@ -761,7 +762,7 @@ impl FilePanel {
             .arg(file_path)
             .spawn()
         {
-            println!("Открываем файл {:?} в системном приложении", file_path);
+            debug!(path = %file_path.display(), "Opening file in system application");
             // Запускаем в фоновом режиме
             crate::thread_pool::spawn(move || {
                 let _ = child.wait();
@@ -777,7 +778,7 @@ impl FilePanel {
                 .arg(file_path)
                 .spawn()
             {
-                println!("Открываем файл {:?} в {}", file_path, editor);
+                debug!(path = %file_path.display(), editor, "Opening file in editor");
                 // Запускаем в фоновом режиме
                 crate::thread_pool::spawn(move || {
                     let _ = child.wait();
@@ -787,8 +788,11 @@ impl FilePanel {
         }
         
         // Если ни один способ не сработал, выводим сообщение
-        println!("Не удалось открыть файл {:?}", file_path);
-        println!("Попробуйте установить xdg-open или один из редакторов: {}", editors.join(", "));
+        error!(
+            path = %file_path.display(),
+            editors = %editors.join(", "),
+            "Failed to open file, try installing xdg-open or one of the listed editors"
+        );
     }
 
     fn setup_volume_handlers(panel: &Rc<FilePanel>) {
@@ -1067,14 +1071,14 @@ impl FilePanel {
             let result = Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::NONE).await;
             match result {
                 Ok(()) => {
-                    println!("Том {} успешно извлечен/размонтирован", volume_name);
+                    info!(volume = %volume_name, "Volume ejected/unmounted successfully");
                 }
                 Err(error) => {
                     let error_msg = error.to_string();
                     if error_msg.contains("заняты") || error_msg.contains("busy") || error_msg.contains("занят") {
                         Self::show_force_eject_dialog(&button_clone, &mount, &volume_name, can_eject);
                     } else {
-                        println!("Не удалось извлечь/размонтировать том {}: {}", volume_name, error);
+                        error!(volume = %volume_name, error = %error, "Failed to eject/unmount volume");
                     }
                 }
             }
@@ -1105,8 +1109,8 @@ impl FilePanel {
         glib::spawn_future_local(async move {
             if let Ok(1) = dialog.choose_future(window.as_ref()).await {
                 match Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::FORCE).await {
-                    Ok(()) => println!("Том {} принудительно извлечен/размонтирован", volume_name),
-                    Err(e) => println!("Не удалось принудительно извлечь/размонтировать том {}: {}", volume_name, e),
+                    Ok(()) => info!(volume = %volume_name, "Volume force ejected/unmounted"),
+                    Err(e) => error!(volume = %volume_name, error = %e, "Failed to force eject/unmount volume"),
                 }
             }
         });
@@ -1198,7 +1202,10 @@ impl FilePanel {
         let bookmarks_file = config_dir.join("gtk-3.0/bookmarks");
         
         // Читаем файл закладок и добавляем пользовательские закладки
-        if let Ok(content) = std::fs::read_to_string(&bookmarks_file) {
+        if let Ok(content) = std::fs::read_to_string(&bookmarks_file).map_err(|e| {
+            debug!(path = %bookmarks_file.display(), error = %e, "Failed to read bookmarks file");
+            e
+        }) {
             for line in content.lines() {
                 if line.trim().is_empty() {
                     continue;
@@ -1299,7 +1306,7 @@ impl FilePanel {
         if current.starts_with(unmounted_path) {
             let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
             self.navigate_to_path_no_history(&home_path);
-            println!("Перешли в домашнюю папку после размонтирования тома");
+            info!("Navigated to home directory after volume unmount");
         }
     }
 }
@@ -1309,7 +1316,10 @@ fn refresh_directory(string_list: &StringList, file_entries_ref: &RefCell<Vec<Fi
     string_list.splice(0, string_list.n_items(), &[] as &[&str]);
     file_entries_ref.borrow_mut().clear();
 
-    if let Ok(entries) = std::fs::read_dir(path) {
+    if let Ok(entries) = std::fs::read_dir(path).map_err(|e| {
+        warn!(path = %path.display(), error = %e, "Failed to read directory contents");
+        e
+    }) {
         let mut file_entries = Vec::new();
 
         for entry in entries {

@@ -3,6 +3,7 @@ use gtk::ApplicationWindow;
 use gtk::glib;
 use std::rc::Rc;
 use std::path::Path;
+use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::ProgressDialog;
 use crate::copy_manager::CopyManager;
@@ -197,7 +198,7 @@ impl AppWindow {
         let parent_window = match parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
             Some(window) => window,
             None => {
-                println!("Не удалось получить родительское окно для операции перемещения");
+                warn!("Failed to get parent window for move operation");
                 return;
             }
         };
@@ -237,24 +238,34 @@ impl AppWindow {
                             // После успешного копирования удаляем исходную директорию
                             match std::fs::remove_dir_all(&source_path_clone) {
                                 Ok(()) => {
-                                    println!("✓ Директория перемещена: {:?} -> {:?}", source_path_clone, target_path);
+                                    info!(
+                                        source = %source_path_clone.display(),
+                                        target = %target_path.display(),
+                                        "Directory moved"
+                                    );
                                 }
                                 Err(err) => {
-                                    let message = format!(
-                                        "Директория скопирована, но не удалось удалить исходную: {}",
-                                        err
+                                    warn!(
+                                        source = %source_path_clone.display(),
+                                        error = %err,
+                                        "Directory copied but failed to remove source"
                                     );
-                                    println!("⚠ Предупреждение: {}", message);
                                     // Пытаемся удалить скопированную директорию чтобы не было дублирования
-                                    let _ = std::fs::remove_dir_all(&target_path);
+                                    if let Err(e) = std::fs::remove_dir_all(&target_path) {
+                                        warn!(
+                                            path = %target_path.display(),
+                                            error = %e,
+                                            "Failed to remove target directory during rollback"
+                                        );
+                                    }
                                 }
                             }
                         }
                         Err(ref error) if error.is_cancelled() => {
-                            println!("Перемещение директории отменено");
+                            debug!("Directory move cancelled");
                         }
                         Err(error) => {
-                            println!("✗ Ошибка перемещения директории: {}", error);
+                            error!(error = %error, "Directory move failed");
                         }
                     }
                 }
@@ -270,24 +281,34 @@ impl AppWindow {
                             // После успешного копирования удаляем исходный файл
                             match std::fs::remove_file(&source_path_clone) {
                                 Ok(()) => {
-                                    println!("✓ Файл перемещен: {:?} -> {:?}", source_path_clone, target_path);
+                                    info!(
+                                        source = %source_path_clone.display(),
+                                        target = %target_path.display(),
+                                        "File moved"
+                                    );
                                 }
                                 Err(err) => {
-                                    let message = format!(
-                                        "Файл скопирован, но не удалось удалить исходный: {}",
-                                        err
+                                    warn!(
+                                        source = %source_path_clone.display(),
+                                        error = %err,
+                                        "File copied but failed to remove source"
                                     );
-                                    println!("⚠ Предупреждение: {}", message);
                                     // Пытаемся удалить скопированный файл чтобы не было дублирования
-                                    let _ = std::fs::remove_file(&target_path);
+                                    if let Err(e) = std::fs::remove_file(&target_path) {
+                                        warn!(
+                                            path = %target_path.display(),
+                                            error = %e,
+                                            "Failed to remove target file during rollback"
+                                        );
+                                    }
                                 }
                             }
                         }
                         Err(ref error) if error.is_cancelled() => {
-                            println!("Перемещение файла отменено");
+                            debug!("File move cancelled");
                         }
                         Err(error) => {
-                            println!("✗ Ошибка перемещения файла: {}", error);
+                            error!(error = %error, "File move failed");
                         }
                     }
                 }

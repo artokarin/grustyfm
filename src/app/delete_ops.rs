@@ -1,6 +1,7 @@
 use gtk::{ApplicationWindow, AlertDialog, gio};
 use std::rc::Rc;
 use std::path::Path;
+use tracing::{info, debug, error, warn};
 use crate::file_panel::FilePanel;
 
 use super::AppWindow;
@@ -39,7 +40,7 @@ impl AppWindow {
                             .status()
                         {
                             Ok(status) if status.success() => {
-                                println!("Файл перемещен в корзину: {:?}", file_path);
+                                info!(path = %file_path.display(), "File moved to trash");
                             }
                             Ok(_) => {
                                 // Если gio не сработал, пробуем trash-put
@@ -48,16 +49,15 @@ impl AppWindow {
                                     .status()
                                 {
                                     Ok(status) if status.success() => {
-                                        println!("Файл перемещен в корзину через trash-put: {:?}", file_path);
+                                        info!(path = %file_path.display(), "File moved to trash via trash-put");
                                     }
                                     Ok(_) | Err(_) => {
-                                        println!("Не удалось переместить файл в корзину: {:?}", file_path);
-                                        println!("Убедитесь, что установлена команда 'gio' или 'trash-put'");
+                                        error!(path = %file_path.display(), "Failed to move file to trash, make sure 'gio' or 'trash-put' is installed");
                                     }
                                 }
                             }
                             Err(err) => {
-                                println!("Ошибка запуска команды удаления: {}", err);
+                                error!(error = %err, "Failed to launch delete command");
                             }
                         }
                     }
@@ -65,7 +65,7 @@ impl AppWindow {
                 }
                 _ => {
                     // Отмена или ошибка
-                    println!("Удаление отменено");
+                    debug!("Delete cancelled");
                 }
             }
         });
@@ -73,7 +73,7 @@ impl AppWindow {
 
     pub(crate) fn delete_file(parent_window: &ApplicationWindow, file_path: &Path, source_panel: &Rc<FilePanel>) {
         if !file_path.exists() {
-            println!("Файл/директория не существует: {:?}", file_path);
+            warn!(path = %file_path.display(), "File/directory does not exist");
             return;
         }
 
@@ -102,7 +102,7 @@ impl AppWindow {
                         .status()
                     {
                         Ok(status) if status.success() => {
-                            println!("Файл перемещен в корзину: {:?}", file_path_clone);
+                            info!(path = %file_path_clone.display(), "File moved to trash");
                             source_panel_clone.refresh();
                         }
                         Ok(_) => {
@@ -112,23 +112,22 @@ impl AppWindow {
                                 .status()
                             {
                                 Ok(status) if status.success() => {
-                                    println!("Файл перемещен в корзину через trash-put: {:?}", file_path_clone);
+                                    info!(path = %file_path_clone.display(), "File moved to trash via trash-put");
                                     source_panel_clone.refresh();
                                 }
                                 Ok(_) | Err(_) => {
-                                    println!("Не удалось переместить файл в корзину: {:?}", file_path_clone);
-                                    println!("Убедитесь, что установлена команда 'gio' или 'trash-put'");
+                                    error!(path = %file_path_clone.display(), "Failed to move file to trash, make sure 'gio' or 'trash-put' is installed");
                                 }
                             }
                         }
                         Err(err) => {
-                            println!("Ошибка запуска команды удаления: {}", err);
+                            error!(error = %err, "Failed to launch delete command");
                         }
                     }
                 }
                 _ => {
                     // Отмена или ошибка
-                    println!("Удаление отменено");
+                    debug!("Delete cancelled");
                 }
             }
         });

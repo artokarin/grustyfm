@@ -2,6 +2,7 @@ use gtk::glib;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use tracing::debug;
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
 
@@ -130,6 +131,7 @@ impl CopyManager {
     where
         F: Fn(FmResult<()>) + 'static + Send,
     {
+        debug!(source = %source_path.display(), target = %target_path.display(), "Starting async file copy");
         let reporter = self.progress_reporter.clone();
         run_in_thread(
             move || Self::copy_file_with_progress(&source_path, &target_path, &reporter),
@@ -141,6 +143,7 @@ impl CopyManager {
     where
         F: Fn(FmResult<()>) + 'static + Send,
     {
+        debug!(source = %source_path.display(), target = %target_path.display(), "Starting async directory copy");
         let reporter = self.progress_reporter.clone();
         run_in_thread(
             move || Self::copy_directory_with_progress(&source_path, &target_path, &reporter),
@@ -156,6 +159,7 @@ impl CopyManager {
     ) where
         F: Fn(FmResult<()>) + 'static + Send,
     {
+        debug!(count = source_paths.len(), target = %target_dir.display(), "Starting bulk file copy");
         run_in_thread(
             move || Self::copy_multiple_with_individual_progress(&source_paths, &target_dir, &multi_reporter),
             on_complete,
@@ -170,6 +174,7 @@ impl CopyManager {
     ) where
         F: Fn(FmResult<()>) + 'static + Send,
     {
+        debug!(count = source_paths.len(), target = %target_dir.display(), "Starting bulk copy with directory expansion");
         run_in_thread(
             move || Self::copy_multiple_with_expanded_progress(&source_paths, &target_dir, &multi_reporter),
             on_complete,

@@ -3,6 +3,7 @@ use gtk::{
     ApplicationWindow, Box, HeaderBar, Orientation, Window, ScrolledWindow,
     TextView, AboutDialog, AlertDialog, gio,
 };
+use tracing::error;
 
 use super::AppWindow;
 
@@ -29,7 +30,7 @@ impl AppWindow {
         let logo_texture = match Self::create_texture_from_svg_string(LOGO_SVG) {
             Ok(texture) => Some(texture),
             Err(e) => {
-                eprintln!("Не удалось создать текстуру из встроенного SVG: {:?}", e);
+                error!(error = %e, "Failed to create texture from embedded SVG");
                 None
             }
         };

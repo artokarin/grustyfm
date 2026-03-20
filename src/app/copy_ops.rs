@@ -3,6 +3,7 @@ use gtk::{ApplicationWindow, Window, Switch};
 use gtk::glib;
 use std::rc::Rc;
 use std::path::Path;
+use tracing::{info, debug, error};
 use crate::errors::FmResult;
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::MultiFileProgressDialog;
@@ -234,7 +235,7 @@ impl AppWindow {
             match CopyManager::collect_all_files_from_paths(source_paths) {
                 Ok(files) => files.into_iter().map(|(_, display_name)| display_name).collect(),
                 Err(e) => {
-                    println!("Ошибка сбора файлов: {}", e);
+                    error!(error = %e, "Failed to collect files for copying");
                     Self::show_error_dialog(parent_window, "Ошибка", &format!("Не удалось собрать список файлов: {}", e));
                     return;
                 }
@@ -295,7 +296,7 @@ impl AppWindow {
         move |result| {
             match result {
                 Ok(()) => {
-                    println!("✓ Все файлы успешно скопированы ({})", source_paths.len());
+                    info!(count = source_paths.len(), "All files copied successfully");
                     Self::handle_checksum_verification_if_needed(
                         source_paths.clone(),
                         target_dir.clone(),
@@ -304,10 +305,10 @@ impl AppWindow {
                     );
                 }
                 Err(ref error) if error.is_cancelled() => {
-                    println!("Копирование отменено пользователем");
+                    debug!("Copy cancelled by user");
                 }
                 Err(error) => {
-                    println!("✗ Ошибка копирования файлов: {}", error);
+                    error!(error = %error, "File copy failed");
                 }
             }
         }

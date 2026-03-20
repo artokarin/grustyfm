@@ -2,6 +2,7 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
 use std::rc::Rc;
 use std::path::Path;
+use tracing::{info, warn, error};
 use crate::file_panel::FilePanel;
 
 use super::AppWindow;
@@ -83,7 +84,7 @@ impl AppWindow {
             // Создаем директорию
             match std::fs::create_dir(&new_dir_path) {
                 Ok(()) => {
-                    println!("Создана папка: {:?}", new_dir_path);
+                    info!(path = %new_dir_path.display(), "Directory created");
                     active_panel_clone.refresh();
                     dialog_window_for_create.close();
                 }
@@ -113,7 +114,7 @@ impl AppWindow {
 
     pub(crate) fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &Rc<FilePanel>) {
         if !file_path.exists() {
-            println!("Файл/директория не существует: {:?}", file_path);
+            warn!(path = %file_path.display(), "File/directory does not exist");
             return;
         }
 
@@ -177,7 +178,7 @@ impl AppWindow {
             let new_name = entry_clone.text().trim().to_string();
 
             if new_name.is_empty() {
-                println!("Новое имя не может быть пустым");
+                warn!("New name cannot be empty");
                 return;
             }
 
@@ -189,7 +190,7 @@ impl AppWindow {
 
             // Проверяем на недопустимые символы в имени
             if new_name.contains('/') || new_name.contains('\0') {
-                println!("Недопустимые символы в имени: {}", new_name);
+                warn!(name = %new_name, "Invalid characters in name");
                 return;
             }
 
@@ -197,20 +198,28 @@ impl AppWindow {
             let new_path = parent_dir.join(&new_name);
 
             if new_path.exists() {
-                println!("Файл или папка с именем '{}' уже существует", new_name);
+                warn!(name = %new_name, "File or directory with this name already exists");
                 return;
             }
 
             // Выполняем переименование
             match std::fs::rename(&file_path_clone, &new_path) {
                 Ok(()) => {
-                    println!("Переименовано: {:?} -> {:?}", file_path_clone, new_path);
+                    info!(
+                        old = %file_path_clone.display(),
+                        new = %new_path.display(),
+                        "Renamed"
+                    );
                     active_panel_clone.refresh();
                     dialog_window_for_rename.close();
                 }
                 Err(err) => {
-                    println!("Ошибка переименования '{}' -> '{}': {}",
-                           file_path_clone.display(), new_name, err);
+                    error!(
+                        old = %file_path_clone.display(),
+                        new = %new_name,
+                        error = %err,
+                        "Rename failed"
+                    );
                 }
             }
         });
