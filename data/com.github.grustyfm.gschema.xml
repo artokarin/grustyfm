@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="com.github.grustyfm" path="/com/github/grustyfm/">
+    <key name="show-hidden-files" type="b">
+      <default>false</default>
+      <summary>Show hidden files</summary>
+      <description>Whether to show hidden files and directories starting with a dot.</description>
+    </key>
+  </schema>
+</schemalist>

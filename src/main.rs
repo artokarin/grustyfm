@@ -23,6 +23,12 @@ fn main() -> glib::ExitCode {
         )
         .init();
 
+    // Путь к скомпилированным GSettings schemas (для cargo run)
+    // SAFETY: вызывается в начале main() до запуска потоков
+    if std::env::var("GSETTINGS_SCHEMA_DIR").is_err() {
+        unsafe { std::env::set_var("GSETTINGS_SCHEMA_DIR", env!("OUT_DIR")) };
+    }
+
     // Инициализация libadwaita
     adw::init().expect("Failed to initialize libadwaita");
 

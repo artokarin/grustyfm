@@ -7,6 +7,7 @@ pub(crate) mod create_rename;
 pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
+pub(crate) mod preferences;
 
 use gtk::prelude::*;
 use gtk::{
@@ -27,6 +28,7 @@ pub struct AppWindow {
     pub view_button: gtk::Button,
     pub edit_button: gtk::Button,
     pub toast_overlay: ToastOverlay,
+    pub settings: gio::Settings,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -81,6 +83,7 @@ impl AppWindow {
         // Создание меню
         let menu_model = gio::Menu::new();
         menu_model.append(Some("Горячие клавиши"), Some("app.shortcuts"));
+        menu_model.append(Some("Настройки"), Some("app.preferences"));
         menu_model.append(Some("О приложении"), Some("app.about"));
 
         // Кнопка меню
@@ -107,9 +110,14 @@ impl AppWindow {
         paned.set_shrink_start_child(false);
         paned.set_shrink_end_child(false);
 
+        // Настройки приложения
+        let settings = gio::Settings::new("com.github.grustyfm");
+        let show_hidden = settings.boolean("show-hidden-files");
+
         // Создание файловых панелей
-        let left_panel = FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")));
-        let right_panel = FilePanel::new("", std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/")));
+        let home = std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
+        let left_panel = FilePanel::new("", home.clone(), show_hidden);
+        let right_panel = FilePanel::new("", home, show_hidden);
 
         paned.set_start_child(Some(left_panel.widget()));
         paned.set_end_child(Some(right_panel.widget()));
@@ -132,6 +140,7 @@ impl AppWindow {
             view_button: view_button.clone(),
             edit_button: edit_button.clone(),
             toast_overlay: toast_overlay.clone(),
+            settings: settings.clone(),
         });
 
         // Добавление действий для меню
@@ -149,7 +158,15 @@ impl AppWindow {
             })
             .build();
 
-        app.add_action_entries([about_action, shortcuts_action]);
+        let window_for_prefs = window.clone();
+        let settings_for_prefs = settings.clone();
+        let preferences_action = gio::ActionEntry::builder("preferences")
+            .activate(move |_app: &Application, _, _| {
+                Self::show_preferences_dialog(&window_for_prefs, &settings_for_prefs);
+            })
+            .build();
+
+        app.add_action_entries([about_action, shortcuts_action, preferences_action]);
 
         // Обработчики для кнопок в заголовке
         let aw = app_window.clone();
@@ -218,6 +235,14 @@ impl AppWindow {
             }
         });
 
+        // Обработчик изменения настройки скрытых файлов из Preferences
+        let aw = app_window.clone();
+        settings.connect_changed(Some("show-hidden-files"), move |settings, _key| {
+            let show = settings.boolean("show-hidden-files");
+            aw.left_panel.set_hidden_files_state(show);
+            aw.right_panel.set_hidden_files_state(show);
+        });
+
         app_window
     }
 
@@ -226,8 +251,7 @@ impl AppWindow {
     }
 
     pub fn toggle_hidden_files(&self) {
-        self.left_panel.toggle_hidden_files();
-        self.right_panel.toggle_hidden_files();
+        self.active_panel_ref().toggle_hidden_files();
     }
 
     /// Возвращает ссылку на активную панель

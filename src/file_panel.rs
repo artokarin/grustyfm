@@ -245,7 +245,7 @@ pub struct FilePanel {
 }
 
 impl FilePanel {
-    pub fn new(name: &str, initial_path: PathBuf) -> Rc<Self> {
+    pub fn new(name: &str, initial_path: PathBuf, show_hidden: bool) -> Rc<Self> {
         let container = Box::new(Orientation::Vertical, 5);
         container.set_margin_top(5);
         container.set_margin_bottom(5);
@@ -408,7 +408,7 @@ impl FilePanel {
             selection_model: selection_model.clone(),
             name: name.to_string(),
             file_entries,
-            show_hidden: Cell::new(false),
+            show_hidden: Cell::new(show_hidden),
             hidden_button: hidden_button.clone(),
             volumes_dropdown: volumes_dropdown.clone(),
             volume_monitor: volume_monitor.clone(),
@@ -536,22 +536,16 @@ impl FilePanel {
             }
         });
 
+        // Начальное состояние кнопки скрытых файлов
+        if show_hidden {
+            hidden_button.set_icon_name("view-reveal-symbolic");
+            hidden_button.add_css_class("suggested-action");
+        }
+
         // Обработчик кнопки скрытых файлов
         let panel_for_hidden = panel.clone();
         hidden_button.connect_clicked(move |_| {
-            let new_val = !panel_for_hidden.show_hidden.get();
-            panel_for_hidden.show_hidden.set(new_val);
-
-            if new_val {
-                panel_for_hidden.hidden_button.set_icon_name("view-reveal-symbolic");
-                panel_for_hidden.hidden_button.add_css_class("suggested-action");
-            } else {
-                panel_for_hidden.hidden_button.set_icon_name("view-conceal-symbolic");
-                panel_for_hidden.hidden_button.remove_css_class("suggested-action");
-            }
-
-            let current_path_ref = panel_for_hidden.current_path.borrow();
-            refresh_directory(&panel_for_hidden.string_list, &panel_for_hidden.file_entries, &current_path_ref, new_val);
+            panel_for_hidden.toggle_hidden_files();
         });
 
         // Обработка активации элемента (двойной клик или Enter)
@@ -598,7 +592,7 @@ impl FilePanel {
         panel.update_volumes();
 
         // Первоначальная загрузка директории
-        refresh_directory(&panel.string_list, &panel.file_entries, &initial_path, false);
+        refresh_directory(&panel.string_list, &panel.file_entries, &initial_path, show_hidden);
 
         // Загружаем закладки после создания панели
         let bookmarks_data = Self::load_bookmarks_into_list(&bookmarks_list);
@@ -669,12 +663,14 @@ impl FilePanel {
         refresh_directory(&self.string_list, &self.file_entries, &path, self.show_hidden.get());
     }
 
-    pub fn toggle_hidden_files(&self) {
-        let new_val = !self.show_hidden.get();
-        self.show_hidden.set(new_val);
+    /// Установить видимость скрытых файлов (идемпотентно)
+    pub fn set_hidden_files_state(&self, show: bool) {
+        if self.show_hidden.get() == show {
+            return;
+        }
+        self.show_hidden.set(show);
 
-        // Обновляем внешний вид кнопки
-        if new_val {
+        if show {
             self.hidden_button.set_icon_name("view-reveal-symbolic");
             self.hidden_button.add_css_class("suggested-action");
         } else {
@@ -683,7 +679,11 @@ impl FilePanel {
         }
 
         let current_path_ref = self.current_path.borrow();
-        refresh_directory(&self.string_list, &self.file_entries, &current_path_ref, new_val);
+        refresh_directory(&self.string_list, &self.file_entries, &current_path_ref, show);
+    }
+
+    pub fn toggle_hidden_files(&self) {
+        self.set_hidden_files_state(!self.show_hidden.get());
     }
 
     pub fn get_selected_file(&self) -> Option<PathBuf> {
