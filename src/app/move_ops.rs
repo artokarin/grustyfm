@@ -6,7 +6,7 @@ use std::path::Path;
 use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::ProgressDialog;
-use crate::copy_manager::CopyManager;
+use crate::copy_manager::{CopyManager, SymlinkMode};
 
 use super::AppWindow;
 use super::replace_dialog::ReplaceDecision;
@@ -232,6 +232,7 @@ impl AppWindow {
             copy_manager.copy_directory_async(
                 source_path_clone.clone(),
                 target_path.clone(),
+                SymlinkMode::Preserve,
                 move |result| {
                     match result {
                         Ok(()) => {

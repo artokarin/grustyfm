@@ -2,11 +2,24 @@ use gtk::glib;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use tracing::debug;
+#[allow(unused_imports)]
+use tracing::{debug, warn};
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB буфер для чтения
+
+/// Режим обработки символических ссылок при копировании.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum SymlinkMode {
+    /// Воссоздать симлинк с тем же target path.
+    #[default]
+    Preserve,
+    /// Пропустить симлинки.
+    Skip,
+    /// Файлы — копировать содержимое по ссылке, директории — пропустить.
+    FollowFiles,
+}
 
 pub struct CopyManager {
     progress_reporter: ProgressReporter,
@@ -67,12 +80,14 @@ fn copy_file_buffered(
 /// Рекурсивно копирует содержимое директории.
 /// `copy_single_file` — функция копирования одного файла.
 /// `is_cancelled` — проверка флага отмены.
+/// `symlink_mode` — режим обработки символических ссылок.
 fn copy_directory_contents_recursive(
     source_path: &Path,
     target_path: &Path,
     buffer: &mut Vec<u8>,
     copy_single_file: &dyn Fn(&Path, &Path, &mut Vec<u8>) -> FmResult<()>,
     is_cancelled: &dyn Fn() -> bool,
+    symlink_mode: SymlinkMode,
 ) -> FmResult<()> {
     let entries = std::fs::read_dir(source_path)
         .io_ctx(|| format!("Чтение директории {}", source_path.display()))?;
@@ -88,6 +103,34 @@ fn copy_directory_contents_recursive(
             return Err(FmError::Cancelled);
         }
 
+        // Обработка символических ссылок
+        if entry_path.is_symlink() {
+            match symlink_mode {
+                SymlinkMode::Preserve => {
+                    let link_target = std::fs::read_link(&entry_path)
+                        .io_ctx(|| format!("Чтение симлинка {}", entry_path.display()))?;
+                    #[cfg(unix)]
+                    std::os::unix::fs::symlink(&link_target, &target_entry_path)
+                        .io_ctx(|| format!("Создание симлинка {}", target_entry_path.display()))?;
+                    #[cfg(not(unix))]
+                    {
+                        warn!(path = %entry_path.display(), "Пропуск симлинка на не-Unix платформе");
+                    }
+                    continue;
+                }
+                SymlinkMode::Skip => {
+                    continue;
+                }
+                SymlinkMode::FollowFiles => {
+                    // Если симлинк указывает на директорию — пропускаем (защита от циклов)
+                    if entry_path.is_dir() {
+                        continue;
+                    }
+                    // Симлинк на файл — копируем содержимое (продолжаем выполнение ниже)
+                }
+            }
+        }
+
         if entry_path.is_dir() {
             std::fs::create_dir_all(&target_entry_path)
                 .io_ctx(|| format!("Создание директории {}", target_entry_path.display()))?;
@@ -97,6 +140,7 @@ fn copy_directory_contents_recursive(
                 buffer,
                 copy_single_file,
                 is_cancelled,
+                symlink_mode,
             )?;
         } else {
             copy_single_file(&entry_path, &target_entry_path, buffer)?;
@@ -139,14 +183,14 @@ impl CopyManager {
         );
     }
 
-    pub fn copy_directory_async<F>(&self, source_path: PathBuf, target_path: PathBuf, on_complete: F)
+    pub fn copy_directory_async<F>(&self, source_path: PathBuf, target_path: PathBuf, symlink_mode: SymlinkMode, on_complete: F)
     where
         F: Fn(FmResult<()>) + 'static + Send,
     {
-        debug!(source = %source_path.display(), target = %target_path.display(), "Starting async directory copy");
+        debug!(source = %source_path.display(), target = %target_path.display(), ?symlink_mode, "Starting async directory copy");
         let reporter = self.progress_reporter.clone();
         run_in_thread(
-            move || Self::copy_directory_with_progress(&source_path, &target_path, &reporter),
+            move || Self::copy_directory_with_progress(&source_path, &target_path, &reporter, symlink_mode),
             on_complete,
         );
     }
@@ -155,13 +199,14 @@ impl CopyManager {
         multi_reporter: MultiFileProgressReporter,
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
+        symlink_mode: SymlinkMode,
         on_complete: F,
     ) where
         F: Fn(FmResult<()>) + 'static + Send,
     {
         debug!(count = source_paths.len(), target = %target_dir.display(), "Starting bulk file copy");
         run_in_thread(
-            move || Self::copy_multiple_with_individual_progress(&source_paths, &target_dir, &multi_reporter),
+            move || Self::copy_multiple_with_individual_progress(&source_paths, &target_dir, &multi_reporter, symlink_mode),
             on_complete,
         );
     }
@@ -170,20 +215,21 @@ impl CopyManager {
         multi_reporter: MultiFileProgressReporter,
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
+        symlink_mode: SymlinkMode,
         on_complete: F,
     ) where
         F: Fn(FmResult<()>) + 'static + Send,
     {
         debug!(count = source_paths.len(), target = %target_dir.display(), "Starting bulk copy with directory expansion");
         run_in_thread(
-            move || Self::copy_multiple_with_expanded_progress(&source_paths, &target_dir, &multi_reporter),
+            move || Self::copy_multiple_with_expanded_progress(&source_paths, &target_dir, &multi_reporter, symlink_mode),
             on_complete,
         );
     }
 
     // === Сбор файлов из путей ===
 
-    pub fn collect_all_files_from_paths(source_paths: &[PathBuf]) -> FmResult<Vec<(PathBuf, String)>> {
+    pub fn collect_all_files_from_paths(source_paths: &[PathBuf], symlink_mode: SymlinkMode) -> FmResult<Vec<(PathBuf, String)>> {
         let mut all_files = Vec::new();
 
         for source_path in source_paths {
@@ -194,7 +240,7 @@ impl CopyManager {
                     .to_string();
                 all_files.push((source_path.clone(), file_name));
             } else if source_path.is_dir() {
-                let dir_files = Self::collect_files_from_directory(source_path, "")?;
+                let dir_files = Self::collect_files_from_directory(source_path, "", symlink_mode)?;
                 all_files.extend(dir_files);
             }
         }
@@ -202,7 +248,7 @@ impl CopyManager {
         Ok(all_files)
     }
 
-    fn collect_files_from_directory(dir_path: &Path, prefix: &str) -> FmResult<Vec<(PathBuf, String)>> {
+    fn collect_files_from_directory(dir_path: &Path, prefix: &str, symlink_mode: SymlinkMode) -> FmResult<Vec<(PathBuf, String)>> {
         let mut files = Vec::new();
         let entries = std::fs::read_dir(dir_path)
             .io_ctx(|| format!("Чтение директории {}", dir_path.display()))?;
@@ -223,12 +269,26 @@ impl CopyManager {
                 .io_ctx(|| format!("Элемент в {}", dir_path.display()))?;
             let entry_path = entry.path();
 
+            // Обработка симлинков: для Preserve/Skip — пропускаем (симлинки не участвуют в прогресс-баре).
+            // Для FollowFiles — файловые симлинки добавляются, директории — пропускаются.
+            if entry_path.is_symlink() {
+                match symlink_mode {
+                    SymlinkMode::Preserve | SymlinkMode::Skip => continue,
+                    SymlinkMode::FollowFiles => {
+                        if entry_path.is_dir() {
+                            continue;
+                        }
+                        // Симлинк на файл — добавляем как обычный файл
+                    }
+                }
+            }
+
             if entry_path.is_file() {
                 let file_name = entry.file_name().to_string_lossy().to_string();
                 let display_name = format!("{}/{}", dir_name, file_name);
                 files.push((entry_path, display_name));
             } else if entry_path.is_dir() {
-                let sub_files = Self::collect_files_from_directory(&entry_path, &dir_name)?;
+                let sub_files = Self::collect_files_from_directory(&entry_path, &dir_name, symlink_mode)?;
                 files.extend(sub_files);
             }
         }
@@ -242,8 +302,9 @@ impl CopyManager {
         source_paths: &[PathBuf],
         target_dir: &Path,
         progress_reporter: &MultiFileProgressReporter,
+        symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
-        let all_files = Self::collect_all_files_from_paths(source_paths)?;
+        let all_files = Self::collect_all_files_from_paths(source_paths, symlink_mode)?;
 
         // Подсчитываем общий размер
         let mut total_size = 0u64;
@@ -338,11 +399,12 @@ impl CopyManager {
         source_paths: &[PathBuf],
         target_dir: &Path,
         progress_reporter: &MultiFileProgressReporter,
+        symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
         // Подсчитываем общий размер и индивидуальные размеры
         let mut total_size = 0u64;
         for source_path in source_paths {
-            let file_size = Self::calculate_total_size(source_path)?;
+            let file_size = Self::calculate_total_size(source_path, symlink_mode)?;
             total_size += file_size;
 
             let file_name = source_path.file_name()
@@ -369,7 +431,7 @@ impl CopyManager {
             progress_reporter.set_current_file(&file_name);
 
             let copy_result = if source_path.is_dir() {
-                Self::copy_directory_with_individual_progress(source_path, &target_path, &file_name, progress_reporter, &mut buffer)
+                Self::copy_directory_with_individual_progress(source_path, &target_path, &file_name, progress_reporter, &mut buffer, symlink_mode)
             } else {
                 Self::copy_single_file_multi(source_path, &target_path, &file_name, progress_reporter, &mut buffer)
             };
@@ -384,9 +446,9 @@ impl CopyManager {
 
     // === Размеры файлов/директорий ===
 
-    fn calculate_total_size(path: &Path) -> FmResult<u64> {
+    fn calculate_total_size(path: &Path, symlink_mode: SymlinkMode) -> FmResult<u64> {
         if path.is_dir() {
-            Self::calculate_directory_size(path)
+            Self::calculate_directory_size(path, symlink_mode)
         } else {
             let metadata = path.metadata()
                 .io_ctx(|| format!("Метаданные {}", path.display()))?;
@@ -394,7 +456,7 @@ impl CopyManager {
         }
     }
 
-    fn calculate_directory_size(path: &Path) -> FmResult<u64> {
+    fn calculate_directory_size(path: &Path, symlink_mode: SymlinkMode) -> FmResult<u64> {
         let mut total_size = 0u64;
         let entries = std::fs::read_dir(path)
             .io_ctx(|| format!("Чтение директории {}", path.display()))?;
@@ -404,8 +466,22 @@ impl CopyManager {
                 .io_ctx(|| format!("Элемент в {}", path.display()))?;
             let entry_path = entry.path();
 
+            // Симлинки: для FollowFiles файловые симлинки считаем по размеру target,
+            // для Preserve/Skip — пропускаем (размер симлинка пренебрежим).
+            if entry_path.is_symlink() {
+                match symlink_mode {
+                    SymlinkMode::Preserve | SymlinkMode::Skip => continue,
+                    SymlinkMode::FollowFiles => {
+                        if entry_path.is_dir() {
+                            continue;
+                        }
+                        // Файловый симлинк — считаем размер target
+                    }
+                }
+            }
+
             if entry_path.is_dir() {
-                total_size += Self::calculate_directory_size(&entry_path)?;
+                total_size += Self::calculate_directory_size(&entry_path, symlink_mode)?;
             } else {
                 let metadata = entry_path.metadata()
                     .io_ctx(|| format!("Метаданные {}", entry_path.display()))?;
@@ -467,14 +543,15 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
+        symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
-        let total_size = Self::calculate_directory_size(source_path)?;
+        let total_size = Self::calculate_directory_size(source_path, symlink_mode)?;
         progress_reporter.set_total(total_size);
 
         std::fs::create_dir_all(target_path)
             .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
         let mut buffer = vec![0u8; BUFFER_SIZE];
-        Self::copy_directory_contents_with_reporter(source_path, target_path, progress_reporter, &mut buffer)
+        Self::copy_directory_contents_with_reporter(source_path, target_path, progress_reporter, &mut buffer, symlink_mode)
     }
 
     fn copy_directory_contents_with_reporter(
@@ -482,6 +559,7 @@ impl CopyManager {
         target_path: &Path,
         progress_reporter: &ProgressReporter,
         buffer: &mut Vec<u8>,
+        symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
         copy_directory_contents_recursive(
             source_path,
@@ -489,6 +567,7 @@ impl CopyManager {
             buffer,
             &|src, dst, buf| Self::copy_single_file_with_reporter(src, dst, progress_reporter, buf),
             &|| progress_reporter.is_cancelled(),
+            symlink_mode,
         )
     }
 
@@ -498,6 +577,7 @@ impl CopyManager {
         file_name: &str,
         progress_reporter: &MultiFileProgressReporter,
         buffer: &mut Vec<u8>,
+        symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
         std::fs::create_dir_all(target_path)
             .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
@@ -508,6 +588,7 @@ impl CopyManager {
             buffer,
             &|src, dst, buf| Self::copy_single_file_multi(src, dst, file_name, progress_reporter, buf),
             &|| progress_reporter.is_cancelled(),
+            symlink_mode,
         )
     }
 
@@ -603,17 +684,132 @@ mod tests {
             &src, &dst, &mut buf,
             &|s, d, b| copy_file_buffered(s, d, b, || false, |_| {}, || 0),
             &|| false,
+            SymlinkMode::Preserve,
         ).unwrap();
 
         assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "aaa");
         assert_eq!(std::fs::read_to_string(dst.join("sub/b.txt")).unwrap(), "bbb");
     }
 
+    // === Symlink tests ===
+
+    #[cfg(unix)]
+    fn make_symlink(target: &Path, link_path: &Path) {
+        std::os::unix::fs::symlink(target, link_path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_dir_symlink_loop_skip_does_not_hang() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "src");
+        make_temp_file(&src, "a.txt", b"aaa");
+        // Создаём симлинк-петлю: src/loop -> src
+        make_symlink(&src, &src.join("loop"));
+
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let mut buf = vec![0u8; 1024];
+
+        copy_directory_contents_recursive(
+            &src, &dst, &mut buf,
+            &|s, d, b| copy_file_buffered(s, d, b, || false, |_| {}, || 0),
+            &|| false,
+            SymlinkMode::Skip,
+        ).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "aaa");
+        assert!(!dst.join("loop").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_dir_symlink_preserve_recreates_link() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "src");
+        let target_file = make_temp_file(tmp.path(), "target.txt", b"target_content");
+        make_symlink(&target_file, &src.join("link.txt"));
+
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let mut buf = vec![0u8; 1024];
+
+        copy_directory_contents_recursive(
+            &src, &dst, &mut buf,
+            &|s, d, b| copy_file_buffered(s, d, b, || false, |_| {}, || 0),
+            &|| false,
+            SymlinkMode::Preserve,
+        ).unwrap();
+
+        let link_path = dst.join("link.txt");
+        assert!(link_path.is_symlink());
+        assert_eq!(std::fs::read_link(&link_path).unwrap(), target_file);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_dir_symlink_follow_files_copies_content() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "src");
+        let target_file = make_temp_file(tmp.path(), "target.txt", b"follow_content");
+        make_symlink(&target_file, &src.join("link.txt"));
+        // Симлинк на директорию — должен быть пропущен
+        let sub = make_temp_dir(tmp.path(), "sub");
+        make_temp_file(&sub, "sub.txt", b"sub");
+        make_symlink(&sub, &src.join("dir_link"));
+
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let mut buf = vec![0u8; 1024];
+
+        copy_directory_contents_recursive(
+            &src, &dst, &mut buf,
+            &|s, d, b| copy_file_buffered(s, d, b, || false, |_| {}, || 0),
+            &|| false,
+            SymlinkMode::FollowFiles,
+        ).unwrap();
+
+        // Файловый симлинк → содержимое скопировано как обычный файл
+        let copied = dst.join("link.txt");
+        assert!(!copied.is_symlink());
+        assert_eq!(std::fs::read_to_string(&copied).unwrap(), "follow_content");
+        // Директорный симлинк → пропущен
+        assert!(!dst.join("dir_link").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn calculate_directory_size_with_symlink_loop() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = make_temp_dir(tmp.path(), "d");
+        make_temp_file(&dir, "a.txt", &[0u8; 100]);
+        // Симлинк-петля
+        make_symlink(&dir, &dir.join("loop"));
+
+        // Не должно зависнуть
+        let size = CopyManager::calculate_directory_size(&dir, SymlinkMode::Skip).unwrap();
+        assert_eq!(size, 100);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collect_files_with_symlink_skip() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = make_temp_dir(tmp.path(), "d");
+        make_temp_file(&dir, "a.txt", b"aaa");
+        // Симлинк на файл
+        make_symlink(&dir.join("a.txt"), &dir.join("link.txt"));
+        // Симлинк-петля
+        make_symlink(&dir, &dir.join("loop"));
+
+        let result = CopyManager::collect_files_from_directory(&dir, "", SymlinkMode::Skip).unwrap();
+        // Только реальный файл, симлинки пропущены
+        assert_eq!(result.len(), 1);
+        assert!(result[0].1.ends_with("a.txt"));
+    }
+
     // === collect_all_files_from_paths ===
 
     #[test]
     fn collect_files_empty() {
-        let result = CopyManager::collect_all_files_from_paths(&[]).unwrap();
+        let result = CopyManager::collect_all_files_from_paths(&[], SymlinkMode::default()).unwrap();
         assert!(result.is_empty());
     }
 
@@ -625,7 +821,7 @@ mod tests {
         make_temp_file(&dir, "two.txt", b"2");
         make_temp_file(&dir, "three.txt", b"3");
 
-        let result = CopyManager::collect_all_files_from_paths(&[f1, dir]).unwrap();
+        let result = CopyManager::collect_all_files_from_paths(&[f1, dir], SymlinkMode::default()).unwrap();
         assert_eq!(result.len(), 3);
         // Первый — одиночный файл
         assert_eq!(result[0].1, "one.txt");
@@ -637,7 +833,7 @@ mod tests {
     fn total_size_file() {
         let tmp = tempfile::TempDir::new().unwrap();
         let f = make_temp_file(tmp.path(), "data.bin", &[0u8; 1234]);
-        assert_eq!(CopyManager::calculate_total_size(&f).unwrap(), 1234);
+        assert_eq!(CopyManager::calculate_total_size(&f, SymlinkMode::default()).unwrap(), 1234);
     }
 
     #[test]
@@ -646,13 +842,13 @@ mod tests {
         let dir = make_temp_dir(tmp.path(), "d");
         make_temp_file(&dir, "a", &[0u8; 100]);
         make_temp_file(&dir, "b", &[0u8; 200]);
-        assert_eq!(CopyManager::calculate_total_size(&dir).unwrap(), 300);
+        assert_eq!(CopyManager::calculate_total_size(&dir, SymlinkMode::default()).unwrap(), 300);
     }
 
     #[test]
     fn directory_size_empty() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert_eq!(CopyManager::calculate_directory_size(tmp.path()).unwrap(), 0);
+        assert_eq!(CopyManager::calculate_directory_size(tmp.path(), SymlinkMode::default()).unwrap(), 0);
     }
 
     #[test]
@@ -661,7 +857,7 @@ mod tests {
         let sub = make_temp_dir(tmp.path(), "sub");
         make_temp_file(tmp.path(), "root.txt", &[0u8; 50]);
         make_temp_file(&sub, "child.txt", &[0u8; 75]);
-        assert_eq!(CopyManager::calculate_directory_size(tmp.path()).unwrap(), 125);
+        assert_eq!(CopyManager::calculate_directory_size(tmp.path(), SymlinkMode::default()).unwrap(), 125);
     }
 
     // === determine_target_path_for_expanded_copy ===

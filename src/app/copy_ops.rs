@@ -7,7 +7,7 @@ use tracing::{info, debug, error};
 use crate::errors::FmResult;
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::MultiFileProgressDialog;
-use crate::copy_manager::CopyManager;
+use crate::copy_manager::{CopyManager, SymlinkMode};
 
 use super::AppWindow;
 use super::replace_dialog::ReplaceDecision;
@@ -108,6 +108,28 @@ impl AppWindow {
         checksum_frame.set_child(Some(&checksum_box));
         main_box.append(&checksum_frame);
 
+        // Режим обработки символических ссылок
+        let symlink_frame = gtk::Frame::new(Some("Символические ссылки"));
+        let symlink_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        symlink_box.set_margin_top(8);
+        symlink_box.set_margin_bottom(8);
+        symlink_box.set_margin_start(12);
+        symlink_box.set_margin_end(12);
+
+        let radio_preserve = gtk::CheckButton::with_label("Копировать как ссылки");
+        let radio_skip = gtk::CheckButton::with_label("Пропустить");
+        let radio_follow = gtk::CheckButton::with_label("Следовать (файлы), пропустить (директории)");
+
+        radio_skip.set_group(Some(&radio_preserve));
+        radio_follow.set_group(Some(&radio_preserve));
+        radio_preserve.set_active(true);
+
+        symlink_box.append(&radio_preserve);
+        symlink_box.append(&radio_skip);
+        symlink_box.append(&radio_follow);
+        symlink_frame.set_child(Some(&symlink_box));
+        main_box.append(&symlink_frame);
+
         // Кнопки
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
@@ -132,12 +154,20 @@ impl AppWindow {
 
         copy_button.connect_clicked(move |_| {
             let verify_checksums = checksum_switch_clone.is_active();
+            let symlink_mode = if radio_skip.is_active() {
+                SymlinkMode::Skip
+            } else if radio_follow.is_active() {
+                SymlinkMode::FollowFiles
+            } else {
+                SymlinkMode::Preserve
+            };
             Self::check_file_conflicts_and_copy(
                 &source_paths_clone,
                 &target_dir_clone,
                 &source_panel_clone,
                 &target_panel_clone,
                 verify_checksums,
+                symlink_mode,
                 &parent_window_clone,
             );
             dialog_window_clone.close();
@@ -159,6 +189,7 @@ impl AppWindow {
         source_panel: &Rc<FilePanel>,
         target_panel: &Rc<FilePanel>,
         verify_checksums: bool,
+        symlink_mode: SymlinkMode,
         parent_window: &ApplicationWindow,
     ) {
         for (index, source_path) in source_paths.iter().enumerate() {
@@ -194,6 +225,7 @@ impl AppWindow {
                                     &source_panel_clone,
                                     &target_panel_clone,
                                     verify_checksums,
+                                    symlink_mode,
                                     &parent_window_clone,
                                 );
                             },
@@ -214,6 +246,7 @@ impl AppWindow {
             source_panel,
             target_panel,
             verify_checksums,
+            symlink_mode,
             parent_window,
         );
     }
@@ -225,6 +258,7 @@ impl AppWindow {
         _source_panel: &Rc<FilePanel>,
         target_panel: &Rc<FilePanel>,
         verify_checksums: bool,
+        symlink_mode: SymlinkMode,
         parent_window: &ApplicationWindow,
     ) {
         let has_directories = source_paths.iter().any(|path| path.is_dir());
@@ -232,7 +266,7 @@ impl AppWindow {
         // Собираем имена файлов для прогресс-диалога
         let file_names: Vec<String> = if has_directories {
             // Если есть папки — раскрываем их до файлов
-            match CopyManager::collect_all_files_from_paths(source_paths) {
+            match CopyManager::collect_all_files_from_paths(source_paths, symlink_mode) {
                 Ok(files) => files.into_iter().map(|(_, display_name)| display_name).collect(),
                 Err(e) => {
                     error!(error = %e, "Failed to collect files for copying");
@@ -265,6 +299,7 @@ impl AppWindow {
                 multi_progress_reporter,
                 source_paths_clone.clone(),
                 target_dir_clone.clone(),
+                symlink_mode,
                 Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback),
             );
         } else {
@@ -272,6 +307,7 @@ impl AppWindow {
                 multi_progress_reporter,
                 source_paths_clone.clone(),
                 target_dir_clone.clone(),
+                symlink_mode,
                 Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback),
             );
         }
