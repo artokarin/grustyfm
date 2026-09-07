@@ -1,400 +1,71 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg
-   width="256"
-   height="256"
-   viewBox="0 0 256 256"
-   version="1.1"
-   id="svg37"
-   sodipodi:docname="org.domain.grustyfm.svg"
-   inkscape:version="1.2.2 (b0a8486541, 2022-12-01)"
-   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
-   xmlns:xlink="http://www.w3.org/1999/xlink"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg">
-  <sodipodi:namedview
-     id="namedview39"
-     pagecolor="#ffffff"
-     bordercolor="#000000"
-     borderopacity="0.25"
-     inkscape:showpageshadow="2"
-     inkscape:pageopacity="0.0"
-     inkscape:pagecheckerboard="0"
-     inkscape:deskcolor="#d1d1d1"
-     showgrid="false"
-     inkscape:zoom="5.489949"
-     inkscape:cx="181.51352"
-     inkscape:cy="17.031123"
-     inkscape:window-width="1920"
-     inkscape:window-height="1011"
-     inkscape:window-x="0"
-     inkscape:window-y="0"
-     inkscape:window-maximized="1"
-     inkscape:current-layer="svg37" />
-  <defs
-     id="defs5">
-    <clipPath
-       clipPathUnits="userSpaceOnUse"
-       id="clipPath369">
-      <g
-         id="g373">
-        <path
-           d="M 20,20 H 236 V 236 H 20 Z m 196,10 h 20 V 70 H 216 Z M 105,236 h 10 v -10 h -10 z m 36,0 h 10 v -10 h -10 z"
-           id="path371" />
-      </g>
-    </clipPath>
-    <clipPath
-       clipPathUnits="userSpaceOnUse"
-       id="clipPath369-3">
-      <g
-         id="g373-5">
-        <path
-           d="M 20,20 H 236 V 236 H 20 Z m 196,10 h 20 V 70 H 216 Z M 105,236 h 10 v -10 h -10 z m 36,0 h 10 v -10 h -10 z"
-           id="path371-6" />
-      </g>
-    </clipPath>
-    <mask
-       id="holes">
-      <rect
-         x="-60"
-         y="-60"
-         width="120"
-         height="120"
-         fill="#ffffff"
-         id="rect643" />
-      <circle
-         id="hole"
-         cy="-40"
-         r="3"
-         cx="0" />
-      <use
-         xlink:href="#hole"
-         transform="rotate(72)"
-         id="use646" />
-      <use
-         xlink:href="#hole"
-         transform="rotate(144)"
-         id="use648" />
-      <use
-         xlink:href="#hole"
-         transform="rotate(-144)"
-         id="use650" />
-      <use
-         xlink:href="#hole"
-         transform="rotate(-72)"
-         id="use652" />
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128" version="1.1">
+  <title>GrustyFM</title>
+  <desc>Blue 5.25-inch floppy disk with the Rust logo on the left of its label.</desc>
+  <defs>
+    <mask id="holes">
+      <rect x="-60" y="-60" width="120" height="120" fill="#ffffff" id="rect643" />
+      <circle id="hole" cy="-40" r="3" cx="0" />
+      <use xlink:href="#hole" transform="rotate(72)" id="use646" />
+      <use xlink:href="#hole" transform="rotate(144)" id="use648" />
+      <use xlink:href="#hole" transform="rotate(-144)" id="use650" />
+      <use xlink:href="#hole" transform="rotate(-72)" id="use652" />
     </mask>
   </defs>
-  <!-- Тень для объема (элемент стиля GNOME) -->
-  <!-- Основной корпус дискеты -->
-  <!-- Внутренний магнитный диск (виден через отверстия) -->
-  <!-- Вырез для считывающей головки -->
-  <!-- Центральное отверстие с кольцом -->
-  <g
-     id="g2879">
-    <path
-       id="rect407"
-       style="fill:#1a5fb4;fill-opacity:1;stroke:#1c71d8;stroke-width:1.98335;stroke-dasharray:none;stroke-opacity:1"
-       d="m 16.567304,1.2039792 c -8.5271618,0 -15.3926262,6.3388629 -15.3926262,14.2126768 V 240.79792 c 0,7.87381 6.8654644,14.21269 15.3926262,14.21269 H 103.54679 V 254.056 c 0,-0.15887 0.1841,-0.28851 0.41073,-0.28851 h 8.32305 c 0.22665,0 0.4088,0.12964 0.4088,0.28851 v 0.95461 h 34.31325 v -0.90813 c 0,-0.15888 0.18218,-0.28852 0.40879,-0.28852 h 8.325 c 0.22662,0 0.4088,0.12964 0.4088,0.28852 v 0.90813 h 83.53285 c 8.52715,0 15.39069,-6.33888 15.39069,-14.21269 V 66.113695 h -4.51027 c -0.22662,0 -0.41072,-0.127707 -0.41072,-0.286577 v -8.550842 c 0,-0.158865 0.1841,-0.286576 0.41072,-0.286576 h 4.51027 V 15.416656 c 0,-7.8738139 -6.86354,-14.2126768 -15.39069,-14.2126768 z M 127.40778,87.678622 a 37.96796,37.947066 0 0 1 37.96719,37.948238 37.96796,37.947066 0 0 1 -37.96719,37.9463 37.96796,37.947066 0 0 1 -37.967188,-37.9463 37.96796,37.947066 0 0 1 37.967188,-37.948238 z" />
-    <rect
-       x="115.68869"
-       y="184.80383"
-       width="25.441364"
-       height="50"
-       rx="12.720682"
-       ry="16"
-       fill="#2A2A2A"
-       id="rect17"
-       style="fill:#3d3846;stroke-width:0.891652;fill-opacity:1" />
-    <g
-       id="g418">
-      <path
-         id="circle15"
-         d="M 126.54297 77.236328 A 48 48 0 0 0 78.542969 125.23633 A 48 48 0 0 0 126.54297 173.23633 A 48 48 0 0 0 174.54297 125.23633 A 48 48 0 0 0 126.54297 77.236328 z M 126.48828 93.285156 A 32 32 0 0 1 158.48828 125.28516 A 32 32 0 0 1 126.48828 157.28516 A 32 32 0 0 1 94.488281 125.28516 A 32 32 0 0 1 126.48828 93.285156 z "
-         style="fill:#3d3846;fill-opacity:1" />
-      <path
-         id="circle19"
-         d="M 126.54297 83.236328 A 42 42 0 0 0 84.542969 125.23633 A 42 42 0 0 0 126.54297 167.23633 A 42 42 0 0 0 168.54297 125.23633 A 42 42 0 0 0 126.54297 83.236328 z M 126.49414 93.265625 A 32 32 0 0 1 158.49414 125.26562 A 32 32 0 0 1 126.49414 157.26562 A 32 32 0 0 1 94.494141 125.26562 A 32 32 0 0 1 126.49414 93.265625 z "
-         style="fill:#9a9996;fill-opacity:1" />
-    </g>
-  </g>
-  <!-- Индексное отверстие -->
-  <circle
-     cx="186.21642"
-     cy="125.72814"
-     r="8"
-     fill="#2A2A2A"
-     id="circle23"
-     style="fill:#3d3846;fill-opacity:1" />
-  <!-- Верхняя наклейка -->
-  <!-- Линии на наклейке -->
-  <rect
-     style="fill:#ffffff;stroke:#3d3846;stroke-width:1.12474;stroke-opacity:1"
-     id="rect412"
-     width="241.93495"
-     height="58.729462"
-     x="5.9649782"
-     y="7.8073745"
-     rx="16.199266"
-     ry="17.371796" />
-  <g
-     id="g792"
-     transform="matrix(0.5244014,0,0,0.51876792,8.7437694,9.4550003)">
-    <g
-       id="logo"
-       transform="translate(53,53)">
-      <path
-         id="r"
-         transform="translate(0.5,0.5)"
-         stroke="#000000"
-         stroke-width="1"
-         stroke-linejoin="round"
-         d="M -9,-15 H 4 c 8,0 8,8 0,8 H -9 Z M -40,22 H 0 V 11 H -9 V 3 H 1 C 12,3 6,22 15,22 H 40 V 3 h -6 v 2 c 0,8 -9,7 -10,2 -1,-5 -5,-9 -6,-9 15,-8 6,-24 -6,-24 h -47 v 11 h 10 v 26 h -15 z"
-         style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
-      <g
-         id="gear"
-         mask="url(#holes)">
-        <circle
-           r="43"
-           fill="none"
-           stroke="#000000"
-           stroke-width="9"
-           id="circle566"
-           cx="0"
-           cy="0"
-           style="fill:none;fill-opacity:1;stroke:#3d3846;stroke-opacity:1" />
-        <g
-           id="cogs"
-           style="fill:none;stroke:#808080;stroke-opacity:1">
-          <polygon
-             id="cog"
-             stroke="#000000"
-             stroke-width="3"
-             stroke-linejoin="round"
-             points="51,0 46,-3 46,3 "
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(11.25)"
-             id="use569"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(22.5)"
-             id="use571"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(33.75)"
-             id="use573"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(45)"
-             id="use575"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(56.25)"
-             id="use577"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(67.5)"
-             id="use579"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(78.75)"
-             id="use581"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(90)"
-             id="use583"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(101.25)"
-             id="use585"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(112.5)"
-             id="use587"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(123.75)"
-             id="use589"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(135)"
-             id="use591"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(146.25)"
-             id="use593"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(157.5)"
-             id="use595"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(168.75)"
-             id="use597"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="scale(-1)"
-             id="use599"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-168.75)"
-             id="use601"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-157.5)"
-             id="use603"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-146.25)"
-             id="use605"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-135)"
-             id="use607"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-123.75)"
-             id="use609"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-112.5)"
-             id="use611"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-101.25)"
-             id="use613"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-90)"
-             id="use615"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-78.75)"
-             id="use617"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-67.5)"
-             id="use619"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-56.25)"
-             id="use621"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-45)"
-             id="use623"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-33.75)"
-             id="use625"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-22.5)"
-             id="use627"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
-          <use
-             xlink:href="#cog"
-             transform="rotate(-11.25)"
-             id="use629"
-             style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+  <g id="floppy" transform="translate(64 117) scale(1.105769230769231) translate(-64 -116)">
+    <path id="front-profile" fill="#1a5fb4" fill-rule="evenodd" d="M 20 20 H 108 A 8 8 0 0 1 116 28 V 44 H 112 V 50 H 116 V 110 A 8 8 0 0 1 108 118 H 76 V 116 A 2 2 0 0 0 72 116 V 118 H 56 V 116 A 2 2 0 0 0 52 116 V 118 H 20 A 8 8 0 0 1 12 110 V 28 A 8 8 0 0 1 20 20 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+    <path id="body" fill="#3584e4" fill-rule="evenodd" d="M 20 16 H 108 A 8 8 0 0 1 116 24 V 44 H 112 V 50 H 116 V 108 A 8 8 0 0 1 108 116 H 76 A 2 2 0 0 0 72 116 H 56 A 2 2 0 0 0 52 116 H 20 A 8 8 0 0 1 12 108 V 24 A 8 8 0 0 1 20 16 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+    <rect id="label" x="20" y="22" width="88" height="32" rx="4" fill="#f6f5f4" />
+    <path id="magnetic-ring" fill="#3d3846" fill-rule="evenodd" d="M 82 78 A 18 18 0 1 0 46 78 A 18 18 0 1 0 82 78 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+    <path id="hub-ring" fill="#9a9996" fill-rule="evenodd" d="M 80 78 A 16 16 0 1 0 48 78 A 16 16 0 1 0 80 78 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+    <circle id="index-hole" cx="92" cy="78" r="4" fill="#3d3846" />
+    <rect id="head-slot" x="60" y="100" width="8" height="12" rx="4" fill="#3d3846" />
+    <g id="logo" transform="translate(38 38) scale(0.266666667)">
+      <path id="r" transform="translate(0.5,0.5)" stroke="#000000" stroke-width="1" stroke-linejoin="round" d="M -9,-15 H 4 c 8,0 8,8 0,8 H -9 Z M -40,22 H 0 V 11 H -9 V 3 H 1 C 12,3 6,22 15,22 H 40 V 3 h -6 v 2 c 0,8 -9,7 -10,2 -1,-5 -5,-9 -6,-9 15,-8 6,-24 -6,-24 h -47 v 11 h 10 v 26 h -15 z" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+      <g id="gear" mask="url(#holes)">
+        <circle r="43" fill="none" stroke="#000000" stroke-width="9" id="circle566" cx="0" cy="0" style="fill:none;fill-opacity:1;stroke:#3d3846;stroke-opacity:1" />
+        <g id="cogs" style="fill:none;stroke:#808080;stroke-opacity:1">
+          <polygon id="cog" stroke="#000000" stroke-width="3" stroke-linejoin="round" points="51,0 46,-3 46,3 " style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(11.25)" id="use569" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(22.5)" id="use571" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(33.75)" id="use573" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(45)" id="use575" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(56.25)" id="use577" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(67.5)" id="use579" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(78.75)" id="use581" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(90)" id="use583" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(101.25)" id="use585" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(112.5)" id="use587" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(123.75)" id="use589" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(135)" id="use591" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(146.25)" id="use593" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(157.5)" id="use595" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(168.75)" id="use597" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="scale(-1)" id="use599" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-168.75)" id="use601" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-157.5)" id="use603" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-146.25)" id="use605" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-135)" id="use607" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-123.75)" id="use609" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-112.5)" id="use611" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-101.25)" id="use613" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-90)" id="use615" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-78.75)" id="use617" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-67.5)" id="use619" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-56.25)" id="use621" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-45)" id="use623" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-33.75)" id="use625" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-22.5)" id="use627" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+          <use xlink:href="#cog" transform="rotate(-11.25)" id="use629" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
         </g>
-        <g
-           id="mounts"
-           style="fill:#333333;stroke:#808080;stroke-opacity:1">
-          <polygon
-             id="mount"
-             stroke="#000000"
-             stroke-width="6"
-             stroke-linejoin="round"
-             points="0,-35 7,-42 -7,-42 "
-             style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
-          <use
-             xlink:href="#mount"
-             transform="rotate(72)"
-             id="use633"
-             style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
-          <use
-             xlink:href="#mount"
-             transform="rotate(144)"
-             id="use635"
-             style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
-          <use
-             xlink:href="#mount"
-             transform="rotate(-144)"
-             id="use637"
-             style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
-          <use
-             xlink:href="#mount"
-             transform="rotate(-72)"
-             id="use639"
-             style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+        <g id="mounts" style="fill:#333333;stroke:#808080;stroke-opacity:1">
+          <polygon id="mount" stroke="#000000" stroke-width="6" stroke-linejoin="round" points="0,-35 7,-42 -7,-42 " style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+          <use xlink:href="#mount" transform="rotate(72)" id="use633" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+          <use xlink:href="#mount" transform="rotate(144)" id="use635" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+          <use xlink:href="#mount" transform="rotate(-144)" id="use637" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+          <use xlink:href="#mount" transform="rotate(-72)" id="use639" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
         </g>
       </g>
-      <mask
-         id="mask848">
-        <rect
-           x="-60"
-           y="-60"
-           width="120"
-           height="120"
-           fill="#ffffff"
-           id="rect836" />
-        <circle
-           id="circle838"
-           cy="-40"
-           r="3"
-           cx="0" />
-        <use
-           xlink:href="#hole"
-           transform="rotate(72)"
-           id="use840" />
-        <use
-           xlink:href="#hole"
-           transform="rotate(144)"
-           id="use842" />
-        <use
-           xlink:href="#hole"
-           transform="rotate(-144)"
-           id="use844" />
-        <use
-           xlink:href="#hole"
-           transform="rotate(-72)"
-           id="use846" />
-      </mask>
     </g>
   </g>
-  <g
-     id="g581"
-     transform="translate(78.011078,20.558725)" />
 </svg>

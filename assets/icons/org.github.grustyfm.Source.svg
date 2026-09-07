@@ -1,0 +1,400 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:xlink="http://www.w3.org/1999/xlink" inkscape:export-ydpi="96" inkscape:export-xdpi="96" inkscape:export-filename="org.github.grustyfm.png" width="192" height="152" id="svg11300" sodipodi:version="0.32" inkscape:version="1.2.2 (b0a8486541, 2022-12-01)" sodipodi:docname="org.github.grustyfm.Source.svg" inkscape:output_extension="org.inkscape.output.svg.inkscape" version="1.0" style="display:inline;enable-background:new" viewBox="0 0 192 152">
+  <title id="title4162">Adwaita Icon Template</title>
+  <defs id="defs3">
+    <linearGradient inkscape:collect="always" id="linearGradient159277">
+      <stop style="stop-color:#239962;stop-opacity:1;" offset="0" id="stop159273" />
+      <stop style="stop-color:#33d17a;stop-opacity:1" offset="1" id="stop159275" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" id="linearGradient152347">
+      <stop style="stop-color:#3584e4;stop-opacity:1" offset="0" id="stop152343" />
+      <stop style="stop-color:#1a5fb4;stop-opacity:1" offset="1" id="stop152345" />
+    </linearGradient>
+    <linearGradient id="linearGradient12383" inkscape:collect="always">
+      <stop id="stop12371" offset="0" style="stop-color:#d5d3cf;stop-opacity:1" />
+      <stop style="stop-color:#e3e2df;stop-opacity:1" offset="0.03846154" id="stop12373" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="0.07692308" id="stop12375" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="0.92307693" id="stop12377" />
+      <stop style="stop-color:#e3e2df;stop-opacity:1" offset="0.96153843" id="stop12379" />
+      <stop id="stop12381" offset="1" style="stop-color:#d5d3cf;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="linearGradient1154" inkscape:collect="always">
+      <stop id="stop1142" offset="0" style="stop-color:#77767b;stop-opacity:1" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="0.05000014" id="stop1144" />
+      <stop id="stop1146" offset="0.09980702" style="stop-color:#9a9996;stop-opacity:1" />
+      <stop style="stop-color:#9a9996;stop-opacity:1" offset="0.90000081" id="stop1148" />
+      <stop id="stop1150" offset="0.95000082" style="stop-color:#c0bfbc;stop-opacity:1" />
+      <stop id="stop1152" offset="1" style="stop-color:#77767b;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient1078" id="linearGradient914" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.25,0,0,0.25,-460.60691,395.4264)" x1="88.595886" y1="-449.39401" x2="536.59589" y2="-449.39401" />
+    <linearGradient id="linearGradient1078" inkscape:collect="always">
+      <stop id="stop1066" offset="0" style="stop-color:#77767b;stop-opacity:1" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="0.03571429" id="stop1068" />
+      <stop id="stop1070" offset="0.07136531" style="stop-color:#9a9996;stop-opacity:1" />
+      <stop style="stop-color:#9a9996;stop-opacity:1" offset="0.9285714" id="stop1072" />
+      <stop id="stop1074" offset="0.96428573" style="stop-color:#c0bfbc;stop-opacity:1" />
+      <stop id="stop1076" offset="1" style="stop-color:#77767b;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient1073" id="linearGradient1064" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.23214285,0,0,0.32894738,-376.56691,435.82697)" x1="88.595886" y1="-449.39401" x2="536.59589" y2="-449.39401" />
+    <linearGradient inkscape:collect="always" id="linearGradient1073">
+      <stop style="stop-color:#77767b;stop-opacity:1" offset="0" id="stop1060" />
+      <stop id="stop1062" offset="0.03846154" style="stop-color:#c0bfbc;stop-opacity:1" />
+      <stop style="stop-color:#9a9996;stop-opacity:1" offset="0.07685554" id="stop1064" />
+      <stop id="stop1067" offset="0.92307693" style="stop-color:#9a9996;stop-opacity:1" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="0.96153849" id="stop1069" />
+      <stop style="stop-color:#77767b;stop-opacity:1" offset="1" id="stop1071" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient1154" id="linearGradient1140" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.19642829,0,0,0.34210528,-365.40268,445.74005)" x1="88.595886" y1="-449.39401" x2="536.59589" y2="-449.39401" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient1879" id="linearGradient1053" x1="384" y1="120" x2="416" y2="120" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.25,0,0,0.25,-483.99999,389)" />
+    <linearGradient id="linearGradient1879" inkscape:collect="always">
+      <stop id="stop1873" offset="0" style="stop-color:#e8e7e4;stop-opacity:1" />
+      <stop style="stop-color:#ffffff;stop-opacity:1" offset="0.51104856" id="stop1875" />
+      <stop id="stop1877" offset="1" style="stop-color:#c2bfba;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="linearGradient1038" inkscape:collect="always">
+      <stop id="stop1026" offset="0" style="stop-color:#c0bfbc;stop-opacity:1" />
+      <stop style="stop-color:#ffffff;stop-opacity:1" offset="0.04545454" id="stop1028" />
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0.09090909" id="stop1030" />
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0.90909088" id="stop1032-7" />
+      <stop id="stop1034-5" offset="0.95454544" style="stop-color:#ffffff;stop-opacity:1" />
+      <stop id="stop1036" offset="1" style="stop-color:#c0bfbc;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient12383" id="linearGradient12368" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.0015061,0,0,0.99993452,-423.90963,366.01519)" x1="43.843597" y1="234.00014" x2="-60.000004" y2="234.00014" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient159277" id="linearGradient60652" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.55881602,0,0,0.5882274,-40.07689,469.67088)" x1="-287.97202" y1="114.64002" x2="-287.97202" y2="92.859024" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient159277" id="linearGradient60648" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.55881602,0,0,0.58822735,-40.07689,483.67089)" x1="-287.97202" y1="114.64002" x2="-287.97202" y2="92.859024" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient159277" id="linearGradient60644" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.55881602,0,0,0.5882274,-40.07689,497.67088)" x1="-287.97202" y1="114.64002" x2="-287.97202" y2="92.859024" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient159277" id="linearGradient60640" gradientUnits="userSpaceOnUse" x1="-287.97202" y1="114.64002" x2="-287.97202" y2="92.859024" gradientTransform="matrix(0.55881602,0,0,0.5882274,-40.07689,511.67088)" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient159277" id="linearGradient60532" x1="-287.97202" y1="114.64002" x2="-287.97202" y2="92.859024" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.55881602,0,0,0.5882274,-40.07689,525.67088)" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient914-1" id="linearGradient39911" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.0000052,0,0,0.99999998,-208.00061,310.00002)" x1="8" y1="292" x2="120" y2="292" />
+    <linearGradient inkscape:collect="always" id="linearGradient914-1">
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0" id="stop910" />
+      <stop style="stop-color:#f6f5f4;stop-opacity:1" offset="0.03571432" id="stop970" />
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0.0714286" id="stop972" />
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0.9285714" id="stop974" />
+      <stop style="stop-color:#f6f5f4;stop-opacity:1" offset="0.96428573" id="stop976" />
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="1" id="stop912" />
+    </linearGradient>
+    <clipPath clipPathUnits="userSpaceOnUse" id="clipPath1609-3-1-6">
+      <path sodipodi:nodetypes="cccccc" inkscape:connector-curvature="0" id="path1611-6-6-8" d="m 252,116 28,-28 v -8 h -36 v 36 z" style="fill:#e74747;stroke:none;stroke-width:0.25px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" />
+    </clipPath>
+    <filter inkscape:collect="always" style="color-interpolation-filters:sRGB" id="filter1160-2" x="-0.10513274" width="1.2102655" y="-0.10513274" height="1.2102655">
+      <feGaussianBlur inkscape:collect="always" stdDeviation="1.8" id="feGaussianBlur1162-1" />
+    </filter>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient7401" id="linearGradient2732" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.25,0,0,0.25,180,83)" x1="344" y1="76" x2="338.90909" y2="70.909081" />
+    <linearGradient id="linearGradient7401" inkscape:collect="always">
+      <stop id="stop7397" offset="0" style="stop-color:#d5d3cf;stop-opacity:1" />
+      <stop id="stop7399" offset="1" style="stop-color:#fefefe;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient914-2" id="linearGradient1053-6" x1="416" y1="120" x2="448" y2="120" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.25,0,0,0.25,-638.90681,516.23082)" />
+    <linearGradient inkscape:collect="always" id="linearGradient914-2">
+      <stop style="stop-color:#f6f5f4;stop-opacity:1" offset="0" id="stop908" />
+      <stop id="stop910-7" offset="0.5" style="stop-color:#f6f5f4;stop-opacity:1" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="1" id="stop912-0" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient113102" id="linearGradient50651" x1="20" y1="226" x2="108" y2="226" gradientUnits="userSpaceOnUse" gradientTransform="translate(-634.90681,291.23082)" />
+    <linearGradient inkscape:collect="always" id="linearGradient113102">
+      <stop style="stop-color:#3584e4;stop-opacity:1" offset="0" id="stop113094" />
+      <stop style="stop-color:#62a0ea;stop-opacity:1" offset="0.02272727" id="stop113096" />
+      <stop style="stop-color:#3584e4;stop-opacity:1" offset="0.09090907" id="stop113098" />
+      <stop style="stop-color:#3584e4;stop-opacity:1" offset="1" id="stop113100" />
+    </linearGradient>
+    <inkscape:path-effect effect="fillet_chamfer" id="path-effect13944" is_visible="true" lpeversion="1" satellites_param="F,0,0,1,0,8,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1" unit="px" method="auto" mode="F" radius="0" chamfer_steps="1" flexible="false" use_knot_distance="true" apply_no_radius="true" apply_with_radius="true" only_selected="false" hide_knots="false" nodesatellites_param="F,0,0,1,0,8,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient113340" id="linearGradient51524" x1="20" y1="225" x2="108.09962" y2="225" gradientUnits="userSpaceOnUse" gradientTransform="translate(-634.90681,287.23082)" />
+    <linearGradient inkscape:collect="always" id="linearGradient113340">
+      <stop style="stop-color:#62a0ea;stop-opacity:1" offset="0" id="stop113332" />
+      <stop style="stop-color:#8bb9f0;stop-opacity:1" offset="0.02272727" id="stop113334" />
+      <stop style="stop-color:#62a0ea;stop-opacity:1" offset="0.09090907" id="stop113336" />
+      <stop style="stop-color:#62a0ea;stop-opacity:1" offset="1" id="stop113338" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient101303" id="linearGradient101305" x1="42" y1="273" x2="93" y2="273" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.3725491,0,0,1,-662.55387,293.23082)" />
+    <linearGradient inkscape:collect="always" id="linearGradient101303">
+      <stop style="stop-color:#000000;stop-opacity:0" offset="0" id="stop101299" />
+      <stop style="stop-color:#000000;stop-opacity:1" offset="0.19999999" id="stop101907" />
+      <stop style="stop-color:#000000;stop-opacity:0.94953066" offset="0.80000001" id="stop101521" />
+      <stop style="stop-color:#000000;stop-opacity:0;" offset="1" id="stop101301" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient101303" id="linearGradient102543" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.4509804,0,0,1,-669.84799,297.23082)" x1="42" y1="273" x2="93" y2="273" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient101303" id="linearGradient102547" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.1764706,0,0,1,-644.31857,301.23082)" x1="42" y1="273" x2="93" y2="273" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient101303" id="linearGradient102767" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.74509804,0,0,1,-624.20093,289.23082)" x1="42" y1="273" x2="93" y2="273" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient152347" id="linearGradient53522" x1="34" y1="278" x2="34" y2="272" gradientUnits="userSpaceOnUse" gradientTransform="translate(-624.90681,293.23082)" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient5870" id="linearGradient1408" gradientUnits="userSpaceOnUse" gradientTransform="translate(-202,318.00001)" x1="8" y1="236" x2="24" y2="236" />
+    <linearGradient inkscape:collect="always" id="linearGradient5870">
+      <stop style="stop-color:#a51d2d;stop-opacity:1" offset="0" id="stop5864" />
+      <stop style="stop-color:#ed333b;stop-opacity:1" offset="0.5" id="stop5866" />
+      <stop style="stop-color:#c01c28;stop-opacity:1" offset="1" id="stop5868" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient81523" id="linearGradient1410" gradientUnits="userSpaceOnUse" gradientTransform="translate(-214,470)" x1="116" y1="118" x2="124" y2="118" />
+    <linearGradient inkscape:collect="always" id="linearGradient81523">
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="0" id="stop81519" />
+      <stop style="stop-color:#f6f5f4;stop-opacity:1" offset="0.5" id="stop81728" />
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="1" id="stop81521" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient6710" id="linearGradient1412" gradientUnits="userSpaceOnUse" gradientTransform="translate(-582.00002,94)" x1="-20.006874" y1="-272.83621" x2="-13.146549" y2="-281.37271" />
+    <linearGradient inkscape:collect="always" id="linearGradient6710">
+      <stop style="stop-color:#a51d2d;stop-opacity:1" offset="0" id="stop6704" />
+      <stop style="stop-color:#8a1826;stop-opacity:1" offset="0.40000057" id="stop6706" />
+      <stop style="stop-color:#68121d;stop-opacity:1" offset="1" id="stop6708" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient6585" id="linearGradient1414" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.94090947,0,0,0.94091019,-204.77626,330.71904)" x1="18.367126" y1="280.5387" x2="21.996468" y2="286.82489" />
+    <linearGradient inkscape:collect="always" id="linearGradient6585">
+      <stop style="stop-color:#a51d2d;stop-opacity:1" offset="0" id="stop6581" />
+      <stop style="stop-color:#e01b24;stop-opacity:1" offset="1" id="stop6583" />
+    </linearGradient>
+    <clipPath clipPathUnits="userSpaceOnUse" id="clipPath1609-3-1-6-9">
+      <path sodipodi:nodetypes="cccccc" inkscape:connector-curvature="0" id="path1611-6-6-8-3" d="m 252,116 28,-28 v -8 h -36 v 36 z" style="fill:#e74747;stroke:none;stroke-width:0.25px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" />
+    </clipPath>
+    <filter inkscape:collect="always" style="color-interpolation-filters:sRGB" id="filter1160-2-6" x="-0.12" width="1.24" y="-0.12000001" height="1.24">
+      <feGaussianBlur inkscape:collect="always" stdDeviation="1.8" id="feGaussianBlur1162-1-0" />
+    </filter>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient7401" id="linearGradient28122" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.25,0,0,0.25,180,83)" x1="344" y1="76" x2="338.90909" y2="70.909081" />
+    <clipPath clipPathUnits="userSpaceOnUse" id="clipPath28140">
+      <path sodipodi:nodetypes="cccccc" inkscape:connector-curvature="0" id="path28142" d="M 244.36364,123.63637 280,88.000003 V 77.818198 h -45.81817 v 45.818172 z" style="fill:#e74747;stroke:none;stroke-width:0.250001px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" />
+    </clipPath>
+    <clipPath clipPathUnits="userSpaceOnUse" id="clipPath28145">
+      <path sodipodi:nodetypes="cccccc" inkscape:connector-curvature="0" id="path28147" d="M 244.36364,123.63637 280,88.000003 v -8.000007 h -43.63636 v 43.636374 z" style="fill:#e74747;stroke:none;stroke-width:0.250001px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" />
+    </clipPath>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient1038" id="linearGradient148948" gradientUnits="userSpaceOnUse" gradientTransform="translate(72.00001,-166)" x1="27.99999" y1="-276" x2="115.99999" y2="-276" />
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient7401" id="linearGradient148950" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.25,0,0,0.25,180,83)" x1="344" y1="76" x2="338.90909" y2="70.909081" />
+  </defs>
+  <sodipodi:namedview stroke="#ef2929" fill="#f57900" id="base" pagecolor="#ffffff" bordercolor="#666666" borderopacity="0.25490196" inkscape:pageopacity="0.0" inkscape:pageshadow="2" inkscape:zoom="1.4142136" inkscape:cx="22.98097" inkscape:cy="123.74369" inkscape:current-layer="layer9" showgrid="false" inkscape:grid-bbox="true" inkscape:document-units="px" inkscape:showpageshadow="false" inkscape:window-width="1920" inkscape:window-height="1016" inkscape:window-x="0" inkscape:window-y="27" width="400px" height="300px" inkscape:snap-nodes="true" inkscape:snap-bbox="true" objecttolerance="7" gridtolerance="12" guidetolerance="13" inkscape:window-maximized="1" inkscape:pagecheckerboard="false" showguides="false" inkscape:guide-bbox="true" inkscape:locked="false" inkscape:measure-start="0,0" inkscape:measure-end="0,0" inkscape:object-nodes="true" inkscape:bbox-nodes="true" inkscape:snap-global="true" inkscape:object-paths="true" inkscape:snap-intersection-paths="true" inkscape:snap-bbox-edge-midpoints="true" inkscape:snap-bbox-midpoints="true" showborder="true" inkscape:snap-center="true" inkscape:snap-object-midpoints="true" inkscape:snap-midpoints="true" inkscape:snap-smooth-nodes="true" inkscape:snap-text-baseline="true" borderlayer="true" inkscape:deskcolor="#d1d1d1">
+    <inkscape:grid type="xygrid" id="grid5883" spacingx="2" spacingy="2" enabled="true" visible="true" empspacing="4" originx="8" originy="8" />
+    <sodipodi:guide position="72,16" orientation="0,1" id="guide1073" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="20,72" orientation="1,0" id="guide1075" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,112" orientation="0,1" id="guide1099" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,136" orientation="0,1" id="guide993" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="112,72" orientation="1,0" id="guide995" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="8.0000001,72" orientation="1,0" id="guide867" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="128,72" orientation="1,0" id="guide869" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,124" orientation="0,1" id="guide871" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <inkscape:grid type="xygrid" id="grid873" spacingx="1" spacingy="1" empspacing="8" color="#000000" opacity="0.49019608" empcolor="#000000" empopacity="0.08627451" dotted="true" originx="8" originy="8" />
+    <sodipodi:guide position="32,72" orientation="1,0" id="guide877" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="124,72" orientation="1,0" id="guide879" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,128" orientation="0,1" id="guide881" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,20" orientation="0,1" id="guide883" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="16,72" orientation="1,0" id="guide885" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="136,72" orientation="1,0" id="guide887" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,8" orientation="0,1" id="guide897" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,32" orientation="0,1" id="guide899" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="264,264" orientation="-0.70710678,0.70710678" id="guide950" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+    <sodipodi:guide position="72,72" orientation="0.70710678,0.70710678" id="guide952" inkscape:locked="false" inkscape:label="" inkscape:color="rgb(0,0,255)" />
+  </sodipodi:namedview>
+  <metadata id="metadata4">
+    <rdf:RDF>
+      <cc:Work rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage" />
+        <dc:creator>
+          <cc:Agent>
+            <dc:title>GNOME Design Team</dc:title>
+          </cc:Agent>
+        </dc:creator>
+        <dc:source />
+        <cc:license rdf:resource="http://creativecommons.org/licenses/by-sa/4.0/" />
+        <dc:title>Adwaita Icon Template</dc:title>
+        <dc:subject>
+          <rdf:Bag />
+        </dc:subject>
+        <dc:date />
+        <dc:rights>
+          <cc:Agent>
+            <dc:title />
+          </cc:Agent>
+        </dc:rights>
+        <dc:publisher>
+          <cc:Agent>
+            <dc:title />
+          </cc:Agent>
+        </dc:publisher>
+        <dc:identifier />
+        <dc:relation />
+        <dc:language />
+        <dc:coverage />
+        <dc:description />
+        <dc:contributor>
+          <cc:Agent>
+            <dc:title />
+          </cc:Agent>
+        </dc:contributor>
+      </cc:Work>
+      <cc:License rdf:about="http://creativecommons.org/licenses/by-sa/4.0/">
+        <cc:permits rdf:resource="http://creativecommons.org/ns#Reproduction" />
+        <cc:permits rdf:resource="http://creativecommons.org/ns#Distribution" />
+        <cc:requires rdf:resource="http://creativecommons.org/ns#Notice" />
+        <cc:requires rdf:resource="http://creativecommons.org/ns#Attribution" />
+        <cc:permits rdf:resource="http://creativecommons.org/ns#DerivativeWorks" />
+        <cc:requires rdf:resource="http://creativecommons.org/ns#ShareAlike" />
+      </cc:License>
+    </rdf:RDF>
+  </metadata>
+  <g id="layer1" inkscape:label="App Icon" inkscape:groupmode="layer" style="display:inline" transform="translate(8,-156)">
+    <g inkscape:groupmode="layer" id="layer4" inkscape:label="template" style="display:inline" sodipodi:insensitive="true">
+      <rect inkscape:label="0" y="172" x="9.2651362e-08" height="128" width="128" id="hicolor" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:0;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+      <rect style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:0;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" id="symbolic" width="16" height="16" x="160" y="172" inkscape:label="0" />
+    </g>
+    <g inkscape:groupmode="layer" id="layer2" inkscape:label="baseplate" style="display:inline" sodipodi:insensitive="true">
+      <g id="g1430" transform="translate(-500.58934,9.24768)">
+        <rect inkscape:label="512x512" y="330.75232" x="4.5893426" height="128" width="128" id="rect1418" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+        <circle style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="circle1420" r="59.504131" cy="394.75232" cx="68.589371" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1422" width="87.009987" height="111.01005" x="25.084349" y="339.24728" rx="8.701004" ry="7.9292889" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1424" width="103.00952" height="103.00952" x="17.084608" y="343.24756" rx="7.9238095" ry="7.9238095" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1426" width="111.01004" height="87.010048" x="13.08435" y="359.24728" rx="7.9292889" ry="8.701005" />
+        <path style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" d="M 4.5893689,447.7523 H 132.58937" id="path1428" inkscape:connector-curvature="0" />
+      </g>
+      <g transform="translate(-356.58936,9.24768)" id="g1444">
+        <rect style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" id="rect1432" width="128" height="128" x="4.5893426" y="330.75232" inkscape:label="512x512" />
+        <circle cx="68.589371" cy="394.75232" r="59.504131" id="circle1434" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9292889" rx="8.701004" y="339.24728" x="25.084349" height="111.01005" width="87.009987" id="rect1436" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9238095" rx="7.9238095" y="343.24756" x="17.084608" height="103.00952" width="103.00952" id="rect1438" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="8.701005" rx="7.9292889" y="359.24728" x="13.08435" height="87.010048" width="111.01004" id="rect1440" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <path inkscape:connector-curvature="0" id="path1442" d="M 4.5893689,447.7523 H 132.58937" style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" />
+      </g>
+      <g id="g1458" transform="translate(-212.58936,9.24768)">
+        <rect inkscape:label="512x512" y="330.75232" x="4.5893426" height="128" width="128" id="rect1446" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+        <circle style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="circle1448" r="59.504131" cy="394.75232" cx="68.589371" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1450" width="87.009987" height="111.01005" x="25.084349" y="339.24728" rx="8.701004" ry="7.9292889" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1452" width="103.00952" height="103.00952" x="17.084608" y="343.24756" rx="7.9238095" ry="7.9238095" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1454" width="111.01004" height="87.010048" x="13.08435" y="359.24728" rx="7.9292889" ry="8.701005" />
+        <path style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" d="M 4.5893689,447.7523 H 132.58937" id="path1456" inkscape:connector-curvature="0" />
+      </g>
+      <g style="display:inline;fill:#000000;enable-background:new" transform="matrix(7.9911709,0,0,8.0036407,-167.7909,-4846.0776)" id="g12027" inkscape:export-xdpi="12" inkscape:export-ydpi="12" />
+      <rect style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" id="128" width="128" height="128" x="9.2651362e-08" y="172" inkscape:label="0" />
+      <g id="g883" style="fill:none;fill-opacity:0.25098;stroke:#a579b3;stroke-opacity:1" transform="translate(-24,24)" />
+      <g id="g900" style="fill:none;fill-opacity:0.25098;stroke:#a579b3;stroke-opacity:1" transform="translate(-24,24)" />
+      <rect inkscape:label="" y="172" x="160" height="16" width="16" id="16" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+      <text xml:space="preserve" style="font-style:normal;font-variant:normal;font-weight:bold;font-stretch:normal;font-size:4px;line-height:125%;font-family:Cantarell;-inkscape-font-specification:'Cantarell, Bold';text-align:start;writing-mode:lr-tb;text-anchor:start;display:inline;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.332649;enable-background:new" x="0" y="167" id="text863" inkscape:label="icon-name">
+        <tspan style="font-size:4px;stroke-width:0.332649" sodipodi:role="line" id="tspan861" x="0" y="167">Hicolor</tspan>
+      </text>
+      <text inkscape:label="icon-name" id="text867" y="167" x="160" style="font-style:normal;font-variant:normal;font-weight:bold;font-stretch:normal;font-size:4px;line-height:125%;font-family:Cantarell;-inkscape-font-specification:'Cantarell, Bold';text-align:start;writing-mode:lr-tb;text-anchor:start;display:inline;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.332649;enable-background:new" xml:space="preserve">
+        <tspan y="167" x="160" id="tspan865" sodipodi:role="line" style="font-size:4px;stroke-width:0.332649">Symbolic</tspan>
+      </text>
+      <g id="g1318" transform="translate(-500.58934,-158.75232)">
+        <rect inkscape:label="512x512" y="330.75232" x="4.5893426" height="128" width="128" id="rect13805-6" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+        <circle style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="circle2892-2" r="59.504131" cy="394.75232" cx="68.589371" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect2894-9" width="87.009987" height="111.01005" x="25.084349" y="339.24728" rx="8.701004" ry="7.9292889" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect2896-1" width="103.00952" height="103.00952" x="17.084608" y="343.24756" rx="7.9238095" ry="7.9238095" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect2898-2" width="111.01004" height="87.010048" x="13.08435" y="359.24728" rx="7.9292889" ry="8.701005" />
+        <path style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" d="M 4.5893689,447.7523 H 132.58937" id="path2900-7" inkscape:connector-curvature="0" />
+      </g>
+      <g transform="translate(-356.58936,-158.75232)" id="g1332">
+        <rect style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" id="rect1320" width="128" height="128" x="4.5893426" y="330.75232" inkscape:label="512x512" />
+        <circle cx="68.589371" cy="394.75232" r="59.504131" id="circle1322" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9292889" rx="8.701004" y="339.24728" x="25.084349" height="111.01005" width="87.009987" id="rect1324" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9238095" rx="7.9238095" y="343.24756" x="17.084608" height="103.00952" width="103.00952" id="rect1326" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="8.701005" rx="7.9292889" y="359.24728" x="13.08435" height="87.010048" width="111.01004" id="rect1328" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <path inkscape:connector-curvature="0" id="path1330" d="M 4.5893689,447.7523 H 132.58937" style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" />
+      </g>
+      <g id="g1346" transform="translate(-212.58936,-158.75232)">
+        <rect inkscape:label="512x512" y="330.75232" x="4.5893426" height="128" width="128" id="rect1334" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+        <circle style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="circle1336" r="59.504131" cy="394.75232" cx="68.589371" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1338" width="87.009987" height="111.01005" x="25.084349" y="339.24728" rx="8.701004" ry="7.9292889" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1340" width="103.00952" height="103.00952" x="17.084608" y="343.24756" rx="7.9238095" ry="7.9238095" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1342" width="111.01004" height="87.010048" x="13.08435" y="359.24728" rx="7.9292889" ry="8.701005" />
+        <path style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" d="M 4.5893689,447.7523 H 132.58937" id="path1344" inkscape:connector-curvature="0" />
+      </g>
+      <g transform="translate(-500.58934,153.24768)" id="g1495">
+        <rect style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" id="rect1483" width="128" height="128" x="4.5893426" y="330.75232" inkscape:label="512x512" />
+        <circle cx="68.589371" cy="394.75232" r="59.504131" id="circle1485" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9292889" rx="8.701004" y="339.24728" x="25.084349" height="111.01005" width="87.009987" id="rect1487" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9238095" rx="7.9238095" y="343.24756" x="17.084608" height="103.00952" width="103.00952" id="rect1489" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="8.701005" rx="7.9292889" y="359.24728" x="13.08435" height="87.010048" width="111.01004" id="rect1491" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <path inkscape:connector-curvature="0" id="path1493" d="M 4.5893689,447.7523 H 132.58937" style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" />
+      </g>
+      <g id="g1509" transform="translate(-356.58936,153.24768)">
+        <rect inkscape:label="512x512" y="330.75232" x="4.5893426" height="128" width="128" id="rect1497" style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" />
+        <circle style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="circle1499" r="59.504131" cy="394.75232" cx="68.589371" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1501" width="87.009987" height="111.01005" x="25.084349" y="339.24728" rx="8.701004" ry="7.9292889" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1503" width="103.00952" height="103.00952" x="17.084608" y="343.24756" rx="7.9238095" ry="7.9238095" />
+        <rect style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" id="rect1505" width="111.01004" height="87.010048" x="13.08435" y="359.24728" rx="7.9292889" ry="8.701005" />
+        <path style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" d="M 4.5893689,447.7523 H 132.58937" id="path1507" inkscape:connector-curvature="0" />
+      </g>
+      <g transform="translate(-212.58936,153.24768)" id="g1523">
+        <rect style="display:inline;overflow:visible;visibility:visible;fill:#f0f0f0;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:0.5;marker:none;enable-background:accumulate" id="rect1511" width="128" height="128" x="4.5893426" y="330.75232" inkscape:label="512x512" />
+        <circle cx="68.589371" cy="394.75232" r="59.504131" id="circle1513" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9292889" rx="8.701004" y="339.24728" x="25.084349" height="111.01005" width="87.009987" id="rect1515" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="7.9238095" rx="7.9238095" y="343.24756" x="17.084608" height="103.00952" width="103.00952" id="rect1517" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <rect ry="8.701005" rx="7.9292889" y="359.24728" x="13.08435" height="87.010048" width="111.01004" id="rect1519" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+        <path inkscape:connector-curvature="0" id="path1521" d="M 4.5893689,447.7523 H 132.58937" style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" />
+      </g>
+    </g>
+    <g inkscape:groupmode="layer" id="layer9" inkscape:label="icons" style="display:inline">
+      <defs>
+        <mask id="holes">
+          <rect x="-60" y="-60" width="120" height="120" fill="#ffffff" id="rect643" />
+          <circle id="hole" cy="-40" r="3" cx="0" />
+          <use xlink:href="#hole" transform="rotate(72)" id="use646" />
+          <use xlink:href="#hole" transform="rotate(144)" id="use648" />
+          <use xlink:href="#hole" transform="rotate(-144)" id="use650" />
+          <use xlink:href="#hole" transform="rotate(-72)" id="use652" />
+        </mask>
+      </defs>
+      <g id="grustyfm-hicolor" transform="translate(0 172)">
+        <g id="floppy" transform="translate(64 117) scale(1.105769230769231) translate(-64 -116)">
+          <path id="front-profile" fill="#1a5fb4" fill-rule="evenodd" d="M 20 20 H 108 A 8 8 0 0 1 116 28 V 44 H 112 V 50 H 116 V 110 A 8 8 0 0 1 108 118 H 76 V 116 A 2 2 0 0 0 72 116 V 118 H 56 V 116 A 2 2 0 0 0 52 116 V 118 H 20 A 8 8 0 0 1 12 110 V 28 A 8 8 0 0 1 20 20 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+          <path id="body" fill="#3584e4" fill-rule="evenodd" d="M 20 16 H 108 A 8 8 0 0 1 116 24 V 44 H 112 V 50 H 116 V 108 A 8 8 0 0 1 108 116 H 76 A 2 2 0 0 0 72 116 H 56 A 2 2 0 0 0 52 116 H 20 A 8 8 0 0 1 12 108 V 24 A 8 8 0 0 1 20 16 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+          <rect id="label" x="20" y="22" width="88" height="32" rx="4" fill="#f6f5f4" />
+          <path id="magnetic-ring" fill="#3d3846" fill-rule="evenodd" d="M 82 78 A 18 18 0 1 0 46 78 A 18 18 0 1 0 82 78 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+          <path id="hub-ring" fill="#9a9996" fill-rule="evenodd" d="M 80 78 A 16 16 0 1 0 48 78 A 16 16 0 1 0 80 78 Z M 76 78 A 12 12 0 1 0 52 78 A 12 12 0 1 0 76 78 Z" />
+          <circle id="index-hole" cx="92" cy="78" r="4" fill="#3d3846" />
+          <rect id="head-slot" x="60" y="100" width="8" height="12" rx="4" fill="#3d3846" />
+          <g id="logo" transform="translate(38 38) scale(0.266666667)">
+            <path id="r" transform="translate(0.5,0.5)" stroke="#000000" stroke-width="1" stroke-linejoin="round" d="M -9,-15 H 4 c 8,0 8,8 0,8 H -9 Z M -40,22 H 0 V 11 H -9 V 3 H 1 C 12,3 6,22 15,22 H 40 V 3 h -6 v 2 c 0,8 -9,7 -10,2 -1,-5 -5,-9 -6,-9 15,-8 6,-24 -6,-24 h -47 v 11 h 10 v 26 h -15 z" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+            <g id="gear" mask="url(#holes)">
+              <circle r="43" fill="none" stroke="#000000" stroke-width="9" id="circle566" cx="0" cy="0" style="fill:none;fill-opacity:1;stroke:#3d3846;stroke-opacity:1" />
+              <g id="cogs" style="fill:none;stroke:#808080;stroke-opacity:1">
+                <polygon id="cog" stroke="#000000" stroke-width="3" stroke-linejoin="round" points="51,0 46,-3 46,3 " style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(11.25)" id="use569" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(22.5)" id="use571" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(33.75)" id="use573" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(45)" id="use575" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(56.25)" id="use577" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(67.5)" id="use579" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(78.75)" id="use581" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(90)" id="use583" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(101.25)" id="use585" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(112.5)" id="use587" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(123.75)" id="use589" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(135)" id="use591" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(146.25)" id="use593" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(157.5)" id="use595" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(168.75)" id="use597" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="scale(-1)" id="use599" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-168.75)" id="use601" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-157.5)" id="use603" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-146.25)" id="use605" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-135)" id="use607" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-123.75)" id="use609" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-112.5)" id="use611" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-101.25)" id="use613" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-90)" id="use615" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-78.75)" id="use617" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-67.5)" id="use619" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-56.25)" id="use621" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-45)" id="use623" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-33.75)" id="use625" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-22.5)" id="use627" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+                <use xlink:href="#cog" transform="rotate(-11.25)" id="use629" style="fill:none;stroke:#3d3846;stroke-opacity:1" />
+              </g>
+              <g id="mounts" style="fill:#333333;stroke:#808080;stroke-opacity:1">
+                <polygon id="mount" stroke="#000000" stroke-width="6" stroke-linejoin="round" points="0,-35 7,-42 -7,-42 " style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+                <use xlink:href="#mount" transform="rotate(72)" id="use633" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+                <use xlink:href="#mount" transform="rotate(144)" id="use635" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+                <use xlink:href="#mount" transform="rotate(-144)" id="use637" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+                <use xlink:href="#mount" transform="rotate(-72)" id="use639" style="fill:#3d3846;stroke:#3d3846;stroke-opacity:1;fill-opacity:1" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+      <g id="grustyfm-symbolic" transform="translate(160 172)">
+        <path id="floppy-symbolic" fill="#2e3436" fill-rule="evenodd" d="M 3 1 H 13 A 2 2 0 0 1 15 3 V 4 H 14 V 6 H 15 V 13 A 2 2 0 0 1 13 15 H 11 V 14 H 10 V 15 H 6 V 14 H 5 V 15 H 3 A 2 2 0 0 1 1 13 V 3 A 2 2 0 0 1 3 1 Z M 3 3 V 5 H 13 V 3 Z M 10 9 A 2 2 0 1 0 6 9 A 2 2 0 1 0 10 9 Z M 8 12 A 1 1 0 0 0 7 13 A 1 1 0 0 0 9 13 A 1 1 0 0 0 8 12 Z" />
+      </g>
+    </g>
+    <g inkscape:groupmode="layer" id="layer3" inkscape:label="grid" style="display:inline" sodipodi:insensitive="true">
+      <circle cx="64.000031" cy="236" r="59.504131" id="circle2892" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+      <rect ry="7.9292889" rx="8.701004" y="180.49496" x="20.495007" height="111.01005" width="87.009987" id="rect2894" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+      <rect ry="7.9238095" rx="7.9238095" y="184.49524" x="12.495266" height="103.00952" width="103.00952" id="rect2896" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+      <rect ry="8.701005" rx="7.9292889" y="200.49496" x="8.4950066" height="87.010048" width="111.01004" id="rect2898" style="display:inline;opacity:0.1;vector-effect:none;fill:none;fill-opacity:1;stroke:#000000;stroke-width:0.99;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:0.99, 0.99;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new" />
+      <path inkscape:connector-curvature="0" id="path2900" d="M 2.6203015e-5,288.99999 H 128.00003" style="display:inline;fill:none;stroke:#62a0ea;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1;enable-background:new" />
+    </g>
+  </g>
+</svg>
