@@ -409,6 +409,7 @@ impl AppWindow {
         // разрешает только с потока-создателя. Здесь это главный поток — коллбэк
         // приходит через glib::idle_add_once (см. run_in_thread в copy_manager.rs).
         let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
+        let window_guard = glib::thread_guard::ThreadGuard::new(multi_progress_dialog.window());
 
         // Выбираем метод копирования в зависимости от наличия папок
         if has_directories {
@@ -417,7 +418,7 @@ impl AppWindow {
                 source_paths_clone.clone(),
                 target_dir_clone.clone(),
                 symlink_mode,
-                Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback, panel_guard),
+                Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback, panel_guard, window_guard),
             );
         } else {
             CopyManager::copy_multiple_with_individual_progress_async(
@@ -425,7 +426,7 @@ impl AppWindow {
                 source_paths_clone.clone(),
                 target_dir_clone.clone(),
                 symlink_mode,
-                Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback, panel_guard),
+                Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback, panel_guard, window_guard),
             );
         }
     }
@@ -437,6 +438,7 @@ impl AppWindow {
         verify_checksums: bool,
         reporter: crate::progress_dialog::MultiFileProgressReporter,
         target_panel: glib::thread_guard::ThreadGuard<Rc<FilePanel>>,
+        progress_window: glib::thread_guard::ThreadGuard<gtk::Window>,
     ) -> impl Fn(FmResult<()>) + Send + 'static {
         move |result| {
             // Обновляем панель при любом исходе: после отмены или ошибки часть
@@ -446,18 +448,24 @@ impl AppWindow {
             match result {
                 Ok(()) => {
                     info!(count = source_paths.len(), "All files copied successfully");
+                    // Замыкание вызывается как Fn, поэтому охранник не отдаём, а
+                    // заводим новый вокруг клона окна — мы на главном потоке.
                     Self::handle_checksum_verification_if_needed(
                         source_paths.clone(),
                         target_dir.clone(),
                         verify_checksums,
                         reporter.clone(),
+                        glib::thread_guard::ThreadGuard::new(progress_window.get_ref().clone()),
                     );
                 }
                 Err(ref error) if error.is_cancelled() => {
                     debug!("Copy cancelled by user");
+                    // Иначе диалог остаётся висеть с неработающей кнопкой
+                    progress_window.get_ref().close();
                 }
                 Err(error) => {
                     error!(error = %error, "File copy failed");
+                    progress_window.get_ref().close();
                 }
             }
         }

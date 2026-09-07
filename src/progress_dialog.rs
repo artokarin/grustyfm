@@ -188,6 +188,13 @@ pub struct MultiFileProgressDialog {
     file_progress_bars: HashMap<String, (ProgressBar, Label, Arc<AtomicU64>, Arc<AtomicU64>)>,
     current_file: Arc<std::sync::Mutex<Option<String>>>,
     completed_files: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    // Состояние фазы контрольных сумм хранится здесь, а не создаётся в
+    // get_reporter: иначе у каждого reporter'а оно было своё, и то, что
+    // выставлял поток проверки, до диалога вообще не доходило.
+    checksum_phase: Arc<AtomicBool>,
+    checksum_current_file: Arc<std::sync::Mutex<Option<String>>>,
+    /// Операция закончилась — кнопка «Отменить» стала «Закрыть».
+    finished: Arc<AtomicBool>,
 }
 
 impl MultiFileProgressDialog {
@@ -305,10 +312,22 @@ impl MultiFileProgressDialog {
         let current_file = Arc::new(std::sync::Mutex::new(None));
         let completed_files = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
 
-        // Обработчик кнопки отмены
+        let checksum_phase = Arc::new(AtomicBool::new(false));
+        let checksum_current_file = Arc::new(std::sync::Mutex::new(None));
+        let finished = Arc::new(AtomicBool::new(false));
+
+        // Обработчик кнопки. После завершения та же кнопка называется
+        // «Закрыть» — раньше она в любом случае лишь выставляла флаг отмены,
+        // поэтому окно не закрывалось.
         let cancelled_for_button = cancelled.clone();
+        let finished_for_button = finished.clone();
+        let window_for_button = window.clone();
         cancel_button.connect_clicked(move |_| {
-            cancelled_for_button.store(true, Ordering::Relaxed);
+            if finished_for_button.load(Ordering::Relaxed) {
+                window_for_button.close();
+            } else {
+                cancelled_for_button.store(true, Ordering::Relaxed);
+            }
         });
 
         Self {
@@ -322,7 +341,15 @@ impl MultiFileProgressDialog {
             file_progress_bars,
             current_file,
             completed_files,
+            checksum_phase,
+            checksum_current_file,
+            finished,
         }
+    }
+
+    /// Окно диалога — чтобы вызывающий код мог закрыть его по завершении.
+    pub fn window(&self) -> Window {
+        self.window.clone()
     }
 
     pub fn show(&self) {
@@ -349,11 +376,18 @@ impl MultiFileProgressDialog {
         }
         
         let reporter = self.get_reporter();
-        
+        let finished = self.finished.clone();
+        let window = self.window.clone();
+
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+            // Окно закрыли — обновлять больше нечего, иначе таймер живёт вечно
+            if !window.is_visible() {
+                return glib::ControlFlow::Break;
+            }
+
             let total = total_bytes.load(Ordering::Relaxed);
             let copied = copied_bytes.load(Ordering::Relaxed);
-            
+
             // Обновляем общий прогресс
             if total > 0 {
                 let fraction = (copied as f64) / (total as f64);
@@ -373,9 +407,14 @@ impl MultiFileProgressDialog {
                     
                     // Проверяем, находимся ли мы в фазе проверки контрольных сумм
                     if reporter.is_in_checksum_phase() {
+                        // Проверку сумм прервать нельзя, а закрывать ещё рано
                         overall_status_label.set_text("Проверка контрольных сумм...");
+                        finished.store(false, Ordering::Relaxed);
+                        cancel_button.set_sensitive(false);
                     } else {
                         overall_status_label.set_text("Копирование завершено");
+                        finished.store(true, Ordering::Relaxed);
+                        cancel_button.set_sensitive(true);
                         cancel_button.set_label("Закрыть");
                         cancel_button.remove_css_class("destructive-action");
                         cancel_button.add_css_class("suggested-action");
@@ -465,8 +504,8 @@ impl MultiFileProgressDialog {
             }).collect(),
             current_file: self.current_file.clone(),
             completed_files: self.completed_files.clone(),
-            checksum_phase: Arc::new(AtomicBool::new(false)),
-            checksum_current_file: Arc::new(std::sync::Mutex::new(None)),
+            checksum_phase: self.checksum_phase.clone(),
+            checksum_current_file: self.checksum_current_file.clone(),
         }
     }
 }
@@ -533,6 +572,11 @@ impl MultiFileProgressReporter {
     // Методы для работы с фазой проверки контрольных сумм
     pub fn start_checksum_phase(&self) {
         self.checksum_phase.store(true, Ordering::Relaxed);
+    }
+
+    /// Проверка сумм закончена — диалог снова показывает «Копирование завершено».
+    pub fn finish_checksum_phase(&self) {
+        self.checksum_phase.store(false, Ordering::Relaxed);
     }
 
     pub fn set_checksum_current_file(&self, file_name: &str) {

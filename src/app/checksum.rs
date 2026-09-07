@@ -71,11 +71,15 @@ impl AppWindow {
     }
 
     // Вспомогательная функция для обработки проверки контрольных сумм
+    /// `progress_window` — модальный диалог копирования. Его нужно закрыть
+    /// перед показом результатов: пока он открыт, он перехватывает ввод и
+    /// окно с контрольными суммами оказывается недоступным.
     pub(crate) fn handle_checksum_verification_if_needed(
         source_paths_clone: Vec<std::path::PathBuf>,
         target_dir_clone: std::path::PathBuf,
         verify_checksums: bool,
         progress_reporter: crate::progress_dialog::MultiFileProgressReporter,
+        progress_window: glib::thread_guard::ThreadGuard<Window>,
     ) {
         if verify_checksums {
             crate::thread_pool::spawn(move || {
@@ -103,16 +107,23 @@ impl AppWindow {
                     "Checksum verification completed"
                 );
 
-                if !checksum_results.is_empty() {
-                    glib::idle_add_once(move || {
+                progress_reporter.finish_checksum_phase();
+
+                // idle_add_once вызывается всегда, даже без результатов:
+                // ThreadGuard обязан быть уничтожен в том же потоке, где создан,
+                // а здесь мы в рабочем потоке пула.
+                glib::idle_add_once(move || {
+                    progress_window.get_ref().close();
+
+                    if !checksum_results.is_empty() {
                         Self::show_checksum_results_dialog_impl(
                             None,
                             "Результат проверки контрольных сумм",
                             &checksum_results,
                             Some((&source_paths_clone, &target_dir_clone)),
                         );
-                    });
-                }
+                    }
+                });
             });
         }
     }

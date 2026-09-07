@@ -138,6 +138,10 @@ children are all open windows.
   `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
   Nautilus behaves identically. It is why selection is driven by keys rather than by
   AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
+- **A `GtkSwitch` appears as role `check box`, named by its *tooltip*** — it has no
+  label of its own. The MD5 toggle in the copy dialog is found as
+  `find("check box", "Включить проверку целостности файлов с помощью MD5")`.
+  Radio buttons in that dialog are `check box` too.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, and its popover contents never
   appear in the tree — not even after opening it with a real XTEST mouse click. So the

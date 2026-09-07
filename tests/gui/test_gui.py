@@ -178,6 +178,59 @@ def test_copy_selected_file_to_other_panel(app):
         f"ожидался gamma.log, получено {os.listdir(app.path('subdir'))}"
 
 
+def _copy_gamma_into_subdir(app):
+    """Готовит копирование gamma.log из левой панели в subdir правой."""
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("F5")
+    return app.wait_for_dialog("Копировать файлы")
+
+
+@NEEDS_KEYBOARD
+def test_copy_progress_dialog_can_be_closed(app):
+    """После копирования кнопка «Закрыть» должна закрывать окно прогресса.
+
+    Раньше обработчик кнопки только выставлял флаг отмены, поэтому окно,
+    сменив подпись на «Закрыть», перестать существовать не могло.
+    """
+    dialog = _copy_gamma_into_subdir(app)
+    app.click("Копировать", root=dialog)
+
+    progress = app.wait_for_dialog("Копирование файлов")
+    app.click("Закрыть", root=progress)
+    app.wait_for_dialog_closed("Копирование файлов")
+
+
+@NEEDS_KEYBOARD
+def test_checksum_results_dialog_is_reachable(app):
+    """Окно результатов MD5 не должно блокироваться диалогом копирования.
+
+    Диалог прогресса модальный, поэтому он обязан закрыться сам — иначе
+    перехватывает ввод и до результатов не добраться.
+    """
+    dialog = _copy_gamma_into_subdir(app)
+
+    # GtkSwitch виден как «check box», а имя берёт из своего тултипа
+    switch = app.find(
+        "check box",
+        "Включить проверку целостности файлов с помощью MD5",
+        root=dialog,
+    )
+    switch.do_action(0)
+    app.click("Копировать", root=dialog)
+
+    results = app.wait_for_dialog("Результат проверки контрольных сумм")
+    app.wait_for_dialog_closed("Копирование файлов")
+
+    app.click("Закрыть", root=results)
+    app.wait_for_dialog_closed("Результат проверки контрольных сумм")
+
+
 def test_broken_symlink_is_listed(app_with_link):
     """Битая ссылка видна в панели: по ней не резолвится metadata(),
     и раньше запись молча выбрасывалась из листинга."""
