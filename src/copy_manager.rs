@@ -2,12 +2,14 @@ use gtk::glib;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-#[allow(unused_imports)]
-use tracing::{debug, warn};
+use tracing::debug;
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB буфер для чтения
+
+/// Функция копирования одного файла: источник, цель, переиспользуемый буфер.
+type CopyFileFn<'a> = dyn Fn(&Path, &Path, &mut [u8]) -> FmResult<()> + 'a;
 
 /// Режим обработки символических ссылок при копировании.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub struct CopyManager {
 fn copy_file_buffered(
     source_path: &Path,
     target_path: &Path,
-    buffer: &mut Vec<u8>,
+    buffer: &mut [u8],
     is_cancelled: impl Fn() -> bool,
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
@@ -65,7 +67,7 @@ fn copy_file_buffered(
         on_bytes_copied(bytes_read as u64);
 
         // Небольшая пауза чтобы не нагружать систему
-        if total_copied() % (BUFFER_SIZE as u64 * 5) == 0 {
+        if total_copied().is_multiple_of(BUFFER_SIZE as u64 * 5) {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
@@ -84,8 +86,8 @@ fn copy_file_buffered(
 fn copy_directory_contents_recursive(
     source_path: &Path,
     target_path: &Path,
-    buffer: &mut Vec<u8>,
-    copy_single_file: &dyn Fn(&Path, &Path, &mut Vec<u8>) -> FmResult<()>,
+    buffer: &mut [u8],
+    copy_single_file: &CopyFileFn<'_>,
     is_cancelled: &dyn Fn() -> bool,
     symlink_mode: SymlinkMode,
 ) -> FmResult<()> {
@@ -381,7 +383,7 @@ impl CopyManager {
         target_path: &Path,
         display_name: &str,
         reporter: &MultiFileProgressReporter,
-        buffer: &mut Vec<u8>,
+        buffer: &mut [u8],
     ) -> FmResult<()> {
         copy_file_buffered(
             source_path,
@@ -525,7 +527,7 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
-        buffer: &mut Vec<u8>,
+        buffer: &mut [u8],
     ) -> FmResult<()> {
         copy_file_buffered(
             source_path,
@@ -558,7 +560,7 @@ impl CopyManager {
         source_path: &Path,
         target_path: &Path,
         progress_reporter: &ProgressReporter,
-        buffer: &mut Vec<u8>,
+        buffer: &mut [u8],
         symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
         copy_directory_contents_recursive(
@@ -576,7 +578,7 @@ impl CopyManager {
         target_path: &Path,
         file_name: &str,
         progress_reporter: &MultiFileProgressReporter,
-        buffer: &mut Vec<u8>,
+        buffer: &mut [u8],
         symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
         std::fs::create_dir_all(target_path)

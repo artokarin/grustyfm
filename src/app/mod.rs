@@ -28,7 +28,6 @@ pub struct AppWindow {
     pub view_button: gtk::Button,
     pub edit_button: gtk::Button,
     pub toast_overlay: ToastOverlay,
-    pub settings: gio::Settings,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -38,7 +37,7 @@ pub enum PanelSide {
 }
 
 impl AppWindow {
-    pub fn new(app: &Application) -> Rc<Self> {
+    pub fn new(app: &Application, settings: &gio::Settings) -> Rc<Self> {
         let window = ApplicationWindow::builder()
             .application(app)
             .title("")
@@ -110,14 +109,13 @@ impl AppWindow {
         paned.set_shrink_start_child(false);
         paned.set_shrink_end_child(false);
 
-        // Настройки приложения
-        let settings = gio::Settings::new("com.github.grustyfm");
+        // Настройки приложения загружены в main() — схема проверена до старта цикла
         let show_hidden = settings.boolean("show-hidden-files");
 
         // Создание файловых панелей
         let home = std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
-        let left_panel = FilePanel::new("", home.clone(), show_hidden);
-        let right_panel = FilePanel::new("", home, show_hidden);
+        let left_panel = FilePanel::new(home.clone(), show_hidden);
+        let right_panel = FilePanel::new(home, show_hidden);
 
         paned.set_start_child(Some(left_panel.widget()));
         paned.set_end_child(Some(right_panel.widget()));
@@ -140,7 +138,6 @@ impl AppWindow {
             view_button: view_button.clone(),
             edit_button: edit_button.clone(),
             toast_overlay: toast_overlay.clone(),
-            settings: settings.clone(),
         });
 
         // Добавление действий для меню
@@ -302,7 +299,7 @@ impl AppWindow {
         let selected_files = active.get_selected_files();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
-            Self::show_copy_dialog_multiple(&self.window, &selected_files, &target_path, active, target);
+            Self::show_copy_dialog_multiple(&self.window, &selected_files, &target_path, target);
         }
     }
 
@@ -332,7 +329,7 @@ impl AppWindow {
         let panel = self.active_panel_ref();
         let selected_files = panel.get_selected_files();
         if !selected_files.is_empty() {
-            Self::delete_files_multiple(&self.window, &selected_files, panel);
+            Self::delete_files_multiple(&self.window, &selected_files, panel, &self.toast_overlay);
         }
     }
 

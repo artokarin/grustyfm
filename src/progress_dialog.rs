@@ -110,8 +110,8 @@ impl ProgressDialog {
                 let percentage = (fraction * 100.0) as u32;
                 progress_bar.set_text(Some(&format!("{}%", percentage)));
                 
-                let copied_formatted = Self::format_size(copied);
-                let total_formatted = Self::format_size(total);
+                let copied_formatted = crate::utils::format_file_size(copied);
+                let total_formatted = crate::utils::format_file_size(total);
                 status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
                 
                 // Если копирование завершено
@@ -140,85 +140,6 @@ impl ProgressDialog {
         });
     }
 
-    pub fn close(&self) {
-        self.window.close();
-    }
-
-    pub fn set_total_size(&self, total_size: u64) {
-        self.total_bytes.store(total_size, Ordering::Relaxed);
-        self.progress_bar.set_fraction(0.0);
-        
-        if total_size > 0 {
-            let formatted_size = Self::format_size(total_size);
-            self.status_label.set_text(&format!("Размер файла: {}", formatted_size));
-        }
-    }
-
-    pub fn update_progress(&self, bytes_copied: u64) {
-        self.copied_bytes.store(bytes_copied, Ordering::Relaxed);
-        
-        let total = self.total_bytes.load(Ordering::Relaxed);
-        let copied = self.copied_bytes.load(Ordering::Relaxed);
-        
-        if total > 0 {
-            let fraction = (copied as f64) / (total as f64);
-            self.progress_bar.set_fraction(fraction);
-            
-            let percentage = (fraction * 100.0) as u32;
-            self.progress_bar.set_text(Some(&format!("{}%", percentage)));
-            
-            let copied_formatted = Self::format_size(copied);
-            let total_formatted = Self::format_size(total);
-            self.status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
-        }
-    }
-
-    pub fn set_status(&self, status: &str) {
-        self.status_label.set_text(status);
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
-    }
-
-    pub fn set_completed(&self, success: bool) {
-        if success {
-            self.progress_bar.set_fraction(1.0);
-            self.progress_bar.set_text(Some("100%"));
-            self.status_label.set_text("Копирование завершено успешно");
-            self.cancel_button.set_label("Закрыть");
-            self.cancel_button.remove_css_class("destructive-action");
-            self.cancel_button.add_css_class("suggested-action");
-        } else {
-            self.status_label.set_text("Копирование отменено или завершилось с ошибкой");
-            self.cancel_button.set_label("Закрыть");
-            self.cancel_button.remove_css_class("destructive-action");
-        }
-    }
-
-    pub fn show_error(&self, error_message: &str) {
-        self.status_label.set_text(&format!("Ошибка: {}", error_message));
-        self.progress_bar.add_css_class("error");
-        self.cancel_button.set_label("Закрыть");
-        self.cancel_button.remove_css_class("destructive-action");
-    }
-
-    fn format_size(size: u64) -> String {
-        const UNITS: &[&str] = &["Б", "КБ", "МБ", "ГБ", "ТБ"];
-        let mut size = size as f64;
-        let mut unit_index = 0;
-
-        while size >= 1024.0 && unit_index < UNITS.len() - 1 {
-            size /= 1024.0;
-            unit_index += 1;
-        }
-
-        if unit_index == 0 {
-            format!("{} {}", size as u64, UNITS[unit_index])
-        } else {
-            format!("{:.1} {}", size, UNITS[unit_index])
-        }
-    }
     // Создает ProgressReporter, связанный с этим диалогом
     pub fn get_reporter(&self) -> ProgressReporter {
         ProgressReporter {
@@ -238,14 +159,6 @@ pub struct ProgressReporter {
 }
 
 impl ProgressReporter {
-    pub fn new() -> Self {
-        Self {
-            cancelled: Arc::new(AtomicBool::new(false)),
-            total_bytes: Arc::new(AtomicU64::new(0)),
-            copied_bytes: Arc::new(AtomicU64::new(0)),
-        }
-    }
-
     pub fn set_total(&self, total: u64) {
         self.total_bytes.store(total, Ordering::Relaxed);
     }
@@ -261,10 +174,6 @@ impl ProgressReporter {
     pub fn get_copied(&self) -> u64 {
         self.copied_bytes.load(Ordering::Relaxed)
     }
-
-    pub fn get_total(&self) -> u64 {
-        self.total_bytes.load(Ordering::Relaxed)
-    }
 }
 
 // Новый диалог для множественного копирования файлов с индивидуальными прогресс-барами
@@ -272,7 +181,6 @@ pub struct MultiFileProgressDialog {
     window: Window,
     overall_progress_bar: ProgressBar,
     overall_status_label: Label,
-    files_container: Box,
     cancel_button: Button,
     cancelled: Arc<AtomicBool>,
     total_bytes: Arc<AtomicU64>,
@@ -407,7 +315,6 @@ impl MultiFileProgressDialog {
             window,
             overall_progress_bar,
             overall_status_label,
-            files_container,
             cancel_button,
             cancelled,
             total_bytes,
@@ -455,8 +362,8 @@ impl MultiFileProgressDialog {
                 let percentage = (fraction * 100.0) as u32;
                 overall_progress_bar.set_text(Some(&format!("{}%", percentage)));
                 
-                let copied_formatted = Self::format_size(copied);
-                let total_formatted = Self::format_size(total);
+                let copied_formatted = crate::utils::format_file_size(copied);
+                let total_formatted = crate::utils::format_file_size(total);
                 overall_status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
                 
                 // Если копирование завершено
@@ -527,8 +434,8 @@ impl MultiFileProgressDialog {
                         progress_bar.set_text(Some(&format!("{}%", percentage)));
                         
                         if file_copied_bytes > 0 {
-                            let copied_formatted = Self::format_size(file_copied_bytes);
-                            let total_formatted = Self::format_size(file_total_bytes);
+                            let copied_formatted = crate::utils::format_file_size(file_copied_bytes);
+                            let total_formatted = crate::utils::format_file_size(file_total_bytes);
                             status_label.set_text(&format!("Копирование... {} из {}", copied_formatted, total_formatted));
                         } else {
                             status_label.set_text("Начинается копирование...");
@@ -547,22 +454,6 @@ impl MultiFileProgressDialog {
         });
     }
 
-    fn format_size(size: u64) -> String {
-        const UNITS: &[&str] = &["Б", "КБ", "МБ", "ГБ", "ТБ"];
-        let mut size = size as f64;
-        let mut unit_index = 0;
-
-        while size >= 1024.0 && unit_index < UNITS.len() - 1 {
-            size /= 1024.0;
-            unit_index += 1;
-        }
-
-        if unit_index == 0 {
-            format!("{} {}", size as u64, UNITS[unit_index])
-        } else {
-            format!("{:.1} {}", size, UNITS[unit_index])
-        }
-    }
 
     pub fn get_reporter(&self) -> MultiFileProgressReporter {
         MultiFileProgressReporter {
@@ -611,20 +502,12 @@ impl MultiFileProgressReporter {
         self.copied_bytes.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    pub fn add_copied(&self, bytes: u64) {
-        self.copied_bytes.fetch_add(bytes, Ordering::Relaxed);
-    }
-
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
     }
 
     pub fn get_copied(&self) -> u64 {
         self.copied_bytes.load(Ordering::Relaxed)
-    }
-
-    pub fn get_total(&self) -> u64 {
-        self.total_bytes.load(Ordering::Relaxed)
     }
 
     pub fn set_current_file(&self, file_name: &str) {
@@ -644,22 +527,6 @@ impl MultiFileProgressReporter {
                     completed.insert(file_name);
                 }
             }
-        }
-    }
-
-    pub fn get_current_file(&self) -> Option<String> {
-        if let Ok(current) = self.current_file.lock() {
-            current.clone()
-        } else {
-            None
-        }
-    }
-
-    pub fn is_file_completed(&self, file_name: &str) -> bool {
-        if let Ok(completed) = self.completed_files.lock() {
-            completed.contains(file_name)
-        } else {
-            false
         }
     }
 

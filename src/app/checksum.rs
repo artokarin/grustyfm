@@ -11,7 +11,6 @@ use super::AppWindow;
 #[derive(Debug, Clone)]
 pub(crate) struct ChecksumResult {
     pub source_path: std::path::PathBuf,
-    pub target_path: std::path::PathBuf,
     pub source_checksum: Option<String>,
     pub target_checksum: Option<String>,
     pub checksums_match: bool,
@@ -33,7 +32,6 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
             }
             ChecksumResult {
                 source_path: source_path.to_path_buf(),
-                target_path: target_path.to_path_buf(),
                 source_checksum: Some(source),
                 target_checksum: Some(target),
                 checksums_match,
@@ -44,7 +42,6 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
             error!(path = %source_path.display(), error = %e, "Checksum verification failed");
             ChecksumResult {
                 source_path: source_path.to_path_buf(),
-                target_path: target_path.to_path_buf(),
                 source_checksum: None,
                 target_checksum: None,
                 checksums_match: false,

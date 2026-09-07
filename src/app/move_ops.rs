@@ -1,8 +1,9 @@
 use gtk::prelude::*;
 use gtk::ApplicationWindow;
 use gtk::glib;
+use std::cell::RefCell;
 use std::rc::Rc;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::ProgressDialog;
@@ -11,14 +12,41 @@ use crate::copy_manager::{CopyManager, SymlinkMode};
 use super::AppWindow;
 use super::replace_dialog::ReplaceDecision;
 
+/// Состояние обхода списка файлов, возобновляемое после завершения перемещения.
+///
+/// Перемещение асинхронно, поэтому к следующему файлу нельзя переходить сразу
+/// после запуска: иначе на разных томах открывается по прогресс-диалогу на файл
+/// и все копирования идут разом.
+struct MoveContinuation {
+    source_paths: Vec<PathBuf>,
+    target_dir: PathBuf,
+    source_panel: Rc<FilePanel>,
+    target_panel: Rc<FilePanel>,
+    next_index: usize,
+    replace_all_mode: bool,
+}
+
+impl MoveContinuation {
+    fn resume(self) {
+        AppWindow::process_move_files_sequentially(
+            self.source_paths,
+            self.target_dir,
+            self.source_panel,
+            self.target_panel,
+            self.next_index,
+            self.replace_all_mode,
+        );
+    }
+}
+
 impl AppWindow {
     pub(crate) fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
         Self::process_move_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), 0, false);
     }
 
     pub(crate) fn process_move_files_sequentially(
-        source_paths: Vec<std::path::PathBuf>,
-        target_dir: std::path::PathBuf,
+        source_paths: Vec<PathBuf>,
+        target_dir: PathBuf,
         source_panel: Rc<FilePanel>,
         target_panel: Rc<FilePanel>,
         index: usize,
@@ -28,7 +56,7 @@ impl AppWindow {
             return; // Все файлы обработаны
         }
 
-        let source_path = &source_paths[index];
+        let source_path = source_paths[index].clone();
 
         // Получаем родительское окно
         let parent_window = target_panel.widget()
@@ -40,25 +68,38 @@ impl AppWindow {
                     .and_then(|w| w.downcast::<gtk::Window>().ok())
             });
 
+        // Состояние для перехода к следующему файлу
+        let continuation = |replace_all_mode: bool| MoveContinuation {
+            source_paths: source_paths.clone(),
+            target_dir: target_dir.clone(),
+            source_panel: source_panel.clone(),
+            target_panel: target_panel.clone(),
+            next_index: index + 1,
+            replace_all_mode,
+        };
+
         if !source_path.exists() {
             let message = format!("Файл или директория не существует:\n{}", source_path.display());
             if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                 Self::show_error_dialog(&window, "Ошибка перемещения", &message);
             }
-            // Переходим к следующему файлу
-            Self::process_move_files_sequentially(source_paths, target_dir, source_panel, target_panel, index + 1, replace_all_mode);
+            continuation(replace_all_mode).resume();
             return;
         }
 
-        let file_name = source_path.file_name().unwrap();
+        // file_name() пуст только у корня и путей, оканчивающихся на "..";
+        // перемещать такое некуда, поэтому пропускаем
+        let Some(file_name) = source_path.file_name() else {
+            warn!(path = %source_path.display(), "Пропуск: не удалось определить имя файла");
+            continuation(replace_all_mode).resume();
+            return;
+        };
         let target_path = target_dir.join(file_name);
 
         if target_path.exists() {
             if replace_all_mode {
                 // В режиме "Заменить все" - просто заменяем без диалога
-                Self::perform_move_operation(source_path, &target_dir, &source_panel, &target_panel);
-                // Переходим к следующему файлу
-                Self::process_move_files_sequentially(source_paths, target_dir, source_panel, target_panel, index + 1, replace_all_mode);
+                Self::perform_move_operation(&source_path, &target_dir, &source_panel, &target_panel, continuation(true));
                 return;
             }
 
@@ -80,26 +121,31 @@ impl AppWindow {
                     "перемещения",
                     has_more_files,
                     move |replace_decision| {
+                        // Коллбэк типа Fn, поэтому состояние собирается заново на каждый вызов
+                        let next = |replace_all_mode: bool| MoveContinuation {
+                            source_paths: source_paths_clone.clone(),
+                            target_dir: target_dir_clone.clone(),
+                            source_panel: source_panel_clone.clone(),
+                            target_panel: target_panel_clone.clone(),
+                            next_index: index + 1,
+                            replace_all_mode,
+                        };
+
                         match replace_decision {
                             ReplaceDecision::Replace => {
-                                // Продолжаем перемещение с заменой
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
-                                // Переходим к следующему файлу
-                                Self::process_move_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), index + 1, false);
+                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, next(false));
                             },
                             ReplaceDecision::ReplaceAll => {
                                 // Включаем режим "Заменить все" и перемещаем текущий файл
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
-                                // Переходим к следующему файлу в режиме "Заменить все"
-                                Self::process_move_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), index + 1, true);
+                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, next(true));
                             },
                             ReplaceDecision::Skip => {
                                 // Пропускаем файл, переходим к следующему
-                                Self::process_move_files_sequentially(source_paths_clone.clone(), target_dir_clone.clone(), source_panel_clone.clone(), target_panel_clone.clone(), index + 1, false);
+                                next(false).resume();
                             },
                             ReplaceDecision::Cancel => {
                                 // Отменяем всю операцию
-                                return;
+                                debug!("Move cancelled by user");
                             }
                         }
                     }
@@ -108,83 +154,20 @@ impl AppWindow {
             return;
         }
 
-        // Файл не существует, просто перемещаем
-        Self::perform_move_operation(source_path, &target_dir, &source_panel, &target_panel);
-
-        // Переходим к следующему файлу
-        Self::process_move_files_sequentially(source_paths, target_dir, source_panel, target_panel, index + 1, replace_all_mode);
+        // Конфликта нет, просто перемещаем
+        Self::perform_move_operation(&source_path, &target_dir, &source_panel, &target_panel, continuation(replace_all_mode));
     }
 
-    pub(crate) fn move_file(source_path: &Path, target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
-        // Получаем родительское окно
-        let parent_window = target_panel.widget()
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok())
-            .or_else(|| {
-                target_panel.widget()
-                    .ancestor(gtk::Window::static_type())
-                    .and_then(|w| w.downcast::<gtk::Window>().ok())
-            });
-
-        if !source_path.exists() {
-            let message = format!("Файл или директория не существует:\n{}", source_path.display());
-            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                Self::show_error_dialog(&window, "Ошибка перемещения", &message);
-            }
-            return;
-        }
-
-        let file_name = source_path.file_name().unwrap();
-        let target_path = target_dir.join(file_name);
-
-        if target_path.exists() {
-            // Показываем диалог замены файла
-            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                let source_path_clone = source_path.to_path_buf();
-                let target_dir_clone = target_dir.to_path_buf();
-                let source_panel_clone = source_panel.clone();
-                let target_panel_clone = target_panel.clone();
-
-                Self::show_replace_dialog(
-                    &window,
-                    &source_path,
-                    &target_path,
-                    "перемещения",
-                    false, // Для единичного файла не показываем "Заменить все"
-                    move |replace_decision| {
-                        match replace_decision {
-                            ReplaceDecision::Replace => {
-                                // Продолжаем перемещение с заменой
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
-                            },
-                            ReplaceDecision::ReplaceAll => {
-                                // Для единичного файла ReplaceAll работает как Replace
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone);
-                            },
-                            ReplaceDecision::Skip => {
-                                // Пропускаем файл
-                                return;
-                            },
-                            ReplaceDecision::Cancel => {
-                                // Отменяем операцию
-                                return;
-                            }
-                        }
-                    }
-                );
-            }
-            return;
-        }
-
-        Self::perform_move_operation(source_path, target_dir, source_panel, target_panel);
-    }
-
-    // Выполнение операции перемещения (выделено в отдельную функцию)
-    pub(crate) fn perform_move_operation(
+    // Выполнение операции перемещения.
+    //
+    // `continuation` возобновляет обход списка и вызывается ровно один раз — после
+    // фактического завершения, а не сразу после запуска.
+    fn perform_move_operation(
         source_path: &Path,
         target_dir: &Path,
         source_panel: &Rc<FilePanel>,
-        target_panel: &Rc<FilePanel>
+        target_panel: &Rc<FilePanel>,
+        continuation: MoveContinuation,
     ) {
         let parent_window = target_panel.widget()
             .root()
@@ -198,12 +181,30 @@ impl AppWindow {
         let parent_window = match parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
             Some(window) => window,
             None => {
+                // Продолжаем обход: иначе остаток списка молча потерялся бы
                 warn!("Failed to get parent window for move operation");
+                continuation.resume();
                 return;
             }
         };
 
-        let target_path = target_dir.join(source_path.file_name().unwrap());
+        // file_name() уже проверен вызывающей стороной
+        let Some(file_name) = source_path.file_name() else {
+            warn!(path = %source_path.display(), "Пропуск: не удалось определить имя файла");
+            continuation.resume();
+            return;
+        };
+        let target_path = target_dir.join(file_name);
+
+        // Коллбэки завершения обязаны быть Send (уходят в пул потоков), а панели и
+        // состояние обхода — Rc. ThreadGuard делает их Send, разрешая доступ только
+        // с потока-создателя; коллбэк приходит именно на него через idle_add_once.
+        // RefCell<Option<_>> даёт вызов ровно один раз из Fn-замыкания.
+        let finish = glib::thread_guard::ThreadGuard::new(RefCell::new(Some((
+            continuation,
+            source_panel.clone(),
+            target_panel.clone(),
+        ))));
 
         // Оптимизация: на одном томе используем fs::rename() (атомарно и мгновенно)
         if is_same_device(source_path, target_dir) {
@@ -230,18 +231,8 @@ impl AppWindow {
                             );
                         }
                     }
+                    Self::finish_move(&finish);
                 });
-            });
-
-            // Обновляем панели с задержкой (rename мгновенен, но ждём завершения thread)
-            glib::timeout_add_seconds_local(1, {
-                let source_panel_refresh = source_panel.clone();
-                let target_panel_refresh = target_panel.clone();
-                move || {
-                    source_panel_refresh.refresh();
-                    target_panel_refresh.refresh();
-                    glib::ControlFlow::Break
-                }
             });
             return;
         }
@@ -304,6 +295,7 @@ impl AppWindow {
                             error!(error = %error, "Directory move failed");
                         }
                     }
+                    Self::finish_move(&finish);
                 }
             );
         } else {
@@ -344,20 +336,30 @@ impl AppWindow {
                             error!(error = %error, "File move failed");
                         }
                     }
+                    Self::finish_move(&finish);
                 }
             );
         }
+    }
 
-        // Обновляем обе панели после запуска операции
-        glib::timeout_add_seconds_local(1, {
-            let source_panel_refresh = source_panel.clone();
-            let target_panel_refresh = target_panel.clone();
-            move || {
-                source_panel_refresh.refresh();
-                target_panel_refresh.refresh();
-                glib::ControlFlow::Break
-            }
-        });
+    /// Завершает перемещение одного файла: обновляет панели и продолжает обход.
+    ///
+    /// Вызывается из Fn-коллбэка, поэтому состояние извлекается через `take()` —
+    /// повторные вызовы ничего не делают.
+    #[allow(clippy::type_complexity)]
+    fn finish_move(
+        state: &glib::thread_guard::ThreadGuard<
+            RefCell<Option<(MoveContinuation, Rc<FilePanel>, Rc<FilePanel>)>>,
+        >,
+    ) {
+        let Some((continuation, source_panel, target_panel)) = state.get_ref().borrow_mut().take()
+        else {
+            return;
+        };
+
+        source_panel.refresh();
+        target_panel.refresh();
+        continuation.resume();
     }
 }
 

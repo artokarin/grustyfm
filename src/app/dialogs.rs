@@ -248,7 +248,7 @@ impl AppWindow {
     pub(crate) fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &std::path::Path, content: &str) {
         // Создаем окно просмотра
         let viewer_window = Window::builder()
-            .title(&format!("Просмотр - {}", file_path.display()))
+            .title(format!("Просмотр - {}", file_path.display()))
             .default_width(800)
             .default_height(600)
             .transient_for(parent_window)

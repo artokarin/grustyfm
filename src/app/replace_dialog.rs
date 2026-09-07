@@ -31,7 +31,7 @@ impl AppWindow {
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title(&format!("Конфликт при {}", operation_name))
+            .title(format!("Конфликт при {}", operation_name))
             .default_width(600)
             .default_height(350)
             .resizable(false)

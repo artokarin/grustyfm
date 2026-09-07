@@ -129,7 +129,7 @@ impl AppWindow {
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title(&format!("Переименовать {}", file_type))
+            .title(format!("Переименовать {}", file_type))
             .default_width(450)
             .default_height(150)
             .resizable(false)

@@ -5,7 +5,6 @@ use gtk::{
     MultiSelection, StringList, Image, DropDown, AlertDialog, Spinner,
     Popover, ListBox, ListBoxRow, EventControllerKey, GestureClick
 };
-use glib;
 use gtk::gdk::{ModifierType, Key};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -88,7 +87,7 @@ impl VolumeItem {
         let volume = mount.volume();
         
         let can_eject = mount.can_eject() ||
-                       volume.as_ref().map_or(false, |v| v.can_eject());
+                       volume.as_ref().is_some_and(|v| v.can_eject());
         let can_unmount = mount.can_unmount() && !can_eject;
         
         Self {
@@ -150,7 +149,7 @@ impl NavigationHistory {
             self.entries.drain((self.current_index + 1)..);
         }
         // Не добавляем дубликат
-        if self.entries.last().map_or(true, |last| last != path) {
+        if self.entries.last().is_none_or(|last| last != path) {
             self.entries.push(path.to_path_buf());
             self.current_index = self.entries.len() - 1;
             // Ограничиваем размер истории
@@ -230,7 +229,6 @@ pub struct FilePanel {
     column_view: ColumnView,
     string_list: StringList,
     selection_model: MultiSelection,
-    name: String,
     file_entries: RefCell<Vec<FileEntry>>,
     show_hidden: Cell<bool>,
     hidden_button: Button,
@@ -252,7 +250,7 @@ pub struct FilePanel {
 }
 
 impl FilePanel {
-    pub fn new(name: &str, initial_path: PathBuf, show_hidden: bool) -> Rc<Self> {
+    pub fn new(initial_path: PathBuf, show_hidden: bool) -> Rc<Self> {
         let container = Box::new(Orientation::Vertical, 5);
         container.set_margin_top(5);
         container.set_margin_bottom(5);
@@ -261,15 +259,7 @@ impl FilePanel {
 
         // Заголовок панели
         let header_box = Box::new(Orientation::Horizontal, 5);
-        
-        // Добавляем заголовок только если имя не пустое
-        if !name.is_empty() {
-            let title_label = Label::new(Some(name));
-            title_label.set_halign(gtk::Align::Start);
-            title_label.add_css_class("heading");
-            header_box.append(&title_label);
-        }
-        
+
         // Создаем выпадающий список томов
         let volumes_list = StringList::new(&[] as &[&str]);
         
@@ -413,7 +403,6 @@ impl FilePanel {
             column_view,
             string_list,
             selection_model: selection_model.clone(),
-            name: name.to_string(),
             file_entries,
             show_hidden: Cell::new(show_hidden),
             hidden_button: hidden_button.clone(),
@@ -493,7 +482,7 @@ impl FilePanel {
 
                             let file_entries_ref = p.file_entries.borrow();
                             if let Some(file_entry) = file_entries_ref.iter().find(|entry| {
-                                format!("{}", entry.name) == clean_name
+                                entry.name == clean_name
                             }) {
                                 let icon_name = utils::get_file_icon(&file_entry.path, file_entry.is_dir);
                                 icon.set_icon_name(Some(icon_name));
@@ -822,10 +811,16 @@ impl FilePanel {
             };
             drop(volumes_data_ref);
 
-            if volume_item.mount.is_some() {
-                // Том уже смонтирован, переходим к нему с добавлением в историю
-                let mount_path = volume_item.mount.as_ref().unwrap().default_location().path().unwrap();
-                p.navigate_to(&mount_path);
+            if let Some(mount) = volume_item.mount.as_ref() {
+                // Том уже смонтирован, переходим к нему с добавлением в историю.
+                // path() пуст у томов без локального пути (сетевые, MTP) — туда не идём.
+                match mount.default_location().path() {
+                    Some(mount_path) => p.navigate_to(&mount_path),
+                    None => warn!(
+                        volume = %volume_item.name,
+                        "У тома нет локального пути, переход невозможен"
+                    ),
+                }
             } else if let Some(ref volume) = volume_item.volume {
                 // Том не смонтирован, начинаем монтирование
                 if p.mount_state.borrow().is_mounting(&volume_item.name) {
@@ -856,8 +851,13 @@ impl FilePanel {
                             p2.volumes_list.items_changed(0, p2.volumes_list.n_items(), p2.volumes_list.n_items());
 
                             if let Some(mount) = volume_for_mount.get_mount() {
-                                let mount_path = mount.default_location().path().unwrap();
-                                p2.navigate_to(&mount_path);
+                                match mount.default_location().path() {
+                                    Some(mount_path) => p2.navigate_to(&mount_path),
+                                    None => warn!(
+                                        volume = %volume_name,
+                                        "Том смонтирован, но не имеет локального пути"
+                                    ),
+                                }
                             }
                         }
                         Err(error) => {
@@ -877,8 +877,8 @@ impl FilePanel {
 
                             // Показываем диалог с ошибкой монтирования
                             let dialog = AlertDialog::builder()
-                                .message(&format!("Не удалось смонтировать том \"{}\"", volume_name))
-                                .detail(&format!("Ошибка: {}", error))
+                                .message(format!("Не удалось смонтировать том \"{}\"", volume_name))
+                                .detail(format!("Ошибка: {}", error))
                                 .buttons(vec!["OK"])
                                 .default_button(0)
                                 .build();
@@ -1102,7 +1102,7 @@ impl FilePanel {
 
     fn show_force_eject_dialog(button: &Button, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
         let dialog = AlertDialog::builder()
-            .message(&format!("Том \"{}\" используется приложениями", volume_name))
+            .message(format!("Том \"{}\" используется приложениями", volume_name))
             .detail("Вы хотите принудительно отключить его?")
             .buttons(vec!["Отмена", "Принудительно отключить"])
             .cancel_button(0)
@@ -1329,15 +1329,13 @@ fn refresh_directory(string_list: &StringList, file_entries_ref: &RefCell<Vec<Fi
     }) {
         let mut file_entries = Vec::new();
 
-        for entry in entries {
-            if let Ok(entry) = entry {
-                if let Ok(file_entry) = FileEntry::new(entry.path()) {
-                    // Фильтруем скрытые файлы, если не включено их отображение
-                    if !show_hidden && utils::is_hidden_file(&file_entry.path) {
-                        continue;
-                    }
-                    file_entries.push(file_entry);
+        for entry in entries.flatten() {
+            if let Ok(file_entry) = FileEntry::new(entry.path()) {
+                // Фильтруем скрытые файлы, если не включено их отображение
+                if !show_hidden && utils::is_hidden_file(&file_entry.path) {
+                    continue;
                 }
+                file_entries.push(file_entry);
             }
         }
 

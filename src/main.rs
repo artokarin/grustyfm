@@ -5,14 +5,15 @@ mod file_entry;
 mod utils;
 mod progress_dialog;
 mod copy_manager;
+mod settings;
 mod thread_pool;
 
 use gtk::prelude::*;
-use gtk::{glib, Application};
+use gtk::{gio, glib, Application};
 use libadwaita as adw;
 use tracing_subscriber::EnvFilter;
 
-const APP_ID: &str = "com.github.grustyfm";
+pub(crate) const APP_ID: &str = "com.github.grustyfm";
 
 fn main() -> glib::ExitCode {
     // Инициализация логирования
@@ -23,25 +24,32 @@ fn main() -> glib::ExitCode {
         )
         .init();
 
-    // Путь к скомпилированным GSettings schemas (для cargo run)
-    // SAFETY: вызывается в начале main() до запуска потоков
-    if std::env::var("GSETTINGS_SCHEMA_DIR").is_err() {
-        unsafe { std::env::set_var("GSETTINGS_SCHEMA_DIR", env!("OUT_DIR")) };
+    // Инициализация libadwaita
+    if let Err(error) = adw::init() {
+        eprintln!("Не удалось инициализировать libadwaita: {error}");
+        return glib::ExitCode::FAILURE;
     }
 
-    // Инициализация libadwaita
-    adw::init().expect("Failed to initialize libadwaita");
+    // Настройки читаются до запуска цикла: без схемы приложение работать не может,
+    // и здесь ещё можно выйти с внятным сообщением и кодом возврата.
+    let settings = match settings::load() {
+        Ok(settings) => settings,
+        Err(message) => {
+            eprintln!("{message}");
+            return glib::ExitCode::FAILURE;
+        }
+    };
 
     // Создание приложения
     let app = Application::builder()
         .application_id(APP_ID)
         .build();
 
-    app.connect_activate(build_ui);
+    app.connect_activate(move |app| build_ui(app, &settings));
     app.run()
 }
 
-fn build_ui(app: &Application) {
-    let window = app::AppWindow::new(app);
+fn build_ui(app: &Application, settings: &gio::Settings) {
+    let window = app::AppWindow::new(app, settings);
     window.present();
 }

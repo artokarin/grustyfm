@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn is_cancelled_false_for_io() {
-        let err = FmError::io(io::Error::new(io::ErrorKind::Other, "x"), "ctx");
+        let err = FmError::io(io::Error::other("x"), "ctx");
         assert!(!err.is_cancelled());
     }
 
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn io_ctx_err_wraps_with_context() {
-        let result: io::Result<i32> = Err(io::Error::new(io::ErrorKind::Other, "fail"));
+        let result: io::Result<i32> = Err(io::Error::other("fail"));
         let err = result.io_ctx(|| "мой контекст".into()).unwrap_err();
         match err {
             FmError::Io { context, .. } => assert_eq!(context, "мой контекст"),

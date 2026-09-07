@@ -42,9 +42,22 @@ pub fn format_path_for_display(path: &Path) -> String {
     sanitize_string_for_gtk(&path.to_string_lossy())
 }
 
-/// Проверяет права доступа на чтение директории
-pub fn can_read_directory(path: &Path) -> bool {
-    std::fs::read_dir(path).is_ok()
+/// Форматирует размер в байтах для отображения в UI
+pub fn format_file_size(size: u64) -> String {
+    const UNITS: &[&str] = &["Б", "КБ", "МБ", "ГБ", "ТБ"];
+    let mut size = size as f64;
+    let mut unit_index = 0;
+
+    while size >= 1024.0 && unit_index < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit_index += 1;
+    }
+
+    if unit_index == 0 {
+        format!("{} {}", size as u64, UNITS[unit_index])
+    } else {
+        format!("{:.1} {}", size, UNITS[unit_index])
+    }
 }
 
 #[cfg(test)]
@@ -142,15 +155,35 @@ mod tests {
         assert_eq!(format_path_for_display(Path::new("/home/user")), "/home/user");
     }
 
-    // === can_read_directory ===
+    // === format_file_size ===
 
     #[test]
-    fn can_read_existing_dir() {
-        assert!(can_read_directory(Path::new("/")));
+    fn size_zero_bytes() {
+        assert_eq!(format_file_size(0), "0 Б");
     }
 
     #[test]
-    fn cannot_read_nonexistent_dir() {
-        assert!(!can_read_directory(Path::new("/nonexistent_dir_12345")));
+    fn size_bytes() {
+        assert_eq!(format_file_size(512), "512 Б");
+    }
+
+    #[test]
+    fn size_exact_kb() {
+        assert_eq!(format_file_size(1024), "1.0 КБ");
+    }
+
+    #[test]
+    fn size_mb() {
+        assert_eq!(format_file_size(1024 * 1024 + 512 * 1024), "1.5 МБ");
+    }
+
+    #[test]
+    fn size_gb() {
+        assert_eq!(format_file_size(1024 * 1024 * 1024), "1.0 ГБ");
+    }
+
+    #[test]
+    fn size_tb() {
+        assert_eq!(format_file_size(1024u64 * 1024 * 1024 * 1024), "1.0 ТБ");
     }
 }
