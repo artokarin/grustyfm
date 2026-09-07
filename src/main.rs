@@ -5,6 +5,7 @@ mod file_entry;
 mod utils;
 mod progress_dialog;
 mod copy_manager;
+mod open_with;
 mod settings;
 mod thread_pool;
 

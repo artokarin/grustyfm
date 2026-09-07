@@ -1,6 +1,5 @@
 use gtk::ApplicationWindow;
 use std::path::Path;
-use tracing::{debug, error};
 
 use super::AppWindow;
 
@@ -80,28 +79,6 @@ impl AppWindow {
     }
 
     pub(crate) fn edit_file(file_path: &Path) {
-        // Пробуем различные редакторы в порядке приоритета
-        let editors = ["code", "gedit", "nano", "vim", "emacs"];
-
-        for editor in &editors {
-            if let Ok(mut child) = std::process::Command::new(editor)
-                .arg(file_path)
-                .spawn()
-            {
-                debug!(path = %file_path.display(), editor, "Opening file in editor");
-                // Запускаем в фоновом режиме
-                crate::thread_pool::spawn(move || {
-                    let _ = child.wait();
-                });
-                return;
-            }
-        }
-
-        // Если ни один редактор не найден, выводим сообщение
-        error!(
-            path = %file_path.display(),
-            editors = %editors.join(", "),
-            "No suitable editor found, try installing one of the listed editors"
-        );
+        crate::open_with::in_editor(file_path);
     }
 }
