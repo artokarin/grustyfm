@@ -8,34 +8,39 @@ use tracing::error;
 use super::AppWindow;
 
 impl AppWindow {
-    // Создание текстуры из SVG строки
-    pub(crate) fn create_texture_from_svg_string(svg_content: &str) -> Result<gtk::gdk::Texture, std::boxed::Box<dyn std::error::Error>> {
-        // Преобразуем SVG строку в байты
-        let svg_bytes = svg_content.as_bytes();
+    fn create_texture_from_svg_string(
+        svg_content: &str,
+        scale_factor: i32,
+    ) -> Result<gtk::gdk::Texture, gtk::glib::Error> {
+        let bytes = gtk::glib::Bytes::from(svg_content.as_bytes());
+        let stream = gio::MemoryInputStream::from_bytes(&bytes);
+        // About показывает логотип в 128 логических пикселях. Растеризуем SVG
+        // сразу в физический размер, чтобы GTK не увеличивал готовый растр.
+        let size = 128 * scale_factor;
+        let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
+            &stream,
+            size,
+            size,
+            true,
+            gio::Cancellable::NONE,
+        )?;
 
-        // Создаем glib::Bytes из байтов
-        let bytes = gtk::glib::Bytes::from(svg_bytes);
+        Ok(gtk::gdk::Texture::for_pixbuf(&pixbuf))
+    }
 
-        // Создаем текстуру напрямую из байтов
-        let texture = gtk::gdk::Texture::from_bytes(&bytes)?;
-
-        Ok(texture)
+    fn update_about_logo(about: &AboutDialog) {
+        const LOGO_SVG: &str = include_str!("../../assets/icons/org.github.grustyfm.svg");
+        match Self::create_texture_from_svg_string(LOGO_SVG, about.scale_factor()) {
+            Ok(texture) => about.set_logo(Some(&texture)),
+            Err(e) => {
+                error!(error = %e, "Failed to create texture from embedded SVG");
+                about.set_logo_icon_name(Some("folder-manager"));
+            }
+        }
     }
 
     pub(crate) fn show_about_dialog(parent_window: &ApplicationWindow) {
-        // Встраиваем SVG иконку как строку во время компиляции
-        const LOGO_SVG: &str = include_str!("../../assets/icons/org.github.grustyfm.svg");
-
-        // Создаем текстуру из встроенной SVG строки
-        let logo_texture = match Self::create_texture_from_svg_string(LOGO_SVG) {
-            Ok(texture) => Some(texture),
-            Err(e) => {
-                error!(error = %e, "Failed to create texture from embedded SVG");
-                None
-            }
-        };
-
-        let mut about_builder = AboutDialog::builder()
+        let about = AboutDialog::builder()
             .transient_for(parent_window)
             .modal(true)
             .program_name("GRustyFM")
@@ -44,17 +49,12 @@ impl AppWindow {
             .copyright("© 2025")
             .license_type(gtk::License::MitX11)
             .website("https://github.com/artokarin/grustyfm")
-            .website_label("GitHub");
+            .website_label("GitHub")
+            .build();
 
-        // Устанавливаем кастомную иконку если удалось создать
-        if let Some(texture) = logo_texture {
-            about_builder = about_builder.logo(&texture);
-        } else {
-            // Резервная иконка если не удалось создать текстуру из SVG
-            about_builder = about_builder.logo_icon_name("folder-manager");
-        }
-
-        let about = about_builder.build();
+        Self::update_about_logo(&about);
+        // Обновляем растр при переносе диалога на монитор с другим масштабом.
+        about.connect_scale_factor_notify(Self::update_about_logo);
 
         let authors = vec!["Oleg Lomakin <art.okarin@yandex.ru>"];
         about.set_authors(&authors);
@@ -269,5 +269,37 @@ impl AppWindow {
 
         viewer_window.set_child(Some(&scrolled));
         viewer_window.present();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a display; run under Xvfb with GDK_SCALE=1 and GDK_SCALE=2"]
+    fn about_logo_has_enough_pixels_for_the_window_scale() {
+        let parent = ApplicationWindow::builder().build();
+        parent.present();
+        AppWindow::show_about_dialog(&parent);
+
+        let context = gtk::glib::MainContext::default();
+        while context.pending() {
+            context.iteration(false);
+        }
+
+        let about = Window::list_toplevels()
+            .into_iter()
+            .find_map(|window| window.downcast::<AboutDialog>().ok())
+            .expect("About dialog should be open");
+        let texture = about.logo().unwrap().downcast::<gtk::gdk::Texture>().unwrap();
+        // About displays the logo at 128 logical pixels. Run with GDK_SCALE=2
+        // as well as GDK_SCALE=1 to catch upscaling of a low-resolution texture.
+        let required_pixels = 128 * about.scale_factor();
+        let actual_size = (texture.width(), texture.height());
+        about.close();
+        parent.close();
+
+        assert_eq!(actual_size, (required_pixels, required_pixels));
     }
 }
