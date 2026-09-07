@@ -9,19 +9,27 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
 - **Language**: Rust (edition 2021)
 - **GUI**: GTK4 (v0.9) + Libadwaita (v0.7)
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
-- **Dependencies**: gio, glib, tokio, chrono, dirs, md5
+- **Dependencies**: gio, glib, thiserror, chrono, dirs, md5, threadpool, tracing
 
 ## Project Structure
 
 ```
 src/
   main.rs            — entry point, module declarations
-  app.rs             — main window, menus, dialogs, file operations
+  settings.rs        — GSettings schema lookup
+  app/               — main window, menus, dialogs, file operations
+    mod.rs           — AppWindow, hotkeys, panel switching
+    copy_ops.rs      — copy dialog + name-conflict resolution
+    move_ops.rs      — move, sequential traversal of the file list
+    delete_ops.rs    — delete to trash
+    create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel.rs      — panel UI: navigation, volumes, file list, bookmarks
-  file_entry.rs      — FileEntry struct: file metadata
+  file_entry.rs      — FileEntry struct: name, path, is_dir
   copy_manager.rs    — async file/directory copying with progress
   progress_dialog.rs — progress dialogs (single and multi-file)
-  utils.rs           — helper functions
+  utils.rs           — helper functions (incl. format_file_size)
+data/                — GSettings schema
+tests/gui/           — GUI tests via AT-SPI (Python)
 assets/icons/        — application SVG icon
 ```
 
@@ -36,15 +44,98 @@ sudo apt install -y build-essential libgtk-4-dev libcairo2-dev \
 
 ```bash
 cargo build          # build
-cargo run            # run
-cargo test           # tests (none yet)
+cargo run            # run (debug picks the schema up from the build dir)
+cargo test           # unit tests
+sudo make install    # required before running a release build
 ```
+
+The GSettings schema is **installed application data**: a release build refuses to
+start without it. `src/settings.rs` looks in the system schema directories first and
+falls back to `OUT_DIR` only in debug builds, so no build path is ever baked into a
+release binary.
+
+## Testing
+
+Two layers. Both are runnable without asking the user for anything.
+
+```bash
+cargo test                                  # unit tests, headless
+
+# GUI tests — full set, ~50 s, keyboard scenarios enabled
+env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
+  dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
+
+# GUI tests — quick, ~10 s, on the live session; keyboard tests skip themselves
+pytest tests/gui/ -v
+```
+
+GUI tests drive the real application through **AT-SPI** (`tests/gui/driver.py`).
+Each test launches `target/debug/grustyfm` with an isolated temporary `HOME`, so both
+panels open in a prepared directory and the starting state is deterministic. Build the
+debug binary first. The `App` object is a context manager and kills the process even
+when a test fails — never leave stray `grustyfm` processes behind.
+
+```python
+with App(files=["a.txt"], dirs=["sub"]) as app:
+    app.click("F7 Папка")                 # or app.press("F7")
+    dialog = app.wait_for_dialog("Создать новую папку")
+    app.type_into(app.find("text", root=dialog), "новая")
+    app.click("Создать", root=dialog)
+    assert app.exists("новая")
+```
+
+Available: read panel contents (`panel_files`), find widgets by role/label, click
+buttons, type into entries, send keys (`press`), wait for dialogs by title, assert
+against the filesystem.
+
+**Why the invocation is that baroque** — every part was measured, do not simplify it:
+
+- `GDK_BACKEND=x11` (set by the driver): with `WAYLAND_DISPLAY` merely unset, GTK still
+  finds `wayland-0` in `XDG_RUNTIME_DIR` and connects to the real compositor, so the
+  window bypasses Xvfb entirely and keyboard input never works.
+- `dbus-run-session`: the AT-SPI registry injects keys via XTEST on *its own* display.
+  The registry of the main session sits on `:0` and cannot reach Xvfb.
+- `openbox`: without a window manager GTK never treats the window as active, so no
+  widget holds focus and arrow keys go nowhere. Any WM fixes it. Do **not** also call
+  `XSetInputFocus` when a WM is present — it focuses the WM's frame and thereby steals
+  focus from the app, which breaks even the toolbar accelerators. The driver checks for
+  a WM and only sets focus itself when there is none.
+- A fresh D-Bus session starts gvfs and portals from scratch: startup takes ~30 s.
+  That is why `STARTUP_TIMEOUT` is 90 s.
+
+**Verified limitations — do not waste time rediscovering them:**
+
+- **No headless.** Under `GDK_BACKEND=broadway` GTK4 creates no AT-SPI context (it does
+  so only for X11/Wayland displays) and the app becomes invisible to the driver.
+- **Keyboard is opt-in.** On the live session the WM gives focus to the user's window
+  and XTEST events would land there, so tests must not grab it. `GRUSTYFM_GUI_KEYBOARD=1`
+  enables them; without the variable the driver enables them only on a WM-less display.
+- **Input goes through XTEST directly** (`Xlib.ext.xtest`), not through
+  `Atspi.generate_keyboard_event`. That call takes a *keysym* for `SYM` but a *keycode*
+  for `PRESS`/`RELEASE`, so modifier combinations built with it silently never arrive.
+  `driver.press(key, mods=[...])` handles this; `Ctrl+H` (toggle hidden files) is
+  covered by a test precisely because it proves modifiers are delivered.
+- **Selecting a file needs `Shift+Down`, not `Ctrl+Space`.** `GtkMultiSelection` does
+  not let selection follow the cursor, and `Ctrl+Space` does nothing in a `ColumnView`;
+  `Shift+arrow` extends the selection and `Ctrl+A` selects everything. Use
+  `driver.select_current_row()`. Note that `Tab` selects `..` via `select_first_item()`,
+  which `get_selected_files()` filters out — so Tab alone never yields a selection.
+- **`App.selection_active()` is not "is anything selected".** It reads the `F3 Просмотр`
+  button, which `update_button_states` disables for directories. To check that the app
+  really sees a selection, press `F5` and assert the copy dialog opens.
+- **The file list exposes no `Selection` interface** (`ColumnView`, role `tree table`);
+  `Table`/`TableCell` do not exist in GTK 4.14 at all and rows offer only a
+  `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
+  Nautilus behaves identically. It is why selection is driven by keys rather than by
+  AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
 
 ## Architecture Notes
 
 - **UI state**: `Rc<RefCell<T>>` for interior mutability in GTK widgets
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
-- **File operations**: run in separate OS threads (`std::thread::spawn`), results returned via `glib::idle_add_once()`
+- **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
+- **Panel refresh**: happens in those completion callbacks, never on a timer. Callbacks must be `Send`, so non-`Send` state (`Rc<FilePanel>`) is passed through `glib::thread_guard::ThreadGuard`
+- **Sequencing**: file operations are asynchronous, so the loop over a selection continues from the completion callback (`MoveContinuation` in `move_ops.rs`) — never right after launching one
 - **Copy buffer**: 1 MB
 
 ## Conventions

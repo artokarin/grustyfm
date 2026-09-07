@@ -1,0 +1,178 @@
+"""GUI-тесты grustyfm через AT-SPI.
+
+Запуск: pytest tests/gui/ -v
+Требуется собранный debug-бинарник и реальный дисплей (см. driver.py).
+"""
+
+import os
+import time
+
+import pytest
+
+from driver import App, keyboard_supported
+
+
+NEEDS_KEYBOARD = pytest.mark.skipif(
+    not keyboard_supported(),
+    reason="клавиатура доступна только на своём дисплее без WM: "
+           "env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- pytest tests/gui/",
+)
+
+
+@pytest.fixture
+def app():
+    """Приложение с известным содержимым домашнего каталога."""
+    instance = App(
+        files=["alpha.txt", "beta.txt", "gamma.log", ".hidden"],
+        dirs=["subdir"],
+    )
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def test_window_opens(app):
+    assert len(app.window_titles()) == 1
+
+
+def test_panels_show_directory_contents(app):
+    names = app.panel_files(0)
+    assert {"alpha.txt", "beta.txt", "gamma.log", "subdir"} <= set(names)
+
+
+def test_both_panels_start_in_home(app):
+    assert set(app.panel_files(0)) == set(app.panel_files(1))
+
+
+def test_toolbar_buttons_present(app):
+    for label in [
+        "F2 Переименовать",
+        "F3 Просмотр",
+        "F4 Править",
+        "F5 Копия",
+        "F6 Переместить",
+        "F7 Папка",
+        "F8 Удалить",
+    ]:
+        assert app.find("push button", label) is not None
+
+
+def test_create_directory(app):
+    """Полный сценарий: кнопка -> диалог -> ввод -> результат на диске."""
+    app.click("F7 Папка")
+    dialog = app.wait_for_dialog("Создать новую папку")
+
+    app.type_into(app.find("text", root=dialog), "новая_папка")
+    app.click("Создать", root=dialog)
+
+    app.wait_for_dialog_closed("Создать новую папку")
+    assert app.exists("новая_папка"), "папка не создана на диске"
+    app.wait_for_file_in_panel("новая_папка")
+
+
+def test_create_directory_cancel_does_nothing(app):
+    app.click("F7 Папка")
+    dialog = app.wait_for_dialog("Создать новую папку")
+
+    app.type_into(app.find("text", root=dialog), "не_должна_появиться")
+    app.click("Отмена", root=dialog)
+
+    app.wait_for_dialog_closed("Создать новую папку")
+    assert not app.exists("не_должна_появиться")
+
+
+def test_empty_name_keeps_dialog_open(app):
+    """Пустое имя не должно ни создавать каталог, ни ронять приложение."""
+    app.click("F7 Папка")
+    dialog = app.wait_for_dialog("Создать новую папку")
+    app.click("Создать", root=dialog)
+
+    # Диалог не закрылся — ввод отвергнут
+    assert "Создать новую папку" in app.window_titles()
+    assert app.proc.poll() is None, "приложение упало"
+
+
+@NEEDS_KEYBOARD
+def test_hotkey_opens_create_dialog(app):
+    """F7 должна делать то же, что кнопка тулбара."""
+    app.press("F7")
+    app.wait_for_dialog("Создать новую папку")
+
+
+@NEEDS_KEYBOARD
+def test_tab_switches_panel_and_selects_first_item(app):
+    """Tab перехватывается окном: переключает панель и выделяет первый элемент."""
+    app.press("Tab")
+    # Первый элемент — «..», директория: просмотр для неё недоступен
+    assert not app.selection_active()
+
+
+@NEEDS_KEYBOARD
+def test_arrow_keys_move_cursor(app):
+    """Стрелки водят курсор по списку."""
+    assert app.focused_row() == ".."
+    app.focus_row("subdir")
+    app.focus_row("alpha.txt")
+
+
+@NEEDS_KEYBOARD
+def test_view_button_disabled_for_directory(app):
+    """На директории просмотр недоступен."""
+    app.focus_row("subdir")
+    assert not app.selection_active()
+
+
+@NEEDS_KEYBOARD
+def test_enter_navigates_into_directory(app):
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    assert app.panel_files(0) == [".."], "не вошли в пустой subdir"
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_h_toggles_hidden_files(app):
+    """Ctrl+H — проверка, что сочетания с модификаторами доходят."""
+    assert ".hidden" not in app.panel_files(0)
+    app.press("h", mods=["ctrl"])
+    time.sleep(1)
+    assert ".hidden" in app.panel_files(0), "Ctrl+H не показал скрытые файлы"
+
+
+@NEEDS_KEYBOARD
+def test_copy_selected_file_to_other_panel(app):
+    """Сквозной сценарий копирования: правая панель в subdir, файл из левой -> F5."""
+    # Правая панель -> subdir
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    assert app.panel_files(1) == [".."], "правая панель не вошла в subdir"
+
+    # Обратно в левую, выделяем последний файл списка
+    app.press("Tab")
+    app.focus_row("gamma.log")
+    app.select_current_row()
+
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+    app.wait_for_dialog_closed("Копировать файлы")
+
+    time.sleep(2.5)
+    assert os.listdir(app.path("subdir")) == ["gamma.log"], \
+        f"ожидался gamma.log, получено {os.listdir(app.path('subdir'))}"
+
+
+def test_view_button_disabled_without_selection(app):
+    """Кнопки просмотра и правки неактивны, пока ничего не выбрано."""
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    for label in ("F3 Просмотр", "F4 Править"):
+        button = app.find("push button", label)
+        states = button.get_state_set()
+        assert not states.contains(Atspi.StateType.ENABLED), f"{label} активна без выделения"
