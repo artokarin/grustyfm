@@ -8,97 +8,74 @@ use gtk::gdk::{Key, ModifierType};
 use gtk::{Box, Button, EventControllerKey, GestureClick, Image, Label, ListBox, ListItem, Popover};
 use std::path::PathBuf;
 use std::rc::Rc;
+use tracing::warn;
 
+use crate::file_entry::FileEntry;
 use crate::utils;
 
-use super::{FilePanel, VolumeRowWidgets};
+use super::{FilePanel, VolumeItem, VolumeRowWidgets};
+
+/// Элемент, привязанный к строке списка.
+///
+/// Раньше данные искались в параллельном векторе по позиции или по имени;
+/// теперь модель типизирована и элемент лежит прямо в `ListItem`.
+fn bound_item<T: glib::object::IsA<glib::Object>>(list_item: &glib::Object) -> Option<T> {
+    list_item
+        .downcast_ref::<ListItem>()
+        .and_then(|li| li.item())
+        .and_downcast::<T>()
+}
+
+/// Виджеты строки тома, созданные в `connect_setup`.
+fn row_widgets(list_item: &glib::Object) -> Option<VolumeRowWidgets> {
+    let main_box = list_item
+        .downcast_ref::<ListItem>()
+        .and_then(|li| li.child())
+        .and_downcast::<Box>()?;
+    VolumeRowWidgets::from_box(&main_box)
+}
 
 impl FilePanel {
     /// Привязка connect_bind для фабрик списков (после создания `Rc<Self>`).
     pub(super) fn connect_factories(panel: &Rc<FilePanel>) {
             let p = panel.clone();
             panel.button_factory.connect_bind(move |_, list_item| {
-                let list_item = match list_item.downcast_ref::<ListItem>() {
-                    Some(li) => li,
-                    None => return,
-                };
-                let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                    Some(b) => b,
-                    None => return,
-                };
-                let w = match VolumeRowWidgets::from_box(&main_box) {
-                    Some(w) => w,
-                    None => return,
-                };
-                let volumes_data_ref = p.volumes_data.borrow();
-                if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
-                    Self::bind_volume_common(&w, volume_item, &p.mount_state);
-                }
+                let Some(w) = row_widgets(list_item) else { return };
+                let Some(volume_item) = bound_item::<VolumeItem>(list_item) else { return };
+                Self::bind_volume_common(&w, &volume_item, &p.mount_state);
             });
 
             let p = panel.clone();
             panel.list_factory.connect_bind(move |_, list_item| {
-                let list_item = match list_item.downcast_ref::<ListItem>() {
-                    Some(li) => li,
-                    None => return,
-                };
-                let main_box = match list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                    Some(b) => b,
-                    None => return,
-                };
-                let w = match VolumeRowWidgets::from_box(&main_box) {
-                    Some(w) => w,
-                    None => return,
-                };
-                let volumes_data_ref = p.volumes_data.borrow();
-                if let Some(volume_item) = volumes_data_ref.get(list_item.position() as usize) {
-                    Self::bind_volume_common(&w, volume_item, &p.mount_state);
-                    Self::bind_eject_button(&w, volume_item);
-                }
+                let Some(w) = row_widgets(list_item) else { return };
+                let Some(volume_item) = bound_item::<VolumeItem>(list_item) else { return };
+                Self::bind_volume_common(&w, &volume_item, &p.mount_state);
+                Self::bind_eject_button(&w, &volume_item);
             });
 
-            let p = panel.clone();
             panel.name_factory.connect_bind(move |_, list_item| {
-                if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
-                    if let Some(string_obj) = list_item.item().and_then(|item| item.downcast::<gtk::StringObject>().ok()) {
-                        let text = string_obj.string();
+                let Some(entry) = bound_item::<FileEntry>(list_item) else { return };
+                let Some(box_widget) = list_item
+                    .downcast_ref::<ListItem>()
+                    .and_then(|li| li.child())
+                    .and_downcast::<Box>()
+                else {
+                    return;
+                };
+                let (Some(icon), Some(label)) = (
+                    box_widget.first_child().and_downcast::<Image>(),
+                    box_widget.last_child().and_downcast::<Label>(),
+                ) else {
+                    return;
+                };
 
-                        if let Some(box_widget) = list_item.child().and_then(|w| w.downcast::<Box>().ok()) {
-                            let icon = box_widget.first_child().and_then(|w| w.downcast::<Image>().ok()).unwrap();
-                            let label = box_widget.last_child().and_then(|w| w.downcast::<Label>().ok()).unwrap();
-
-                            if text == ".." {
-                                icon.set_icon_name(Some("go-up-symbolic"));
-                                label.set_text("..");
-                            } else {
-                                let clean_name = text.as_str();
-
-                                let file_entries_ref = p.file_entries.borrow();
-                                if let Some(file_entry) = file_entries_ref.iter().find(|entry| {
-                                    entry.name == clean_name
-                                }) {
-                                    let icon_name = utils::get_file_icon(&file_entry.path, file_entry.is_dir);
-                                    icon.set_icon_name(Some(icon_name));
-                                    let safe_name = utils::sanitize_string_for_gtk(&file_entry.name);
-                                    label.set_text(&safe_name);
-                                } else {
-                                    let is_dir = text.starts_with("📁");
-                                    let clean_text = if text.starts_with("📁 ") || text.starts_with("📄 ") {
-                                        &text[5..]
-                                    } else {
-                                        &text
-                                    };
-
-                                    let dummy_path = PathBuf::from(clean_text);
-                                    let icon_name = utils::get_file_icon(&dummy_path, is_dir);
-                                    icon.set_icon_name(Some(icon_name));
-                                    let safe_text = utils::sanitize_string_for_gtk(clean_text);
-                                    label.set_text(&safe_text);
-                                }
-                            }
-                        }
-                    }
-                }
+                let icon_name = if entry.is_parent() {
+                    "go-up-symbolic"
+                } else {
+                    utils::get_file_icon(&entry.path(), entry.is_dir(), entry.is_broken())
+                };
+                icon.set_icon_name(Some(icon_name));
+                label.set_text(&utils::sanitize_string_for_gtk(&entry.name()));
             });
     }
 
@@ -150,31 +127,28 @@ impl FilePanel {
                 panel_for_hidden.toggle_hidden_files();
             });
 
-            // Обработка активации элемента (двойной клик или Enter)
+            // Обработка активации элемента (двойной клик или Enter).
+            // Путь берётся из модели, поэтому «..» ничем не отличается от
+            // обычного каталога: его path уже указывает на родителя.
             let panel_for_activate = panel.clone();
             panel.column_view.connect_activate(move |_, position| {
-                if let Some(item) = panel_for_activate.string_list.item(position) {
-                    if let Ok(string_obj) = item.downcast::<gtk::StringObject>() {
-                        let text = string_obj.string().to_string();
-                        let current_path_ref = panel_for_activate.current_path.borrow();
+                let Some(entry) = panel_for_activate
+                    .store
+                    .item(position)
+                    .and_downcast::<FileEntry>()
+                else {
+                    return;
+                };
 
-                        if text == ".." {
-                            if let Some(parent) = current_path_ref.parent() {
-                                let parent_path = parent.to_path_buf();
-                                drop(current_path_ref);
-                                panel_for_activate.navigate_to(&parent_path);
-                            }
-                        } else {
-                            let selected_path = current_path_ref.join(&text);
-                            drop(current_path_ref);
+                if entry.is_broken() {
+                    warn!(path = %entry.path().display(), "Битая ссылка, открывать нечего");
+                    return;
+                }
 
-                            if selected_path.is_dir() {
-                                panel_for_activate.navigate_to(&selected_path);
-                            } else if selected_path.is_file() {
-                                crate::open_with::open_file(&selected_path);
-                            }
-                        }
-                    }
+                if entry.is_dir() {
+                    panel_for_activate.navigate_to(&entry.path());
+                } else {
+                    crate::open_with::open_file(&entry.path());
                 }
             });
 

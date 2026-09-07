@@ -9,7 +9,14 @@ pub fn is_hidden_file(path: &Path) -> bool {
 }
 
 /// Получает иконку для файла в зависимости от его типа
-pub fn get_file_icon(path: &Path, is_dir: bool) -> &'static str {
+///
+/// `is_broken_symlink` — ссылка, у которой не резолвится цель: показывать её
+/// с обычной иконкой «текстовый файл» значило бы вводить в заблуждение.
+pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'static str {
+    if is_broken_symlink {
+        return "dialog-warning-symbolic";
+    }
+
     if is_dir {
         return "folder-symbolic";
     }
@@ -28,6 +35,15 @@ pub fn get_file_icon(path: &Path, is_dir: bool) -> &'static str {
     } else {
         "text-x-generic-symbolic"
     }
+}
+
+/// Существует ли запись в каталоге — без перехода по символической ссылке.
+///
+/// `Path::exists` резолвит ссылку, поэтому битая ссылка для него не существует:
+/// её нельзя было выбрать источником операции, а занятое ею имя не считалось
+/// конфликтом, и `fs::rename` молча её затирал.
+pub fn path_exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
 }
 
 /// Очищает строку от null байтов для безопасного использования с GTK
@@ -88,50 +104,80 @@ mod tests {
 
     #[test]
     fn directory_icon() {
-        assert_eq!(get_file_icon(Path::new("dir"), true), "folder-symbolic");
+        assert_eq!(get_file_icon(Path::new("dir"), true, false), "folder-symbolic");
     }
 
     #[test]
     fn code_file_icon() {
-        assert_eq!(get_file_icon(Path::new("main.rs"), false), "text-x-script-symbolic");
-        assert_eq!(get_file_icon(Path::new("app.py"), false), "text-x-script-symbolic");
+        assert_eq!(get_file_icon(Path::new("main.rs"), false, false), "text-x-script-symbolic");
+        assert_eq!(get_file_icon(Path::new("app.py"), false, false), "text-x-script-symbolic");
     }
 
     #[test]
     fn image_file_icon() {
-        assert_eq!(get_file_icon(Path::new("photo.png"), false), "image-x-generic-symbolic");
-        assert_eq!(get_file_icon(Path::new("pic.JPG"), false), "image-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("photo.png"), false, false), "image-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("pic.JPG"), false, false), "image-x-generic-symbolic");
     }
 
     #[test]
     fn audio_file_icon() {
-        assert_eq!(get_file_icon(Path::new("song.mp3"), false), "audio-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("song.mp3"), false, false), "audio-x-generic-symbolic");
     }
 
     #[test]
     fn video_file_icon() {
-        assert_eq!(get_file_icon(Path::new("clip.mp4"), false), "video-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("clip.mp4"), false, false), "video-x-generic-symbolic");
     }
 
     #[test]
     fn archive_file_icon() {
-        assert_eq!(get_file_icon(Path::new("data.zip"), false), "package-x-generic-symbolic");
-        assert_eq!(get_file_icon(Path::new("data.tar"), false), "package-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("data.zip"), false, false), "package-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("data.tar"), false, false), "package-x-generic-symbolic");
     }
 
     #[test]
     fn pdf_file_icon() {
-        assert_eq!(get_file_icon(Path::new("doc.pdf"), false), "application-pdf-symbolic");
+        assert_eq!(get_file_icon(Path::new("doc.pdf"), false, false), "application-pdf-symbolic");
     }
 
     #[test]
     fn unknown_extension_icon() {
-        assert_eq!(get_file_icon(Path::new("data.xyz"), false), "text-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("data.xyz"), false, false), "text-x-generic-symbolic");
     }
 
     #[test]
     fn no_extension_icon() {
-        assert_eq!(get_file_icon(Path::new("Makefile"), false), "text-x-generic-symbolic");
+        assert_eq!(get_file_icon(Path::new("Makefile"), false, false), "text-x-generic-symbolic");
+    }
+
+    #[test]
+    fn broken_symlink_icon_wins_over_extension() {
+        assert_eq!(get_file_icon(Path::new("a.txt"), false, true), "dialog-warning-symbolic");
+        assert_eq!(get_file_icon(Path::new("dir"), true, true), "dialog-warning-symbolic");
+    }
+
+    // === path_exists ===
+
+    #[test]
+    fn path_exists_sees_broken_symlink() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::TempDir::new().unwrap();
+        let link = dir.path().join("broken.link");
+        symlink("/nonexistent_target_12345", &link).unwrap();
+
+        assert!(path_exists(&link));
+        assert!(!link.exists(), "предпосылка: exists() идёт по ссылке");
+    }
+
+    #[test]
+    fn path_exists_matches_exists_for_real_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, b"hi").unwrap();
+
+        assert!(path_exists(&file));
+        assert!(path_exists(dir.path()));
+        assert!(!path_exists(&dir.path().join("nope")));
     }
 
     // === sanitize_string_for_gtk ===

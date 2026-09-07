@@ -300,7 +300,7 @@ impl AppWindow {
             );
         };
 
-        if !source_path.exists() {
+        if !crate::utils::path_exists(&source_path) {
             let message = format!("Файл или директория не существует:\n{}", source_path.display());
             Self::show_error_dialog(&parent_window, "Ошибка копирования", &message);
             advance(resolution);
@@ -317,7 +317,7 @@ impl AppWindow {
         let target_path = target_dir.join(file_name);
 
         // Нет конфликта либо пользователь уже выбрал «Заменить все» — берём без вопросов
-        if !target_path.exists() || !resolution.needs_prompt() {
+        if !crate::utils::path_exists(&target_path) || !resolution.needs_prompt() {
             let mut resolution = resolution;
             resolution.accept(source_path);
             advance(resolution);

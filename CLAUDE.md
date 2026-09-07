@@ -23,11 +23,16 @@ src/
     move_ops.rs      — move, sequential traversal of the file list
     delete_ops.rs    — delete to trash
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
-  file_panel.rs      — panel UI: navigation, volumes, file list, bookmarks
-  file_entry.rs      — FileEntry struct: name, path, is_dir
+  file_panel/        — panel UI: navigation, volumes, file list, bookmarks
+    mod.rs           — FilePanel widget tree, public API, state
+    directory.rs     — reads a directory into the list model
+    volumes.rs       — VolumeItem model, row rendering, mount/eject
+    handlers.rs, history.rs, bookmarks.rs, mount_state.rs
+  file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
+  open_with.rs       — opening a file in the system app or an editor
   copy_manager.rs    — async file/directory copying with progress
   progress_dialog.rs — progress dialogs (single and multi-file)
-  utils.rs           — helper functions (incl. format_file_size)
+  utils.rs           — helper functions (incl. format_file_size, path_exists)
 data/                — GSettings schema
 tests/gui/           — GUI tests via AT-SPI (Python)
 assets/icons/        — application SVG icon
@@ -76,7 +81,7 @@ debug binary first. The `App` object is a context manager and kills the process 
 when a test fails — never leave stray `grustyfm` processes behind.
 
 ```python
-with App(files=["a.txt"], dirs=["sub"]) as app:
+with App(files=["a.txt"], dirs=["sub"], links={"broken.link": "/nowhere"}) as app:
     app.click("F7 Папка")                 # or app.press("F7")
     dialog = app.wait_for_dialog("Создать новую папку")
     app.type_into(app.find("text", root=dialog), "новая")
@@ -86,7 +91,12 @@ with App(files=["a.txt"], dirs=["sub"]) as app:
 
 Available: read panel contents (`panel_files`), find widgets by role/label, click
 buttons, type into entries, send keys (`press`), wait for dialogs by title, assert
-against the filesystem.
+against the filesystem (`exists`, and `lexists` for symlinks). `links` targets need
+not exist, which is how broken symlinks are set up.
+
+Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
+`wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
+children are all open windows.
 
 **Why the invocation is that baroque** — every part was measured, do not simplify it:
 
@@ -128,6 +138,11 @@ against the filesystem.
   `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
   Nautilus behaves identically. It is why selection is driven by keys rather than by
   AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
+- **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
+  `combo box` with no actions and no child buttons, and its popover contents never
+  appear in the tree — not even after opening it with a real XTEST mouse click. So the
+  volume list, mounting and eject are **not reachable by GUI tests at all** and have to
+  be checked by hand with a physical drive.
 
 ## Architecture Notes
 

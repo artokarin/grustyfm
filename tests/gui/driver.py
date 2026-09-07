@@ -124,7 +124,8 @@ class App:
     даже если тест упал.
     """
 
-    def __init__(self, files=(), dirs=()):
+    def __init__(self, files=(), dirs=(), links=None):
+        """links — {имя: цель}; цель может не существовать (битая ссылка)."""
         _ensure_atspi()
         self.home = tempfile.mkdtemp(prefix="grustyfm-test-")
         for name in dirs:
@@ -134,6 +135,8 @@ class App:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as fh:
                 fh.write(name)
+        for name, target in (links or {}).items():
+            os.symlink(target, os.path.join(self.home, name))
 
         # X11 обязателен: под Wayland XTEST до приложения не доходит, а broadway
         # лишает его AT-SPI-контекста целиком
@@ -195,6 +198,10 @@ class App:
     def exists(self, *parts):
         return os.path.exists(self.path(*parts))
 
+    def lexists(self, *parts):
+        """Существует ли запись, не идя по символической ссылке."""
+        return os.path.lexists(self.path(*parts))
+
     # --- окна ---
 
     def window_titles(self):
@@ -205,6 +212,14 @@ class App:
 
     def main_window(self):
         return self._accessible.get_child_at_index(0)
+
+    def app_root(self):
+        """Корень приложения: его дети — все открытые окна.
+
+        Нужен для диалогов без заголовка (GtkAlertDialog), которые из
+        main_window() не видны.
+        """
+        return self._accessible
 
     def wait_for_dialog(self, title, timeout=ACTION_TIMEOUT):
         """Ждёт окно с заданным заголовком и возвращает его."""

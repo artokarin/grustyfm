@@ -32,6 +32,19 @@ def app():
         instance.close()
 
 
+@pytest.fixture
+def app_with_link():
+    """Каталог с битой символической ссылкой."""
+    instance = App(
+        files=["alpha.txt"],
+        links={"broken.link": "/nonexistent_target_12345"},
+    )
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
 def test_window_opens(app):
     assert len(app.window_titles()) == 1
 
@@ -163,6 +176,26 @@ def test_copy_selected_file_to_other_panel(app):
     time.sleep(2.5)
     assert os.listdir(app.path("subdir")) == ["gamma.log"], \
         f"ожидался gamma.log, получено {os.listdir(app.path('subdir'))}"
+
+
+def test_broken_symlink_is_listed(app_with_link):
+    """Битая ссылка видна в панели: по ней не резолвится metadata(),
+    и раньше запись молча выбрасывалась из листинга."""
+    assert "broken.link" in app_with_link.panel_files(0)
+
+
+@NEEDS_KEYBOARD
+def test_broken_symlink_can_be_deleted(app_with_link):
+    """Раз ссылка видна — её должно быть можно выделить и удалить."""
+    app = app_with_link
+    app.focus_row("broken.link")
+    app.select_current_row()
+
+    app.press("F8")
+    app.click("Удалить", root=app.app_root())
+
+    time.sleep(2)
+    assert not app.lexists("broken.link"), "битая ссылка осталась на диске"
 
 
 def test_view_button_disabled_without_selection(app):

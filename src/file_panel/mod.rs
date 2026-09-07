@@ -10,7 +10,7 @@ use gtk::prelude::*;
 use gtk::{
     Box, Button, Entry, Label, Orientation, ScrolledWindow,
     ColumnView, ColumnViewColumn, ListItem, SignalListItemFactory,
-    MultiSelection, StringList, Image, DropDown,
+    MultiSelection, Image, DropDown,
     Popover, ListBox
 };
 use std::path::{Path, PathBuf};
@@ -37,15 +37,14 @@ pub struct FilePanel {
     current_path: RefCell<PathBuf>,
     path_entry: Entry,
     column_view: ColumnView,
-    string_list: StringList,
+    /// Модель файлового списка: типизированные `FileEntry`, а не строки
+    store: gio::ListStore,
     selection_model: MultiSelection,
-    file_entries: RefCell<Vec<FileEntry>>,
     show_hidden: Cell<bool>,
     hidden_button: Button,
     volumes_dropdown: DropDown,
     volume_monitor: gio::VolumeMonitor,
-    volumes_list: StringList,
-    volumes_data: RefCell<Vec<VolumeItem>>,
+    volumes_store: gio::ListStore,
     mount_state: RefCell<MountState>,
     updating_dropdown: Cell<bool>,
     on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
@@ -71,8 +70,8 @@ impl FilePanel {
         let header_box = Box::new(Orientation::Horizontal, 5);
 
         // Создаем выпадающий список томов
-        let volumes_list = StringList::new(&[] as &[&str]);
-        
+        let volumes_store = gio::ListStore::new::<VolumeItem>();
+
         // Создаем фабрику для кнопки DropDown (выбранный элемент)
         let button_factory = SignalListItemFactory::new();
         button_factory.connect_setup(|_, list_item| {
@@ -91,10 +90,9 @@ impl FilePanel {
         
         // Инициализируем VolumeMonitor
         let volume_monitor = gio::VolumeMonitor::get();
-        let volumes_data = RefCell::new(Vec::new());
         let mount_state = RefCell::new(MountState::new());
-        
-        let volumes_dropdown = DropDown::new(Some(volumes_list.clone()), None::<&gtk::Expression>);
+
+        let volumes_dropdown = DropDown::new(Some(volumes_store.clone()), None::<&gtk::Expression>);
         volumes_dropdown.set_factory(Some(&button_factory));      // Фабрика для кнопки
         volumes_dropdown.set_list_factory(Some(&list_factory));   // Фабрика для раскрытого списка
         volumes_dropdown.set_tooltip_text(Some("Выбрать том для навигации"));
@@ -165,17 +163,16 @@ impl FilePanel {
         path_box.append(&path_entry);
 
         // Создание модели данных
-        let string_list = StringList::new(&[] as &[&str]);
-        
+        let store = gio::ListStore::new::<FileEntry>();
+
         // Создание ColumnView
-        let selection_model = MultiSelection::new(Some(string_list.clone()));
+        let selection_model = MultiSelection::new(Some(store.clone()));
         let column_view = ColumnView::new(Some(selection_model.clone()));
         column_view.set_hexpand(true);
         column_view.set_vexpand(true);
 
         // Инициализация переменных состояния
         let current_path = RefCell::new(initial_path.clone());
-        let file_entries = RefCell::new(Vec::<FileEntry>::new());
         // Создание колонки для имен файлов с иконками
         let name_factory = SignalListItemFactory::new();
         name_factory.connect_setup(|_, list_item| {
@@ -211,15 +208,13 @@ impl FilePanel {
             current_path,
             path_entry,
             column_view,
-            string_list,
+            store,
             selection_model: selection_model.clone(),
-            file_entries,
             show_hidden: Cell::new(show_hidden),
             hidden_button: hidden_button.clone(),
             volumes_dropdown: volumes_dropdown.clone(),
             volume_monitor: volume_monitor.clone(),
-            volumes_list: volumes_list.clone(),
-            volumes_data,
+            volumes_store,
             mount_state,
             updating_dropdown: Cell::new(false),
             on_activate_callback: RefCell::new(None),
@@ -233,11 +228,12 @@ impl FilePanel {
         });
 
         // Инициализация и обработчики томов
+        Self::install_volume_actions(&panel);
         Self::setup_volume_handlers(&panel);
         panel.update_volumes();
 
         // Первоначальная загрузка директории
-        refresh_directory(&panel.string_list, &panel.file_entries, &initial_path, show_hidden);
+        refresh_directory(&panel.store, &initial_path, show_hidden);
 
         Self::connect_factories(&panel);
         Self::connect_handlers(
@@ -264,7 +260,7 @@ impl FilePanel {
 
     pub fn refresh(&self) {
         let path = self.current_path();
-        refresh_directory(&self.string_list, &self.file_entries, &path, self.show_hidden.get());
+        refresh_directory(&self.store, &path, self.show_hidden.get());
     }
 
     /// Установить видимость скрытых файлов (идемпотентно)
@@ -283,7 +279,7 @@ impl FilePanel {
         }
 
         let current_path_ref = self.current_path.borrow();
-        refresh_directory(&self.string_list, &self.file_entries, &current_path_ref, show);
+        refresh_directory(&self.store, &current_path_ref, show);
     }
 
     pub fn toggle_hidden_files(&self) {
@@ -295,31 +291,29 @@ impl FilePanel {
         selected_files.into_iter().next()
     }
 
+    /// Пути выделенных элементов.
+    ///
+    /// Путь берётся из модели, а не собирается из отображаемого имени, поэтому
+    /// проверка существования здесь больше не нужна: модель перечитывается на
+    /// каждой навигации и после каждой операции, а битые ссылки — законный
+    /// объект для удаления и копирования.
     pub fn get_selected_files(&self) -> Vec<PathBuf> {
         let mut selected_files = Vec::new();
         let selection = self.selection_model.selection();
-        
-        for i in 0..self.string_list.n_items() {
-            if selection.contains(i) {
-                if let Some(item) = self.string_list.item(i) {
-                    if let Ok(string_obj) = item.downcast::<gtk::StringObject>() {
-                        let text = string_obj.string().to_string();
-                        
-                        if text == ".." {
-                            continue; // Пропускаем родительскую директорию
-                        }
-                        
-                        // Используем имя как есть
-                        let selected_path = self.current_path.borrow().join(&text);
-                        
-                        if selected_path.exists() {
-                            selected_files.push(selected_path);
-                        }
-                    }
-                }
+
+        for i in 0..self.store.n_items() {
+            if !selection.contains(i) {
+                continue;
             }
+            let Some(entry) = self.store.item(i).and_downcast::<FileEntry>() else {
+                continue;
+            };
+            if entry.is_parent() {
+                continue;
+            }
+            selected_files.push(entry.path());
         }
-        
+
         selected_files
     }
 
@@ -355,7 +349,7 @@ impl FilePanel {
 
     pub fn select_first_item(&self) {
         // Выделяем первый элемент в панели (делает переключение видимым)
-        if self.string_list.n_items() > 0 {
+        if self.store.n_items() > 0 {
             self.selection_model.select_item(0, false);
         }
     }
@@ -393,7 +387,7 @@ impl FilePanel {
         *self.current_path.borrow_mut() = new_path.to_path_buf();
         let safe_path = utils::format_path_for_display(new_path);
         self.path_entry.set_text(&safe_path);
-        refresh_directory(&self.string_list, &self.file_entries, new_path, self.show_hidden.get());
+        refresh_directory(&self.store, new_path, self.show_hidden.get());
         self.update_nav_buttons();
     }
 

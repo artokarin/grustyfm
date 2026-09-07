@@ -75,7 +75,7 @@ impl AppWindow {
 
             let new_dir_path = current_dir_clone.join(&folder_name);
 
-            if new_dir_path.exists() {
+            if crate::utils::path_exists(&new_dir_path) {
                 let message = format!("Папка с именем '{}' уже существует в данной директории", folder_name);
                 Self::show_error_dialog(&dialog_window_for_create, "Ошибка", &message);
                 return;
@@ -113,7 +113,7 @@ impl AppWindow {
     }
 
     pub(crate) fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &Rc<FilePanel>) {
-        if !file_path.exists() {
+        if !crate::utils::path_exists(file_path) {
             warn!(path = %file_path.display(), "File/directory does not exist");
             return;
         }
@@ -197,7 +197,7 @@ impl AppWindow {
             let parent_dir = file_path_clone.parent().unwrap_or_else(|| Path::new("/"));
             let new_path = parent_dir.join(&new_name);
 
-            if new_path.exists() {
+            if crate::utils::path_exists(&new_path) {
                 warn!(name = %new_name, "File or directory with this name already exists");
                 return;
             }
