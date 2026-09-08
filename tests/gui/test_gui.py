@@ -207,6 +207,62 @@ def test_copy_progress_dialog_can_be_closed(app):
 
 
 @NEEDS_KEYBOARD
+def test_toolbar_buttons_are_wired(app):
+    """Каждую кнопку нужно нажать по-настоящему.
+
+    Клики разведены в разметке (`clicked => $handle_...() swapped`), а имя
+    обработчика ищется в рантайме — опечатку в .blp компилятор не поймает,
+    и кнопка просто молча перестанет работать.
+
+    F4 не жмём: она запускает внешний редактор. F3 последней — окно просмотра
+    остаётся открытым и сместило бы поиск виджетов.
+    """
+    # Правая панель в subdir: перенос в ту же папку запрещён
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+
+    # Только последняя строка выделяется ровно одна: Shift+Down расширяет
+    # выделение вниз (см. driver.select_current_row)
+    app.focus_row("gamma.log")
+    app.select_current_row()
+
+    for label, title in [
+        ("F2 Переименовать", "Переименовать файл"),
+        ("F5 Копия", "Копировать файлы"),
+        ("F7 Папка", "Создать новую папку"),
+    ]:
+        app.click(label)
+        app.click("Отмена", root=app.wait_for_dialog(title))
+        app.wait_for_dialog_closed(title)
+
+    # F8 — AlertDialog без заголовка, отменяем
+    app.click("F8 Удалить")
+    app.click("Отмена", root=app.app_root())
+    time.sleep(1)
+    assert app.exists("gamma.log"), "удаление отменено — файл должен остаться"
+
+    # F6 уносит файл, поэтому после диалогов
+    app.click("F6 Переместить")
+    assert app.find("label", "Перемещено") is not None
+    assert app.exists("subdir", "gamma.log")
+
+    # F3 — окно просмотра, в заголовке полный путь.
+    # beta.txt теперь последняя строка, поэтому выделится ровно она
+    app.focus_row("beta.txt")
+    app.select_current_row()
+    app.click("F3 Просмотр")
+    for _ in range(20):
+        time.sleep(0.25)
+        if any(t.startswith("Просмотр") for t in app.window_titles()):
+            break
+    else:
+        raise AssertionError(f"F3 не открыла просмотр: {app.window_titles()}")
+
+
+@NEEDS_KEYBOARD
 def test_move_reports_result_with_toast(app):
     """По завершении перемещения показывается итоговое уведомление."""
     app.press("Tab")

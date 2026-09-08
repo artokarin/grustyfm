@@ -70,6 +70,9 @@ mod imp {
             // иначе GTK не найдёт класс GrustyFmFilePanel
             FilePanel::ensure_type();
             klass.bind_template();
+            // Обработчики кнопок объявлены в разметке и живут на публичном
+            // враппере, поэтому именно instance-вариант
+            klass.bind_template_instance_callbacks();
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -100,6 +103,7 @@ glib::wrapper! {
                     gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
 }
 
+#[gtk::template_callbacks]
 impl AppWindow {
     pub fn new(app: &Application, settings: &gio::Settings) -> Self {
         let window: Self = glib::Object::builder()
@@ -123,41 +127,8 @@ impl AppWindow {
     fn setup(&self) {
         let imp = self.imp();
 
-        imp.rename_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_rename()
-        ));
-        imp.view_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_view()
-        ));
-        imp.edit_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_edit()
-        ));
-        imp.copy_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_copy()
-        ));
-        imp.move_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_move()
-        ));
-        imp.new_folder_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_create_dir()
-        ));
-        imp.delete_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.handle_delete()
-        ));
+        // Клики по кнопкам разведены в разметке через template-колбэки,
+        // здесь остаётся то, что разметкой не выражается.
 
         // Горячие клавиши перехватываются до того, как их увидят виджеты
         let key_controller = EventControllerKey::new();
@@ -314,6 +285,7 @@ impl AppWindow {
         self.imp().toast_overlay.add_toast(Toast::new(message));
     }
 
+    #[template_callback]
     fn handle_view(&self) {
         let panel = self.active_panel();
         if let Some(selected_file) = panel.get_selected_file() {
@@ -325,6 +297,7 @@ impl AppWindow {
         }
     }
 
+    #[template_callback]
     fn handle_edit(&self) {
         let panel = self.active_panel();
         if let Some(selected_file) = panel.get_selected_file() {
@@ -351,6 +324,7 @@ impl AppWindow {
         }
     }
 
+    #[template_callback]
     fn handle_copy(&self) {
         let (active, target) = self.panels();
         let selected_files = active.get_selected_files();
@@ -368,6 +342,7 @@ impl AppWindow {
         }
     }
 
+    #[template_callback]
     fn handle_move(&self) {
         let (active, target) = self.panels();
         let selected_files = active.get_selected_files();
@@ -380,6 +355,7 @@ impl AppWindow {
         }
     }
 
+    #[template_callback]
     fn handle_rename(&self) {
         let panel = self.active_panel();
         if let Some(selected_file) = panel.get_selected_file() {
@@ -391,6 +367,7 @@ impl AppWindow {
         }
     }
 
+    #[template_callback]
     fn handle_create_dir(&self) {
         let panel = self.active_panel();
         let current_dir = panel.current_path();
@@ -401,6 +378,7 @@ impl AppWindow {
         );
     }
 
+    #[template_callback]
     fn handle_delete(&self) {
         let panel = self.active_panel();
         let selected_files = panel.get_selected_files();

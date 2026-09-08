@@ -149,7 +149,14 @@ class App:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
-        self._accessible = self._wait_for_app()
+        try:
+            self._accessible = self._wait_for_app()
+        except BaseException:
+            # Приложение не поднялось — фикстура до close() не дойдёт, потому
+            # что объект так и не будет создан. Убираем за собой сами.
+            self.close()
+            raise
+
         self._xdisplay = None
         self._xwindow = None
 

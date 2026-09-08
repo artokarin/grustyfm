@@ -33,42 +33,56 @@ template $GrustyFmAppWindow : Gtk.ApplicationWindow {
     Gtk.Button rename_button {
       label: "F2 Переименовать";
       tooltip-text: "Переименовать файл или папку (F2)";
+
+      clicked => $handle_rename() swapped;
     }
 
     [start]
     Gtk.Button view_button {
       label: "F3 Просмотр";
       tooltip-text: "Просмотреть файл (F3)";
+
+      clicked => $handle_view() swapped;
     }
 
     [start]
     Gtk.Button edit_button {
       label: "F4 Править";
       tooltip-text: "Редактировать файл (F4)";
+
+      clicked => $handle_edit() swapped;
     }
 
     [start]
     Gtk.Button copy_button {
       label: "F5 Копия";
       tooltip-text: "Копировать файл (F5)";
+
+      clicked => $handle_copy() swapped;
     }
 
     [start]
     Gtk.Button move_button {
       label: "F6 Переместить";
       tooltip-text: "Переместить файл (F6)";
+
+      clicked => $handle_move() swapped;
     }
 
     [start]
     Gtk.Button new_folder_button {
       label: "F7 Папка";
       tooltip-text: "Создать новую папку (F7)";
+
+      clicked => $handle_create_dir() swapped;
     }
 
     [start]
     Gtk.Button delete_button {
       label: "F8 Удалить";
       tooltip-text: "Удалить в корзину (F8)";
+
+      clicked => $handle_delete() swapped;
     }
 
     [end]

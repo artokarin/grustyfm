@@ -171,6 +171,15 @@ children are all open windows.
   `class_init` before the template is parsed. Handlers capture the widget with
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
   the object itself owns. There is no `Rc` anywhere in `src/`.
+- **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
+  `clicked => $handle_copy() swapped` and resolved through
+  `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by
+  `klass.bind_template_instance_callbacks()`. `swapped` is what makes `&self` the
+  first argument; the macro takes only as many signal arguments as the method
+  declares. A name that matches nothing is **fatal at startup** — GTK refuses to
+  build the template (`No function named ...`), so every GUI test catches it. A name
+  that matches the *wrong* handler is silent, which is why
+  `test_toolbar_buttons_are_wired` clicks the buttons for real.
 - **Construction order**: `constructed()` only wires signals; anything needing
   `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
   **after** the panels are pointed at a directory — `grab_focus` on an empty list
