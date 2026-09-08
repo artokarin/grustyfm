@@ -15,6 +15,12 @@ pub struct ProgressDialog {
     cancelled: Arc<AtomicBool>,
     total_bytes: Arc<AtomicU64>,
     copied_bytes: Arc<AtomicU64>,
+    /// Размер операции уже посчитан.
+    ///
+    /// Без этого признака `total == 0` означает сразу и «ещё не посчитали», и
+    /// «копировать нечего» — на пустом файле диалог навсегда застревал в
+    /// «Подготовка...», а кнопка так и не превращалась в «Закрыть».
+    total_known: Arc<AtomicBool>,
 }
 
 impl ProgressDialog {
@@ -68,6 +74,7 @@ impl ProgressDialog {
         let cancelled = Arc::new(AtomicBool::new(false));
         let total_bytes = Arc::new(AtomicU64::new(0));
         let copied_bytes = Arc::new(AtomicU64::new(0));
+        let total_known = Arc::new(AtomicBool::new(false));
 
         // Обработчик кнопки отмены
         let cancelled_for_button = cancelled.clone();
@@ -83,6 +90,7 @@ impl ProgressDialog {
             cancelled,
             total_bytes,
             copied_bytes,
+            total_known,
         }
     }
 
@@ -97,45 +105,47 @@ impl ProgressDialog {
         let status_label = self.status_label.clone();
         let total_bytes = self.total_bytes.clone();
         let copied_bytes = self.copied_bytes.clone();
+        let total_known = self.total_known.clone();
         let cancel_button = self.cancel_button.clone();
-        
+        let window = self.window.clone();
+
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+            // Размер ещё не посчитан — только он отличает «нечего копировать»
+            // от «не начали»
+            if !total_known.load(Ordering::Relaxed) {
+                status_label.set_text("Подготовка...");
+                return glib::ControlFlow::Continue;
+            }
+
             let total = total_bytes.load(Ordering::Relaxed);
             let copied = copied_bytes.load(Ordering::Relaxed);
-            
-            if total > 0 {
-                let fraction = (copied as f64) / (total as f64);
-                progress_bar.set_fraction(fraction);
-                
-                let percentage = (fraction * 100.0) as u32;
-                progress_bar.set_text(Some(&format!("{}%", percentage)));
-                
-                let copied_formatted = crate::utils::format_file_size(copied);
-                let total_formatted = crate::utils::format_file_size(total);
-                status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
-                
-                // Если копирование завершено
-                if copied >= total && copied > 0 {
-                    progress_bar.set_fraction(1.0);
-                    progress_bar.set_text(Some("100%"));
-                    status_label.set_text("Копирование завершено");
-                    cancel_button.set_label("Закрыть");
-                    cancel_button.remove_css_class("destructive-action");
-                    cancel_button.add_css_class("suggested-action");
-                    
-                    // Автоматически закрываем диалог через 1.5 секунды
-                    let window_to_close = progress_bar.root().unwrap().downcast::<gtk::Window>().unwrap();
-                    glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
-                        window_to_close.close();
-                    });
-                    
-                    return glib::ControlFlow::Break;
-                }
-            } else if copied == 0 && total == 0 {
-                // Еще не началось копирование
-                status_label.set_text("Подготовка...");
+
+            // Пустой файл: делить не на что, но операция всё равно выполнена
+            let fraction = if total > 0 { (copied as f64) / (total as f64) } else { 1.0 };
+            progress_bar.set_fraction(fraction);
+            progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
+
+            let copied_formatted = crate::utils::format_file_size(copied);
+            let total_formatted = crate::utils::format_file_size(total);
+            status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
+
+            if copied >= total {
+                progress_bar.set_fraction(1.0);
+                progress_bar.set_text(Some("100%"));
+                status_label.set_text("Копирование завершено");
+                cancel_button.set_label("Закрыть");
+                cancel_button.remove_css_class("destructive-action");
+                cancel_button.add_css_class("suggested-action");
+
+                // Автоматически закрываем диалог через 1.5 секунды
+                let window_to_close = window.clone();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+                    window_to_close.close();
+                });
+
+                return glib::ControlFlow::Break;
             }
-            
+
             glib::ControlFlow::Continue
         });
     }
@@ -146,6 +156,7 @@ impl ProgressDialog {
             cancelled: self.cancelled.clone(),
             total_bytes: self.total_bytes.clone(),
             copied_bytes: self.copied_bytes.clone(),
+            total_known: self.total_known.clone(),
         }
     }
 }
@@ -156,11 +167,13 @@ pub struct ProgressReporter {
     pub cancelled: Arc<AtomicBool>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
+    pub total_known: Arc<AtomicBool>,
 }
 
 impl ProgressReporter {
     pub fn set_total(&self, total: u64) {
         self.total_bytes.store(total, Ordering::Relaxed);
+        self.total_known.store(true, Ordering::Relaxed);
     }
 
     pub fn add_copied(&self, bytes: u64) {
@@ -195,6 +208,8 @@ pub struct MultiFileProgressDialog {
     checksum_current_file: Arc<std::sync::Mutex<Option<String>>>,
     /// Операция закончилась — кнопка «Отменить» стала «Закрыть».
     finished: Arc<AtomicBool>,
+    /// Общий размер уже посчитан (см. одноимённое поле у ProgressDialog).
+    total_known: Arc<AtomicBool>,
 }
 
 impl MultiFileProgressDialog {
@@ -315,6 +330,7 @@ impl MultiFileProgressDialog {
         let checksum_phase = Arc::new(AtomicBool::new(false));
         let checksum_current_file = Arc::new(std::sync::Mutex::new(None));
         let finished = Arc::new(AtomicBool::new(false));
+        let total_known = Arc::new(AtomicBool::new(false));
 
         // Обработчик кнопки. После завершения та же кнопка называется
         // «Закрыть» — раньше она в любом случае лишь выставляла флаг отмены,
@@ -344,6 +360,7 @@ impl MultiFileProgressDialog {
             checksum_phase,
             checksum_current_file,
             finished,
+            total_known,
         }
     }
 
@@ -377,6 +394,7 @@ impl MultiFileProgressDialog {
         
         let reporter = self.get_reporter();
         let finished = self.finished.clone();
+        let total_known = self.total_known.clone();
         let window = self.window.clone();
 
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
@@ -388,20 +406,24 @@ impl MultiFileProgressDialog {
             let total = total_bytes.load(Ordering::Relaxed);
             let copied = copied_bytes.load(Ordering::Relaxed);
 
-            // Обновляем общий прогресс
-            if total > 0 {
-                let fraction = (copied as f64) / (total as f64);
+            // Обновляем общий прогресс. Пока размер не посчитан, ноль означает
+            // «неизвестно», а не «копировать нечего»
+            if !total_known.load(Ordering::Relaxed) {
+                overall_status_label.set_text("Подготовка...");
+            } else {
+                // Пустой набор: делить не на что, но операция уже выполнена
+                let fraction = if total > 0 { (copied as f64) / (total as f64) } else { 1.0 };
                 overall_progress_bar.set_fraction(fraction);
-                
+
                 let percentage = (fraction * 100.0) as u32;
                 overall_progress_bar.set_text(Some(&format!("{}%", percentage)));
-                
+
                 let copied_formatted = crate::utils::format_file_size(copied);
                 let total_formatted = crate::utils::format_file_size(total);
                 overall_status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
-                
+
                 // Если копирование завершено
-                if copied >= total && copied > 0 {
+                if copied >= total {
                     overall_progress_bar.set_fraction(1.0);
                     overall_progress_bar.set_text(Some("100%"));
                     
@@ -420,8 +442,6 @@ impl MultiFileProgressDialog {
                         cancel_button.add_css_class("suggested-action");
                     }
                 }
-            } else if copied == 0 && total == 0 {
-                overall_status_label.set_text("Подготовка...");
             }
             
             // Получаем текущий файл и завершенные файлы из диалога
@@ -506,6 +526,7 @@ impl MultiFileProgressDialog {
             completed_files: self.completed_files.clone(),
             checksum_phase: self.checksum_phase.clone(),
             checksum_current_file: self.checksum_current_file.clone(),
+            total_known: self.total_known.clone(),
         }
     }
 }
@@ -521,11 +542,13 @@ pub struct MultiFileProgressReporter {
     pub completed_files: Arc<std::sync::Mutex<std::collections::HashSet<String>>>, // завершенные файлы
     pub checksum_phase: Arc<AtomicBool>, // флаг фазы проверки контрольных сумм
     pub checksum_current_file: Arc<std::sync::Mutex<Option<String>>>, // текущий файл для проверки контрольных сумм
+    pub total_known: Arc<AtomicBool>, // общий размер посчитан
 }
 
 impl MultiFileProgressReporter {
     pub fn set_total(&self, total: u64) {
         self.total_bytes.store(total, Ordering::Relaxed);
+        self.total_known.store(true, Ordering::Relaxed);
     }
 
     pub fn set_file_total(&self, file_name: &str, total: u64) {

@@ -207,6 +207,26 @@ def test_copy_progress_dialog_can_be_closed(app):
 
 
 @NEEDS_KEYBOARD
+def test_copy_empty_file_completes(app):
+    """Пустой файл: нулевой размер — это не «размер ещё не посчитан».
+
+    Раньше диалог навсегда застревал в «Подготовка...», потому что признаком
+    завершения было `copied > 0`, а копировать было нечего; кнопка так и
+    оставалась «Отменить».
+    """
+    os.truncate(app.path("gamma.log"), 0)
+
+    dialog = _copy_gamma_into_subdir(app)
+    app.click("Копировать", root=dialog)
+
+    progress = app.wait_for_dialog("Копирование файлов")
+    app.click("Закрыть", root=progress)
+    app.wait_for_dialog_closed("Копирование файлов")
+
+    assert os.path.getsize(app.path("subdir", "gamma.log")) == 0
+
+
+@NEEDS_KEYBOARD
 def test_checksum_results_dialog_is_reachable(app):
     """Окно результатов MD5 не должно блокироваться диалогом копирования.
 

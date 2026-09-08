@@ -1,0 +1,96 @@
+// Дерево виджетов главного окна.
+//
+// Панели встроены как $GrustyFmFilePanel — их тип регистрируется в class_init
+// через FilePanel::ensure_type(), иначе GTK не найдёт класс при разборе шаблона.
+
+using Gtk 4.0;
+using Adw 1;
+
+menu app_menu {
+  item {
+    label: "Горячие клавиши";
+    action: "app.shortcuts";
+  }
+
+  item {
+    label: "Настройки";
+    action: "app.preferences";
+  }
+
+  item {
+    label: "О приложении";
+    action: "app.about";
+  }
+}
+
+template $GrustyFmAppWindow : Gtk.ApplicationWindow {
+  title: "";
+  default-width: 1200;
+  default-height: 800;
+
+  titlebar: Gtk.HeaderBar {
+    [start]
+    Gtk.Button rename_button {
+      label: "F2 Переименовать";
+      tooltip-text: "Переименовать файл или папку (F2)";
+    }
+
+    [start]
+    Gtk.Button view_button {
+      label: "F3 Просмотр";
+      tooltip-text: "Просмотреть файл (F3)";
+    }
+
+    [start]
+    Gtk.Button edit_button {
+      label: "F4 Править";
+      tooltip-text: "Редактировать файл (F4)";
+    }
+
+    [start]
+    Gtk.Button copy_button {
+      label: "F5 Копия";
+      tooltip-text: "Копировать файл (F5)";
+    }
+
+    [start]
+    Gtk.Button move_button {
+      label: "F6 Переместить";
+      tooltip-text: "Переместить файл (F6)";
+    }
+
+    [start]
+    Gtk.Button new_folder_button {
+      label: "F7 Папка";
+      tooltip-text: "Создать новую папку (F7)";
+    }
+
+    [start]
+    Gtk.Button delete_button {
+      label: "F8 Удалить";
+      tooltip-text: "Удалить в корзину (F8)";
+    }
+
+    [end]
+    Gtk.MenuButton menu_button {
+      icon-name: "open-menu-symbolic";
+      menu-model: app_menu;
+    }
+  };
+
+  Adw.ToastOverlay toast_overlay {
+    Gtk.Paned {
+      orientation: horizontal;
+      position: 600;
+      resize-start-child: true;
+      resize-end-child: true;
+      shrink-start-child: false;
+      shrink-end-child: false;
+      hexpand: true;
+      vexpand: true;
+
+      start-child: $GrustyFmFilePanel left_panel {};
+      end-child: $GrustyFmFilePanel right_panel {};
+    }
+  }
+}

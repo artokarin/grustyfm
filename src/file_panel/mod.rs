@@ -147,12 +147,6 @@ glib::wrapper! {
 }
 
 impl FilePanel {
-    pub fn new(initial_path: PathBuf, show_hidden: bool) -> Self {
-        let panel: Self = glib::Object::new();
-        panel.init_state(initial_path, show_hidden);
-        panel
-    }
-
     /// Привязка моделей, фабрик и обработчиков. Вызывается из `constructed`,
     /// когда виджеты шаблона уже существуют.
     fn setup(&self) {
@@ -169,8 +163,11 @@ impl FilePanel {
         self.connect_handlers();
     }
 
-    /// Начальный каталог и режим показа скрытых файлов.
-    fn init_state(&self, initial_path: PathBuf, show_hidden: bool) {
+    /// Задаёт начальный каталог и режим показа скрытых файлов.
+    ///
+    /// Панель создаётся шаблоном главного окна и потому приходит «пустой» —
+    /// куда смотреть, ей сообщают этим вызовом.
+    pub fn initialize(&self, initial_path: PathBuf, show_hidden: bool) {
         let imp = self.imp();
 
         imp.show_hidden.set(show_hidden);

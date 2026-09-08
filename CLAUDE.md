@@ -19,7 +19,8 @@ src/
   main.rs            — entry point, module declarations
   settings.rs        — GSettings schema lookup
   app/               — main window, menus, dialogs, file operations
-    mod.rs           — AppWindow, hotkeys, panel switching
+    app_window.blp   — the window's widget tree (blueprint markup)
+    mod.rs           — AppWindow GObject subclass, hotkeys, panel switching
     copy_ops.rs      — copy dialog + name-conflict resolution
     move_ops.rs      — move, sequential traversal of the file list
     delete_ops.rs    — delete to trash
@@ -159,13 +160,20 @@ children are all open windows.
 
 ## Architecture Notes
 
-- **Widgets**: `FilePanel` is a GObject subclass of `Gtk.Box`; its tree lives in
-  [file_panel.blp](src/file_panel/file_panel.blp) and reaches the code as
-  `#[template_child]` fields on the `imp` struct. Handlers capture the panel with
+- **Widgets**: `AppWindow` and `FilePanel` are GObject subclasses of
+  `Gtk.ApplicationWindow` and `Gtk.Box`; their trees live in
+  [app_window.blp](src/app/app_window.blp) and
+  [file_panel.blp](src/file_panel/file_panel.blp) and reach the code as
+  `#[template_child]` fields on the `imp` struct. The window's template embeds the
+  panels as `$GrustyFmFilePanel`, so `FilePanel::ensure_type()` must run in
+  `class_init` before the template is parsed. Handlers capture the widget with
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
-  the panel itself owns. `AppWindow` is still a plain `Rc<Self>` built in code.
-- **UI state**: `RefCell`/`Cell` fields on the `imp` struct; `Rc<RefCell<T>>` in the
-  parts not yet subclassed
+  the object itself owns. There is no `Rc` anywhere in `src/`.
+- **Construction order**: `constructed()` only wires signals; anything needing
+  `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
+  **after** the panels are pointed at a directory — `grab_focus` on an empty list
+  model leaves no focused row, which the arrow-key GUI test catches.
+- **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
 - **Panel refresh**: happens in those completion callbacks, never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
