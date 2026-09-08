@@ -17,7 +17,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Install deps
-      run: sudo apt update && sudo apt-get install libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev libgraphene-1.0-dev libadwaita-1-dev -y
+      run: sudo apt update && sudo apt-get install libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler -y
     - name: Build
       run: cargo build --verbose
     - name: Run tests

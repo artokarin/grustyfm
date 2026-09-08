@@ -1,0 +1,104 @@
+// Дерево виджетов файловой панели.
+//
+// Модели, фабрики строк и обработчики остаются в коде: разметкой они не
+// выражаются. Здесь только структура и статические свойства.
+
+using Gtk 4.0;
+
+template $GrustyFmFilePanel : Gtk.Box {
+  orientation: vertical;
+  spacing: 5;
+  margin-top: 5;
+  margin-bottom: 5;
+  margin-start: 5;
+  margin-end: 5;
+
+  // Шапка: тома слева, кнопки прижаты вправо распоркой
+  Gtk.Box {
+    orientation: horizontal;
+    spacing: 5;
+
+    Gtk.DropDown volumes_dropdown {
+      tooltip-text: "Выбрать том для навигации";
+      hexpand: false;
+
+      // Фабрика кнопки (выбранный элемент) и фабрика раскрытого списка.
+      // Обе достаются через template_child и обвешиваются обработчиками.
+      factory: Gtk.SignalListItemFactory button_factory {};
+      list-factory: Gtk.SignalListItemFactory list_factory {};
+    }
+
+    Gtk.Label {
+      hexpand: true;
+    }
+
+    Gtk.MenuButton bookmarks_button {
+      icon-name: "starred-symbolic";
+      tooltip-text: "Закладки";
+
+      popover: Gtk.Popover {
+        position: bottom;
+
+        Gtk.ScrolledWindow {
+          hscrollbar-policy: never;
+          vscrollbar-policy: automatic;
+          max-content-height: 400;
+          propagate-natural-height: true;
+
+          Gtk.ListBox bookmarks_list {
+            selection-mode: single;
+            activate-on-single-click: true;
+            width-request: 250;
+
+            styles ["navigation-sidebar"]
+          }
+        }
+      };
+    }
+
+    Gtk.Button hidden_button {
+      icon-name: "view-conceal-symbolic";
+      tooltip-text: "Показать/скрыть скрытые файлы (Ctrl+H)";
+    }
+  }
+
+  // Навигация и путь
+  Gtk.Box {
+    orientation: horizontal;
+    spacing: 5;
+
+    Gtk.Button back_button {
+      icon-name: "go-previous-symbolic";
+      tooltip-text: "Назад";
+      sensitive: false;
+    }
+
+    Gtk.Button forward_button {
+      icon-name: "go-next-symbolic";
+      tooltip-text: "Вперед";
+      sensitive: false;
+    }
+
+    Gtk.Entry path_entry {
+      hexpand: true;
+    }
+  }
+
+  // Список файлов
+  Gtk.ScrolledWindow {
+    hscrollbar-policy: automatic;
+    vscrollbar-policy: automatic;
+    vexpand: true;
+
+    Gtk.ColumnView column_view {
+      hexpand: true;
+      vexpand: true;
+
+      Gtk.ColumnViewColumn {
+        title: "Имя";
+        expand: true;
+        factory: Gtk.SignalListItemFactory name_factory {};
+      }
+    }
+  }
+}

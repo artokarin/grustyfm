@@ -6,7 +6,6 @@ use gtk::{AlertDialog, Box, Button, Image, Label, Orientation, Spinner};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::rc::Rc;
 use tracing::{error, info, warn};
 
 use super::mount_state::MountState;
@@ -187,30 +186,34 @@ impl FilePanel {
     ///
     /// Кнопка в строке передаёт имя тома параметром, поэтому подключать сигнал
     /// на каждую привязку строки больше не нужно.
-    pub(super) fn install_volume_actions(panel: &Rc<FilePanel>) {
+    pub(super) fn install_volume_actions(&self) {
         let group = gio::SimpleActionGroup::new();
         let eject = gio::SimpleAction::new("eject", Some(glib::VariantTy::STRING));
 
-        let p = panel.clone();
-        eject.connect_activate(move |_, parameter| {
-            let Some(name) = parameter.and_then(|value| value.str()) else {
-                return;
-            };
-            let Some(volume_item) = p.find_volume(name) else {
-                warn!(volume = %name, "Том исчез из списка до извлечения");
-                return;
-            };
-            p.eject_volume(&volume_item);
-        });
+        eject.connect_activate(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_, parameter| {
+                let Some(name) = parameter.and_then(|value| value.str()) else {
+                    return;
+                };
+                let Some(volume_item) = panel.find_volume(name) else {
+                    warn!(volume = %name, "Том исчез из списка до извлечения");
+                    return;
+                };
+                panel.eject_volume(&volume_item);
+            }
+        ));
 
         group.add_action(&eject);
-        panel.container.insert_action_group("volumes", Some(&group));
+        self.insert_action_group("volumes", Some(&group));
     }
 
     /// Ищет том в модели по имени.
     fn find_volume(&self, name: &str) -> Option<VolumeItem> {
-        (0..self.volumes_store.n_items())
-            .filter_map(|i| self.volumes_store.item(i).and_downcast::<VolumeItem>())
+        let store = self.imp().volumes_store();
+        (0..store.n_items())
+            .filter_map(|i| store.item(i).and_downcast::<VolumeItem>())
             .find(|item| item.name() == name)
     }
 
@@ -220,162 +223,195 @@ impl FilePanel {
     /// `items_changed` выглядит для модели выбора как полная замена списка,
     /// поэтому вызов закрыт флагом — иначе он читается как выбор пользователя.
     fn refresh_volume_rows(&self) {
-        let was_updating = self.updating_dropdown.replace(true);
-        let count = self.volumes_store.n_items();
-        self.volumes_store.items_changed(0, count, count);
-        self.updating_dropdown.set(was_updating);
+        let imp = self.imp();
+        let was_updating = imp.updating_dropdown.replace(true);
+        let count = imp.volumes_store().n_items();
+        imp.volumes_store().items_changed(0, count, count);
+        imp.updating_dropdown.set(was_updating);
     }
 
     /// Позиция тома с заданным именем в модели.
     fn index_of_volume(&self, name: &str) -> Option<u32> {
-        (0..self.volumes_store.n_items()).find(|&i| {
-            self.volumes_store
+        let store = self.imp().volumes_store();
+        (0..store.n_items()).find(|&i| {
+            store
                 .item(i)
                 .and_downcast::<VolumeItem>()
                 .is_some_and(|item| item.name() == name)
         })
     }
 
-    pub(super) fn setup_volume_handlers(panel: &Rc<FilePanel>) {
+    pub(super) fn setup_volume_handlers(&self) {
+        let imp = self.imp();
+
         // Обработчик выбора тома
-        let p = panel.clone();
-        panel.volumes_dropdown.connect_selected_item_notify(move |dropdown| {
-            // Проверяем, не обновляем ли мы DropDown программно
-            if p.updating_dropdown.get() {
-                return;
-            }
+        imp.volumes_dropdown
+            .connect_selected_item_notify(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |dropdown| {
+                    // Проверяем, не обновляем ли мы DropDown программно
+                    if panel.imp().updating_dropdown.get() {
+                        return;
+                    }
 
-            let Some(volume_item) = dropdown.selected_item().and_downcast::<VolumeItem>() else {
-                return;
-            };
+                    let Some(volume_item) = dropdown.selected_item().and_downcast::<VolumeItem>()
+                    else {
+                        return;
+                    };
 
-            if let Some(mount) = volume_item.mount() {
-                // Том уже смонтирован, переходим к нему с добавлением в историю.
-                // path() пуст у томов без локального пути (сетевые, MTP) — туда не идём.
-                match mount.default_location().path() {
-                    Some(mount_path) => p.navigate_to(&mount_path),
-                    None => warn!(
-                        volume = %volume_item.name(),
-                        "У тома нет локального пути, переход невозможен"
-                    ),
-                }
-            } else if let Some(volume) = volume_item.volume() {
-                // Том не смонтирован, начинаем монтирование
-                let volume_name = volume_item.name();
-                if p.mount_state.borrow().is_mounting(&volume_name) {
-                    return; // Том уже монтируется
-                }
-
-                p.mount_state.borrow_mut().start_mounting(&volume_name);
-
-                // Обновляем интерфейс чтобы показать спиннер
-                let current_selected = dropdown.selected();
-                p.refresh_volume_rows();
-
-                // Принудительно обновляем кнопку DropDown
-                p.updating_dropdown.set(true);
-                dropdown.set_selected(gtk::INVALID_LIST_POSITION);
-                dropdown.set_selected(current_selected);
-                p.updating_dropdown.set(false);
-
-                let p2 = p.clone();
-                let dropdown_for_async = dropdown.clone();
-
-                glib::spawn_future_local(async move {
-                    match volume.mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>).await {
-                        Ok(()) => {
-                            p2.mount_state.borrow_mut().finish_mounting(&volume_name);
-                            p2.refresh_volume_rows();
-
-                            if let Some(mount) = volume.get_mount() {
-                                match mount.default_location().path() {
-                                    Some(mount_path) => p2.navigate_to(&mount_path),
-                                    None => warn!(
-                                        volume = %volume_name,
-                                        "Том смонтирован, но не имеет локального пути"
-                                    ),
-                                }
-                            }
+                    if let Some(mount) = volume_item.mount() {
+                        // Том уже смонтирован, переходим к нему с добавлением в историю.
+                        // path() пуст у томов без локального пути (сетевые, MTP) — туда не идём.
+                        match mount.default_location().path() {
+                            Some(mount_path) => panel.navigate_to(&mount_path),
+                            None => warn!(
+                                volume = %volume_item.name(),
+                                "У тома нет локального пути, переход невозможен"
+                            ),
                         }
-                        Err(error) => {
-                            p2.mount_state.borrow_mut().finish_mounting(&volume_name);
-                            p2.refresh_volume_rows();
-
-                            // Обновляем кнопку DropDown
-                            let p3 = p2.clone();
-                            let dropdown_clone = dropdown_for_async.clone();
-                            glib::idle_add_local_once(move || {
-                                p3.updating_dropdown.set(true);
-                                let current = dropdown_clone.selected();
-                                dropdown_clone.set_selected(gtk::INVALID_LIST_POSITION);
-                                dropdown_clone.set_selected(current);
-                                p3.updating_dropdown.set(false);
-                            });
-
-                            // Показываем диалог с ошибкой монтирования
-                            let dialog = AlertDialog::builder()
-                                .message(format!("Не удалось смонтировать том \"{}\"", volume_name))
-                                .detail(format!("Ошибка: {}", error))
-                                .buttons(vec!["OK"])
-                                .default_button(0)
-                                .build();
-
-                            let window = dropdown_for_async
-                                .root()
-                                .and_downcast::<gtk::Window>();
-                            glib::spawn_future_local(async move {
-                                let _ = dialog.choose_future(window.as_ref()).await;
-                            });
+                    } else if let Some(volume) = volume_item.volume() {
+                        panel.start_mounting(dropdown, &volume, &volume_item.name());
+                    } else if let Some(uri) = volume_item.uri() {
+                        // Системная папка, переходим к ней с добавлением в историю
+                        if let Some(path) = gio::File::for_uri(&uri).path() {
+                            panel.navigate_to(&path);
                         }
                     }
-                });
-            } else if let Some(uri) = volume_item.uri() {
-                // Системная папка, переходим к ней с добавлением в историю
-                if let Some(path) = gio::File::for_uri(&uri).path() {
-                    p.navigate_to(&path);
                 }
-            }
-        });
+            ));
 
         // Обработчик mount_added
-        let p = panel.clone();
-        panel.volume_monitor.connect_mount_added(move |_monitor, mount| {
-            let mount_name = mount.name().to_string();
-            p.update_volumes();
+        imp.volume_monitor().connect_mount_added(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_monitor, mount| {
+                let mount_name = mount.name().to_string();
+                panel.update_volumes();
 
-            let is_our = p.mount_state.borrow().is_our_mount(&mount_name);
-            if is_our {
-                p.mount_state.borrow_mut().finish_mounting(&mount_name);
+                let is_our = panel.imp().mount_state.borrow().is_our_mount(&mount_name);
+                if is_our {
+                    panel
+                        .imp()
+                        .mount_state
+                        .borrow_mut()
+                        .finish_mounting(&mount_name);
 
-                if let Some(index) = p.index_of_volume(&mount_name) {
-                    p.updating_dropdown.set(true);
-                    p.volumes_dropdown.set_selected(index);
-                    p.updating_dropdown.set(false);
+                    if let Some(index) = panel.index_of_volume(&mount_name) {
+                        let imp = panel.imp();
+                        imp.updating_dropdown.set(true);
+                        imp.volumes_dropdown.set_selected(index);
+                        imp.updating_dropdown.set(false);
+                    }
                 }
-            }
 
-            p.refresh_volume_rows();
-        });
+                panel.refresh_volume_rows();
+            }
+        ));
 
         // Обработчик mount_removed
-        let p = panel.clone();
-        panel.volume_monitor.connect_mount_removed(move |_monitor, mount| {
-            if let Some(mount_path) = mount.default_location().path() {
-                p.navigate_home_if_in_unmounted_path(&mount_path);
+        imp.volume_monitor().connect_mount_removed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_monitor, mount| {
+                if let Some(mount_path) = mount.default_location().path() {
+                    panel.navigate_home_if_in_unmounted_path(&mount_path);
+                }
+                panel.update_volumes();
             }
-            p.update_volumes();
-        });
+        ));
 
         // Обработчик volume_added
-        let p = panel.clone();
-        panel.volume_monitor.connect_volume_added(move |_monitor, _volume| {
-            p.update_volumes();
-        });
+        imp.volume_monitor().connect_volume_added(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_monitor, _volume| panel.update_volumes()
+        ));
 
         // Обработчик volume_removed
-        let p = panel.clone();
-        panel.volume_monitor.connect_volume_removed(move |_monitor, _volume| {
-            p.update_volumes();
+        imp.volume_monitor().connect_volume_removed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_monitor, _volume| panel.update_volumes()
+        ));
+    }
+
+    /// Монтирует том и переходит в него по завершении.
+    fn start_mounting(&self, dropdown: &gtk::DropDown, volume: &gio::Volume, volume_name: &str) {
+        let imp = self.imp();
+
+        if imp.mount_state.borrow().is_mounting(volume_name) {
+            return; // Том уже монтируется
+        }
+        imp.mount_state.borrow_mut().start_mounting(volume_name);
+
+        // Обновляем интерфейс чтобы показать спиннер
+        let current_selected = dropdown.selected();
+        self.refresh_volume_rows();
+
+        // Принудительно обновляем кнопку DropDown
+        imp.updating_dropdown.set(true);
+        dropdown.set_selected(gtk::INVALID_LIST_POSITION);
+        dropdown.set_selected(current_selected);
+        imp.updating_dropdown.set(false);
+
+        let panel = self.clone();
+        let dropdown = dropdown.clone();
+        let volume = volume.clone();
+        let volume_name = volume_name.to_owned();
+
+        glib::spawn_future_local(async move {
+            let result = volume
+                .mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>)
+                .await;
+
+            panel
+                .imp()
+                .mount_state
+                .borrow_mut()
+                .finish_mounting(&volume_name);
+            panel.refresh_volume_rows();
+
+            match result {
+                Ok(()) => {
+                    if let Some(mount) = volume.get_mount() {
+                        match mount.default_location().path() {
+                            Some(mount_path) => panel.navigate_to(&mount_path),
+                            None => warn!(
+                                volume = %volume_name,
+                                "Том смонтирован, но не имеет локального пути"
+                            ),
+                        }
+                    }
+                }
+                Err(error) => {
+                    // Обновляем кнопку DropDown
+                    glib::idle_add_local_once(glib::clone!(
+                        #[weak]
+                        panel,
+                        #[weak]
+                        dropdown,
+                        move || {
+                            let imp = panel.imp();
+                            imp.updating_dropdown.set(true);
+                            let current = dropdown.selected();
+                            dropdown.set_selected(gtk::INVALID_LIST_POSITION);
+                            dropdown.set_selected(current);
+                            imp.updating_dropdown.set(false);
+                        }
+                    ));
+
+                    let dialog = AlertDialog::builder()
+                        .message(format!("Не удалось смонтировать том \"{}\"", volume_name))
+                        .detail(format!("Ошибка: {}", error))
+                        .buttons(vec!["OK"])
+                        .default_button(0)
+                        .build();
+
+                    let window = panel.root().and_downcast::<gtk::Window>();
+                    let _ = dialog.choose_future(window.as_ref()).await;
+                }
+            }
         });
     }
 
@@ -387,22 +423,25 @@ impl FilePanel {
     /// том. Поэтому перестройка закрыта флагом, а выбор восстанавливается по
     /// имени, а не по позиции.
     pub(super) fn update_volumes(&self) {
-        let selected_name = self
+        let imp = self.imp();
+
+        let selected_name = imp
             .volumes_dropdown
             .selected_item()
             .and_downcast::<VolumeItem>()
             .map(|item| item.name());
 
-        let was_updating = self.updating_dropdown.replace(true);
+        let was_updating = imp.updating_dropdown.replace(true);
 
-        let volumes = Self::collect_volumes(&self.volume_monitor);
-        self.volumes_store.splice(0, self.volumes_store.n_items(), &volumes);
+        let volumes = Self::collect_volumes(imp.volume_monitor());
+        let store = imp.volumes_store();
+        store.splice(0, store.n_items(), &volumes);
 
         if let Some(index) = selected_name.and_then(|name| self.index_of_volume(&name)) {
-            self.volumes_dropdown.set_selected(index);
+            imp.volumes_dropdown.set_selected(index);
         }
 
-        self.updating_dropdown.set(was_updating);
+        imp.updating_dropdown.set(was_updating);
     }
 
     /// Собирает список томов.
@@ -544,7 +583,7 @@ impl FilePanel {
             self.navigate_home_if_in_unmounted_path(&mount_path);
         }
 
-        let widget = self.container.clone().upcast::<gtk::Widget>();
+        let panel = self.clone();
 
         glib::spawn_future_local(async move {
             let result = Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::NONE).await;
@@ -555,7 +594,7 @@ impl FilePanel {
                 Err(error) => {
                     let error_msg = error.to_string();
                     if error_msg.contains("заняты") || error_msg.contains("busy") || error_msg.contains("занят") {
-                        Self::show_force_eject_dialog(&widget, &mount, &volume_name, can_eject);
+                        panel.show_force_eject_dialog(&mount, &volume_name, can_eject);
                     } else {
                         error!(volume = %volume_name, error = %error, "Failed to eject/unmount volume");
                     }
@@ -572,7 +611,7 @@ impl FilePanel {
         }
     }
 
-    fn show_force_eject_dialog(widget: &gtk::Widget, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
+    fn show_force_eject_dialog(&self, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
         let dialog = AlertDialog::builder()
             .message(format!("Том \"{}\" используется приложениями", volume_name))
             .detail("Вы хотите принудительно отключить его?")
@@ -583,7 +622,7 @@ impl FilePanel {
 
         let mount = mount.clone();
         let volume_name = volume_name.to_owned();
-        let window = widget.root().and_downcast::<gtk::Window>();
+        let window = self.root().and_downcast::<gtk::Window>();
 
         glib::spawn_future_local(async move {
             if let Ok(1) = dialog.choose_future(window.as_ref()).await {

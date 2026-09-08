@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-gtk = { version = "0.9", package = "gtk4", features = ["v4_10"] }
+# blueprint: разметка .blp компилируется макросом на этапе сборки, поэтому
+# нужен внешний blueprint-compiler (пакет одноимённый). Crate'ов не тянет.
+gtk = { version = "0.9", package = "gtk4", features = ["v4_10", "blueprint"] }
 libadwaita = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
 gio = { version = "0.20", features = ["v2_76"] }
 glib = "0.20"

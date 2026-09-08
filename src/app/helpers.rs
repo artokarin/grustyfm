@@ -1,5 +1,4 @@
 use gtk::prelude::*;
-use std::rc::Rc;
 use std::path::Path;
 use crate::file_panel::FilePanel;
 use chrono::{DateTime, Local};
@@ -8,7 +7,7 @@ use super::AppWindow;
 
 impl AppWindow {
     // Обновляет состояние кнопок просмотра и редактирования в зависимости от выделенного элемента
-    pub(crate) fn update_button_states(view_button: &gtk::Button, edit_button: &gtk::Button, panel: &Rc<FilePanel>) {
+    pub(crate) fn update_button_states(view_button: &gtk::Button, edit_button: &gtk::Button, panel: &FilePanel) {
         if let Some(selected_file) = panel.get_selected_file() {
             let is_file = selected_file.is_file();
             view_button.set_sensitive(is_file);

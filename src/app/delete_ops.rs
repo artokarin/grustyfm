@@ -2,7 +2,6 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, AlertDialog, gio, glib};
 use libadwaita::{Toast, ToastOverlay};
 use std::path::PathBuf;
-use std::rc::Rc;
 use tracing::{info, debug, error};
 use crate::file_panel::FilePanel;
 
@@ -12,7 +11,7 @@ impl AppWindow {
     pub(crate) fn delete_files_multiple(
         parent_window: &ApplicationWindow,
         file_paths: &[PathBuf],
-        source_panel: &Rc<FilePanel>,
+        source_panel: &FilePanel,
         toast_overlay: &ToastOverlay,
     ) {
         let count = file_paths.len();

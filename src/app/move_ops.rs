@@ -2,7 +2,6 @@ use gtk::prelude::*;
 use gtk::ApplicationWindow;
 use gtk::glib;
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
 use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
@@ -20,8 +19,8 @@ use super::replace_dialog::ReplaceDecision;
 struct MoveContinuation {
     source_paths: Vec<PathBuf>,
     target_dir: PathBuf,
-    source_panel: Rc<FilePanel>,
-    target_panel: Rc<FilePanel>,
+    source_panel: FilePanel,
+    target_panel: FilePanel,
     next_index: usize,
     replace_all_mode: bool,
 }
@@ -40,15 +39,15 @@ impl MoveContinuation {
 }
 
 impl AppWindow {
-    pub(crate) fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &Rc<FilePanel>, target_panel: &Rc<FilePanel>) {
+    pub(crate) fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &FilePanel, target_panel: &FilePanel) {
         Self::process_move_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), 0, false);
     }
 
     pub(crate) fn process_move_files_sequentially(
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
-        source_panel: Rc<FilePanel>,
-        target_panel: Rc<FilePanel>,
+        source_panel: FilePanel,
+        target_panel: FilePanel,
         index: usize,
         replace_all_mode: bool
     ) {
@@ -59,11 +58,11 @@ impl AppWindow {
         let source_path = source_paths[index].clone();
 
         // Получаем родительское окно
-        let parent_window = target_panel.widget()
+        let parent_window = target_panel
             .root()
             .and_then(|root| root.downcast::<gtk::Window>().ok())
             .or_else(|| {
-                target_panel.widget()
+                target_panel
                     .ancestor(gtk::Window::static_type())
                     .and_then(|w| w.downcast::<gtk::Window>().ok())
             });
@@ -165,15 +164,15 @@ impl AppWindow {
     fn perform_move_operation(
         source_path: &Path,
         target_dir: &Path,
-        source_panel: &Rc<FilePanel>,
-        target_panel: &Rc<FilePanel>,
+        source_panel: &FilePanel,
+        target_panel: &FilePanel,
         continuation: MoveContinuation,
     ) {
-        let parent_window = target_panel.widget()
+        let parent_window = target_panel
             .root()
             .and_then(|root| root.downcast::<gtk::Window>().ok())
             .or_else(|| {
-                target_panel.widget()
+                target_panel
                     .ancestor(gtk::Window::static_type())
                     .and_then(|w| w.downcast::<gtk::Window>().ok())
             });
@@ -349,7 +348,7 @@ impl AppWindow {
     #[allow(clippy::type_complexity)]
     fn finish_move(
         state: &glib::thread_guard::ThreadGuard<
-            RefCell<Option<(MoveContinuation, Rc<FilePanel>, Rc<FilePanel>)>>,
+            RefCell<Option<(MoveContinuation, FilePanel, FilePanel)>>,
         >,
     ) {
         let Some((continuation, source_panel, target_panel)) = state.get_ref().borrow_mut().take()

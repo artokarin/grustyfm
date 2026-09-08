@@ -11,6 +11,14 @@ pub(super) struct NavigationHistory {
     current_index: usize,
 }
 
+/// Список никогда не пуст — на этом держится арифметика в `add`, поэтому
+/// значение по умолчанию тоже содержит одну (пустую) запись.
+impl Default for NavigationHistory {
+    fn default() -> Self {
+        Self::new(PathBuf::new())
+    }
+}
+
 impl NavigationHistory {
     pub(super) fn new(initial_path: PathBuf) -> Self {
         Self {

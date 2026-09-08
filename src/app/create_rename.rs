@@ -1,6 +1,5 @@
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
-use std::rc::Rc;
 use std::path::Path;
 use tracing::{info, warn, error};
 use crate::file_panel::FilePanel;
@@ -8,7 +7,7 @@ use crate::file_panel::FilePanel;
 use super::AppWindow;
 
 impl AppWindow {
-    pub(crate) fn create_directory(parent_window: &ApplicationWindow, current_dir: &std::path::Path, active_panel: &Rc<FilePanel>) {
+    pub(crate) fn create_directory(parent_window: &ApplicationWindow, current_dir: &std::path::Path, active_panel: &FilePanel) {
         // Создаем окно для ввода имени директории
         let dialog_window = Window::builder()
             .transient_for(parent_window)
@@ -112,7 +111,7 @@ impl AppWindow {
         entry.select_region(0, -1);
     }
 
-    pub(crate) fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &Rc<FilePanel>) {
+    pub(crate) fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &FilePanel) {
         if !crate::utils::path_exists(file_path) {
             warn!(path = %file_path.display(), "File/directory does not exist");
             return;

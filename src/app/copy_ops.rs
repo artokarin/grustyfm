@@ -1,7 +1,6 @@
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window, Switch};
 use gtk::glib;
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
 use tracing::{info, debug, error, warn};
 use crate::errors::FmResult;
@@ -60,7 +59,7 @@ impl ConflictResolution {
 }
 
 impl AppWindow {
-    pub(crate) fn show_copy_dialog_multiple(parent_window: &ApplicationWindow, source_paths: &[PathBuf], target_dir: &Path, target_panel: &Rc<FilePanel>) {
+    pub(crate) fn show_copy_dialog_multiple(parent_window: &ApplicationWindow, source_paths: &[PathBuf], target_dir: &Path, target_panel: &FilePanel) {
         let count = source_paths.len();
         let files_text = if count == 1 {
             let file_name = source_paths[0].file_name()
@@ -235,7 +234,7 @@ impl AppWindow {
     fn check_file_conflicts_and_copy(
         source_paths: &[PathBuf],
         target_dir: &Path,
-        target_panel: &Rc<FilePanel>,
+        target_panel: &FilePanel,
         verify_checksums: bool,
         symlink_mode: SymlinkMode,
         parent_window: &ApplicationWindow,
@@ -259,7 +258,7 @@ impl AppWindow {
     fn resolve_copy_conflicts(
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
-        target_panel: Rc<FilePanel>,
+        target_panel: FilePanel,
         verify_checksums: bool,
         symlink_mode: SymlinkMode,
         parent_window: ApplicationWindow,
@@ -367,7 +366,7 @@ impl AppWindow {
     fn start_actual_copy_operation(
         source_paths: &[PathBuf],
         target_dir: &Path,
-        target_panel: &Rc<FilePanel>,
+        target_panel: &FilePanel,
         verify_checksums: bool,
         symlink_mode: SymlinkMode,
         parent_window: &ApplicationWindow,
@@ -404,7 +403,7 @@ impl AppWindow {
         let target_dir_clone = target_dir.to_path_buf();
         let reporter_for_callback = multi_progress_reporter.clone();
 
-        // Коллбэк завершения обязан быть Send (он уходит в пул потоков), а Rc<FilePanel>
+        // Коллбэк завершения обязан быть Send (он уходит в пул потоков), а FilePanel
         // не Send. ThreadGuard закрывает это: он Send при любом T, а доступ к значению
         // разрешает только с потока-создателя. Здесь это главный поток — коллбэк
         // приходит через glib::idle_add_once (см. run_in_thread в copy_manager.rs).
@@ -437,7 +436,7 @@ impl AppWindow {
         target_dir: PathBuf,
         verify_checksums: bool,
         reporter: crate::progress_dialog::MultiFileProgressReporter,
-        target_panel: glib::thread_guard::ThreadGuard<Rc<FilePanel>>,
+        target_panel: glib::thread_guard::ThreadGuard<FilePanel>,
         progress_window: glib::thread_guard::ThreadGuard<gtk::Window>,
     ) -> impl Fn(FmResult<()>) + Send + 'static {
         move |result| {

@@ -7,7 +7,8 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
 ## Tech Stack
 
 - **Language**: Rust (edition 2021)
-- **GUI**: GTK4 (v0.9) + Libadwaita (v0.7)
+- **GUI**: GTK4 (v0.9) + Libadwaita (v0.7); widget trees in blueprint (`.blp`)
+  markup loaded through `CompositeTemplate`
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
 - **Dependencies**: gio, glib, thiserror, chrono, dirs, md5, threadpool, tracing
 
@@ -24,7 +25,8 @@ src/
     delete_ops.rs    — delete to trash
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
-    mod.rs           — FilePanel widget tree, public API, state
+    file_panel.blp   — the panel's widget tree (blueprint markup)
+    mod.rs           — FilePanel GObject subclass, public API, state
     directory.rs     — reads a directory into the list model
     volumes.rs       — VolumeItem model, row rendering, mount/eject
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
@@ -44,8 +46,13 @@ System dependencies (Ubuntu 24.04):
 ```bash
 sudo apt install -y build-essential libgtk-4-dev libcairo2-dev \
   libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev \
-  libgraphene-1.0-dev libadwaita-1-dev
+  libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler
 ```
+
+`blueprint-compiler` is a **build-time** dependency: the `blueprint` feature of
+gtk4 makes `#[derive(CompositeTemplate)]` shell out to it while the macro expands.
+Without it on `PATH` the build fails. Its diagnostics (line number, "did you mean")
+are printed above the `proc macro panicked` line — read those, not the panic.
 
 ```bash
 cargo build          # build
@@ -138,6 +145,8 @@ children are all open windows.
   `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
   Nautilus behaves identically. It is why selection is driven by keys rather than by
   AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
+- **The bookmarks button is a `GtkMenuButton`**, so its AT-SPI role is
+  `toggle button`, not `push button`. Only F2–F8 are plain buttons.
 - **A `GtkSwitch` appears as role `check box`, named by its *tooltip*** — it has no
   label of its own. The MD5 toggle in the copy dialog is found as
   `find("check box", "Включить проверку целостности файлов с помощью MD5")`.
@@ -150,10 +159,16 @@ children are all open windows.
 
 ## Architecture Notes
 
-- **UI state**: `Rc<RefCell<T>>` for interior mutability in GTK widgets
+- **Widgets**: `FilePanel` is a GObject subclass of `Gtk.Box`; its tree lives in
+  [file_panel.blp](src/file_panel/file_panel.blp) and reaches the code as
+  `#[template_child]` fields on the `imp` struct. Handlers capture the panel with
+  `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
+  the panel itself owns. `AppWindow` is still a plain `Rc<Self>` built in code.
+- **UI state**: `RefCell`/`Cell` fields on the `imp` struct; `Rc<RefCell<T>>` in the
+  parts not yet subclassed
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
-- **Panel refresh**: happens in those completion callbacks, never on a timer. Callbacks must be `Send`, so non-`Send` state (`Rc<FilePanel>`) is passed through `glib::thread_guard::ThreadGuard`
+- **Panel refresh**: happens in those completion callbacks, never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
 - **Sequencing**: file operations are asynchronous, so the loop over a selection continues from the completion callback (`MoveContinuation` in `move_ops.rs`) — never right after launching one
 - **Copy buffer**: 1 MB
 

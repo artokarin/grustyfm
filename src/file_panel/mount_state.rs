@@ -3,19 +3,13 @@
 use std::collections::HashSet;
 
 /// Состояние монтирования томов
+#[derive(Default)]
 pub(super) struct MountState {
     in_progress: HashSet<String>,
     current_name: Option<String>,
 }
 
 impl MountState {
-    pub(super) fn new() -> Self {
-        Self {
-            in_progress: HashSet::new(),
-            current_name: None,
-        }
-    }
-
     pub(super) fn start_mounting(&mut self, name: &str) {
         self.in_progress.insert(name.to_string());
         self.current_name = Some(name.to_string());
@@ -45,14 +39,14 @@ mod tests {
 
     #[test]
     fn mount_new_is_empty() {
-        let ms = MountState::new();
+        let ms = MountState::default();
         assert!(!ms.is_mounting("vol1"));
         assert!(!ms.is_our_mount("vol1"));
     }
 
     #[test]
     fn mount_start_and_check() {
-        let mut ms = MountState::new();
+        let mut ms = MountState::default();
         ms.start_mounting("usb1");
         assert!(ms.is_mounting("usb1"));
         assert!(ms.is_our_mount("usb1"));
@@ -61,7 +55,7 @@ mod tests {
 
     #[test]
     fn mount_finish_clears() {
-        let mut ms = MountState::new();
+        let mut ms = MountState::default();
         ms.start_mounting("usb1");
         ms.finish_mounting("usb1");
         assert!(!ms.is_mounting("usb1"));
@@ -70,7 +64,7 @@ mod tests {
 
     #[test]
     fn mount_multiple_simultaneous() {
-        let mut ms = MountState::new();
+        let mut ms = MountState::default();
         ms.start_mounting("usb1");
         ms.start_mounting("usb2");
         assert!(ms.is_mounting("usb1"));
@@ -82,7 +76,7 @@ mod tests {
 
     #[test]
     fn mount_finish_other_keeps_current_name() {
-        let mut ms = MountState::new();
+        let mut ms = MountState::default();
         ms.start_mounting("usb1");
         ms.start_mounting("usb2");
         ms.finish_mounting("usb1");

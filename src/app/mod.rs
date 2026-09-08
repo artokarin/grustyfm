@@ -22,8 +22,8 @@ use crate::file_panel::FilePanel;
 
 pub struct AppWindow {
     pub window: ApplicationWindow,
-    pub left_panel: Rc<FilePanel>,
-    pub right_panel: Rc<FilePanel>,
+    pub left_panel: FilePanel,
+    pub right_panel: FilePanel,
     pub active_panel: Cell<PanelSide>,
     pub view_button: gtk::Button,
     pub edit_button: gtk::Button,
@@ -117,8 +117,8 @@ impl AppWindow {
         let left_panel = FilePanel::new(home.clone(), show_hidden);
         let right_panel = FilePanel::new(home, show_hidden);
 
-        paned.set_start_child(Some(left_panel.widget()));
-        paned.set_end_child(Some(right_panel.widget()));
+        paned.set_start_child(Some(&left_panel));
+        paned.set_end_child(Some(&right_panel));
 
         main_box.append(&paned);
 
@@ -252,7 +252,7 @@ impl AppWindow {
     }
 
     /// Возвращает ссылку на активную панель
-    fn active_panel_ref(&self) -> &Rc<FilePanel> {
+    fn active_panel_ref(&self) -> &FilePanel {
         match self.active_panel.get() {
             PanelSide::Left => &self.left_panel,
             PanelSide::Right => &self.right_panel,
@@ -260,7 +260,7 @@ impl AppWindow {
     }
 
     /// Возвращает (активную, целевую) панели
-    fn panels(&self) -> (&Rc<FilePanel>, &Rc<FilePanel>) {
+    fn panels(&self) -> (&FilePanel, &FilePanel) {
         match self.active_panel.get() {
             PanelSide::Left => (&self.left_panel, &self.right_panel),
             PanelSide::Right => (&self.right_panel, &self.left_panel),
