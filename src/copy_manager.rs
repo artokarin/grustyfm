@@ -2,6 +2,7 @@ use gtk::glib;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use tr::tr;
 use tracing::debug;
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
@@ -49,14 +50,14 @@ fn copy_file_buffered(
     }
 
     let mut reader = File::open(source_path)
-        .io_ctx(|| format!("Открытие {}", source_path.display()))?;
+        .io_ctx(|| tr!("Opening {}", source_path.display()))?;
 
     let mut writer = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
         .open(target_path)
-        .io_ctx(|| format!("Создание {}", target_path.display()))?;
+        .io_ctx(|| tr!("Creating {}", target_path.display()))?;
 
     loop {
         if is_cancelled() {
@@ -64,13 +65,13 @@ fn copy_file_buffered(
         }
 
         let bytes_read = reader.read(buffer)
-            .io_ctx(|| format!("Чтение {}", source_path.display()))?;
+            .io_ctx(|| tr!("Reading {}", source_path.display()))?;
         if bytes_read == 0 {
             break;
         }
 
         writer.write_all(&buffer[..bytes_read])
-            .io_ctx(|| format!("Запись {}", target_path.display()))?;
+            .io_ctx(|| tr!("Writing {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
 
         // A short pause so the system is not hammered
@@ -80,7 +81,7 @@ fn copy_file_buffered(
     }
 
     writer.flush()
-        .io_ctx(|| format!("Сброс буфера {}", target_path.display()))?;
+        .io_ctx(|| tr!("Flushing the buffer of {}", target_path.display()))?;
     Ok(())
 }
 
@@ -99,11 +100,11 @@ fn copy_directory_contents_recursive(
     symlink_mode: SymlinkMode,
 ) -> FmResult<()> {
     let entries = std::fs::read_dir(source_path)
-        .io_ctx(|| format!("Чтение директории {}", source_path.display()))?;
+        .io_ctx(|| tr!("Reading the directory {}", source_path.display()))?;
 
     for entry in entries {
         let entry = entry
-            .io_ctx(|| format!("Элемент в {}", source_path.display()))?;
+            .io_ctx(|| tr!("An entry in {}", source_path.display()))?;
         let entry_path = entry.path();
         let entry_name = entry.file_name();
         let target_entry_path = target_path.join(entry_name);
@@ -117,10 +118,10 @@ fn copy_directory_contents_recursive(
             match symlink_mode {
                 SymlinkMode::Preserve => {
                     let link_target = std::fs::read_link(&entry_path)
-                        .io_ctx(|| format!("Чтение симлинка {}", entry_path.display()))?;
+                        .io_ctx(|| tr!("Reading the symbolic link {}", entry_path.display()))?;
                     #[cfg(unix)]
                     std::os::unix::fs::symlink(&link_target, &target_entry_path)
-                        .io_ctx(|| format!("Создание симлинка {}", target_entry_path.display()))?;
+                        .io_ctx(|| tr!("Creating the symbolic link {}", target_entry_path.display()))?;
                     #[cfg(not(unix))]
                     {
                         warn!(path = %entry_path.display(), "Skipping a link on a non-Unix platform");
@@ -142,7 +143,7 @@ fn copy_directory_contents_recursive(
 
         if entry_path.is_dir() {
             std::fs::create_dir_all(&target_entry_path)
-                .io_ctx(|| format!("Создание директории {}", target_entry_path.display()))?;
+                .io_ctx(|| tr!("Creating the directory {}", target_entry_path.display()))?;
             copy_directory_contents_recursive(
                 &entry_path,
                 &target_entry_path,
@@ -260,7 +261,7 @@ impl CopyManager {
     fn collect_files_from_directory(dir_path: &Path, prefix: &str, symlink_mode: SymlinkMode) -> FmResult<Vec<(PathBuf, String)>> {
         let mut files = Vec::new();
         let entries = std::fs::read_dir(dir_path)
-            .io_ctx(|| format!("Чтение директории {}", dir_path.display()))?;
+            .io_ctx(|| tr!("Reading the directory {}", dir_path.display()))?;
 
         let dir_name = if prefix.is_empty() {
             dir_path.file_name()
@@ -275,7 +276,7 @@ impl CopyManager {
 
         for entry in entries {
             let entry = entry
-                .io_ctx(|| format!("Элемент в {}", dir_path.display()))?;
+                .io_ctx(|| tr!("An entry in {}", dir_path.display()))?;
             let entry_path = entry.path();
 
             // Links: Preserve/Skip drop them (links play no part in the progress bar).
@@ -319,7 +320,7 @@ impl CopyManager {
         let mut total_size = 0u64;
         for (file_path, display_name) in &all_files {
             let file_size = file_path.metadata()
-                .io_ctx(|| format!("Метаданные {}", file_path.display()))?
+                .io_ctx(|| tr!("Metadata of {}", file_path.display()))?
                 .len();
             total_size += file_size;
             progress_reporter.set_file_total(display_name, file_size);
@@ -341,7 +342,7 @@ impl CopyManager {
 
             if let Some(parent) = target_file_path.parent() {
                 std::fs::create_dir_all(parent)
-                    .io_ctx(|| format!("Создание директории {}", parent.display()))?;
+                    .io_ctx(|| tr!("Creating the directory {}", parent.display()))?;
             }
 
             let copy_result = Self::copy_single_file_multi(
@@ -460,7 +461,7 @@ impl CopyManager {
             Self::calculate_directory_size(path, symlink_mode)
         } else {
             let metadata = path.metadata()
-                .io_ctx(|| format!("Метаданные {}", path.display()))?;
+                .io_ctx(|| tr!("Metadata of {}", path.display()))?;
             Ok(metadata.len())
         }
     }
@@ -468,11 +469,11 @@ impl CopyManager {
     fn calculate_directory_size(path: &Path, symlink_mode: SymlinkMode) -> FmResult<u64> {
         let mut total_size = 0u64;
         let entries = std::fs::read_dir(path)
-            .io_ctx(|| format!("Чтение директории {}", path.display()))?;
+            .io_ctx(|| tr!("Reading the directory {}", path.display()))?;
 
         for entry in entries {
             let entry = entry
-                .io_ctx(|| format!("Элемент в {}", path.display()))?;
+                .io_ctx(|| tr!("An entry in {}", path.display()))?;
             let entry_path = entry.path();
 
             // Links: under FollowFiles a link to a file counts as its target's size;
@@ -493,7 +494,7 @@ impl CopyManager {
                 total_size += Self::calculate_directory_size(&entry_path, symlink_mode)?;
             } else {
                 let metadata = entry_path.metadata()
-                    .io_ctx(|| format!("Метаданные {}", entry_path.display()))?;
+                    .io_ctx(|| tr!("Metadata of {}", entry_path.display()))?;
                 total_size += metadata.len();
             }
         }
@@ -509,14 +510,14 @@ impl CopyManager {
         progress_reporter: &ProgressReporter,
     ) -> FmResult<()> {
         let metadata = source_path.metadata()
-            .io_ctx(|| format!("Метаданные {}", source_path.display()))?;
+            .io_ctx(|| tr!("Metadata of {}", source_path.display()))?;
         let total_size = metadata.len();
         progress_reporter.set_total(total_size);
 
         // Create the parent directories if they are missing
         if let Some(parent) = target_path.parent() {
             std::fs::create_dir_all(parent)
-                .io_ctx(|| format!("Создание директории {}", parent.display()))?;
+                .io_ctx(|| tr!("Creating the directory {}", parent.display()))?;
         }
 
         let mut buffer = vec![0u8; BUFFER_SIZE];
@@ -558,7 +559,7 @@ impl CopyManager {
         progress_reporter.set_total(total_size);
 
         std::fs::create_dir_all(target_path)
-            .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
+            .io_ctx(|| tr!("Creating the directory {}", target_path.display()))?;
         let mut buffer = vec![0u8; BUFFER_SIZE];
         Self::copy_directory_contents_with_reporter(source_path, target_path, progress_reporter, &mut buffer, symlink_mode)
     }
@@ -589,7 +590,7 @@ impl CopyManager {
         symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
         std::fs::create_dir_all(target_path)
-            .io_ctx(|| format!("Создание директории {}", target_path.display()))?;
+            .io_ctx(|| tr!("Creating the directory {}", target_path.display()))?;
 
         copy_directory_contents_recursive(
             source_path,

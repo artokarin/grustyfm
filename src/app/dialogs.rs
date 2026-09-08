@@ -3,6 +3,7 @@ use gtk::{
     ApplicationWindow, Box, HeaderBar, Orientation, Window, ScrolledWindow,
     TextView, AboutDialog, AlertDialog, gio,
 };
+use tr::tr;
 use tracing::error;
 
 use super::AppWindow;
@@ -45,7 +46,7 @@ impl AppWindow {
             .modal(true)
             .program_name("GRustyFM")
             .version("0.1.0")
-            .comments("Двухпанельный файловый менеджер в стиле Total Commander")
+            .comments(tr!("A two-pane file manager in the Total Commander style"))
             .copyright("© 2025")
             .license_type(gtk::License::MitX11)
             .website("https://github.com/artokarin/grustyfm")
@@ -70,7 +71,7 @@ impl AppWindow {
         let shortcuts_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title("Горячие клавиши")
+            .title(tr!("Keyboard Shortcuts"))
             .default_width(600)
             .default_height(500)
             .resizable(false)
@@ -78,7 +79,7 @@ impl AppWindow {
 
         // The header
         let header_bar = HeaderBar::new();
-        header_bar.set_title_widget(Some(&gtk::Label::new(Some("Горячие клавиши"))));
+        header_bar.set_title_widget(Some(&gtk::Label::new(Some(&tr!("Keyboard Shortcuts")))));
         shortcuts_window.set_titlebar(Some(&header_bar));
 
         // The main container
@@ -97,7 +98,7 @@ impl AppWindow {
         scrolled.set_child(Some(&content_box));
 
         // The file-operations group
-        let file_ops_frame = gtk::Frame::new(Some("Операции с файлами"));
+        let file_ops_frame = gtk::Frame::new(Some(&tr!("File operations")));
         let file_ops_box = Box::new(Orientation::Vertical, 8);
         file_ops_box.set_margin_top(12);
         file_ops_box.set_margin_bottom(12);
@@ -105,13 +106,13 @@ impl AppWindow {
         file_ops_box.set_margin_end(16);
 
         let file_shortcuts = [
-            ("F2", "Переименование", "Переименовать файл или папку"),
-            ("F3", "Просмотр", "Открыть файл в режиме просмотра"),
-            ("F4", "Редактирование", "Открыть файл в редакторе"),
-            ("F5", "Копирование", "Копировать в противоположную панель"),
-            ("F6", "Перемещение", "Переместить в противоположную панель"),
-            ("F7", "Новая папка", "Создать новую папку"),
-            ("F8", "Удаление", "Переместить в корзину"),
+            ("F2", tr!("Rename"), tr!("Rename the file or folder")),
+            ("F3", tr!("View"), tr!("Open the file in the viewer")),
+            ("F4", tr!("Edit"), tr!("Open the file in the editor")),
+            ("F5", tr!("Copy"), tr!("Copy to the opposite panel")),
+            ("F6", tr!("Move"), tr!("Move to the opposite panel")),
+            ("F7", tr!("New folder"), tr!("Create a new folder")),
+            ("F8", tr!("Delete"), tr!("Move to the wastebasket")),
         ];
 
         for (key, title, description) in file_shortcuts.iter() {
@@ -134,11 +135,11 @@ impl AppWindow {
 
             // The description
             let info_box = Box::new(Orientation::Vertical, 2);
-            let title_label = gtk::Label::new(Some(title));
+            let title_label = gtk::Label::new(Some(title.as_str()));
             title_label.add_css_class("heading");
             title_label.set_halign(gtk::Align::Start);
 
-            let desc_label = gtk::Label::new(Some(description));
+            let desc_label = gtk::Label::new(Some(description.as_str()));
             desc_label.add_css_class("dim-label");
             desc_label.set_halign(gtk::Align::Start);
             desc_label.set_wrap(true);
@@ -155,7 +156,7 @@ impl AppWindow {
         content_box.append(&file_ops_frame);
 
         // The navigation group
-        let nav_frame = gtk::Frame::new(Some("Навигация"));
+        let nav_frame = gtk::Frame::new(Some(&tr!("Navigation")));
         let nav_box = Box::new(Orientation::Vertical, 8);
         nav_box.set_margin_top(12);
         nav_box.set_margin_bottom(12);
@@ -163,10 +164,10 @@ impl AppWindow {
         nav_box.set_margin_end(16);
 
         let nav_shortcuts = [
-            ("Tab", "Переключение панели", "Переключиться между левой и правой панелями"),
-            ("Ctrl+H", "Скрытые файлы", "Показать/скрыть скрытые файлы"),
-            ("Alt+←", "Назад по истории", "Перейти к предыдущей папке в истории навигации"),
-            ("Alt+→", "Вперед по истории", "Перейти к следующей папке в истории навигации"),
+            ("Tab", tr!("Switch panel"), tr!("Switch between the left and right panels")),
+            ("Ctrl+H", tr!("Hidden files"), tr!("Show or hide hidden files")),
+            ("Alt+\u{2190}", tr!("Back in history"), tr!("Go to the previous folder in the navigation history")),
+            ("Alt+\u{2192}", tr!("Forward in history"), tr!("Go to the next folder in the navigation history")),
         ];
 
         for (key, title, description) in nav_shortcuts.iter() {
@@ -215,7 +216,7 @@ impl AppWindow {
         let button_box = Box::new(Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
 
-        let close_button = gtk::Button::with_label("Закрыть");
+        let close_button = gtk::Button::with_label(&tr!("Close"));
         close_button.add_css_class("suggested-action");
         close_button.set_size_request(120, -1);
 
@@ -236,7 +237,7 @@ impl AppWindow {
             .modal(true)
             .message(title)
             .detail(message)
-            .buttons(vec!["ОК"])
+            .buttons(vec![tr!("OK")])
             .default_button(0)
             .build();
 
@@ -248,7 +249,7 @@ impl AppWindow {
     pub(crate) fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &std::path::Path, content: &str) {
         // The viewer window
         let viewer_window = Window::builder()
-            .title(format!("Просмотр - {}", file_path.display()))
+            .title(tr!("View - {}", file_path.display()))
             .default_width(800)
             .default_height(600)
             .transient_for(parent_window)

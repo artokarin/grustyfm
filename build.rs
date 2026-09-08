@@ -1,8 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+
+    compile_schema(&out_dir);
+    compile_catalogues(&out_dir);
+}
+
+fn compile_schema(out_dir: &Path) {
     let schema_src = "data/com.github.grustyfm.gschema.xml";
 
     // Copy the schema into OUT_DIR
@@ -11,11 +17,56 @@ fn main() {
 
     // Compile the schemas
     let status = Command::new("glib-compile-schemas")
-        .arg(&out_dir)
+        .arg(out_dir)
         .status()
         .expect("Failed to run glib-compile-schemas. Install libglib2.0-dev.");
 
     assert!(status.success(), "glib-compile-schemas failed");
 
-    println!("cargo:rerun-if-changed={}", schema_src);
+    println!("cargo:rerun-if-changed={schema_src}");
+}
+
+/// Compiles `po/<lang>.po` into `$OUT_DIR/locale/<lang>/LC_MESSAGES/grustyfm.mo`.
+///
+/// This mirrors what `make install` does under `$PREFIX/share/locale`, and exists for
+/// the same reason as the schema copy above: so that `cargo run` shows a translated
+/// interface without a system-wide install. `src/i18n.rs` prefers this directory in
+/// debug builds; a release binary never looks at it.
+///
+/// The languages built are the ones listed in `po/LINGUAS`, so that adding a `.po`
+/// file is a deliberate act rather than a side effect of leaving one in the directory.
+fn compile_catalogues(out_dir: &Path) {
+    let po_dir = Path::new("po");
+    let linguas_path = po_dir.join("LINGUAS");
+
+    println!("cargo:rerun-if-changed={}", linguas_path.display());
+
+    let Ok(linguas) = std::fs::read_to_string(&linguas_path) else {
+        // No catalogues yet — the application simply stays untranslated.
+        return;
+    };
+
+    for lang in linguas
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or("").trim())
+        .filter(|line| !line.is_empty())
+    {
+        let po = po_dir.join(format!("{lang}.po"));
+        println!("cargo:rerun-if-changed={}", po.display());
+
+        assert!(po.is_file(), "{} is listed in po/LINGUAS but {} is missing", lang, po.display());
+
+        let mo_dir = out_dir.join("locale").join(lang).join("LC_MESSAGES");
+        std::fs::create_dir_all(&mo_dir).expect("Failed to create the locale directory");
+
+        let status = Command::new("msgfmt")
+            .arg("--check")
+            .arg("--output-file")
+            .arg(mo_dir.join("grustyfm.mo"))
+            .arg(&po)
+            .status()
+            .expect("Failed to run msgfmt. Install gettext.");
+
+        assert!(status.success(), "msgfmt failed on {}", po.display());
+    }
 }

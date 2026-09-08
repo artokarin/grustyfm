@@ -2,8 +2,30 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, Box, Orientation, Window};
 use std::rc::Rc;
 use std::path::Path;
+use tr::tr;
 
 use super::AppWindow;
+
+/// Which operation ran into the conflict.
+///
+/// A value rather than the name of the operation as text. The title used to be built
+/// as "Конфликт при " + a word supplied by the caller, which only works in a language
+/// where a noun does not change shape when it follows a preposition. Russian is not
+/// one, and neither are most others.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ConflictOperation {
+    Copy,
+    Move,
+}
+
+impl ConflictOperation {
+    fn title(self) -> String {
+        match self {
+            Self::Copy => tr!("Conflict while copying"),
+            Self::Move => tr!("Conflict while moving"),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ReplaceDecision {
@@ -19,19 +41,18 @@ impl AppWindow {
         parent_window: &ApplicationWindow,
         source_path: &Path,
         target_path: &Path,
-        operation_name: &str,
+        operation: ConflictOperation,
         show_replace_all: bool,
         callback: F,
     ) where
         F: Fn(ReplaceDecision) + 'static,
     {
-        let _source_name = source_path.file_name().unwrap_or_default().to_string_lossy();
         let target_name = target_path.file_name().unwrap_or_default().to_string_lossy();
 
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title(format!("Конфликт при {}", operation_name))
+            .title(operation.title())
             .default_width(600)
             .default_height(350)
             .resizable(false)
@@ -51,12 +72,17 @@ impl AppWindow {
         warning_icon.set_icon_name(Some("dialog-warning-symbolic"));
         warning_icon.set_pixel_size(32);
 
-        // File or folder?
+        // File or folder? Each branch carries a whole sentence of its own. Composing
+        // one from a noun and a predicate would leave the translator unable to make
+        // them agree.
         let is_directory = source_path.is_dir();
-        let _object_type = if is_directory { "папка" } else { "файл" };
-        let object_type_capitalized = if is_directory { "Папка" } else { "Файл" };
 
-        let title_label = gtk::Label::new(Some(&format!("{} уже существует", object_type_capitalized)));
+        let heading = if is_directory {
+            tr!("The folder already exists")
+        } else {
+            tr!("The file already exists")
+        };
+        let title_label = gtk::Label::new(Some(&heading));
         title_label.add_css_class("heading");
         title_label.set_halign(gtk::Align::Start);
 
@@ -65,18 +91,19 @@ impl AppWindow {
         main_box.append(&header_box);
 
         // What the conflict is
-        let description = format!(
-            "{} с именем \"{}\" уже существует в целевой папке.\n\nЧто вы хотите сделать?",
-            object_type_capitalized, target_name
-        );
+        let description = if is_directory {
+            tr!("A folder named \"{}\" already exists in the target folder.\n\nWhat do you want to do?", target_name)
+        } else {
+            tr!("A file named \"{}\" already exists in the target folder.\n\nWhat do you want to do?", target_name)
+        };
         let desc_label = gtk::Label::new(Some(&description));
         desc_label.set_halign(gtk::Align::Start);
         desc_label.set_wrap(true);
         main_box.append(&desc_label);
 
         // Details of the files or folders
-        let info_frame_title = if is_directory { "Информация о папках" } else { "Информация о файлах" };
-        let files_frame = gtk::Frame::new(Some(info_frame_title));
+        let info_frame_title = if is_directory { tr!("Folder details") } else { tr!("File details") };
+        let files_frame = gtk::Frame::new(Some(&info_frame_title));
         let files_box = Box::new(Orientation::Vertical, 12);
         files_box.set_margin_top(12);
         files_box.set_margin_bottom(12);
@@ -85,8 +112,8 @@ impl AppWindow {
 
         // The source object
         let source_box = Box::new(Orientation::Vertical, 4);
-        let source_title_text = if is_directory { "Исходная папка:" } else { "Исходный файл:" };
-        let source_title = gtk::Label::new(Some(source_title_text));
+        let source_title_text = if is_directory { tr!("Source folder:") } else { tr!("Source file:") };
+        let source_title = gtk::Label::new(Some(&source_title_text));
         source_title.add_css_class("heading");
         source_title.set_halign(gtk::Align::Start);
 
@@ -109,8 +136,8 @@ impl AppWindow {
 
         // The object already there
         let target_box = Box::new(Orientation::Vertical, 4);
-        let target_title_text = if is_directory { "Существующая папка:" } else { "Существующий файл:" };
-        let target_title = gtk::Label::new(Some(target_title_text));
+        let target_title_text = if is_directory { tr!("Existing folder:") } else { tr!("Existing file:") };
+        let target_title = gtk::Label::new(Some(&target_title_text));
         target_title.add_css_class("heading");
         target_title.set_halign(gtk::Align::Start);
 
@@ -138,19 +165,19 @@ impl AppWindow {
         let button_box = Box::new(Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
-        let cancel_button = gtk::Button::with_label("Отмена");
-        let skip_button = gtk::Button::with_label("Пропустить");
-        let replace_button = gtk::Button::with_label("Заменить");
+        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
+        let skip_button = gtk::Button::with_label(&tr!("Skip"));
+        let replace_button = gtk::Button::with_label(&tr!("Replace"));
         replace_button.add_css_class("destructive-action");
 
         button_box.append(&cancel_button);
         button_box.append(&skip_button);
         button_box.append(&replace_button);
 
-        // The "Заменить все" button is added only when asked for (BEFORE the dialog
+        // The "Replace all" button is added only when asked for (BEFORE the dialog
         // gets its content)
         let replace_all_button = if show_replace_all {
-            let button = gtk::Button::with_label("Заменить все");
+            let button = gtk::Button::with_label(&tr!("Replace all"));
             button.add_css_class("destructive-action");
             button_box.append(&button);
             Some(button)
@@ -165,7 +192,7 @@ impl AppWindow {
         let dialog_clone = dialog_window.clone();
         let callback_clone = Rc::new(callback);
 
-        // Wire up the "Заменить все" button when there is one
+        // Wire up the "Replace all" button when there is one
         if let Some(replace_all_btn) = replace_all_button {
             let callback_for_replace_all = callback_clone.clone();
             let dialog_for_replace_all = dialog_clone.clone();

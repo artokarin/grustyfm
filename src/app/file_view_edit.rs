@@ -1,5 +1,6 @@
 use gtk::ApplicationWindow;
 use std::path::Path;
+use tr::tr;
 
 use super::AppWindow;
 
@@ -23,11 +24,8 @@ impl AppWindow {
 
         // A known binary file: offer to open it in an external application
         if binary_extensions.contains(&extension.as_str()) {
-            let content = format!(
-                "Файл '{}' является бинарным файлом типа '.{}'.\n\n\
-                Встроенный просмотрщик не может отобразить содержимое этого файла.\n\n\
-                Используйте F4 для открытия во внешнем приложении или \
-                дважды щелкните по файлу для открытия в системном приложении по умолчанию.",
+            let content = tr!(
+                "The file \"{}\" is a binary file of type \".{}\".\n\nThe built-in viewer cannot show its contents.\n\nPress F4 to open it in an external application, or double-click it to open it in the system's default application.",
                 file_path.file_name().unwrap_or_default().to_string_lossy(),
                 extension
             );
@@ -40,7 +38,8 @@ impl AppWindow {
         let content = match std::fs::read_to_string(file_path) {
             Ok(content) => {
                 if content.len() > 1024 * 1024 {  // Cap the viewer at 1MB
-                    format!("Файл слишком большой для просмотра (размер: {} байт)", content.len())
+                    tr!("The file is too large to view (size: {n} byte)"
+                        | "The file is too large to view (size: {n} bytes)" % content.len())
                 } else {
                     content
                 }
@@ -50,27 +49,26 @@ impl AppWindow {
                 match std::fs::read(file_path) {
                     Ok(bytes) => {
                         if bytes.len() > 1024 * 1024 {
-                            format!("Файл слишком большой для просмотра (размер: {} байт)", bytes.len())
+                            tr!("The file is too large to view (size: {n} byte)"
+                                | "The file is too large to view (size: {n} bytes)" % bytes.len())
                         } else if bytes.is_empty() {
-                            "Файл пуст".to_string()
+                            tr!("The file is empty")
                         } else {
                             // Null bytes in the first 1024 give a binary file away
                             let sample_size = std::cmp::min(1024, bytes.len());
                             let sample = &bytes[..sample_size];
 
                             if sample.contains(&0) {
-                                format!(
-                                    "Бинарный файл (размер: {} байт)\n\n\
-                                    Используйте F4 для открытия во внешнем приложении.",
-                                    bytes.len()
-                                )
+                                tr!("A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
+                                    | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
+                                    % bytes.len())
                             } else {
                                 // Try to make UTF-8 of it
                                 String::from_utf8_lossy(&bytes).to_string()
                             }
                         }
                     }
-                    Err(err) => format!("Ошибка чтения файла: {}", err)
+                    Err(err) => tr!("Error reading the file: {}", err)
                 }
             }
         };

@@ -1,6 +1,7 @@
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
 use std::path::Path;
+use tr::tr;
 use tracing::{info, warn, error};
 use crate::file_panel::FilePanel;
 
@@ -12,7 +13,7 @@ impl AppWindow {
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title("Создать новую папку")
+            .title(tr!("Create a new folder"))
             .default_width(400)
             .default_height(150)
             .resizable(false)
@@ -26,13 +27,13 @@ impl AppWindow {
         main_box.set_margin_end(20);
 
         // Label
-        let label = gtk::Label::new(Some("Введите имя новой папки:"));
+        let label = gtk::Label::new(Some(&tr!("Enter a name for the new folder:")));
         label.set_halign(gtk::Align::Start);
         main_box.append(&label);
 
         // Entry
         let entry = gtk::Entry::new();
-        entry.set_text("Новая папка");
+        entry.set_text(&tr!("default name for a newly created folder" => "New folder"));
         entry.set_hexpand(true);
         main_box.append(&entry);
 
@@ -40,8 +41,8 @@ impl AppWindow {
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
-        let cancel_button = gtk::Button::with_label("Отмена");
-        let create_button = gtk::Button::with_label("Создать");
+        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
+        let create_button = gtk::Button::with_label(&tr!("Create"));
         create_button.add_css_class("suggested-action");
 
         button_box.append(&cancel_button);
@@ -54,29 +55,29 @@ impl AppWindow {
         let active_panel_clone = active_panel.clone();
         let dialog_window_clone = dialog_window.clone();
 
-        // What the "Создать" button does
+        // What the "Create" button does
         let entry_clone = entry.clone();
         let dialog_window_for_create = dialog_window.clone();
         create_button.connect_clicked(move |_| {
             let folder_name = entry_clone.text().trim().to_string();
 
             if folder_name.is_empty() {
-                Self::show_error_dialog(&dialog_window_for_create, "Ошибка", "Имя папки не может быть пустым");
+                Self::show_error_dialog(&dialog_window_for_create, &tr!("Error"), &tr!("The folder name cannot be empty"));
                 return;
             }
 
             // Reject characters a name may not contain
             if folder_name.contains('/') || folder_name.contains('\0') {
-                let message = format!("Недопустимые символы в имени папки: {}\n\nИмя папки не может содержать символы / и \\0", folder_name);
-                Self::show_error_dialog(&dialog_window_for_create, "Ошибка", &message);
+                let message = tr!("Invalid characters in the folder name: {}\n\nA folder name cannot contain / or \\0", folder_name);
+                Self::show_error_dialog(&dialog_window_for_create, &tr!("Error"), &message);
                 return;
             }
 
             let new_dir_path = current_dir_clone.join(&folder_name);
 
             if crate::utils::path_exists(&new_dir_path) {
-                let message = format!("Папка с именем '{}' уже существует в данной директории", folder_name);
-                Self::show_error_dialog(&dialog_window_for_create, "Ошибка", &message);
+                let message = tr!("A folder named \"{}\" already exists in this directory", folder_name);
+                Self::show_error_dialog(&dialog_window_for_create, &tr!("Error"), &message);
                 return;
             }
 
@@ -88,13 +89,13 @@ impl AppWindow {
                     dialog_window_for_create.close();
                 }
                 Err(err) => {
-                    let message = format!("Не удалось создать папку '{}':\n\nОшибка: {}", folder_name, err);
-                    Self::show_error_dialog(&dialog_window_for_create, "Ошибка создания папки", &message);
+                    let message = tr!("Could not create the folder \"{}\":\n\n{}", folder_name, err);
+                    Self::show_error_dialog(&dialog_window_for_create, &tr!("Folder creation error"), &message);
                 }
             }
         });
 
-        // What the "Отмена" button does
+        // What the "Cancel" button does
         cancel_button.connect_clicked(move |_| {
             dialog_window_clone.close();
         });
@@ -122,13 +123,15 @@ impl AppWindow {
             .to_string_lossy()
             .to_string();
 
-        let file_type = if file_path.is_dir() { "папку" } else { "файл" };
+        // A title and a prompt per kind, not a noun slotted into a sentence: the
+        // noun would have to change shape with the verb in most languages.
+        let is_directory = file_path.is_dir();
 
         // The rename dialog
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title(format!("Переименовать {}", file_type))
+            .title(if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") })
             .default_width(450)
             .default_height(150)
             .resizable(false)
@@ -142,7 +145,12 @@ impl AppWindow {
         main_box.set_margin_end(20);
 
         // Label
-        let label = gtk::Label::new(Some(&format!("Введите новое имя для {}:", file_type)));
+        let prompt = if is_directory {
+            tr!("Enter a new name for the folder:")
+        } else {
+            tr!("Enter a new name for the file:")
+        };
+        let label = gtk::Label::new(Some(&prompt));
         label.set_halign(gtk::Align::Start);
         main_box.append(&label);
 
@@ -156,8 +164,8 @@ impl AppWindow {
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
-        let cancel_button = gtk::Button::with_label("Отмена");
-        let rename_button = gtk::Button::with_label("Переименовать");
+        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
+        let rename_button = gtk::Button::with_label(&tr!("Rename"));
         rename_button.add_css_class("suggested-action");
 
         button_box.append(&cancel_button);
@@ -170,7 +178,7 @@ impl AppWindow {
         let active_panel_clone = active_panel.clone();
         let dialog_window_clone = dialog_window.clone();
 
-        // What the "Переименовать" button does
+        // What the "Rename" button does
         let entry_clone = entry.clone();
         let dialog_window_for_rename = dialog_window.clone();
         rename_button.connect_clicked(move |_| {
@@ -223,7 +231,7 @@ impl AppWindow {
             }
         });
 
-        // What the "Отмена" button does
+        // What the "Cancel" button does
         cancel_button.connect_clicked(move |_| {
             dialog_window_clone.close();
         });

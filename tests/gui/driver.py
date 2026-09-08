@@ -51,6 +51,13 @@ from gi.repository import Atspi  # noqa: E402
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "target", "debug", "grustyfm")
 
+# The locale the application is started in. It has to be an actual, generated locale:
+# glibc treats C.UTF-8 as the C locale and then ignores LANGUAGE entirely, so
+# "LC_ALL=C.UTF-8 LANGUAGE=ru" yields untranslated text. Measured, not assumed.
+RUSSIAN_LOCALE = "ru_RU.UTF-8"
+# The untranslated interface, i.e. the msgids themselves.
+C_LOCALE = "C.UTF-8"
+
 # A fresh D-Bus session starts gvfs and the portals from scratch — that takes ~30 s
 STARTUP_TIMEOUT = 90.0
 # Dialogs and panel refreshes happen asynchronously
@@ -70,6 +77,7 @@ KEY = {
 MODIFIER = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
 
 _atspi_ready = False
+_checked_locales = set()
 
 
 def _ensure_atspi():
@@ -77,6 +85,28 @@ def _ensure_atspi():
     if not _atspi_ready:
         Atspi.init()
         _atspi_ready = True
+
+
+def _ensure_locale(lang):
+    """Fails early, and legibly, when the locale a test asks for is not generated.
+
+    Without this the application would silently fall back to the C locale and show the
+    untranslated interface, and every lookup by a Russian label would fail as a plain
+    "widget not found" — a symptom that says nothing about the real cause.
+    """
+    if lang in _checked_locales:
+        return
+
+    wanted = lang.replace("-", "").replace("_", "").replace(".", "").lower()
+    available = subprocess.run(
+        ["locale", "-a"], capture_output=True, text=True, check=False
+    ).stdout.split()
+    if not any(wanted == n.replace("-", "").replace("_", "").replace(".", "").lower() for n in available):
+        raise RuntimeError(
+            f"the {lang} locale is not generated, so the application cannot be started "
+            f"in it. Generate it with: sudo locale-gen {lang} && sudo update-locale"
+        )
+    _checked_locales.add(lang)
 
 
 def _deadline(timeout):
@@ -126,9 +156,15 @@ class App:
     fails.
     """
 
-    def __init__(self, files=(), dirs=(), links=None):
-        """links is {name: target}; the target need not exist (a broken link)."""
+    def __init__(self, files=(), dirs=(), links=None, lang=RUSSIAN_LOCALE):
+        """links is {name: target}; the target need not exist (a broken link).
+
+        lang pins the application's locale. It has to be pinned: the tests look widgets
+        up by their visible label, so an inherited locale would make them pass or fail
+        depending on the machine. Pass C_LOCALE to get the untranslated msgids.
+        """
         _ensure_atspi()
+        _ensure_locale(lang)
         self.home = tempfile.mkdtemp(prefix="grustyfm-test-")
         for name in dirs:
             os.makedirs(os.path.join(self.home, name), exist_ok=True)
@@ -144,6 +180,11 @@ class App:
         # broadway strips it of its AT-SPI context entirely
         env = dict(os.environ, HOME=self.home, GDK_BACKEND="x11")
         env.pop("WAYLAND_DISPLAY", None)
+        # LANGUAGE would be ignored anyway whenever the locale is C or C.UTF-8, so the
+        # locale itself is what gets set. It is cleared so that a LANGUAGE inherited
+        # from the developer's session cannot override the locale asked for here.
+        env.update(LC_ALL=lang, LANG=lang)
+        env.pop("LANGUAGE", None)
         self.proc = subprocess.Popen(
             [BINARY],
             env=env,

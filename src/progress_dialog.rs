@@ -6,6 +6,7 @@ use gtk::{
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::collections::HashMap;
+use tr::tr;
 
 pub struct ProgressDialog {
     window: Window,
@@ -18,8 +19,8 @@ pub struct ProgressDialog {
     /// The size of the operation has been worked out.
     ///
     /// Without this flag `total == 0` means both "not counted yet" and "nothing to
-    /// copy" at once — on an empty file the dialog stayed in "Подготовка..." forever
-    /// and the button never turned into "Закрыть".
+    /// copy" at once — on an empty file the dialog stayed in "Preparing..." forever
+    /// and the button never turned into "Close".
     total_known: Arc<AtomicBool>,
 }
 
@@ -42,7 +43,7 @@ impl ProgressDialog {
         main_box.set_margin_end(20);
 
         // Title
-        let title_label = Label::new(Some(&format!("Копирование: {}", file_name)));
+        let title_label = Label::new(Some(&tr!("Copying: {}", file_name)));
         title_label.add_css_class("heading");
         title_label.set_halign(gtk::Align::Start);
         main_box.append(&title_label);
@@ -54,7 +55,7 @@ impl ProgressDialog {
         main_box.append(&progress_bar);
 
         // Status
-        let status_label = Label::new(Some("Подготовка..."));
+        let status_label = Label::new(Some(&tr!("Preparing...")));
         status_label.set_halign(gtk::Align::Start);
         status_label.add_css_class("caption");
         main_box.append(&status_label);
@@ -63,7 +64,9 @@ impl ProgressDialog {
         let button_box = Box::new(Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
         
-        let cancel_button = Button::with_label("Отменить");
+        // A context of its own: this button interrupts an operation already under way,
+        // which many languages word differently from the "Cancel" that dismisses a dialog.
+        let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
         cancel_button.add_css_class("destructive-action");
         cancel_button.set_size_request(120, -1);
         button_box.append(&cancel_button);
@@ -113,7 +116,7 @@ impl ProgressDialog {
             // The size is not known yet — that flag is the only thing telling
             // "nothing to copy" apart from "not started yet"
             if !total_known.load(Ordering::Relaxed) {
-                status_label.set_text("Подготовка...");
+                status_label.set_text(&tr!("Preparing..."));
                 return glib::ControlFlow::Continue;
             }
 
@@ -127,13 +130,13 @@ impl ProgressDialog {
 
             let copied_formatted = crate::utils::format_file_size(copied);
             let total_formatted = crate::utils::format_file_size(total);
-            status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
+            status_label.set_text(&tr!("Copied: {} of {}", copied_formatted, total_formatted));
 
             if copied >= total {
                 progress_bar.set_fraction(1.0);
                 progress_bar.set_text(Some("100%"));
-                status_label.set_text("Копирование завершено");
-                cancel_button.set_label("Закрыть");
+                status_label.set_text(&tr!("Copying finished"));
+                cancel_button.set_label(&tr!("Close"));
                 cancel_button.remove_css_class("destructive-action");
                 cancel_button.add_css_class("suggested-action");
 
@@ -206,7 +209,7 @@ pub struct MultiFileProgressDialog {
     // reached the dialog at all.
     checksum_phase: Arc<AtomicBool>,
     checksum_current_file: Arc<std::sync::Mutex<Option<String>>>,
-    /// The operation is over — the "Отменить" button has become "Закрыть".
+    /// The operation is over — the "Cancel" button has become "Close".
     finished: Arc<AtomicBool>,
     /// The total size is known (see the field of the same name on ProgressDialog).
     total_known: Arc<AtomicBool>,
@@ -231,13 +234,13 @@ impl MultiFileProgressDialog {
         main_box.set_margin_end(20);
 
         // Title
-        let title_label = Label::new(Some(&format!("Копирование файлов ({} файлов)", file_names.len())));
+        let title_label = Label::new(Some(&tr!("Copying files ({n} file)" | "Copying files ({n} files)" % file_names.len())));
         title_label.add_css_class("heading");
         title_label.set_halign(gtk::Align::Start);
         main_box.append(&title_label);
 
         // The overall progress bar
-        let overall_frame = Frame::new(Some("Общий прогресс"));
+        let overall_frame = Frame::new(Some(&tr!("Overall progress")));
         let overall_box = Box::new(Orientation::Vertical, 8);
         overall_box.set_margin_top(12);
         overall_box.set_margin_bottom(12);
@@ -249,7 +252,7 @@ impl MultiFileProgressDialog {
         overall_progress_bar.set_show_text(true);
         overall_box.append(&overall_progress_bar);
 
-        let overall_status_label = Label::new(Some("Подготовка..."));
+        let overall_status_label = Label::new(Some(&tr!("Preparing...")));
         overall_status_label.set_halign(gtk::Align::Start);
         overall_status_label.add_css_class("caption");
         overall_box.append(&overall_status_label);
@@ -258,7 +261,7 @@ impl MultiFileProgressDialog {
         main_box.append(&overall_frame);
 
         // The container for the individual files
-        let files_frame = Frame::new(Some("Прогресс по файлам"));
+        let files_frame = Frame::new(Some(&tr!("Per-file progress")));
         let scrolled = ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scrolled.set_max_content_height(200);
@@ -289,7 +292,7 @@ impl MultiFileProgressDialog {
             file_progress.set_text(Some("0%"));
             file_box.append(&file_progress);
 
-            let file_status = Label::new(Some("Ожидание..."));
+            let file_status = Label::new(Some(&tr!("Waiting...")));
             file_status.set_halign(gtk::Align::Start);
             file_status.add_css_class("caption");
             file_box.append(&file_status);
@@ -313,7 +316,9 @@ impl MultiFileProgressDialog {
         let button_box = Box::new(Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
         
-        let cancel_button = Button::with_label("Отменить");
+        // A context of its own: this button interrupts an operation already under way,
+        // which many languages word differently from the "Cancel" that dismisses a dialog.
+        let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
         cancel_button.add_css_class("destructive-action");
         cancel_button.set_size_request(120, -1);
         button_box.append(&cancel_button);
@@ -333,7 +338,7 @@ impl MultiFileProgressDialog {
         let total_known = Arc::new(AtomicBool::new(false));
 
         // What the button does. Once the work is over the very same button reads
-        // "Закрыть" — it used to only ever set the cancellation flag, which is why the
+        // "Close" — it used to only ever set the cancellation flag, which is why the
         // window never closed.
         let cancelled_for_button = cancelled.clone();
         let finished_for_button = finished.clone();
@@ -409,7 +414,7 @@ impl MultiFileProgressDialog {
             // The overall progress. Until the size is known, zero means "unknown"
             // rather than "nothing to copy"
             if !total_known.load(Ordering::Relaxed) {
-                overall_status_label.set_text("Подготовка...");
+                overall_status_label.set_text(&tr!("Preparing..."));
             } else {
                 // An empty set: nothing to divide by, but the work is done
                 let fraction = if total > 0 { (copied as f64) / (total as f64) } else { 1.0 };
@@ -420,7 +425,7 @@ impl MultiFileProgressDialog {
 
                 let copied_formatted = crate::utils::format_file_size(copied);
                 let total_formatted = crate::utils::format_file_size(total);
-                overall_status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
+                overall_status_label.set_text(&tr!("Copied: {} of {}", copied_formatted, total_formatted));
 
                 // Copying has finished
                 if copied >= total {
@@ -430,14 +435,14 @@ impl MultiFileProgressDialog {
                     // Are we in the checksum-verification phase?
                     if reporter.is_in_checksum_phase() {
                         // Checksumming cannot be interrupted, and it is too early to close
-                        overall_status_label.set_text("Проверка контрольных сумм...");
+                        overall_status_label.set_text(&tr!("Verifying checksums..."));
                         finished.store(false, Ordering::Relaxed);
                         cancel_button.set_sensitive(false);
                     } else {
-                        overall_status_label.set_text("Копирование завершено");
+                        overall_status_label.set_text(&tr!("Copying finished"));
                         finished.store(true, Ordering::Relaxed);
                         cancel_button.set_sensitive(true);
-                        cancel_button.set_label("Закрыть");
+                        cancel_button.set_label(&tr!("Close"));
                         cancel_button.remove_css_class("destructive-action");
                         cancel_button.add_css_class("suggested-action");
                     }
@@ -476,11 +481,11 @@ impl MultiFileProgressDialog {
                 if is_checksum_current && reporter.is_in_checksum_phase() {
                     // The file being checksummed right now
                     progress_bar.set_visible(false);
-                    status_label.set_text("🔍 Проверка контрольной суммы...");
+                    status_label.set_text(&tr!("\u{1F50D} Verifying the checksum..."));
                 } else if is_completed {
                     // Finished file: hide its progress bar
                     progress_bar.set_visible(false);
-                    status_label.set_text("✓ Завершено");
+                    status_label.set_text(&tr!("\u{2713} Done"));
                 } else if is_current {
                     // The file being copied right now: show its progress bar
                     progress_bar.set_visible(true);
@@ -495,17 +500,17 @@ impl MultiFileProgressDialog {
                         if file_copied_bytes > 0 {
                             let copied_formatted = crate::utils::format_file_size(file_copied_bytes);
                             let total_formatted = crate::utils::format_file_size(file_total_bytes);
-                            status_label.set_text(&format!("Копирование... {} из {}", copied_formatted, total_formatted));
+                            status_label.set_text(&tr!("Copying... {} of {}", copied_formatted, total_formatted));
                         } else {
-                            status_label.set_text("Начинается копирование...");
+                            status_label.set_text(&tr!("Copying is starting..."));
                         }
                     } else {
-                        status_label.set_text("Копируется...");
+                        status_label.set_text(&tr!("Copying..."));
                     }
                 } else {
                     // Not started yet: hide its progress bar
                     progress_bar.set_visible(false);
-                    status_label.set_text("Ожидание...");
+                    status_label.set_text(&tr!("Waiting..."));
                 }
             }
             
@@ -597,7 +602,7 @@ impl MultiFileProgressReporter {
         self.checksum_phase.store(true, Ordering::Relaxed);
     }
 
-    /// Checksumming is over — the dialog goes back to showing "Копирование завершено".
+    /// Checksumming is over — the dialog goes back to showing "Copying finished".
     pub fn finish_checksum_phase(&self) {
         self.checksum_phase.store(false, Ordering::Relaxed);
     }

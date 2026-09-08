@@ -10,6 +10,17 @@ gtk = { version = "0.9", package = "gtk4", features = ["v4_10", "blueprint"] }
 libadwaita = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
 gio = { version = "0.20", features = ["v2_76"] }
 glib = "0.20"
+# gettext-system links the libintl that is already part of glibc. Without the feature
+# the crate builds its own copy of GNU gettext from source, which is both slow and
+# pointless here. The C library is what matters: GtkBuilder translates the strings
+# marked translatable in the .blp templates by calling C gettext() itself, so a
+# pure-Rust catalogue would be invisible to the markup.
+#
+# Pinned to 0.7 on purpose: `tr` depends on that major version, and two copies of
+# gettext-rs in one binary would mean two libintls with separate global state — the
+# domain set through one would be invisible to the other. Cargo unifies them only
+# while both requirements match, and the feature is unioned onto the shared copy.
+gettext-rs = { version = "0.7", features = ["gettext-system"] }
 thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5.0"
@@ -17,6 +28,7 @@ md5 = "0.7"
 threadpool = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tr = "0.1"
 
 [dev-dependencies]
 tempfile = "3"

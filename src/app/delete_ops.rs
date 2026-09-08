@@ -2,6 +2,7 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, AlertDialog, gio, glib};
 use libadwaita::{Toast, ToastOverlay};
 use std::path::PathBuf;
+use tr::tr;
 use tracing::{info, debug, error};
 use crate::file_panel::FilePanel;
 
@@ -14,21 +15,26 @@ impl AppWindow {
         source_panel: &FilePanel,
         toast_overlay: &ToastOverlay,
     ) {
+        // A whole question per case, rather than one built from a verb and a noun
+        // the translator cannot inflect.
         let count = file_paths.len();
-        let files_text = if count == 1 {
+        let question = if count == 1 {
             let file_name = file_paths[0].file_name().unwrap_or_default().to_string_lossy();
-            let file_type = if file_paths[0].is_dir() { "директорию" } else { "файл" };
-            format!("{} '{}'", file_type, file_name)
+            if file_paths[0].is_dir() {
+                tr!("Delete the folder \"{}\"?", file_name)
+            } else {
+                tr!("Delete the file \"{}\"?", file_name)
+            }
         } else {
-            format!("{} элементов", count)
+            tr!("Delete {n} item?" | "Delete {n} items?" % count)
         };
 
         // The confirmation dialog
         let dialog = AlertDialog::builder()
             .modal(true)
-            .message(format!("Удалить {}?", files_text))
-            .detail("Файлы будут перемещены в корзину.")
-            .buttons(vec!["Отмена", "Удалить"])
+            .message(question)
+            .detail(tr!("The files will be moved to the wastebasket."))
+            .buttons(vec![tr!("Cancel"), tr!("Delete")])
             .cancel_button(0)
             .default_button(1)
             .build();
@@ -85,11 +91,10 @@ impl AppWindow {
         failures: &[(PathBuf, glib::Error)],
     ) {
         if failures.is_empty() {
-            let message = if total == 1 {
-                "Удалено в корзину".to_string()
-            } else {
-                format!("Удалено в корзину: {}", total)
-            };
+            let message = tr!(
+                "{n} item moved to the wastebasket"
+                | "{n} items moved to the wastebasket" % total
+            );
             toast_overlay.add_toast(Toast::new(&message));
             return;
         }
@@ -101,16 +106,16 @@ impl AppWindow {
             .join("\n");
 
         let message = if failures.len() == total {
-            format!("Не удалось удалить:\n{}", details)
+            tr!("Could not delete:\n{}", details)
         } else {
-            format!(
-                "Удалено {} из {}. Не удалось:\n{}",
+            tr!(
+                "Deleted {} of {}. Could not delete:\n{}",
                 total - failures.len(),
                 total,
                 details
             )
         };
 
-        Self::show_error_dialog(parent_window, "Ошибка удаления", &message);
+        Self::show_error_dialog(parent_window, &tr!("Deletion error"), &message);
     }
 }

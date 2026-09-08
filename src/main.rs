@@ -2,6 +2,7 @@ mod app;
 mod errors;
 mod file_panel;
 mod file_entry;
+mod i18n;
 mod utils;
 mod progress_dialog;
 mod copy_manager;
@@ -12,6 +13,7 @@ mod thread_pool;
 use gtk::prelude::*;
 use gtk::{gio, glib, Application};
 use libadwaita as adw;
+use tr::tr;
 use tracing_subscriber::EnvFilter;
 
 pub(crate) const APP_ID: &str = "com.github.grustyfm";
@@ -25,9 +27,14 @@ fn main() -> glib::ExitCode {
         )
         .init();
 
+    // Translations come before everything else that can produce visible text — and in
+    // particular before any widget is built, because a class template is translated
+    // while it is being parsed, which happens on first instantiation.
+    i18n::init();
+
     // libadwaita
     if let Err(error) = adw::init() {
-        eprintln!("Не удалось инициализировать libadwaita: {error}");
+        eprintln!("{}", tr!("Failed to initialise libadwaita: {}", error));
         return glib::ExitCode::FAILURE;
     }
 

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::io::Read;
 use md5::Context;
 use gtk::glib;
+use tr::tr;
 use tracing::{info, warn, error};
 
 use super::AppWindow;
@@ -45,7 +46,7 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
                 source_checksum: None,
                 target_checksum: None,
                 checksums_match: false,
-                error_message: Some(format!("Ошибка проверки контрольной суммы: {}", e)),
+                error_message: Some(tr!("Checksum verification error: {}", e)),
             }
         }
     }
@@ -118,7 +119,7 @@ impl AppWindow {
                     if !checksum_results.is_empty() {
                         Self::show_checksum_results_dialog_impl(
                             None,
-                            "Результат проверки контрольных сумм",
+                            &tr!("Checksum verification result"),
                             &checksum_results,
                             Some((&source_paths_clone, &target_dir_clone)),
                         );
@@ -164,7 +165,7 @@ impl AppWindow {
         Self::build_status_header(
             &main_box,
             all_ok,
-            &format!("Проверка завершена: {} файлов скопировано", total_files),
+            &tr!("Verification finished: {n} file copied" | "Verification finished: {n} files copied" % total_files),
         );
 
         // Statistics
@@ -172,20 +173,20 @@ impl AppWindow {
 
         // What was copied
         if let Some((source_paths, target_dir)) = copy_info {
-            let info_frame = gtk::Frame::new(Some("Информация о копировании"));
+            let info_frame = gtk::Frame::new(Some(&tr!("Copy details")));
             let info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
             info_box.set_margin_top(12);
             info_box.set_margin_bottom(12);
             info_box.set_margin_start(16);
             info_box.set_margin_end(16);
 
-            let target_label = gtk::Label::new(Some(&format!("Целевая директория: {}", target_dir.display())));
+            let target_label = gtk::Label::new(Some(&tr!("Target directory: {}", target_dir.display())));
             target_label.add_css_class("monospace");
             target_label.set_halign(gtk::Align::Start);
             target_label.set_wrap(true);
             target_label.set_selectable(true);
 
-            let source_count_label = gtk::Label::new(Some(&format!("Скопировано элементов: {}", source_paths.len())));
+            let source_count_label = gtk::Label::new(Some(&tr!("Items copied: {}", source_paths.len())));
             source_count_label.set_halign(gtk::Align::Start);
 
             info_box.append(&target_label);
@@ -238,7 +239,7 @@ impl AppWindow {
         failed: usize,
         errors: usize,
     ) {
-        let stats_frame = gtk::Frame::new(Some("Статистика"));
+        let stats_frame = gtk::Frame::new(Some(&tr!("Statistics")));
         let stats_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
         stats_box.set_margin_top(12);
         stats_box.set_margin_bottom(12);
@@ -246,14 +247,22 @@ impl AppWindow {
         stats_box.set_margin_end(16);
 
         let stats_labels = [
-            (format!("Всего файлов: {}", total_files), false),
-            (format!("Успешно проверено: {}", successful), false),
+            (tr!("Files in total: {}", total_files), false),
+            (tr!("Verified successfully: {}", successful), false),
             (
-                if failed > 0 { format!("Ошибки проверки: {}", failed) } else { "Ошибки проверки: отсутствуют".to_string() },
+                if failed > 0 {
+                    tr!("Verification failures: {}", failed)
+                } else {
+                    tr!("Verification failures: none")
+                },
                 failed > 0,
             ),
             (
-                if errors > 0 { format!("Технические ошибки: {}", errors) } else { "Технические ошибки: отсутствуют".to_string() },
+                if errors > 0 {
+                    tr!("Technical errors: {}", errors)
+                } else {
+                    tr!("Technical errors: none")
+                },
                 errors > 0,
             ),
         ];
@@ -272,7 +281,7 @@ impl AppWindow {
     }
 
     fn build_file_results_list(main_box: &gtk::Box, results: &[ChecksumResult], only_errors: bool) {
-        let files_frame = gtk::Frame::new(Some("Детали проверки файлов"));
+        let files_frame = gtk::Frame::new(Some(&tr!("Per-file verification details")));
         let scrolled = gtk::ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
         scrolled.set_vexpand(true);
@@ -327,7 +336,7 @@ impl AppWindow {
                 error_label.set_wrap(true);
                 file_box.append(&error_label);
             } else if result.checksums_match {
-                let success_label = gtk::Label::new(Some("✓ Контрольная сумма совпадает"));
+                let success_label = gtk::Label::new(Some(&tr!("\u{2713} The checksums match")));
                 success_label.add_css_class("success");
                 success_label.add_css_class("caption");
                 success_label.set_halign(gtk::Align::Start);
@@ -337,8 +346,8 @@ impl AppWindow {
             if let (Some(source_cs), Some(target_cs)) = (&result.source_checksum, &result.target_checksum) {
                 let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
 
-                Self::build_checksum_label(&checksum_box, "Исходный:", source_cs, None);
-                Self::build_checksum_label(&checksum_box, "Целевой: ", target_cs, Some(result.checksums_match));
+                Self::build_checksum_label(&checksum_box, &tr!("Source:"), source_cs, None);
+                Self::build_checksum_label(&checksum_box, &tr!("Target:"), target_cs, Some(result.checksums_match));
 
                 file_box.append(&checksum_box);
             }
@@ -379,7 +388,7 @@ impl AppWindow {
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
 
-        let close_button = gtk::Button::with_label("Закрыть");
+        let close_button = gtk::Button::with_label(&tr!("Close"));
         if success {
             close_button.add_css_class("suggested-action");
         } else {

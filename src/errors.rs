@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use tr::tr;
+
 /// A typed file-manager error.
 #[derive(Debug, thiserror::Error)]
 pub enum FmError {
@@ -11,23 +13,23 @@ pub enum FmError {
     },
 
     /// The operation was cancelled by the user.
-    #[error("Операция отменена пользователем")]
+    #[error("{}", tr!("The operation was cancelled by the user"))]
     Cancelled,
 
     /// The file name could not be taken from the path.
-    #[error("Не удалось получить имя из пути: {0}")]
+    #[error("{}", tr!("Could not take a file name from the path: {}", .0.display()))]
     NoFileName(PathBuf),
 
     /// The file belongs to none of the source paths.
-    #[error("Файл не принадлежит ни одному из исходных путей: {0}")]
+    #[error("{}", tr!("The file belongs to none of the source paths: {}", .0.display()))]
     OrphanFile(PathBuf),
 
     /// A relative path could not be built.
-    #[error("Не удалось получить относительный путь: {child} относительно {base}")]
+    #[error("{}", tr!("Could not build a relative path: {} relative to {}", .child.display(), .base.display()))]
     StripPrefix { child: PathBuf, base: PathBuf },
 
     /// Source and target are one and the same filesystem object.
-    #[error("Источник и цель — один и тот же файл: {0}")]
+    #[error("{}", tr!("Source and target are the same file: {}", .0.display()))]
     SameFile(PathBuf),
 }
 
@@ -66,9 +68,9 @@ mod tests {
 
     #[test]
     fn io_constructor_stores_context() {
-        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "nf"), "Открытие /tmp/x");
+        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "nf"), "Opening /tmp/x");
         match &err {
-            FmError::Io { context, .. } => assert_eq!(context, "Открытие /tmp/x"),
+            FmError::Io { context, .. } => assert_eq!(context, "Opening /tmp/x"),
             _ => panic!("expected Io variant"),
         }
     }
@@ -91,9 +93,9 @@ mod tests {
 
     #[test]
     fn display_io_includes_context_and_source() {
-        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "not found"), "Чтение файла");
+        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "not found"), "Reading the file");
         let msg = err.to_string();
-        assert!(msg.contains("Чтение файла"), "got: {msg}");
+        assert!(msg.contains("Reading the file"), "got: {msg}");
         assert!(msg.contains("not found"), "got: {msg}");
     }
 
@@ -128,9 +130,9 @@ mod tests {
     #[test]
     fn io_ctx_err_wraps_with_context() {
         let result: io::Result<i32> = Err(io::Error::other("fail"));
-        let err = result.io_ctx(|| "мой контекст".into()).unwrap_err();
+        let err = result.io_ctx(|| "my context".into()).unwrap_err();
         match err {
-            FmError::Io { context, .. } => assert_eq!(context, "мой контекст"),
+            FmError::Io { context, .. } => assert_eq!(context, "my context"),
             _ => panic!("expected Io variant"),
         }
     }

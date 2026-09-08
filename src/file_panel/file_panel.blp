@@ -19,7 +19,7 @@ template $GrustyFmFilePanel : Gtk.Box {
     spacing: 5;
 
     Gtk.DropDown volumes_dropdown {
-      tooltip-text: "Выбрать том для навигации";
+      tooltip-text: _("Choose a volume to browse");
       hexpand: false;
 
       // The button factory (the selected item) and the popup list factory.
@@ -34,7 +34,7 @@ template $GrustyFmFilePanel : Gtk.Box {
 
     Gtk.MenuButton bookmarks_button {
       icon-name: "starred-symbolic";
-      tooltip-text: "Закладки";
+      tooltip-text: _("Bookmarks");
 
       popover: Gtk.Popover {
         position: bottom;
@@ -58,7 +58,7 @@ template $GrustyFmFilePanel : Gtk.Box {
 
     Gtk.Button hidden_button {
       icon-name: "view-conceal-symbolic";
-      tooltip-text: "Показать/скрыть скрытые файлы (Ctrl+H)";
+      tooltip-text: _("Show or hide hidden files (Ctrl+H)");
     }
   }
 
@@ -69,13 +69,13 @@ template $GrustyFmFilePanel : Gtk.Box {
 
     Gtk.Button back_button {
       icon-name: "go-previous-symbolic";
-      tooltip-text: "Назад";
+      tooltip-text: _("Back");
       sensitive: false;
     }
 
     Gtk.Button forward_button {
       icon-name: "go-next-symbolic";
-      tooltip-text: "Вперед";
+      tooltip-text: _("Forward");
       sensitive: false;
     }
 
@@ -95,7 +95,7 @@ template $GrustyFmFilePanel : Gtk.Box {
       vexpand: true;
 
       Gtk.ColumnViewColumn {
-        title: "Имя";
+        title: C_("file list column", "Name");
         expand: true;
         factory: Gtk.SignalListItemFactory name_factory {};
       }

@@ -6,6 +6,7 @@ use gtk::{AlertDialog, Box, Button, Image, Label, Orientation, Spinner};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use tr::tr;
 use tracing::{error, info, warn};
 
 use super::mount_state::MountState;
@@ -403,8 +404,8 @@ impl FilePanel {
                     ));
 
                     let dialog = AlertDialog::builder()
-                        .message(format!("Не удалось смонтировать том \"{}\"", volume_name))
-                        .detail(format!("Ошибка: {}", error))
+                        .message(tr!("Could not mount the volume \"{}\"", volume_name))
+                        .detail(tr!("Error: {}", error))
                         .buttons(vec!["OK"])
                         .default_button(0)
                         .build();
@@ -456,8 +457,8 @@ impl FilePanel {
         let mut volumes = Vec::new();
 
         // The standard places
-        volumes.push(VolumeItem::new_system("Домашняя папка".to_string(), dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"))));
-        volumes.push(VolumeItem::new_system("Корень файловой системы".to_string(), PathBuf::from("/")));
+        volumes.push(VolumeItem::new_system(tr!("Home folder"), dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"))));
+        volumes.push(VolumeItem::new_system(tr!("Filesystem root"), PathBuf::from("/")));
 
         let mut listed_roots = HashSet::new();
 
@@ -560,8 +561,8 @@ impl FilePanel {
             return;
         }
 
-        let tooltip = if volume_item.can_eject() { "Извлечь" } else { "Размонтировать" };
-        w.eject_button.set_tooltip_text(Some(tooltip));
+        let tooltip = if volume_item.can_eject() { tr!("Eject") } else { tr!("Unmount") };
+        w.eject_button.set_tooltip_text(Some(&tooltip));
         // Order matters: the target before the name, or GTK type-checks against an empty target
         w.eject_button.set_action_target_value(Some(&volume_item.name().to_variant()));
         w.eject_button.set_action_name(Some("volumes.eject"));
@@ -593,8 +594,14 @@ impl FilePanel {
                     info!(volume = %volume_name, "Volume ejected/unmounted successfully");
                 }
                 Err(error) => {
+                    // The error code is what decides. The message was matched
+                    // before, against a string gio localises — which worked only for
+                    // as long as the interface was Russian and nothing else. The
+                    // substring test is kept behind the code as a fallback, for
+                    // back ends that report a busy mount as a plain failure.
+                    let busy = error.kind::<gio::IOErrorEnum>() == Some(gio::IOErrorEnum::Busy);
                     let error_msg = error.to_string();
-                    if error_msg.contains("заняты") || error_msg.contains("busy") || error_msg.contains("занят") {
+                    if busy || error_msg.contains("busy") {
                         panel.show_force_eject_dialog(&mount, &volume_name, can_eject);
                     } else {
                         error!(volume = %volume_name, error = %error, "Failed to eject/unmount volume");
@@ -614,9 +621,9 @@ impl FilePanel {
 
     fn show_force_eject_dialog(&self, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
         let dialog = AlertDialog::builder()
-            .message(format!("Том \"{}\" используется приложениями", volume_name))
-            .detail("Вы хотите принудительно отключить его?")
-            .buttons(vec!["Отмена", "Принудительно отключить"])
+            .message(tr!("The volume \"{}\" is in use by applications", volume_name))
+            .detail(tr!("Do you want to disconnect it by force?"))
+            .buttons(vec![tr!("Cancel"), tr!("Disconnect by force")])
             .cancel_button(0)
             .default_button(0)
             .build();
@@ -663,13 +670,14 @@ impl FilePanel {
             }
         } else {
             // The standard places
-            let name = volume_item.name();
-            if name.contains("Домашняя") {
-                "user-home-symbolic"
-            } else if name.contains("Корень") {
-                "drive-harddisk-system-symbolic"
-            } else {
-                "folder-symbolic"
+            // The icon follows the location, not the label. Matching on the label
+            // was only ever right in one language, and the label is now translated.
+            let uri = volume_item.uri();
+            let home_uri = dirs::home_dir().map(|home| gio::File::for_path(home).uri().to_string());
+            match uri.as_deref() {
+                Some("file:///") => "drive-harddisk-system-symbolic",
+                Some(uri) if Some(uri) == home_uri.as_deref() => "user-home-symbolic",
+                _ => "folder-symbolic",
             }
         }
     }

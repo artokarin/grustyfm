@@ -1,0 +1,896 @@
+# Translation template for GrustyFM.
+# Copyright (C) 2026 GrustyFM contributors
+# This file is distributed under the same license as the grustyfm package.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: grustyfm 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-09-08 18:23+0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: src/app/app_window.blp:12 src/app/dialogs.rs:74 src/app/dialogs.rs:82
+msgid "Keyboard Shortcuts"
+msgstr ""
+
+#: src/app/app_window.blp:17 src/app/preferences.rs:14
+msgid "Preferences"
+msgstr ""
+
+#: src/app/app_window.blp:22
+msgid "About GrustyFM"
+msgstr ""
+
+#: src/app/app_window.blp:35
+msgid "F2 Rename"
+msgstr ""
+
+#: src/app/app_window.blp:36
+msgid "Rename the file or folder (F2)"
+msgstr ""
+
+#: src/app/app_window.blp:43
+msgid "F3 View"
+msgstr ""
+
+#: src/app/app_window.blp:44
+msgid "View the file (F3)"
+msgstr ""
+
+#: src/app/app_window.blp:51
+msgid "F4 Edit"
+msgstr ""
+
+#: src/app/app_window.blp:52
+msgid "Edit the file (F4)"
+msgstr ""
+
+#: src/app/app_window.blp:59
+msgid "F5 Copy"
+msgstr ""
+
+#: src/app/app_window.blp:60
+msgid "Copy the file (F5)"
+msgstr ""
+
+#: src/app/app_window.blp:67
+msgid "F6 Move"
+msgstr ""
+
+#: src/app/app_window.blp:68
+msgid "Move the file (F6)"
+msgstr ""
+
+#: src/app/app_window.blp:75
+msgid "F7 Folder"
+msgstr ""
+
+#: src/app/app_window.blp:76
+msgid "Create a new folder (F7)"
+msgstr ""
+
+#: src/app/app_window.blp:83
+msgid "F8 Delete"
+msgstr ""
+
+#: src/app/app_window.blp:84
+msgid "Move to the wastebasket (F8)"
+msgstr ""
+
+#: src/app/checksum.rs:49
+msgid "Checksum verification error: {}"
+msgstr ""
+
+#: src/app/checksum.rs:122
+msgid "Checksum verification result"
+msgstr ""
+
+#: src/app/checksum.rs:168
+msgid "Verification finished: {n} file copied"
+msgid_plural "Verification finished: {n} files copied"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum.rs:176
+msgid "Copy details"
+msgstr ""
+
+#: src/app/checksum.rs:183
+msgid "Target directory: {}"
+msgstr ""
+
+#: src/app/checksum.rs:189
+msgid "Items copied: {}"
+msgstr ""
+
+#: src/app/checksum.rs:242
+msgid "Statistics"
+msgstr ""
+
+#: src/app/checksum.rs:250
+msgid "Files in total: {}"
+msgstr ""
+
+#: src/app/checksum.rs:251
+msgid "Verified successfully: {}"
+msgstr ""
+
+#: src/app/checksum.rs:254
+msgid "Verification failures: {}"
+msgstr ""
+
+#: src/app/checksum.rs:256
+msgid "Verification failures: none"
+msgstr ""
+
+#: src/app/checksum.rs:262
+msgid "Technical errors: {}"
+msgstr ""
+
+#: src/app/checksum.rs:264
+msgid "Technical errors: none"
+msgstr ""
+
+#: src/app/checksum.rs:284
+msgid "Per-file verification details"
+msgstr ""
+
+#: src/app/checksum.rs:339
+msgid "✓ The checksums match"
+msgstr ""
+
+#: src/app/checksum.rs:349
+msgid "Source:"
+msgstr ""
+
+#: src/app/checksum.rs:350
+msgid "Target:"
+msgstr ""
+
+#: src/app/checksum.rs:391 src/app/dialogs.rs:219 src/progress_dialog.rs:139
+#: src/progress_dialog.rs:445
+msgid "Close"
+msgstr ""
+
+#: src/app/copy_ops.rs:73
+msgid "Copy the folder \"{}\" to:"
+msgstr ""
+
+#: src/app/copy_ops.rs:75
+msgid "Copy the file \"{}\" to:"
+msgstr ""
+
+#: src/app/copy_ops.rs:78
+msgid "Copy {n} item to:"
+msgid_plural "Copy {n} items to:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/copy_ops.rs:84
+msgid "Copy files"
+msgstr ""
+
+#. The destination path
+#: src/app/copy_ops.rs:101
+msgid "Destination path"
+msgstr ""
+
+#: src/app/copy_ops.rs:115
+msgid "Files to copy"
+msgstr ""
+
+#. The checksum-verification switch
+#: src/app/copy_ops.rs:143
+msgid "Copy options"
+msgstr ""
+
+#: src/app/copy_ops.rs:150
+msgid "Verify checksums after copying (MD5):"
+msgstr ""
+
+#: src/app/copy_ops.rs:156
+msgid "Turn on file integrity checking with MD5"
+msgstr ""
+
+#. How symbolic links are treated
+#: src/app/copy_ops.rs:164
+msgid "Symbolic links"
+msgstr ""
+
+#: src/app/copy_ops.rs:171
+msgid "Copy as links"
+msgstr ""
+
+#: src/app/copy_ops.rs:172 src/app/replace_dialog.rs:169
+msgid "Skip"
+msgstr ""
+
+#: src/app/copy_ops.rs:173
+msgid "Follow (files), skip (directories)"
+msgstr ""
+
+#: src/app/copy_ops.rs:189 src/app/create_rename.rs:44
+#: src/app/create_rename.rs:167 src/app/delete_ops.rs:37
+#: src/app/replace_dialog.rs:168 src/file_panel/volumes.rs:626
+msgid "Cancel"
+msgstr ""
+
+#: src/app/copy_ops.rs:190 src/app/dialogs.rs:112
+msgid "Copy"
+msgstr ""
+
+#: src/app/copy_ops.rs:309 src/app/move_ops.rs:124
+msgid ""
+"The file or directory does not exist:\n"
+"{}"
+msgstr ""
+
+#: src/app/copy_ops.rs:310
+msgid "Copy error"
+msgstr ""
+
+#: src/app/copy_ops.rs:389
+msgid "Could not build the list of files: {}"
+msgstr ""
+
+#: src/app/copy_ops.rs:389 src/app/create_rename.rs:65
+#: src/app/create_rename.rs:72 src/app/create_rename.rs:80
+msgid "Error"
+msgstr ""
+
+#: src/app/copy_ops.rs:401
+msgid "Copying files"
+msgstr ""
+
+#: src/app/create_rename.rs:16 src/app/dialogs.rs:114
+msgid "Create a new folder"
+msgstr ""
+
+#. Label
+#: src/app/create_rename.rs:30
+msgid "Enter a name for the new folder:"
+msgstr ""
+
+#: src/app/create_rename.rs:36
+msgctxt "default name for a newly created folder"
+msgid "New folder"
+msgstr ""
+
+#: src/app/create_rename.rs:45
+msgid "Create"
+msgstr ""
+
+#: src/app/create_rename.rs:65
+msgid "The folder name cannot be empty"
+msgstr ""
+
+#: src/app/create_rename.rs:71
+msgid ""
+"Invalid characters in the folder name: {}\n"
+"\n"
+"A folder name cannot contain / or \\0"
+msgstr ""
+
+#: src/app/create_rename.rs:79
+msgid "A folder named \"{}\" already exists in this directory"
+msgstr ""
+
+#: src/app/create_rename.rs:92
+msgid ""
+"Could not create the folder \"{}\":\n"
+"\n"
+"{}"
+msgstr ""
+
+#: src/app/create_rename.rs:93
+msgid "Folder creation error"
+msgstr ""
+
+#: src/app/create_rename.rs:134
+msgid "Rename the file"
+msgstr ""
+
+#: src/app/create_rename.rs:134
+msgid "Rename the folder"
+msgstr ""
+
+#: src/app/create_rename.rs:149
+msgid "Enter a new name for the folder:"
+msgstr ""
+
+#: src/app/create_rename.rs:151
+msgid "Enter a new name for the file:"
+msgstr ""
+
+#: src/app/create_rename.rs:168 src/app/dialogs.rs:109
+msgid "Rename"
+msgstr ""
+
+#: src/app/delete_ops.rs:24
+msgid "Delete the folder \"{}\"?"
+msgstr ""
+
+#: src/app/delete_ops.rs:26
+msgid "Delete the file \"{}\"?"
+msgstr ""
+
+#: src/app/delete_ops.rs:29
+msgid "Delete {n} item?"
+msgid_plural "Delete {n} items?"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/delete_ops.rs:36
+msgid "The files will be moved to the wastebasket."
+msgstr ""
+
+#: src/app/delete_ops.rs:37 src/app/dialogs.rs:115
+msgid "Delete"
+msgstr ""
+
+#: src/app/delete_ops.rs:95
+msgid "{n} item moved to the wastebasket"
+msgid_plural "{n} items moved to the wastebasket"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/delete_ops.rs:109
+msgid ""
+"Could not delete:\n"
+"{}"
+msgstr ""
+
+#: src/app/delete_ops.rs:112
+msgid ""
+"Deleted {} of {}. Could not delete:\n"
+"{}"
+msgstr ""
+
+#: src/app/delete_ops.rs:119
+msgid "Deletion error"
+msgstr ""
+
+#: src/app/dialogs.rs:49
+msgid "A two-pane file manager in the Total Commander style"
+msgstr ""
+
+#. The file-operations group
+#: src/app/dialogs.rs:101
+msgid "File operations"
+msgstr ""
+
+#: src/app/dialogs.rs:109
+msgid "Rename the file or folder"
+msgstr ""
+
+#: src/app/dialogs.rs:110
+msgid "Open the file in the viewer"
+msgstr ""
+
+#: src/app/dialogs.rs:110
+msgid "View"
+msgstr ""
+
+#: src/app/dialogs.rs:111
+msgid "Edit"
+msgstr ""
+
+#: src/app/dialogs.rs:111
+msgid "Open the file in the editor"
+msgstr ""
+
+#: src/app/dialogs.rs:112
+msgid "Copy to the opposite panel"
+msgstr ""
+
+#: src/app/dialogs.rs:113
+msgid "Move"
+msgstr ""
+
+#: src/app/dialogs.rs:113
+msgid "Move to the opposite panel"
+msgstr ""
+
+#: src/app/dialogs.rs:114
+msgid "New folder"
+msgstr ""
+
+#: src/app/dialogs.rs:115
+msgid "Move to the wastebasket"
+msgstr ""
+
+#. The navigation group
+#: src/app/dialogs.rs:159
+msgid "Navigation"
+msgstr ""
+
+#: src/app/dialogs.rs:167
+msgid "Switch between the left and right panels"
+msgstr ""
+
+#: src/app/dialogs.rs:167
+msgid "Switch panel"
+msgstr ""
+
+#: src/app/dialogs.rs:168
+msgid "Hidden files"
+msgstr ""
+
+#: src/app/dialogs.rs:168
+msgid "Show or hide hidden files"
+msgstr ""
+
+#: src/app/dialogs.rs:169
+msgid "Back in history"
+msgstr ""
+
+#: src/app/dialogs.rs:169
+msgid "Go to the previous folder in the navigation history"
+msgstr ""
+
+#: src/app/dialogs.rs:170
+msgid "Forward in history"
+msgstr ""
+
+#: src/app/dialogs.rs:170
+msgid "Go to the next folder in the navigation history"
+msgstr ""
+
+#: src/app/dialogs.rs:240
+msgid "OK"
+msgstr ""
+
+#: src/app/dialogs.rs:252
+msgid "View - {}"
+msgstr ""
+
+#: src/app/file_view_edit.rs:28
+msgid ""
+"The file \"{}\" is a binary file of type \".{}\".\n"
+"\n"
+"The built-in viewer cannot show its contents.\n"
+"\n"
+"Press F4 to open it in an external application, or double-click it to open "
+"it in the system's default application."
+msgstr ""
+
+#: src/app/file_view_edit.rs:41 src/app/file_view_edit.rs:52
+msgid "The file is too large to view (size: {n} byte)"
+msgid_plural "The file is too large to view (size: {n} bytes)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/file_view_edit.rs:55
+msgid "The file is empty"
+msgstr ""
+
+#: src/app/file_view_edit.rs:62
+msgid ""
+"A binary file (size: {n} byte)\n"
+"\n"
+"Press F4 to open it in an external application."
+msgid_plural ""
+"A binary file (size: {n} bytes)\n"
+"\n"
+"Press F4 to open it in an external application."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/file_view_edit.rs:71
+msgid "Error reading the file: {}"
+msgstr ""
+
+#: src/app/helpers.rs:29
+msgctxt "shown in place of a file size"
+msgid "Folder"
+msgstr ""
+
+#. Translatable because the order of the fields is not universal, and
+#. the context names it for what it is: a strftime pattern, where only
+#. the arrangement and the separators may be changed.
+#: src/app/helpers.rs:39
+msgctxt "strftime date and time pattern"
+msgid "%d.%m.%Y %H:%M"
+msgstr ""
+
+#: src/app/helpers.rs:45
+msgctxt "shown when a file's details cannot be read"
+msgid "Unavailable"
+msgstr ""
+
+#: src/app/mod.rs:296
+msgid "A folder cannot be viewed"
+msgstr ""
+
+#: src/app/mod.rs:308
+msgid "A folder cannot be edited"
+msgstr ""
+
+#: src/app/move_ops.rs:126
+msgid "Move error"
+msgstr ""
+
+#: src/app/move_ops.rs:294
+msgid "Moving a file"
+msgstr ""
+
+#: src/app/move_ops.rs:431
+msgid "{n} item moved"
+msgid_plural "{n} items moved"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/move_ops.rs:433
+msgid "Nothing was moved"
+msgstr ""
+
+#. Every failure has its own reason, and each is already in the log
+#: src/app/move_ops.rs:436
+msgid "Moved {} of {}"
+msgstr ""
+
+#: src/app/preferences.rs:19
+msgctxt "preferences page"
+msgid "General"
+msgstr ""
+
+#: src/app/preferences.rs:25
+msgctxt "preferences group"
+msgid "Display"
+msgstr ""
+
+#: src/app/preferences.rs:30
+msgid "Show hidden files"
+msgstr ""
+
+#: src/app/preferences.rs:31
+msgid "Files and folders whose name begins with a dot"
+msgstr ""
+
+#: src/app/replace_dialog.rs:24
+msgid "Conflict while copying"
+msgstr ""
+
+#: src/app/replace_dialog.rs:25
+msgid "Conflict while moving"
+msgstr ""
+
+#: src/app/replace_dialog.rs:81
+msgid "The folder already exists"
+msgstr ""
+
+#: src/app/replace_dialog.rs:83
+msgid "The file already exists"
+msgstr ""
+
+#: src/app/replace_dialog.rs:95
+msgid ""
+"A folder named \"{}\" already exists in the target folder.\n"
+"\n"
+"What do you want to do?"
+msgstr ""
+
+#: src/app/replace_dialog.rs:97
+msgid ""
+"A file named \"{}\" already exists in the target folder.\n"
+"\n"
+"What do you want to do?"
+msgstr ""
+
+#. Details of the files or folders
+#: src/app/replace_dialog.rs:105
+msgid "File details"
+msgstr ""
+
+#. Details of the files or folders
+#: src/app/replace_dialog.rs:105
+msgid "Folder details"
+msgstr ""
+
+#: src/app/replace_dialog.rs:115
+msgid "Source file:"
+msgstr ""
+
+#: src/app/replace_dialog.rs:115
+msgid "Source folder:"
+msgstr ""
+
+#: src/app/replace_dialog.rs:139
+msgid "Existing file:"
+msgstr ""
+
+#: src/app/replace_dialog.rs:139
+msgid "Existing folder:"
+msgstr ""
+
+#: src/app/replace_dialog.rs:170
+msgid "Replace"
+msgstr ""
+
+#: src/app/replace_dialog.rs:180
+msgid "Replace all"
+msgstr ""
+
+#: src/copy_manager.rs:53
+msgid "Opening {}"
+msgstr ""
+
+#: src/copy_manager.rs:60
+msgid "Creating {}"
+msgstr ""
+
+#: src/copy_manager.rs:68
+msgid "Reading {}"
+msgstr ""
+
+#: src/copy_manager.rs:74
+msgid "Writing {}"
+msgstr ""
+
+#: src/copy_manager.rs:84
+msgid "Flushing the buffer of {}"
+msgstr ""
+
+#: src/copy_manager.rs:103 src/copy_manager.rs:264 src/copy_manager.rs:472
+msgid "Reading the directory {}"
+msgstr ""
+
+#: src/copy_manager.rs:107 src/copy_manager.rs:279 src/copy_manager.rs:476
+msgid "An entry in {}"
+msgstr ""
+
+#: src/copy_manager.rs:121
+msgid "Reading the symbolic link {}"
+msgstr ""
+
+#: src/copy_manager.rs:124
+msgid "Creating the symbolic link {}"
+msgstr ""
+
+#: src/copy_manager.rs:146 src/copy_manager.rs:345 src/copy_manager.rs:520
+#: src/copy_manager.rs:562 src/copy_manager.rs:593
+msgid "Creating the directory {}"
+msgstr ""
+
+#: src/copy_manager.rs:323 src/copy_manager.rs:464 src/copy_manager.rs:497
+#: src/copy_manager.rs:513
+msgid "Metadata of {}"
+msgstr ""
+
+#. The operation was cancelled by the user.
+#: src/errors.rs:16
+msgid "The operation was cancelled by the user"
+msgstr ""
+
+#. The file name could not be taken from the path.
+#: src/errors.rs:20
+msgid "Could not take a file name from the path: {}"
+msgstr ""
+
+#. The file belongs to none of the source paths.
+#: src/errors.rs:24
+msgid "The file belongs to none of the source paths: {}"
+msgstr ""
+
+#. A relative path could not be built.
+#: src/errors.rs:28
+msgid "Could not build a relative path: {} relative to {}"
+msgstr ""
+
+#. Source and target are one and the same filesystem object.
+#: src/errors.rs:32
+msgid "Source and target are the same file: {}"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:22
+msgctxt "user folder"
+msgid "Documents"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:23
+msgctxt "user folder"
+msgid "Downloads"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:24
+msgctxt "user folder"
+msgid "Music"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:25
+msgctxt "user folder"
+msgid "Pictures"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:26
+msgctxt "user folder"
+msgid "Videos"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:105
+msgid "Unknown folder"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:22
+msgid "Choose a volume to browse"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:37
+msgid "Bookmarks"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:61
+msgid "Show or hide hidden files (Ctrl+H)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:72
+msgid "Back"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:78
+msgid "Forward"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:98
+msgctxt "file list column"
+msgid "Name"
+msgstr ""
+
+#: src/file_panel/volumes.rs:407
+msgid "Could not mount the volume \"{}\""
+msgstr ""
+
+#: src/file_panel/volumes.rs:408
+msgid "Error: {}"
+msgstr ""
+
+#. The standard places
+#: src/file_panel/volumes.rs:460
+msgid "Home folder"
+msgstr ""
+
+#: src/file_panel/volumes.rs:461
+msgid "Filesystem root"
+msgstr ""
+
+#: src/file_panel/volumes.rs:564
+msgid "Eject"
+msgstr ""
+
+#: src/file_panel/volumes.rs:564
+msgid "Unmount"
+msgstr ""
+
+#: src/file_panel/volumes.rs:624
+msgid "The volume \"{}\" is in use by applications"
+msgstr ""
+
+#: src/file_panel/volumes.rs:625
+msgid "Do you want to disconnect it by force?"
+msgstr ""
+
+#: src/file_panel/volumes.rs:626
+msgid "Disconnect by force"
+msgstr ""
+
+#: src/main.rs:37
+msgid "Failed to initialise libadwaita: {}"
+msgstr ""
+
+#. Title
+#: src/progress_dialog.rs:46
+msgid "Copying: {}"
+msgstr ""
+
+#: src/progress_dialog.rs:58 src/progress_dialog.rs:119
+#: src/progress_dialog.rs:255 src/progress_dialog.rs:417
+msgid "Preparing..."
+msgstr ""
+
+#. A context of its own: this button interrupts an operation already under way,
+#. which many languages word differently from the "Cancel" that dismisses a dialog.
+#: src/progress_dialog.rs:69 src/progress_dialog.rs:321
+msgctxt "interrupts a running operation"
+msgid "Cancel"
+msgstr ""
+
+#: src/progress_dialog.rs:133 src/progress_dialog.rs:428
+msgid "Copied: {} of {}"
+msgstr ""
+
+#: src/progress_dialog.rs:138 src/progress_dialog.rs:442
+msgid "Copying finished"
+msgstr ""
+
+#. Title
+#: src/progress_dialog.rs:237
+msgid "Copying files ({n} file)"
+msgid_plural "Copying files ({n} files)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. The overall progress bar
+#: src/progress_dialog.rs:243
+msgid "Overall progress"
+msgstr ""
+
+#. The container for the individual files
+#: src/progress_dialog.rs:264
+msgid "Per-file progress"
+msgstr ""
+
+#: src/progress_dialog.rs:295 src/progress_dialog.rs:513
+msgid "Waiting..."
+msgstr ""
+
+#. Checksumming cannot be interrupted, and it is too early to close
+#: src/progress_dialog.rs:438
+msgid "Verifying checksums..."
+msgstr ""
+
+#: src/progress_dialog.rs:484
+msgid "🔍 Verifying the checksum..."
+msgstr ""
+
+#: src/progress_dialog.rs:488
+msgid "✓ Done"
+msgstr ""
+
+#: src/progress_dialog.rs:503
+msgid "Copying... {} of {}"
+msgstr ""
+
+#: src/progress_dialog.rs:505
+msgid "Copying is starting..."
+msgstr ""
+
+#: src/progress_dialog.rs:508
+msgid "Copying..."
+msgstr ""
+
+#. The line break separates the diagnosis from what to do about it; keep it.
+#: src/settings.rs:54
+msgid ""
+"The GSettings schema \"{}\" is not installed.\n"
+"Install the application: sudo make install"
+msgstr ""
+
+#: src/utils.rs:95
+msgid "The source and the target are the same folder"
+msgstr ""
+
+#: src/utils.rs:96
+msgid "A folder cannot be placed inside itself"
+msgstr ""
+
+#: src/utils.rs:154
+msgctxt "file size unit"
+msgid "B"
+msgstr ""
+
+#: src/utils.rs:155
+msgctxt "file size unit"
+msgid "kB"
+msgstr ""
+
+#: src/utils.rs:156
+msgctxt "file size unit"
+msgid "MB"
+msgstr ""
+
+#: src/utils.rs:157
+msgctxt "file size unit"
+msgid "GB"
+msgstr ""
+
+#: src/utils.rs:158
+msgctxt "file size unit"
+msgid "TB"
+msgstr ""

@@ -1,0 +1,6 @@
+# Languages with a translation catalogue, one per line.
+#
+# English is not listed and needs no file: the msgids in the sources are English, so an
+# untranslated lookup already returns the right text. Adding an en.po would duplicate
+# every string for no gain.
+ru

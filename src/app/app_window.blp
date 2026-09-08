@@ -9,17 +9,17 @@ using Adw 1;
 
 menu app_menu {
   item {
-    label: "Горячие клавиши";
+    label: _("Keyboard Shortcuts");
     action: "app.shortcuts";
   }
 
   item {
-    label: "Настройки";
+    label: _("Preferences");
     action: "app.preferences";
   }
 
   item {
-    label: "О приложении";
+    label: _("About GrustyFM");
     action: "app.about";
   }
 }
@@ -32,56 +32,56 @@ template $GrustyFmAppWindow : Gtk.ApplicationWindow {
   titlebar: Gtk.HeaderBar {
     [start]
     Gtk.Button rename_button {
-      label: "F2 Переименовать";
-      tooltip-text: "Переименовать файл или папку (F2)";
+      label: _("F2 Rename");
+      tooltip-text: _("Rename the file or folder (F2)");
 
       clicked => $handle_rename() swapped;
     }
 
     [start]
     Gtk.Button view_button {
-      label: "F3 Просмотр";
-      tooltip-text: "Просмотреть файл (F3)";
+      label: _("F3 View");
+      tooltip-text: _("View the file (F3)");
 
       clicked => $handle_view() swapped;
     }
 
     [start]
     Gtk.Button edit_button {
-      label: "F4 Править";
-      tooltip-text: "Редактировать файл (F4)";
+      label: _("F4 Edit");
+      tooltip-text: _("Edit the file (F4)");
 
       clicked => $handle_edit() swapped;
     }
 
     [start]
     Gtk.Button copy_button {
-      label: "F5 Копия";
-      tooltip-text: "Копировать файл (F5)";
+      label: _("F5 Copy");
+      tooltip-text: _("Copy the file (F5)");
 
       clicked => $handle_copy() swapped;
     }
 
     [start]
     Gtk.Button move_button {
-      label: "F6 Переместить";
-      tooltip-text: "Переместить файл (F6)";
+      label: _("F6 Move");
+      tooltip-text: _("Move the file (F6)");
 
       clicked => $handle_move() swapped;
     }
 
     [start]
     Gtk.Button new_folder_button {
-      label: "F7 Папка";
-      tooltip-text: "Создать новую папку (F7)";
+      label: _("F7 Folder");
+      tooltip-text: _("Create a new folder (F7)");
 
       clicked => $handle_create_dir() swapped;
     }
 
     [start]
     Gtk.Button delete_button {
-      label: "F8 Удалить";
-      tooltip-text: "Удалить в корзину (F8)";
+      label: _("F8 Delete");
+      tooltip-text: _("Move to the wastebasket (F8)");
 
       clicked => $handle_delete() swapped;
     }

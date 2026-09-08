@@ -7,6 +7,7 @@
 //! `make install` puts it.
 
 use gtk::gio::{self, Settings, SettingsSchemaSource};
+use tr::tr;
 use tracing::debug;
 
 use crate::APP_ID;
@@ -27,7 +28,7 @@ pub fn load() -> Result<Settings, String> {
     let system_source = SettingsSchemaSource::default();
 
     if let Some(schema) = system_source.as_ref().and_then(|src| src.lookup(APP_ID, true)) {
-        debug!(schema = APP_ID, "Схема GSettings найдена в системных каталогах");
+        debug!(schema = APP_ID, "GSettings schema found in the system directories");
         return Ok(Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
     }
 
@@ -37,19 +38,20 @@ pub fn load() -> Result<Settings, String> {
         match SettingsSchemaSource::from_directory(build_dir, system_source.as_ref(), true) {
             Ok(source) => match source.lookup(APP_ID, true) {
                 Some(schema) => {
-                    debug!(dir = build_dir, "Схема GSettings взята из каталога сборки");
+                    debug!(dir = build_dir, "GSettings schema taken from the build directory");
                     return Ok(Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
                 }
-                None => tracing::warn!(dir = build_dir, schema = APP_ID, "Схемы нет в каталоге сборки"),
+                None => tracing::warn!(dir = build_dir, schema = APP_ID, "the schema is not in the build directory"),
             },
             Err(error) => {
-                tracing::warn!(dir = build_dir, %error, "Не удалось прочитать схемы из каталога сборки");
+                tracing::warn!(dir = build_dir, %error, "could not read the schemas from the build directory");
             }
         }
     }
 
-    Err(format!(
-        "Схема GSettings «{APP_ID}» не установлена.\n\
-         Установите приложение: sudo make install"
+    // The line break separates the diagnosis from what to do about it; keep it.
+    Err(tr!(
+        "The GSettings schema \"{}\" is not installed.\nInstall the application: sudo make install",
+        APP_ID
     ))
 }

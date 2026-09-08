@@ -10,7 +10,8 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
 - **GUI**: GTK4 (v0.9) + Libadwaita (v0.7); widget trees in blueprint (`.blp`)
   markup loaded through `CompositeTemplate`
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
-- **Dependencies**: gio, glib, thiserror, chrono, dirs, md5, threadpool, tracing
+- **Dependencies**: gio, glib, thiserror, chrono, dirs, md5, threadpool,
+  tracing + tracing-subscriber, gettext-rs + tr (translation)
 
 ## Project Structure
 
@@ -32,11 +33,15 @@ src/
     volumes.rs       — VolumeItem model, row rendering, mount/eject
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
+  errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
   copy_manager.rs    — async file/directory copying with progress
   progress_dialog.rs — progress dialogs (single and multi-file)
+  thread_pool.rs     — the shared pool every file operation runs in
   utils.rs           — helper functions (incl. format_file_size, path_exists)
+  i18n.rs            — locale setup, finding the message catalogue
 data/                — GSettings schema
+po/                  — translations: grustyfm.pot, ru.po, LINGUAS, update.sh
 tests/gui/           — GUI tests via AT-SPI (Python)
 assets/icons/        — application SVG icon
 ```
@@ -47,8 +52,11 @@ System dependencies (Ubuntu 24.04):
 ```bash
 sudo apt install -y build-essential libgtk-4-dev libcairo2-dev \
   libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev \
-  libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler
+  libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext
 ```
+
+`gettext` is a build-time dependency too: `build.rs` runs `msgfmt` over `po/*.po`.
+`xtr` (`cargo install xtr`) is needed only to refresh the template — `make pot`.
 
 `blueprint-compiler` is a **build-time** dependency: the `blueprint` feature of
 gtk4 makes `#[derive(CompositeTemplate)]` shell out to it while the macro expands.
@@ -57,28 +65,33 @@ are printed above the `proc macro panicked` line — read those, not the panic.
 
 ```bash
 cargo build          # build
-cargo run            # run (debug picks the schema up from the build dir)
+cargo run            # run (debug picks the schema and catalogues up from the build dir)
 cargo test           # unit tests
+make pot             # refresh po/grustyfm.pot, merge it into po/*.po (needs xtr)
 sudo make install    # required before running a release build
 ```
 
 The GSettings schema is **installed application data**: a release build refuses to
 start without it. `src/settings.rs` looks in the system schema directories first and
 falls back to `OUT_DIR` only in debug builds, so no build path is ever baked into a
-release binary.
+release binary. The message catalogues are found the same way by `src/i18n.rs`, but a
+missing one is **not** fatal — every lookup then returns its msgid and the interface
+comes up in English.
 
 ## Testing
 
-Two layers. Both are runnable without asking the user for anything.
+Two layers. The unit tests need nothing. The GUI tests need the `ru_RU.UTF-8` locale
+to exist on the machine — see "the locale is pinned" below — and generating it takes
+`sudo`, which is the one thing here that may have to be asked for.
 
 ```bash
 cargo test                                  # unit tests, headless
 
-# GUI tests — full set, ~50 s, keyboard scenarios enabled
+# GUI tests — full set, ~2 min, keyboard scenarios enabled
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
-# GUI tests — quick, ~10 s, on the live session; keyboard tests skip themselves
+# GUI tests — quick, ~10 s (10 run, 15 skip), on the live session
 pytest tests/gui/ -v
 ```
 
@@ -105,6 +118,14 @@ not exist, which is how broken symlinks are set up.
 Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
 `wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
 children are all open windows.
+
+**The locale is pinned, not inherited.** Tests look widgets up by their visible label,
+so `App` starts the application in `ru_RU.UTF-8` and the labels above are Russian. That
+locale has to be generated on the machine (`sudo locale-gen ru_RU.UTF-8`); the driver
+says so outright rather than letting the app fall back to English and the lookups fail
+as "widget not found". `App(lang=C_LOCALE)` gives the untranslated interface, which is
+what `test_interface_is_translated_not_hardcoded` uses to prove the Russian really comes
+from the catalogue and is not baked into the binary.
 
 **Why the invocation is that baroque** — every part was measured, do not simplify it:
 
@@ -187,6 +208,11 @@ children are all open windows.
   `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
   **after** the panels are pointed at a directory — `grab_focus` on an empty list
   model leaves no focused row, which the arrow-key GUI test catches.
+- **Two key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
+  `Capture`, so it runs first) takes F2–F8, `Ctrl+H` and `Tab`; the panel's
+  ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history. The
+  window's `match` ends in `Propagation::Proceed`, which is what lets the panel's
+  keys through it. A new hotkey goes into whichever owns the state it acts on.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
@@ -194,27 +220,85 @@ children are all open windows.
 - **Sequencing**: file operations are asynchronous, so the loop over a selection continues from the completion callback (`MoveContinuation` in `move_ops.rs`) — never right after launching one
 - **Copy buffer**: 1 MB
 
+## Internationalisation
+
+gettext, through [gettext-rs](https://crates.io/crates/gettext-rs) and the `tr!` macro.
+The msgids are English; `po/ru.po` holds the Russian. Adding a user-visible string means
+wrapping it in `tr!` (or `_()` in `.blp`), running `make pot`, and filling in the new
+`msgstr`.
+
+**Why the C library and not a Rust catalogue.** The `.blp` templates mark their labels
+`translatable`, and the substitution is done by GtkBuilder — C code calling C
+`gettext()`. A catalogue living in Rust memory (the `gettext` crate, Fluent) would be
+invisible to every string in the markup. `gettext-rs` is pinned to **0.7** because `tr`
+depends on that major version: two copies would mean two libintls with separate global
+state.
+
+**One domain, reached two ways.** Markup goes through the process-wide *default* domain
+— GTK offers no way to give a class template one of its own, `gtk_widget_class_set_template()`
+takes no domain and there is no setter — which is why `i18n::init` calls `textdomain`.
+Rust strings go through `tr!`, which calls `dgettext` with a domain it derives from
+`module_path!()`: **the crate name**. So `grustyfm` the crate and `grustyfm` the domain
+have to stay in step; `i18n::tests::domain_is_the_crate_name` fails if they drift.
+
+**Extraction** (`po/update.sh`, invoked by `make pot`) needs `xtr` on top of gettext:
+
+- Rust: `xtr` walks the module graph from `src/main.rs` and understands `tr!`.
+- Blueprint: `xgettext --language=C` reads the `.blp` **directly**. `_("…")` and
+  `C_("ctx", "…")` are C call syntax and `//` is a C comment, so the C scanner copes,
+  and the source references then point at a file a translator can open. This imposes one
+  rule on the markup: **string literals must use double quotes** — blueprint also accepts
+  `'single quotes'`, which the C scanner reads as a character literal.
+- There is no `POTFILES.in`. The Rust side comes from the module graph (a file no `mod`
+  reaches is not compiled either) and the blueprint side from a glob, so neither list can
+  go stale.
+- Both halves are given the same hand-written header before `msgcat` merges them.
+  Otherwise the two tools' headers differ and msgcat keeps both, wrapped in `#-#-#-#-#`
+  conflict markers.
+
+**Measured, not assumed:**
+
+- `LC_ALL=C.UTF-8 LANGUAGE=ru` shows **English**. glibc treats `C.UTF-8` as the C locale
+  and then ignores `LANGUAGE` entirely. A real generated locale is required, which is why
+  the GUI driver pins `LC_ALL=ru_RU.UTF-8` and fails early with `locale-gen` in the
+  message when it is missing.
+- Unit tests see the msgids. A process starts in the `C` locale and only `i18n::init()`
+  leaves it — and that runs from `main()`, never under `cargo test`. So
+  `format_file_size` asserts `"1.0 kB"`, deterministically, even on a machine with the
+  Russian catalogue installed system-wide.
+
+**Write whole sentences.** Russian has three plural forms and inflects nouns after a
+verb, so a message assembled from parts cannot be translated. Use
+`tr!("{n} item moved" | "{n} items moved" % n)` for counts, and a separate complete
+string per branch instead of slotting a noun into a frame — `tr!("Delete the file
+\"{}\"?")` and `tr!("Delete the folder \"{}\"?")`, not `"Delete {} ?"` plus
+`"file"`/`"folder"`. Both patterns were in this code and both are gone.
+
+**Two bugs that i18n exposed**, worth remembering as a class:
+
+- `get_volume_icon` picked the icon by matching the *display name* (`name.contains("Домашняя")`).
+  It now matches the URI. Deciding anything from translated text is a bug waiting for the
+  first translation.
+- `eject_volume` decided "the volume is busy" by matching a substring of a **localized**
+  gio message. It now checks `IOErrorEnum::Busy` and keeps the substring only as a
+  fallback.
+
 ## Conventions
 
-**Language: English in the code, Russian in the interface.** The dividing line is who
-reads the text, not where it sits:
+**Everything in the sources is English.** Comments, doc comments, Python docstrings,
+`tracing` messages, `assert!`/`expect`/test exceptions — and the user-visible strings
+too, which are the msgids. Russian lives in [po/ru.po](po/ru.po) and nowhere else.
 
-- **English** — everything only a developer ever sees: comments, doc comments (`///`,
-  `//!`), Python docstrings, `tracing` log messages, and the messages of `assert!`,
-  `expect` and test exceptions.
-- **Russian** — everything the user sees: widget labels, window titles, toasts,
-  `#[error(...)]` text on `FmError`, and the `io_ctx` context strings, which reach the
-  user through that error's `Display`.
+Two exceptions a grep for Cyrillic will turn up, both deliberate:
 
-Two consequences worth knowing before "finishing the translation":
-
-- A comment may quote a Russian UI string — `// The "Заменить все" button appears only
-  when …`. That is the label named verbatim, not a leftover.
-- `eject_volume` in [volumes.rs](src/file_panel/volumes.rs) matches Russian substrings
-  (`error_msg.contains("заняты")`) against a **localized** gio error message. Those are
-  data being parsed, not text being displayed — translating them breaks the
-  force-unmount dialog.
+- `sanitize_string_for_gtk`'s test uses `"Привет"` — non-ASCII input is the point of
+  that case.
+- One doc comment in [replace_dialog.rs](src/app/replace_dialog.rs) quotes a string that
+  used to be assembled from fragments, to explain why it no longer is.
 
 - Main branch is `master`
-- CI: GitHub Actions (`.github/workflows/rust.yml`) — build and test on Ubuntu
-- Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder, F8=Delete
+- CI: GitHub Actions (`.github/workflows/rust.yml`) — build, unit tests and a
+  `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
+  they need a display.
+- Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
+  F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history

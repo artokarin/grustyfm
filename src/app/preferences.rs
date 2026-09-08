@@ -2,6 +2,7 @@ use gtk::prelude::*;
 use gtk::{gio, ApplicationWindow};
 use libadwaita as adw;
 use adw::prelude::*;
+use tr::tr;
 
 use super::AppWindow;
 
@@ -10,24 +11,24 @@ impl AppWindow {
         let prefs_window = adw::PreferencesWindow::builder()
             .transient_for(parent)
             .modal(true)
-            .title("Настройки")
+            .title(tr!("Preferences"))
             .build();
 
-        // The "Общие" page
+        // The "General" page
         let page = adw::PreferencesPage::builder()
-            .title("Общие")
+            .title(tr!("preferences page" => "General"))
             .icon_name("preferences-other-symbolic")
             .build();
 
-        // The "Отображение" group
+        // The "Display" group
         let group = adw::PreferencesGroup::builder()
-            .title("Отображение")
+            .title(tr!("preferences group" => "Display"))
             .build();
 
         // The hidden-files switch
         let hidden_row = adw::SwitchRow::builder()
-            .title("Показывать скрытые файлы")
-            .subtitle("Файлы и папки, начинающиеся с точки")
+            .title(tr!("Show hidden files"))
+            .subtitle(tr!("Files and folders whose name begins with a dot"))
             .build();
 
         // A two-way binding to GSettings

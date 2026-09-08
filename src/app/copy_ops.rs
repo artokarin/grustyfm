@@ -2,6 +2,7 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window, Switch};
 use gtk::glib;
 use std::path::{Path, PathBuf};
+use tr::tr;
 use tracing::{info, debug, error, warn};
 use crate::errors::FmResult;
 use crate::file_panel::FilePanel;
@@ -9,7 +10,7 @@ use crate::progress_dialog::MultiFileProgressDialog;
 use crate::copy_manager::{CopyManager, SymlinkMode};
 
 use super::AppWindow;
-use super::replace_dialog::ReplaceDecision;
+use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// The set of files approved for copying, plus the conflict-resolution mode.
 ///
@@ -23,7 +24,7 @@ pub(crate) struct ConflictResolution {
 }
 
 impl ConflictResolution {
-    /// Takes a file into the set without asking (no conflict, or "Заменить все" is on).
+    /// Takes a file into the set without asking (no conflict, or "Replace all" is on).
     pub(crate) fn accept(&mut self, path: PathBuf) {
         self.approved.push(path);
     }
@@ -60,22 +61,27 @@ impl ConflictResolution {
 
 impl AppWindow {
     pub(crate) fn show_copy_dialog_multiple(parent_window: &ApplicationWindow, source_paths: &[PathBuf], target_dir: &Path, target_panel: &FilePanel) {
+        // The whole prompt per case. Assembling it from "copy" + a noun + "to" left
+        // the noun in a shape the translator could not choose.
         let count = source_paths.len();
-        let files_text = if count == 1 {
+        let prompt = if count == 1 {
             let file_name = source_paths[0].file_name()
                 .unwrap_or_else(|| std::ffi::OsStr::new(""))
                 .to_string_lossy()
                 .to_string();
-            let file_type = if source_paths[0].is_dir() { "папку" } else { "файл" };
-            format!("{} \"{}\"", file_type, file_name)
+            if source_paths[0].is_dir() {
+                tr!("Copy the folder \"{}\" to:", file_name)
+            } else {
+                tr!("Copy the file \"{}\" to:", file_name)
+            }
         } else {
-            format!("{} элементов", count)
+            tr!("Copy {n} item to:" | "Copy {n} items to:" % count)
         };
 
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
-            .title("Копировать файлы")
+            .title(tr!("Copy files"))
             .default_width(500)
             .default_height(300)
             .resizable(false)
@@ -87,12 +93,12 @@ impl AppWindow {
         main_box.set_margin_start(20);
         main_box.set_margin_end(20);
 
-        let info_label = gtk::Label::new(Some(&format!("Копировать {} в:", files_text)));
+        let info_label = gtk::Label::new(Some(&prompt));
         info_label.set_halign(gtk::Align::Start);
         main_box.append(&info_label);
 
         // The destination path
-        let path_frame = gtk::Frame::new(Some("Путь назначения"));
+        let path_frame = gtk::Frame::new(Some(&tr!("Destination path")));
         let path_label = gtk::Label::new(Some(&target_dir.display().to_string()));
         path_label.set_halign(gtk::Align::Start);
         path_label.set_margin_top(8);
@@ -106,7 +112,7 @@ impl AppWindow {
 
         // The file list (when there is more than one)
         if count > 1 {
-            let files_frame = gtk::Frame::new(Some("Файлы для копирования"));
+            let files_frame = gtk::Frame::new(Some(&tr!("Files to copy")));
             let scrolled = gtk::ScrolledWindow::new();
             scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
             scrolled.set_max_content_height(100);
@@ -134,20 +140,20 @@ impl AppWindow {
         }
 
         // The checksum-verification switch
-        let checksum_frame = gtk::Frame::new(Some("Параметры копирования"));
+        let checksum_frame = gtk::Frame::new(Some(&tr!("Copy options")));
         let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         checksum_box.set_margin_top(8);
         checksum_box.set_margin_bottom(8);
         checksum_box.set_margin_start(12);
         checksum_box.set_margin_end(12);
 
-        let checksum_label = gtk::Label::new(Some("Проверить контрольные суммы после копирования (MD5):"));
+        let checksum_label = gtk::Label::new(Some(&tr!("Verify checksums after copying (MD5):")));
         checksum_label.set_halign(gtk::Align::Start);
         checksum_label.set_hexpand(true);
 
         let checksum_switch = Switch::new();
         checksum_switch.set_active(false);
-        checksum_switch.set_tooltip_text(Some("Включить проверку целостности файлов с помощью MD5"));
+        checksum_switch.set_tooltip_text(Some(&tr!("Turn on file integrity checking with MD5")));
 
         checksum_box.append(&checksum_label);
         checksum_box.append(&checksum_switch);
@@ -155,16 +161,16 @@ impl AppWindow {
         main_box.append(&checksum_frame);
 
         // How symbolic links are treated
-        let symlink_frame = gtk::Frame::new(Some("Символические ссылки"));
+        let symlink_frame = gtk::Frame::new(Some(&tr!("Symbolic links")));
         let symlink_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
         symlink_box.set_margin_top(8);
         symlink_box.set_margin_bottom(8);
         symlink_box.set_margin_start(12);
         symlink_box.set_margin_end(12);
 
-        let radio_preserve = gtk::CheckButton::with_label("Копировать как ссылки");
-        let radio_skip = gtk::CheckButton::with_label("Пропустить");
-        let radio_follow = gtk::CheckButton::with_label("Следовать (файлы), пропустить (директории)");
+        let radio_preserve = gtk::CheckButton::with_label(&tr!("Copy as links"));
+        let radio_skip = gtk::CheckButton::with_label(&tr!("Skip"));
+        let radio_follow = gtk::CheckButton::with_label(&tr!("Follow (files), skip (directories)"));
 
         radio_skip.set_group(Some(&radio_preserve));
         radio_follow.set_group(Some(&radio_preserve));
@@ -180,8 +186,8 @@ impl AppWindow {
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
-        let cancel_button = gtk::Button::with_label("Отмена");
-        let copy_button = gtk::Button::with_label("Копировать");
+        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
+        let copy_button = gtk::Button::with_label(&tr!("Copy"));
         copy_button.add_css_class("suggested-action");
 
         button_box.append(&cancel_button);
@@ -300,8 +306,8 @@ impl AppWindow {
         };
 
         if !crate::utils::path_exists(&source_path) {
-            let message = format!("Файл или директория не существует:\n{}", source_path.display());
-            Self::show_error_dialog(&parent_window, "Ошибка копирования", &message);
+            let message = tr!("The file or directory does not exist:\n{}", source_path.display());
+            Self::show_error_dialog(&parent_window, &tr!("Copy error"), &message);
             advance(resolution);
             return;
         }
@@ -315,7 +321,7 @@ impl AppWindow {
         };
         let target_path = target_dir.join(file_name);
 
-        // No conflict, or the user already chose "Заменить все" — take it without asking
+        // No conflict, or the user already chose "Replace all" — take it without asking
         if !crate::utils::path_exists(&target_path) || !resolution.needs_prompt() {
             let mut resolution = resolution;
             resolution.accept(source_path);
@@ -323,7 +329,7 @@ impl AppWindow {
             return;
         }
 
-        // The "Заменить все" button appears only when more files are still to come
+        // The "Replace all" button appears only when more files are still to come
         let has_more_files = index + 1 < source_paths.len();
 
         let source_paths_for_dialog = source_paths.clone();
@@ -336,7 +342,7 @@ impl AppWindow {
             &parent_window,
             &source_path,
             &target_path,
-            "копирования",
+            ConflictOperation::Copy,
             has_more_files,
             move |decision| {
                 // An Fn callback, so the state is cloned on every call
@@ -380,7 +386,7 @@ impl AppWindow {
                 Ok(files) => files.into_iter().map(|(_, display_name)| display_name).collect(),
                 Err(e) => {
                     error!(error = %e, "Failed to collect files for copying");
-                    Self::show_error_dialog(parent_window, "Ошибка", &format!("Не удалось собрать список файлов: {}", e));
+                    Self::show_error_dialog(parent_window, &tr!("Error"), &tr!("Could not build the list of files: {}", e));
                     return;
                 }
             }
@@ -392,7 +398,7 @@ impl AppWindow {
 
         let multi_progress_dialog = MultiFileProgressDialog::new(
             parent_window,
-            "Копирование файлов",
+            &tr!("Copying files"),
             &file_names,
         );
 

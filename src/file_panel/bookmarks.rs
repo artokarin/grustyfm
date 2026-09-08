@@ -4,6 +4,7 @@
 use gtk::prelude::*;
 use gtk::{Box, Image, Label, ListBox, ListBoxRow, Orientation};
 use std::path::PathBuf;
+use tr::tr;
 use tracing::debug;
 
 use super::FilePanel;
@@ -14,12 +15,15 @@ impl FilePanel {
         let mut existing_paths = std::collections::HashSet::new();
         
         // The standard bookmarks come first
+        // The names are the XDG special directories'. They are spelled out rather
+        // than taken from the directory itself, because the path may well be in
+        // English on a system whose interface is not.
         let standard_places = vec![
-            (dirs::document_dir(), "Документы", "folder-documents-symbolic"),
-            (dirs::download_dir(), "Загрузки", "folder-download-symbolic"),
-            (dirs::audio_dir(), "Музыка", "folder-music-symbolic"),
-            (dirs::picture_dir(), "Изображения", "folder-pictures-symbolic"),
-            (dirs::video_dir(), "Видео", "folder-videos-symbolic"),
+            (dirs::document_dir(), tr!("user folder" => "Documents"), "folder-documents-symbolic"),
+            (dirs::download_dir(), tr!("user folder" => "Downloads"), "folder-download-symbolic"),
+            (dirs::audio_dir(), tr!("user folder" => "Music"), "folder-music-symbolic"),
+            (dirs::picture_dir(), tr!("user folder" => "Pictures"), "folder-pictures-symbolic"),
+            (dirs::video_dir(), tr!("user folder" => "Videos"), "folder-videos-symbolic"),
         ];
         
         // Put the standard places at the top
@@ -38,7 +42,7 @@ impl FilePanel {
                     let icon = Image::from_icon_name(icon_name);
                     icon.set_pixel_size(16);
                     
-                    let label = Label::new(Some(name));
+                    let label = Label::new(Some(name.as_str()));
                     label.set_halign(gtk::Align::Start);
                     label.set_hexpand(true);
                     
@@ -97,8 +101,8 @@ impl FilePanel {
                     } else {
                         path.file_name()
                             .and_then(|n| n.to_str())
-                            .unwrap_or("Неизвестная папка")
-                            .to_string()
+                            .map(str::to_string)
+                            .unwrap_or_else(|| tr!("Unknown folder"))
                     };
                     
                     let label = Label::new(Some(&name));

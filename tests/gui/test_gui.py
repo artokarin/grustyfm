@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from driver import App, keyboard_supported
+from driver import App, C_LOCALE, keyboard_supported
 
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
@@ -246,7 +246,7 @@ def test_toolbar_buttons_are_wired(app):
 
     # F6 carries the file away, so it comes after the dialogs
     app.click("F6 Переместить")
-    assert app.find("label", "Перемещено") is not None
+    assert app.find("label", "Перемещён 1 элемент") is not None
     assert app.exists("subdir", "gamma.log")
 
     # F3 opens the viewer window, whose title holds the full path.
@@ -275,8 +275,10 @@ def test_move_reports_result_with_toast(app):
     app.select_current_row()
     app.press("F6")
 
-    # find waits for it to appear, so no separate pause is needed
-    assert app.find("label", "Перемещено") is not None
+    # find waits for it to appear, so no separate pause is needed.
+    # The count is part of the text: the toast goes through ngettext, and Russian
+    # picks a different form for 1, for 2-4 and for the rest.
+    assert app.find("label", "Перемещён 1 элемент") is not None
 
     assert app.exists("subdir", "gamma.log")
     assert not app.exists("gamma.log")
@@ -387,3 +389,20 @@ def test_view_button_disabled_without_selection(app):
         button = app.find("push button", label)
         states = button.get_state_set()
         assert not states.contains(Atspi.StateType.ENABLED), f"{label} is enabled with nothing selected"
+
+
+def test_interface_is_translated_not_hardcoded():
+    """The Russian interface comes from the catalogue, not from the source.
+
+    Started in the C locale the application must show the msgids, which are English.
+    Without this, a catalogue that never loads would go unnoticed: every other test
+    looks for Russian labels and would keep passing on text baked into the binary.
+    """
+    with App(files=["alpha.txt"], lang=C_LOCALE) as english:
+        names = {node.name for node in english.find_all("push button") if node.name}
+        assert "F7 Folder" in names, f"the msgids never surfaced: {sorted(names)}"
+        assert "F7 Папка" not in names, "Russian text appeared in the C locale"
+
+    with App(files=["alpha.txt"]) as russian:
+        names = {node.name for node in russian.find_all("push button") if node.name}
+        assert "F7 Папка" in names, f"the catalogue was not applied: {sorted(names)}"

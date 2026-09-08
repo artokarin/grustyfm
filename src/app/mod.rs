@@ -15,6 +15,8 @@ use gtk::{gdk, gio, Application, ApplicationWindow, EventControllerKey};
 use libadwaita::Toast;
 use std::path::{Path, PathBuf};
 
+use tr::tr;
+
 use crate::file_panel::FilePanel;
 use crate::utils;
 
@@ -291,7 +293,7 @@ impl AppWindow {
             if selected_file.is_file() {
                 Self::view_file(self.upcast_ref::<ApplicationWindow>(), &selected_file);
             } else if selected_file.is_dir() {
-                self.show_toast("Невозможно просмотреть папку");
+                self.show_toast(&tr!("A folder cannot be viewed"));
             }
         }
     }
@@ -303,7 +305,7 @@ impl AppWindow {
             if selected_file.is_file() {
                 Self::edit_file(&selected_file);
             } else if selected_file.is_dir() {
-                self.show_toast("Невозможно редактировать папку");
+                self.show_toast(&tr!("A folder cannot be edited"));
             }
         }
     }
@@ -316,7 +318,7 @@ impl AppWindow {
     fn transfer_allowed(&self, sources: &[PathBuf], target_dir: &Path) -> bool {
         match utils::transfer_block_reason(sources, target_dir) {
             Some(reason) => {
-                self.show_toast(reason);
+                self.show_toast(&reason.message());
                 false
             }
             None => true,

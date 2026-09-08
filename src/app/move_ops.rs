@@ -3,13 +3,14 @@ use gtk::ApplicationWindow;
 use gtk::glib;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use tr::tr;
 use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::ProgressDialog;
 use crate::copy_manager::{CopyManager, SymlinkMode};
 
 use super::AppWindow;
-use super::replace_dialog::ReplaceDecision;
+use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// The outcomes of the files walked so far.
 ///
@@ -120,9 +121,9 @@ impl AppWindow {
         };
 
         if !source_path.exists() {
-            let message = format!("Файл или директория не существует:\n{}", source_path.display());
+            let message = tr!("The file or directory does not exist:\n{}", source_path.display());
             if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                Self::show_error_dialog(&window, "Ошибка перемещения", &message);
+                Self::show_error_dialog(&window, &tr!("Move error"), &message);
             }
             continuation(replace_all_mode).resume();
             return;
@@ -139,7 +140,7 @@ impl AppWindow {
 
         if target_path.exists() {
             if replace_all_mode {
-                // Under "Заменить все" we replace without asking
+                // Under "Replace all" we replace without asking
                 Self::perform_move_operation(&source_path, &target_dir, &source_panel, &target_panel, continuation(true));
                 return;
             }
@@ -152,14 +153,14 @@ impl AppWindow {
                 let target_panel_clone = target_panel.clone();
                 let source_paths_clone = source_paths.clone();
 
-                // The "Заменить все" button appears only when more files are still to come
+                // The "Replace all" button appears only when more files are still to come
                 let has_more_files = index + 1 < source_paths.len();
 
                 Self::show_replace_dialog(
                     &window,
                     &source_path,
                     &target_path,
-                    "перемещения",
+                    ConflictOperation::Move,
                     has_more_files,
                     move |replace_decision| {
                         // An Fn callback, so the state is rebuilt on every call
@@ -178,7 +179,7 @@ impl AppWindow {
                                 Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, next(false));
                             },
                             ReplaceDecision::ReplaceAll => {
-                                // Turn "Заменить все" on and move the current file
+                                // Turn "Replace all" on and move the current file
                                 Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, next(true));
                             },
                             ReplaceDecision::Skip => {
@@ -290,7 +291,7 @@ impl AppWindow {
 
         let progress_dialog = ProgressDialog::new(
             &parent_window,
-            "Перемещение файла",
+            &tr!("Moving a file"),
             &file_name,
         );
 
@@ -427,16 +428,12 @@ impl AppWindow {
         }
 
         let message = if tally.failed == 0 {
-            if tally.moved == 1 {
-                "Перемещено".to_string()
-            } else {
-                format!("Перемещено: {}", tally.moved)
-            }
+            tr!("{n} item moved" | "{n} items moved" % tally.moved)
         } else if tally.moved == 0 {
-            "Ничего не перемещено".to_string()
+            tr!("Nothing was moved")
         } else {
             // Every failure has its own reason, and each is already in the log
-            format!("Перемещено {} из {}", tally.moved, tally.total())
+            tr!("Moved {} of {}", tally.moved, tally.total())
         };
 
         if let Some(window) = target_panel.root().and_downcast::<AppWindow>() {

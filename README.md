@@ -1,5 +1,7 @@
 # GrustyFM - File Manager in Rust with GTK4
 
+A dual-pane, Norton Commander-style file manager.
+
 ## Build Dependencies (for ubuntu 24.04)
 
 * Install fresh rust via rustup
@@ -16,8 +18,18 @@ sudo apt install -y \
     libgdk-pixbuf-2.0-dev \
     libpango1.0-dev \
     libgraphene-1.0-dev \
-    libadwaita-1-dev
+    libadwaita-1-dev \
+    blueprint-compiler \
+    gettext
 ```
+
+The last two are needed at build time, not just at runtime:
+
+* `blueprint-compiler` — the widget trees are `.blp` markup, and
+  `#[derive(CompositeTemplate)]` shells out to the compiler while the macro
+  expands. Without it on `PATH` the build fails inside a proc macro.
+* `gettext` — `build.rs` runs `msgfmt` over `po/*.po` to build the message
+  catalogues.
 
 ## Running from a checkout
 
@@ -25,8 +37,29 @@ sudo apt install -y \
 cargo run
 ```
 
-Debug builds pick up the GSettings schema from the build directory, so no
-installation is needed while developing.
+Debug builds pick up both the GSettings schema and the message catalogues from
+the build directory, so no installation is needed while developing.
+
+## Testing
+
+```bash
+cargo test                                  # unit tests, headless
+
+# GUI tests, on the live session — the keyboard scenarios skip themselves (~10 s)
+pytest tests/gui/ -v
+
+# GUI tests, the full set on a display of its own (~2 min)
+env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
+  dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
+```
+
+The GUI tests drive the real application over AT-SPI and look widgets up by
+their visible label, so they run it in `ru_RU.UTF-8`. That locale has to exist
+on the machine:
+
+```bash
+sudo locale-gen ru_RU.UTF-8 && sudo update-locale
+```
 
 ## Installing
 
@@ -38,8 +71,9 @@ sudo make install            # /usr/local by default
 sudo make install PREFIX=/usr
 ```
 
-This installs the binary and `data/com.github.grustyfm.gschema.xml`, then
-recompiles the schema cache. Use `make uninstall` to remove both.
+This installs the binary, `data/com.github.grustyfm.gschema.xml` and the
+compiled message catalogues under `$PREFIX/share/locale`, then recompiles the
+schema cache. `make uninstall` removes all three.
 
 When building a package, set `DESTDIR`; `glib-compile-schemas` is then left to
 the package's post-install script:
@@ -47,3 +81,19 @@ the package's post-install script:
 ```bash
 make install DESTDIR=/tmp/pkgroot PREFIX=/usr
 ```
+
+## Translations
+
+The strings in the source are English and act as the msgids; `po/ru.po` holds
+the Russian. To refresh the template after adding or changing a user-visible
+string:
+
+```bash
+cargo install xtr    # once — it extracts the strings from the Rust sources
+make pot
+```
+
+That rewrites `po/grustyfm.pot` and merges it into every catalogue listed in
+`po/LINGUAS`; then fill in the new `msgstr` entries. To start a new language,
+add its code to `po/LINGUAS` and run `make pot` again — the file is created for
+you.

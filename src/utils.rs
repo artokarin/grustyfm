@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use tr::tr;
+
 /// Whether the file is hidden (starts with a dot on Unix).
 pub fn is_hidden_file(path: &Path) -> bool {
     path.file_name()
@@ -73,22 +75,48 @@ pub fn is_inside(inner: &Path, outer: &Path) -> bool {
     }
 }
 
+/// Why a transfer into the target directory is refused.
+///
+/// A verdict rather than a message: the wording belongs to whoever shows it, and
+/// keeping the two apart is what lets the tests below assert on the decision instead
+/// of on a sentence that changes with the user's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferBlock {
+    /// The source already lies in the target directory.
+    SameDirectory,
+    /// The target lies inside the directory being transferred.
+    IntoOwnSubtree,
+}
+
+impl TransferBlock {
+    /// The explanation to show the user.
+    pub fn message(self) -> String {
+        match self {
+            Self::SameDirectory => tr!("The source and the target are the same folder"),
+            Self::IntoOwnSubtree => tr!("A folder cannot be placed inside itself"),
+        }
+    }
+}
+
 /// The reason these objects may not be transferred into `target_dir`.
 ///
 /// Copying a file onto itself is not merely pointless but destructive: the target is
 /// opened with truncation before the source is read, and the file is zeroed. The
 /// verdict follows from the paths alone rather than from a panel's current directory,
 /// which is what makes it testable without GTK.
-pub fn transfer_block_reason(sources: &[std::path::PathBuf], target_dir: &Path) -> Option<&'static str> {
+pub fn transfer_block_reason(
+    sources: &[std::path::PathBuf],
+    target_dir: &Path,
+) -> Option<TransferBlock> {
     for source in sources {
         if let Some(parent) = source.parent() {
             if is_same_file(parent, target_dir) {
-                return Some("Источник и приёмник — одна и та же папка");
+                return Some(TransferBlock::SameDirectory);
             }
         }
 
         if source.is_dir() && is_inside(target_dir, source) {
-            return Some("Нельзя поместить папку внутрь самой себя");
+            return Some(TransferBlock::IntoOwnSubtree);
         }
     }
 
@@ -108,20 +136,32 @@ pub fn format_path_for_display(path: &Path) -> String {
 }
 
 /// Formats a size in bytes for display in the UI.
+///
+/// The units are translated one by one rather than held in a constant array, because
+/// a translation is only available at run time. They carry a context: on their own
+/// "B", "kB" and the rest are too short for a translator to place.
 pub fn format_file_size(size: u64) -> String {
-    const UNITS: &[&str] = &["Б", "КБ", "МБ", "ГБ", "ТБ"];
+    const STEPS: u32 = 4;
     let mut size = size as f64;
     let mut unit_index = 0;
 
-    while size >= 1024.0 && unit_index < UNITS.len() - 1 {
+    while size >= 1024.0 && unit_index < STEPS {
         size /= 1024.0;
         unit_index += 1;
     }
 
+    let unit = match unit_index {
+        0 => tr!("file size unit" => "B"),
+        1 => tr!("file size unit" => "kB"),
+        2 => tr!("file size unit" => "MB"),
+        3 => tr!("file size unit" => "GB"),
+        _ => tr!("file size unit" => "TB"),
+    };
+
     if unit_index == 0 {
-        format!("{} {}", size as u64, UNITS[unit_index])
+        format!("{} {}", size as u64, unit)
     } else {
-        format!("{:.1} {}", size, UNITS[unit_index])
+        format!("{size:.1} {unit}")
     }
 }
 
@@ -266,7 +306,7 @@ mod tests {
 
         assert_eq!(
             transfer_block_reason(&[file], tmp.path()),
-            Some("Источник и приёмник — одна и та же папка")
+            Some(TransferBlock::SameDirectory)
         );
     }
 
@@ -290,7 +330,7 @@ mod tests {
 
         assert_eq!(
             transfer_block_reason(&[outer], &inner),
-            Some("Нельзя поместить папку внутрь самой себя")
+            Some(TransferBlock::IntoOwnSubtree)
         );
     }
 
@@ -316,6 +356,8 @@ mod tests {
     #[test]
     fn sanitize_preserves_normal_string() {
         assert_eq!(sanitize_string_for_gtk("hello world"), "hello world");
+        // Deliberately non-ASCII: the function walks chars, and multi-byte ones are
+        // exactly where a byte-wise filter would corrupt the string.
         assert_eq!(sanitize_string_for_gtk("Привет"), "Привет");
     }
 
@@ -327,34 +369,40 @@ mod tests {
     }
 
     // === format_file_size ===
+    //
+    // The expected strings are the msgids, i.e. English. A process starts in the "C"
+    // locale and only i18n::init() moves it out of there — that runs from main(), never
+    // under `cargo test` — so gettext returns every msgid unchanged here. Which keeps
+    // these assertions deterministic even on a machine where grustyfm is installed
+    // system-wide with its Russian catalogue.
 
     #[test]
     fn size_zero_bytes() {
-        assert_eq!(format_file_size(0), "0 Б");
+        assert_eq!(format_file_size(0), "0 B");
     }
 
     #[test]
     fn size_bytes() {
-        assert_eq!(format_file_size(512), "512 Б");
+        assert_eq!(format_file_size(512), "512 B");
     }
 
     #[test]
     fn size_exact_kb() {
-        assert_eq!(format_file_size(1024), "1.0 КБ");
+        assert_eq!(format_file_size(1024), "1.0 kB");
     }
 
     #[test]
     fn size_mb() {
-        assert_eq!(format_file_size(1024 * 1024 + 512 * 1024), "1.5 МБ");
+        assert_eq!(format_file_size(1024 * 1024 + 512 * 1024), "1.5 MB");
     }
 
     #[test]
     fn size_gb() {
-        assert_eq!(format_file_size(1024 * 1024 * 1024), "1.0 ГБ");
+        assert_eq!(format_file_size(1024 * 1024 * 1024), "1.0 GB");
     }
 
     #[test]
     fn size_tb() {
-        assert_eq!(format_file_size(1024u64 * 1024 * 1024 * 1024), "1.0 ТБ");
+        assert_eq!(format_file_size(1024u64 * 1024 * 1024 * 1024), "1.0 TB");
     }
 }
