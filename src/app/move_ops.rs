@@ -11,6 +11,23 @@ use crate::copy_manager::{CopyManager, SymlinkMode};
 use super::AppWindow;
 use super::replace_dialog::ReplaceDecision;
 
+/// Исходы по уже пройденным файлам.
+///
+/// Цепочка продолжений линейна — каждый шаг забирает состояние и отдаёт
+/// следующее, — поэтому счётчики просто едут вместе с ней, без разделяемой
+/// ячейки. Нужны, чтобы в конце показать один тост, а не по одному на файл.
+#[derive(Clone, Copy, Default)]
+struct MoveTally {
+    moved: usize,
+    failed: usize,
+}
+
+impl MoveTally {
+    fn total(&self) -> usize {
+        self.moved + self.failed
+    }
+}
+
 /// Состояние обхода списка файлов, возобновляемое после завершения перемещения.
 ///
 /// Перемещение асинхронно, поэтому к следующему файлу нельзя переходить сразу
@@ -23,9 +40,11 @@ struct MoveContinuation {
     target_panel: FilePanel,
     next_index: usize,
     replace_all_mode: bool,
+    tally: MoveTally,
 }
 
 impl MoveContinuation {
+    /// Продолжает обход, не меняя счётчиков: файл пропущен, а не перемещён.
     fn resume(self) {
         AppWindow::process_move_files_sequentially(
             self.source_paths,
@@ -34,25 +53,47 @@ impl MoveContinuation {
             self.target_panel,
             self.next_index,
             self.replace_all_mode,
+            self.tally,
         );
+    }
+
+    /// Продолжает обход, учтя исход перемещения текущего файла.
+    fn resume_after(mut self, moved: bool) {
+        if moved {
+            self.tally.moved += 1;
+        } else {
+            self.tally.failed += 1;
+        }
+        self.resume();
     }
 }
 
 impl AppWindow {
     pub(crate) fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &FilePanel, target_panel: &FilePanel) {
-        Self::process_move_files_sequentially(source_paths.to_vec(), target_dir.to_path_buf(), source_panel.clone(), target_panel.clone(), 0, false);
+        Self::process_move_files_sequentially(
+            source_paths.to_vec(),
+            target_dir.to_path_buf(),
+            source_panel.clone(),
+            target_panel.clone(),
+            0,
+            false,
+            MoveTally::default(),
+        );
     }
 
-    pub(crate) fn process_move_files_sequentially(
+    fn process_move_files_sequentially(
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
         source_panel: FilePanel,
         target_panel: FilePanel,
         index: usize,
-        replace_all_mode: bool
+        replace_all_mode: bool,
+        tally: MoveTally,
     ) {
         if index >= source_paths.len() {
-            return; // Все файлы обработаны
+            // Все файлы обработаны — единственное место, где виден итог целиком
+            Self::report_move_result(&target_panel, tally);
+            return;
         }
 
         let source_path = source_paths[index].clone();
@@ -75,6 +116,7 @@ impl AppWindow {
             target_panel: target_panel.clone(),
             next_index: index + 1,
             replace_all_mode,
+            tally,
         };
 
         if !source_path.exists() {
@@ -128,6 +170,7 @@ impl AppWindow {
                             target_panel: target_panel_clone.clone(),
                             next_index: index + 1,
                             replace_all_mode,
+                            tally,
                         };
 
                         match replace_decision {
@@ -213,13 +256,14 @@ impl AppWindow {
             crate::thread_pool::spawn(move || {
                 let result = std::fs::rename(&source_path_clone, &target_path_clone);
                 glib::idle_add_once(move || {
-                    match result {
+                    let moved = match result {
                         Ok(()) => {
                             info!(
                                 source = %source_path_clone.display(),
                                 target = %target_path_clone.display(),
                                 "File/directory moved via rename"
                             );
+                            true
                         }
                         Err(err) => {
                             error!(
@@ -228,9 +272,10 @@ impl AppWindow {
                                 error = %err,
                                 "rename() failed on same device"
                             );
+                            false
                         }
-                    }
-                    Self::finish_move(&finish);
+                    };
+                    Self::finish_move(&finish, moved);
                 });
             });
             return;
@@ -261,7 +306,7 @@ impl AppWindow {
                 target_path.clone(),
                 SymlinkMode::Preserve,
                 move |result| {
-                    match result {
+                    let moved = match result {
                         Ok(()) => {
                             match std::fs::remove_dir_all(&source_path_clone) {
                                 Ok(()) => {
@@ -270,6 +315,7 @@ impl AppWindow {
                                         target = %target_path.display(),
                                         "Directory moved (copy+delete)"
                                     );
+                                    true
                                 }
                                 Err(err) => {
                                     warn!(
@@ -284,17 +330,20 @@ impl AppWindow {
                                             "Failed to remove target directory during rollback"
                                         );
                                     }
+                                    false
                                 }
                             }
                         }
                         Err(ref error) if error.is_cancelled() => {
                             debug!("Directory move cancelled");
+                            false
                         }
                         Err(error) => {
                             error!(error = %error, "Directory move failed");
+                            false
                         }
-                    }
-                    Self::finish_move(&finish);
+                    };
+                    Self::finish_move(&finish, moved);
                 }
             );
         } else {
@@ -302,7 +351,7 @@ impl AppWindow {
                 source_path_clone.clone(),
                 target_path.clone(),
                 move |result| {
-                    match result {
+                    let moved = match result {
                         Ok(()) => {
                             match std::fs::remove_file(&source_path_clone) {
                                 Ok(()) => {
@@ -311,6 +360,7 @@ impl AppWindow {
                                         target = %target_path.display(),
                                         "File moved (copy+delete)"
                                     );
+                                    true
                                 }
                                 Err(err) => {
                                     warn!(
@@ -325,17 +375,20 @@ impl AppWindow {
                                             "Failed to remove target file during rollback"
                                         );
                                     }
+                                    false
                                 }
                             }
                         }
                         Err(ref error) if error.is_cancelled() => {
                             debug!("File move cancelled");
+                            false
                         }
                         Err(error) => {
                             error!(error = %error, "File move failed");
+                            false
                         }
-                    }
-                    Self::finish_move(&finish);
+                    };
+                    Self::finish_move(&finish, moved);
                 }
             );
         }
@@ -350,6 +403,7 @@ impl AppWindow {
         state: &glib::thread_guard::ThreadGuard<
             RefCell<Option<(MoveContinuation, FilePanel, FilePanel)>>,
         >,
+        moved: bool,
     ) {
         let Some((continuation, source_panel, target_panel)) = state.get_ref().borrow_mut().take()
         else {
@@ -358,7 +412,35 @@ impl AppWindow {
 
         source_panel.refresh();
         target_panel.refresh();
-        continuation.resume();
+        continuation.resume_after(moved);
+    }
+
+    /// Итог всей операции одним тостом.
+    ///
+    /// Показывается в конце обхода, а не на каждый файл. Молчим, когда обход
+    /// закончился ничем: пользователь отменил или пропустил всё, и сообщать
+    /// не о чем.
+    fn report_move_result(target_panel: &FilePanel, tally: MoveTally) {
+        if tally.total() == 0 {
+            return;
+        }
+
+        let message = if tally.failed == 0 {
+            if tally.moved == 1 {
+                "Перемещено".to_string()
+            } else {
+                format!("Перемещено: {}", tally.moved)
+            }
+        } else if tally.moved == 0 {
+            "Ничего не перемещено".to_string()
+        } else {
+            // Причина у каждой неудачи своя и уже записана в лог
+            format!("Перемещено {} из {}", tally.moved, tally.total())
+        };
+
+        if let Some(window) = target_panel.root().and_downcast::<AppWindow>() {
+            window.show_toast(&message);
+        }
     }
 }
 

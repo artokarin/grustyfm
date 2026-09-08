@@ -207,6 +207,26 @@ def test_copy_progress_dialog_can_be_closed(app):
 
 
 @NEEDS_KEYBOARD
+def test_move_reports_result_with_toast(app):
+    """По завершении перемещения показывается итоговое уведомление."""
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+
+    app.press("Tab")
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("F6")
+
+    # find ждёт появления, поэтому отдельная пауза не нужна
+    assert app.find("label", "Перемещено") is not None
+
+    assert app.exists("subdir", "gamma.log")
+    assert not app.exists("gamma.log")
+
+
+@NEEDS_KEYBOARD
 def test_copy_into_same_folder_is_blocked(app):
     """Обе панели открыты в одной папке — копировать некуда.
 
