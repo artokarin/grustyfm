@@ -14,7 +14,7 @@ pub(crate) enum ReplaceDecision {
 }
 
 impl AppWindow {
-    // Показ диалога замены файла
+    // Shows the file-replacement dialog
     pub(crate) fn show_replace_dialog<F>(
         parent_window: &ApplicationWindow,
         source_path: &Path,
@@ -37,21 +37,21 @@ impl AppWindow {
             .resizable(false)
             .build();
 
-        // Основной контейнер
+        // The main container
         let main_box = Box::new(Orientation::Vertical, 16);
         main_box.set_margin_top(20);
         main_box.set_margin_bottom(20);
         main_box.set_margin_start(20);
         main_box.set_margin_end(20);
 
-        // Заголовок с иконкой предупреждения
+        // The heading, with a warning icon
         let header_box = Box::new(Orientation::Horizontal, 12);
 
         let warning_icon = gtk::Image::new();
         warning_icon.set_icon_name(Some("dialog-warning-symbolic"));
         warning_icon.set_pixel_size(32);
 
-        // Определяем тип объекта (файл или папка)
+        // File or folder?
         let is_directory = source_path.is_dir();
         let _object_type = if is_directory { "папка" } else { "файл" };
         let object_type_capitalized = if is_directory { "Папка" } else { "Файл" };
@@ -64,7 +64,7 @@ impl AppWindow {
         header_box.append(&title_label);
         main_box.append(&header_box);
 
-        // Описание конфликта
+        // What the conflict is
         let description = format!(
             "{} с именем \"{}\" уже существует в целевой папке.\n\nЧто вы хотите сделать?",
             object_type_capitalized, target_name
@@ -74,7 +74,7 @@ impl AppWindow {
         desc_label.set_wrap(true);
         main_box.append(&desc_label);
 
-        // Информация о файлах/папках
+        // Details of the files or folders
         let info_frame_title = if is_directory { "Информация о папках" } else { "Информация о файлах" };
         let files_frame = gtk::Frame::new(Some(info_frame_title));
         let files_box = Box::new(Orientation::Vertical, 12);
@@ -83,7 +83,7 @@ impl AppWindow {
         files_box.set_margin_start(16);
         files_box.set_margin_end(16);
 
-        // Исходный объект
+        // The source object
         let source_box = Box::new(Orientation::Vertical, 4);
         let source_title_text = if is_directory { "Исходная папка:" } else { "Исходный файл:" };
         let source_title = gtk::Label::new(Some(source_title_text));
@@ -96,7 +96,7 @@ impl AppWindow {
         source_path_label.set_wrap(true);
         source_path_label.set_selectable(true);
 
-        // Дополнительная информация о исходном объекте
+        // Extra details of the source object
         let source_info = Self::get_file_info(source_path);
         let source_info_label = gtk::Label::new(Some(&source_info));
         source_info_label.add_css_class("caption");
@@ -107,7 +107,7 @@ impl AppWindow {
         source_box.append(&source_info_label);
         files_box.append(&source_box);
 
-        // Существующий объект
+        // The object already there
         let target_box = Box::new(Orientation::Vertical, 4);
         let target_title_text = if is_directory { "Существующая папка:" } else { "Существующий файл:" };
         let target_title = gtk::Label::new(Some(target_title_text));
@@ -120,7 +120,7 @@ impl AppWindow {
         target_path_label.set_wrap(true);
         target_path_label.set_selectable(true);
 
-        // Дополнительная информация о существующем объекте
+        // Extra details of the object already there
         let target_info = Self::get_file_info(target_path);
         let target_info_label = gtk::Label::new(Some(&target_info));
         target_info_label.add_css_class("caption");
@@ -134,7 +134,7 @@ impl AppWindow {
         files_frame.set_child(Some(&files_box));
         main_box.append(&files_frame);
 
-        // Кнопки
+        // Buttons
         let button_box = Box::new(Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
@@ -147,7 +147,8 @@ impl AppWindow {
         button_box.append(&skip_button);
         button_box.append(&replace_button);
 
-        // Добавляем кнопку "Заменить все" только если нужно (ДО установки содержимого диалога)
+        // The "Заменить все" button is added only when asked for (BEFORE the dialog
+        // gets its content)
         let replace_all_button = if show_replace_all {
             let button = gtk::Button::with_label("Заменить все");
             button.add_css_class("destructive-action");
@@ -160,11 +161,11 @@ impl AppWindow {
         main_box.append(&button_box);
         dialog_window.set_child(Some(&main_box));
 
-        // Обработчики кнопок
+        // What the buttons do
         let dialog_clone = dialog_window.clone();
         let callback_clone = Rc::new(callback);
 
-        // Подключаем обработчик для кнопки "Заменить все", если она есть
+        // Wire up the "Заменить все" button when there is one
         if let Some(replace_all_btn) = replace_all_button {
             let callback_for_replace_all = callback_clone.clone();
             let dialog_for_replace_all = dialog_clone.clone();

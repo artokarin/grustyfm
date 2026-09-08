@@ -17,7 +17,7 @@ use tracing_subscriber::EnvFilter;
 pub(crate) const APP_ID: &str = "com.github.grustyfm";
 
 fn main() -> glib::ExitCode {
-    // Инициализация логирования
+    // Logging
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
@@ -25,14 +25,15 @@ fn main() -> glib::ExitCode {
         )
         .init();
 
-    // Инициализация libadwaita
+    // libadwaita
     if let Err(error) = adw::init() {
         eprintln!("Не удалось инициализировать libadwaita: {error}");
         return glib::ExitCode::FAILURE;
     }
 
-    // Настройки читаются до запуска цикла: без схемы приложение работать не может,
-    // и здесь ещё можно выйти с внятным сообщением и кодом возврата.
+    // Settings are read before the main loop starts: the application cannot run
+    // without its schema, and here we can still exit with a clear message and an
+    // exit code.
     let settings = match settings::load() {
         Ok(settings) => settings,
         Err(message) => {
@@ -41,7 +42,7 @@ fn main() -> glib::ExitCode {
         }
     };
 
-    // Создание приложения
+    // The application
     let app = Application::builder()
         .application_id(APP_ID)
         .build();

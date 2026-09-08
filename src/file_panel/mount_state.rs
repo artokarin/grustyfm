@@ -1,8 +1,8 @@
-//! Отслеживание томов, которые панель монтирует прямо сейчас.
+//! Tracking the volumes this panel is mounting right now.
 
 use std::collections::HashSet;
 
-/// Состояние монтирования томов
+/// Mount state of the volumes.
 #[derive(Default)]
 pub(super) struct MountState {
     in_progress: HashSet<String>,
@@ -26,8 +26,8 @@ impl MountState {
         self.in_progress.contains(name)
     }
 
-    /// Смонтирован ли том по инициативе этой панели — чтобы перейти в него
-    /// только в ответ на собственное действие пользователя.
+    /// Whether this panel is what mounted the volume — so that we navigate into it
+    /// only in response to the user's own action here.
     pub(super) fn is_our_mount(&self, name: &str) -> bool {
         self.current_name.as_deref() == Some(name)
     }
@@ -69,7 +69,7 @@ mod tests {
         ms.start_mounting("usb2");
         assert!(ms.is_mounting("usb1"));
         assert!(ms.is_mounting("usb2"));
-        // is_our_mount отслеживает только последний
+        // is_our_mount tracks only the most recent one
         assert!(!ms.is_our_mount("usb1"));
         assert!(ms.is_our_mount("usb2"));
     }

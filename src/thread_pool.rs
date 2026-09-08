@@ -3,7 +3,7 @@ use threadpool::ThreadPool;
 
 static POOL: OnceLock<ThreadPool> = OnceLock::new();
 
-/// Выполняет замыкание в глобальном пуле потоков.
+/// Runs a closure on the global thread pool.
 pub fn spawn(f: impl FnOnce() + Send + 'static) {
     POOL.get_or_init(|| {
         let n = std::thread::available_parallelism()

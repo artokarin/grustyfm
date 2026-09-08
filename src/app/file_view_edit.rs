@@ -5,13 +5,13 @@ use super::AppWindow;
 
 impl AppWindow {
     pub(crate) fn view_file(parent_window: &ApplicationWindow, file_path: &Path) {
-        // Проверяем расширение файла для определения типа
+        // The extension is what tells us the type
         let extension = file_path.extension()
             .and_then(|ext| ext.to_str())
             .unwrap_or("")
             .to_lowercase();
 
-        // Список бинарных расширений, которые нельзя отображать как текст
+        // Binary extensions that cannot be shown as text
         let binary_extensions = [
             "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
             "zip", "rar", "7z", "tar", "gz", "bz2",
@@ -21,7 +21,7 @@ impl AppWindow {
             "iso", "img", "bin", "db", "sqlite"
         ];
 
-        // Если это известный бинарный файл, предлагаем открыть во внешнем приложении
+        // A known binary file: offer to open it in an external application
         if binary_extensions.contains(&extension.as_str()) {
             let content = format!(
                 "Файл '{}' является бинарным файлом типа '.{}'.\n\n\
@@ -36,17 +36,17 @@ impl AppWindow {
             return;
         }
 
-        // Для остальных файлов пробуем читать как текст
+        // Everything else is tried as text
         let content = match std::fs::read_to_string(file_path) {
             Ok(content) => {
-                if content.len() > 1024 * 1024 {  // Ограничиваем размер файла 1MB
+                if content.len() > 1024 * 1024 {  // Cap the viewer at 1MB
                     format!("Файл слишком большой для просмотра (размер: {} байт)", content.len())
                 } else {
                     content
                 }
             }
             Err(_) => {
-                // Попробуем прочитать как бинарный файл и проверить, является ли он текстовым
+                // Read it as bytes and see whether it is text after all
                 match std::fs::read(file_path) {
                     Ok(bytes) => {
                         if bytes.len() > 1024 * 1024 {
@@ -54,7 +54,7 @@ impl AppWindow {
                         } else if bytes.is_empty() {
                             "Файл пуст".to_string()
                         } else {
-                            // Проверяем первые 1024 байта на наличие нулевых байтов (признак бинарного файла)
+                            // Null bytes in the first 1024 give a binary file away
                             let sample_size = std::cmp::min(1024, bytes.len());
                             let sample = &bytes[..sample_size];
 
@@ -65,7 +65,7 @@ impl AppWindow {
                                     bytes.len()
                                 )
                             } else {
-                                // Пытаемся интерпретировать как UTF-8
+                                // Try to make UTF-8 of it
                                 String::from_utf8_lossy(&bytes).to_string()
                             }
                         }

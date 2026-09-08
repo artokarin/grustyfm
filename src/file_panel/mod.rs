@@ -1,11 +1,11 @@
-//! Файловая панель: подкласс `Gtk.Box` с деревом виджетов в
+//! The file panel: a `Gtk.Box` subclass whose widget tree lives in
 //! [`file_panel.blp`](file_panel.blp).
 //!
-//! Разделена на подмодули по ответственности:
-//! [`bookmarks`] — закладки, [`directory`] — чтение каталога в модель,
-//! [`handlers`] — разводка сигналов, [`history`] — история навигации,
-//! [`mount_state`] — учёт монтируемых томов, [`volumes`] — список томов.
-//! Подмодули дополняют `impl FilePanel` и видят приватные поля через `imp()`.
+//! Split into submodules by responsibility:
+//! [`bookmarks`] — bookmarks, [`directory`] — reading a directory into the model,
+//! [`handlers`] — signal wiring, [`history`] — navigation history,
+//! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
+//! The submodules extend `impl FilePanel` and reach private fields through `imp()`.
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -40,7 +40,7 @@ mod imp {
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
     pub struct FilePanel {
-        // --- виджеты из разметки ---
+        // --- widgets from the markup ---
         #[template_child]
         pub volumes_dropdown: TemplateChild<DropDown>,
         #[template_child]
@@ -64,18 +64,18 @@ mod imp {
         #[template_child]
         pub name_factory: TemplateChild<SignalListItemFactory>,
 
-        // --- модели ---
-        // Создаются лениво: у ListStore и VolumeMonitor нет Default, а он нужен
-        // для конструирования GObject. Порядок инициализации при этом неважен.
+        // --- models ---
+        // Created lazily: ListStore and VolumeMonitor have no Default, which
+        // constructing a GObject requires. Their initialization order does not matter.
         store: OnceCell<gio::ListStore>,
         volumes_store: OnceCell<gio::ListStore>,
         selection_model: OnceCell<MultiSelection>,
         volume_monitor: OnceCell<gio::VolumeMonitor>,
 
-        // --- состояние ---
+        // --- state ---
         pub current_path: RefCell<PathBuf>,
         pub show_hidden: Cell<bool>,
-        // Уже, чем остальные поля: сами типы приватны для file_panel
+        // Narrower than the other fields: the types themselves are private to file_panel
         pub(in crate::file_panel) history: RefCell<NavigationHistory>,
         pub(in crate::file_panel) mount_state: RefCell<MountState>,
         pub updating_dropdown: Cell<bool>,
@@ -125,13 +125,13 @@ mod imp {
         }
 
         fn dispose(&self) {
-            // Иначе GTK ругается на неотцепленные дочерние виджеты шаблона
+            // Otherwise GTK complains about template children left attached
             self.dispose_template();
         }
     }
 
     impl WidgetImpl for FilePanel {
-        /// Фокус панели — это фокус её списка файлов.
+        /// Focusing the panel means focusing its file list.
         fn grab_focus(&self) -> bool {
             self.column_view.grab_focus()
         }
@@ -147,8 +147,8 @@ glib::wrapper! {
 }
 
 impl FilePanel {
-    /// Привязка моделей, фабрик и обработчиков. Вызывается из `constructed`,
-    /// когда виджеты шаблона уже существуют.
+    /// Binds the models, factories and handlers. Called from `constructed`, once the
+    /// template widgets exist.
     fn setup(&self) {
         let imp = self.imp();
 
@@ -163,10 +163,10 @@ impl FilePanel {
         self.connect_handlers();
     }
 
-    /// Задаёт начальный каталог и режим показа скрытых файлов.
+    /// Sets the initial directory and whether hidden files are shown.
     ///
-    /// Панель создаётся шаблоном главного окна и потому приходит «пустой» —
-    /// куда смотреть, ей сообщают этим вызовом.
+    /// The panel is built by the main window's template and therefore arrives "empty" —
+    /// this call is what tells it where to look.
     pub fn initialize(&self, initial_path: PathBuf, show_hidden: bool) {
         let imp = self.imp();
 
@@ -194,7 +194,7 @@ impl FilePanel {
         refresh_directory(imp.store(), &path, imp.show_hidden.get());
     }
 
-    /// Установить видимость скрытых файлов (идемпотентно)
+    /// Sets whether hidden files are shown (idempotent).
     pub fn set_hidden_files_state(&self, show: bool) {
         let imp = self.imp();
         if imp.show_hidden.get() == show {
@@ -222,12 +222,12 @@ impl FilePanel {
         self.get_selected_files().into_iter().next()
     }
 
-    /// Пути выделенных элементов.
+    /// The paths of the selected items.
     ///
-    /// Путь берётся из модели, а не собирается из отображаемого имени, поэтому
-    /// проверка существования здесь не нужна: модель перечитывается на каждой
-    /// навигации и после каждой операции, а битые ссылки — законный объект для
-    /// удаления и копирования.
+    /// The path comes from the model rather than being reassembled from the displayed
+    /// name, so no existence check is needed here: the model is re-read on every
+    /// navigation and after every operation, and broken links are a legitimate target
+    /// for deletion and copying.
     pub fn get_selected_files(&self) -> Vec<PathBuf> {
         let imp = self.imp();
         let mut selected_files = Vec::new();
@@ -265,10 +265,10 @@ impl FilePanel {
             Some(std::boxed::Box::new(callback));
     }
 
-    /// Оповещает подписчиков о смене выделения.
+    /// Notifies subscribers that the selection changed.
     ///
-    /// Отдельным методом, а не замыканием: там `Ref` из `RefCell` пережил бы
-    /// поднятую слабую ссылку на панель, и заимствование не сходилось бы.
+    /// A method rather than a closure: inside one, the `Ref` from the `RefCell` would
+    /// outlive the upgraded weak reference to the panel and the borrow would not check.
     fn notify_selection_changed(&self) {
         let imp = self.imp();
         if let Some(callback) = imp.on_activate_callback.borrow().as_ref() {
@@ -281,7 +281,7 @@ impl FilePanel {
 
     pub fn clear_selection(&self) {
         let imp = self.imp();
-        // Временно отключаем callback чтобы избежать двойного заимствования
+        // Detach the callback for a moment to avoid a double borrow
         let old_callback = imp.on_activate_callback.borrow_mut().take();
 
         imp.selection_model().unselect_all();
@@ -291,7 +291,7 @@ impl FilePanel {
 
     pub fn select_first_item(&self) {
         let imp = self.imp();
-        // Выделяем первый элемент в панели (делает переключение видимым)
+        // Select the panel's first item (this is what makes the switch visible)
         if imp.store().n_items() > 0 {
             imp.selection_model().select_item(0, false);
         }
@@ -304,7 +304,7 @@ impl FilePanel {
         imp.forward_button.set_sensitive(history.can_go_forward());
     }
 
-    /// Навигация в указанную директорию с добавлением в историю
+    /// Navigates to the given directory and records it in the history.
     pub fn navigate_to(&self, new_path: &Path) {
         if new_path.exists() && new_path.is_dir() {
             self.imp().history.borrow_mut().add(new_path);
@@ -312,7 +312,7 @@ impl FilePanel {
         }
     }
 
-    /// Навигация назад по истории
+    /// Navigates back through the history.
     pub fn navigate_back(&self) {
         let previous = self.imp().history.borrow_mut().back();
         if let Some(new_path) = previous {
@@ -320,7 +320,7 @@ impl FilePanel {
         }
     }
 
-    /// Навигация вперёд по истории
+    /// Navigates forward through the history.
     pub fn navigate_forward(&self) {
         let next = self.imp().history.borrow_mut().forward();
         if let Some(new_path) = next {
@@ -328,7 +328,7 @@ impl FilePanel {
         }
     }
 
-    /// Обновить путь, отображение и кнопки навигации (без записи в историю)
+    /// Updates the path, the display and the navigation buttons (no history entry).
     fn navigate_to_path_no_history(&self, new_path: &Path) {
         let imp = self.imp();
         *imp.current_path.borrow_mut() = new_path.to_path_buf();
@@ -338,7 +338,7 @@ impl FilePanel {
         self.update_nav_buttons();
     }
 
-    /// Навигация в домашнюю папку при размонтировании тома
+    /// Navigates home when the volume we are standing on is unmounted.
     pub fn navigate_home_if_in_unmounted_path(&self, unmounted_path: &Path) {
         let current = self.current_path();
         if current.starts_with(unmounted_path) {

@@ -14,8 +14,8 @@ impl AppWindow {
     ) -> Result<gtk::gdk::Texture, gtk::glib::Error> {
         let bytes = gtk::glib::Bytes::from(svg_content.as_bytes());
         let stream = gio::MemoryInputStream::from_bytes(&bytes);
-        // About показывает логотип в 128 логических пикселях. Растеризуем SVG
-        // сразу в физический размер, чтобы GTK не увеличивал готовый растр.
+        // About shows the logo at 128 logical pixels. Rasterize the SVG straight to
+        // the physical size so GTK never upscales a finished bitmap.
         let size = 128 * scale_factor;
         let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
             &stream,
@@ -53,7 +53,7 @@ impl AppWindow {
             .build();
 
         Self::update_about_logo(&about);
-        // Обновляем растр при переносе диалога на монитор с другим масштабом.
+        // Re-rasterize when the dialog moves to a monitor with another scale.
         about.connect_scale_factor_notify(Self::update_about_logo);
 
         let authors = vec!["Oleg Lomakin <art.okarin@yandex.ru>"];
@@ -66,7 +66,7 @@ impl AppWindow {
     }
 
     pub(crate) fn show_shortcuts_window(parent_window: &ApplicationWindow) {
-        // Создаем стабильное окно горячих клавиш в стиле системного
+        // A hotkeys window of our own, in the style of the system one
         let shortcuts_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
@@ -76,19 +76,19 @@ impl AppWindow {
             .resizable(false)
             .build();
 
-        // Создаем заголовок
+        // The header
         let header_bar = HeaderBar::new();
         header_bar.set_title_widget(Some(&gtk::Label::new(Some("Горячие клавиши"))));
         shortcuts_window.set_titlebar(Some(&header_bar));
 
-        // Основной контейнер
+        // The main container
         let main_box = Box::new(Orientation::Vertical, 20);
         main_box.set_margin_top(20);
         main_box.set_margin_bottom(20);
         main_box.set_margin_start(30);
         main_box.set_margin_end(30);
 
-        // Создаем скролируемую область
+        // The scrollable area
         let scrolled = ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scrolled.set_vexpand(true);
@@ -96,7 +96,7 @@ impl AppWindow {
         let content_box = Box::new(Orientation::Vertical, 24);
         scrolled.set_child(Some(&content_box));
 
-        // Группа операций с файлами
+        // The file-operations group
         let file_ops_frame = gtk::Frame::new(Some("Операции с файлами"));
         let file_ops_box = Box::new(Orientation::Vertical, 8);
         file_ops_box.set_margin_top(12);
@@ -117,7 +117,7 @@ impl AppWindow {
         for (key, title, description) in file_shortcuts.iter() {
             let shortcut_row = Box::new(Orientation::Horizontal, 16);
 
-            // Клавиша
+            // The key
             let key_box = Box::new(Orientation::Horizontal, 0);
             key_box.add_css_class("card");
             key_box.set_margin_top(4);
@@ -132,7 +132,7 @@ impl AppWindow {
             key_label.set_valign(gtk::Align::Center);
             key_box.append(&key_label);
 
-            // Информация
+            // The description
             let info_box = Box::new(Orientation::Vertical, 2);
             let title_label = gtk::Label::new(Some(title));
             title_label.add_css_class("heading");
@@ -154,7 +154,7 @@ impl AppWindow {
         file_ops_frame.set_child(Some(&file_ops_box));
         content_box.append(&file_ops_frame);
 
-        // Группа навигации
+        // The navigation group
         let nav_frame = gtk::Frame::new(Some("Навигация"));
         let nav_box = Box::new(Orientation::Vertical, 8);
         nav_box.set_margin_top(12);
@@ -172,7 +172,7 @@ impl AppWindow {
         for (key, title, description) in nav_shortcuts.iter() {
             let shortcut_row = Box::new(Orientation::Horizontal, 16);
 
-            // Клавиша
+            // The key
             let key_box = Box::new(Orientation::Horizontal, 0);
             key_box.add_css_class("card");
             key_box.set_margin_top(4);
@@ -187,7 +187,7 @@ impl AppWindow {
             key_label.set_valign(gtk::Align::Center);
             key_box.append(&key_label);
 
-            // Информация
+            // The description
             let info_box = Box::new(Orientation::Vertical, 2);
             let title_label = gtk::Label::new(Some(title));
             title_label.add_css_class("heading");
@@ -211,7 +211,7 @@ impl AppWindow {
 
         main_box.append(&scrolled);
 
-        // Кнопка закрытия
+        // The close button
         let button_box = Box::new(Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
 
@@ -241,12 +241,12 @@ impl AppWindow {
             .build();
 
         dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), |_result| {
-            // Диалог закрывается автоматически
+            // The dialog closes by itself
         });
     }
 
     pub(crate) fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &std::path::Path, content: &str) {
-        // Создаем окно просмотра
+        // The viewer window
         let viewer_window = Window::builder()
             .title(format!("Просмотр - {}", file_path.display()))
             .default_width(800)

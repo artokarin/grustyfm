@@ -1,4 +1,4 @@
-//! Чтение каталога в модель списка панели.
+//! Reading a directory into the panel's list model.
 
 use gio::prelude::*;
 use std::path::Path;
@@ -7,13 +7,13 @@ use tracing::warn;
 use crate::file_entry::FileEntry;
 use crate::utils;
 
-/// Перечитывает каталог в модель панели.
+/// Re-reads the directory into the panel's model.
 pub(super) fn refresh_directory(store: &gio::ListStore, path: &Path, show_hidden: bool) {
     let entries = read_entries(path, show_hidden);
     store.splice(0, store.n_items(), &entries);
 }
 
-/// Содержимое каталога: «..» первым, затем каталоги, затем файлы по имени.
+/// The directory's contents: ".." first, then directories, then files by name.
 fn read_entries(path: &Path, show_hidden: bool) -> Vec<FileEntry> {
     let mut entries = Vec::new();
 
@@ -47,7 +47,7 @@ fn read_entries(path: &Path, show_hidden: bool) -> Vec<FileEntry> {
         _ => a.name().to_lowercase().cmp(&b.name().to_lowercase()),
     });
 
-    // В корне подниматься некуда
+    // At the root there is nowhere to go up to
     if let Some(parent) = path.parent() {
         entries.insert(0, FileEntry::parent_link(parent));
     }

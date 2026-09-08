@@ -66,12 +66,12 @@ mod imp {
         type ParentType = gtk::ApplicationWindow;
 
         fn class_init(klass: &mut Self::Class) {
-            // Тип панели должен быть зарегистрирован до разбора шаблона,
-            // иначе GTK не найдёт класс GrustyFmFilePanel
+            // The panel type has to be registered before the template is parsed,
+            // or GTK will not find the GrustyFmFilePanel class
             FilePanel::ensure_type();
             klass.bind_template();
-            // Обработчики кнопок объявлены в разметке и живут на публичном
-            // враппере, поэтому именно instance-вариант
+            // The button handlers are declared in the markup and live on the public
+            // wrapper, which is why this is the instance variant
             klass.bind_template_instance_callbacks();
         }
 
@@ -113,8 +113,8 @@ impl AppWindow {
         window.install_actions(app, settings);
         window.open_home(settings);
 
-        // Только теперь, когда список наполнен: фокус, взятый на пустой модели,
-        // никуда не встаёт, и курсор в списке не появляется
+        // Only now that the list has contents: focus grabbed on an empty model lands
+        // nowhere, and no cursor shows up in the list
         let imp = window.imp();
         imp.left_panel.grab_focus();
         window.update_button_states(&imp.left_panel);
@@ -122,15 +122,15 @@ impl AppWindow {
         window
     }
 
-    /// Разводка сигналов. Вызывается из `constructed`, когда виджеты шаблона
-    /// уже созданы, но настройки приложения ещё недоступны.
+    /// Signal wiring. Called from `constructed`, once the template widgets exist but
+    /// while the application settings are still out of reach.
     fn setup(&self) {
         let imp = self.imp();
 
-        // Клики по кнопкам разведены в разметке через template-колбэки,
-        // здесь остаётся то, что разметкой не выражается.
+        // Button clicks are wired up in the markup through template callbacks; what
+        // is left here is everything the markup cannot express.
 
-        // Горячие клавиши перехватываются до того, как их увидят виджеты
+        // Hotkeys are caught before any widget sees them
         let key_controller = EventControllerKey::new();
         key_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         key_controller.connect_key_pressed(glib::clone!(
@@ -158,7 +158,7 @@ impl AppWindow {
         ));
         self.add_controller(key_controller);
 
-        // Переключение активной панели по действию пользователя
+        // The user's action decides which panel is active
         imp.left_panel.set_on_activate_callback(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -170,7 +170,7 @@ impl AppWindow {
             move || window.activate_panel(PanelSide::Right)
         ));
 
-        // Состояние кнопок при изменении выделения
+        // Button states follow the selection
         imp.left_panel.set_on_selection_changed_callback(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -192,8 +192,8 @@ impl AppWindow {
 
     }
 
-    /// Действия меню. Живут на уровне приложения, поэтому подключаются снаружи
-    /// `constructed` — там ещё нет ни `Application`, ни настроек.
+    /// The menu actions. They live at the application level, so they are installed
+    /// outside `constructed` — neither `Application` nor the settings exist in there.
     fn install_actions(&self, app: &Application, settings: &gio::Settings) {
         let about = gio::ActionEntry::builder("about")
             .activate(glib::clone!(
@@ -233,8 +233,7 @@ impl AppWindow {
         app.add_action_entries([about, shortcuts, preferences]);
     }
 
-    /// Открывает домашний каталог в обеих панелях и следит за настройкой
-    /// показа скрытых файлов.
+    /// Opens the home directory in both panels and follows the hidden-files setting.
     fn open_home(&self, settings: &gio::Settings) {
         let show_hidden = settings.boolean("show-hidden-files");
         let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
@@ -262,7 +261,7 @@ impl AppWindow {
         self.active_panel().toggle_hidden_files();
     }
 
-    /// Активная панель
+    /// The active panel.
     fn active_panel(&self) -> FilePanel {
         let imp = self.imp();
         match imp.active_panel.get() {
@@ -271,7 +270,7 @@ impl AppWindow {
         }
     }
 
-    /// Возвращает (активную, целевую) панели
+    /// Returns the (active, target) panels.
     fn panels(&self) -> (FilePanel, FilePanel) {
         let imp = self.imp();
         match imp.active_panel.get() {
@@ -280,7 +279,7 @@ impl AppWindow {
         }
     }
 
-    /// Показать toast-уведомление
+    /// Shows a toast notification.
     fn show_toast(&self, message: &str) {
         self.imp().toast_overlay.add_toast(Toast::new(message));
     }
@@ -309,11 +308,11 @@ impl AppWindow {
         }
     }
 
-    /// Отсекает перенос, который ничего не даёт или разрушает данные.
+    /// Turns away a transfer that achieves nothing or destroys data.
     ///
-    /// Проверка живёт здесь, а не на кнопках: F5/F6 приходят от контроллера
-    /// клавиш прямо сюда, мимо кнопок, так что гашение кнопок ничего бы
-    /// не гарантировало.
+    /// The check lives here rather than on the buttons: F5/F6 arrive from the key
+    /// controller straight into this method, bypassing the buttons, so greying the
+    /// buttons out would have guaranteed nothing.
     fn transfer_allowed(&self, sources: &[PathBuf], target_dir: &Path) -> bool {
         match utils::transfer_block_reason(sources, target_dir) {
             Some(reason) => {

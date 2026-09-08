@@ -1,26 +1,28 @@
-//! Поиск схемы GSettings и создание объекта настроек.
+//! Locating the GSettings schema and building the settings object.
 //!
-//! Схема — это установочные данные приложения, наравне с .desktop-файлом и иконками.
-//! Поэтому её путь нельзя определять на этапе компиляции: каталог сборки существует
-//! только на машине разработчика. В продакшне схема ищется в системных каталогах
-//! ($XDG_DATA_DIRS/glib-2.0/schemas), куда её кладёт `make install`.
+//! The schema is installed application data, just like the .desktop file and the
+//! icons. Its path therefore cannot be decided at compile time: the build directory
+//! exists only on the developer's machine. In production the schema is looked up in
+//! the system schema directories ($XDG_DATA_DIRS/glib-2.0/schemas), where
+//! `make install` puts it.
 
 use gtk::gio::{self, Settings, SettingsSchemaSource};
 use tracing::debug;
 
 use crate::APP_ID;
 
-/// Ищет схему настроек и создаёт по ней `Settings`.
+/// Looks the settings schema up and builds a `Settings` object from it.
 ///
-/// Порядок поиска: системные каталоги схем, затем — только в debug-сборке — каталог
-/// сборки, куда схему кладёт `build.rs`. Последнее нужно, чтобы `cargo run` работал
-/// без установки в систему; в release-бинарник этот путь не попадает.
+/// Search order: the system schema directories, then — in debug builds only — the
+/// build directory, where `build.rs` puts the schema. The latter is what lets
+/// `cargo run` work without a system-wide install; that path never reaches a release
+/// binary.
 ///
-/// # Ошибки
+/// # Errors
 ///
-/// Возвращает `Err` с текстом для пользователя, если схема не найдена нигде. Это
-/// означает сломанную установку: `gio::Settings::new()` в таком случае аварийно
-/// завершает процесс через `g_error()`, поэтому проверка выполняется заранее.
+/// Returns `Err` with a message for the user when the schema is nowhere to be found.
+/// That means a broken installation: `gio::Settings::new()` would abort the process
+/// through `g_error()` in that case, which is why the check happens up front.
 pub fn load() -> Result<Settings, String> {
     let system_source = SettingsSchemaSource::default();
 

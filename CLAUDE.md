@@ -170,7 +170,10 @@ children are all open windows.
   panels as `$GrustyFmFilePanel`, so `FilePanel::ensure_type()` must run in
   `class_init` before the template is parsed. Handlers capture the widget with
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
-  the object itself owns. There is no `Rc` anywhere in `src/`.
+  the object itself owns. The one `Rc` left in `src/` is in
+  [replace_dialog.rs](src/app/replace_dialog.rs), where a single `Fn` callback is
+  shared between four button handlers. It lives on the short-lived conflict dialog,
+  which nothing else owns, so it goes away with that window.
 - **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
   `clicked => $handle_copy() swapped` and resolved through
   `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by
@@ -193,7 +196,25 @@ children are all open windows.
 
 ## Conventions
 
-- Comments and UI strings are in Russian
+**Language: English in the code, Russian in the interface.** The dividing line is who
+reads the text, not where it sits:
+
+- **English** — everything only a developer ever sees: comments, doc comments (`///`,
+  `//!`), Python docstrings, `tracing` log messages, and the messages of `assert!`,
+  `expect` and test exceptions.
+- **Russian** — everything the user sees: widget labels, window titles, toasts,
+  `#[error(...)]` text on `FmError`, and the `io_ctx` context strings, which reach the
+  user through that error's `Display`.
+
+Two consequences worth knowing before "finishing the translation":
+
+- A comment may quote a Russian UI string — `// The "Заменить все" button appears only
+  when …`. That is the label named verbatim, not a leftover.
+- `eject_volume` in [volumes.rs](src/file_panel/volumes.rs) matches Russian substrings
+  (`error_msg.contains("заняты")`) against a **localized** gio error message. Those are
+  data being parsed, not text being displayed — translating them breaks the
+  force-unmount dialog.
+
 - Main branch is `master`
 - CI: GitHub Actions (`.github/workflows/rust.yml`) — build and test on Ubuntu
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder, F8=Delete

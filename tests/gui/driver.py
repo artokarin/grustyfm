@@ -1,37 +1,39 @@
-"""Драйвер GUI-тестов grustyfm через AT-SPI.
+"""The driver for grustyfm's GUI tests, over AT-SPI.
 
-Приложение запускается с изолированным HOME, поэтому обе панели открываются
-в подготовленном каталоге и стартовое состояние детерминировано.
+The application is started with an isolated HOME, so both panels open in a prepared
+directory and the starting state is deterministic.
 
-Полный набор, вместе с клавиатурными сценариями::
+The full set, keyboard scenarios included::
 
     env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \\
       dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
-Быстрый прогон на живой сессии (клавиатурные тесты пропустятся сами)::
+A quick run on the live session (the keyboard tests skip themselves)::
 
     pytest tests/gui/ -v
 
-Почему обёртка именно такая — всё проверено экспериментом, не выведено из документации:
+Why the wrapper looks like that — every part was measured, none of it inferred from
+the documentation:
 
-* ``GDK_BACKEND=x11`` (ставит сам драйвер) обязателен. Со снятым ``WAYLAND_DISPLAY``
-  GTK всё равно находит сокет ``wayland-0`` в ``XDG_RUNTIME_DIR`` и подключается
-  к настоящему композитору — окно уходит на реальный экран мимо Xvfb.
-* ``dbus-run-session`` нужен, потому что AT-SPI-реестр инжектит клавиши через XTEST
-  на своём дисплее. Реестр из основной сессии сидит на :0 и до Xvfb не дотянется.
-* Оконный менеджер нужен: без него GTK не считает окно активным, ни один виджет
-  не держит фокус и стрелки никуда не приходят. При этом если WM есть, самим
-  трогать X-фокус нельзя — попадёшь в рамку, которую подставил WM, и отнимешь
-  фокус у приложения (см. :meth:`App._ensure_x_focus`).
-* Headless не работает вовсе: под ``GDK_BACKEND=broadway`` GTK4 не создаёт
-  AT-SPI-контекст (только для X11/Wayland) и приложение невидимо для драйвера.
+* ``GDK_BACKEND=x11`` (set by the driver itself) is required. With ``WAYLAND_DISPLAY``
+  merely unset, GTK still finds the ``wayland-0`` socket in ``XDG_RUNTIME_DIR`` and
+  connects to the real compositor — the window goes to the real screen, bypassing Xvfb.
+* ``dbus-run-session`` is needed because the AT-SPI registry injects keys through XTEST
+  on its own display. The registry of the main session sits on :0 and cannot reach Xvfb.
+* A window manager is needed: without one GTK never treats the window as active, no
+  widget holds focus and the arrow keys go nowhere. When a WM is present, though, the
+  X focus must be left alone — you would land on the frame the WM reparented the window
+  into and thereby steal focus from the application (see :meth:`App._ensure_x_focus`).
+* Headless does not work at all: under ``GDK_BACKEND=broadway`` GTK4 creates no AT-SPI
+  context (it does so only for X11/Wayland) and the application is invisible to the
+  driver.
 
-Выделение файлов: список (``ColumnView``, роль ``tree table``) не выставляет
-интерфейс ``Selection``, интерфейсов ``Table``/``TableCell`` в GTK 4.14 нет совсем,
-а у строк единственное действие ``listitem.scroll-to``. У Nautilus так же — это
-пробел GTK4, а не дефект приложения. Поэтому выделяем клавишами:
-:meth:`App.select_current_row` (``Shift+Down``), а положение курсора читаем через
-:meth:`App.focused_row` по состоянию ``FOCUSED``.
+Selecting files: the list (``ColumnView``, role ``tree table``) exposes no ``Selection``
+interface, the ``Table``/``TableCell`` interfaces do not exist in GTK 4.14 at all, and a
+row's only action is ``listitem.scroll-to``. Nautilus behaves identically — this is a
+GTK4 gap, not a defect of this application. Hence selection is driven by keys:
+:meth:`App.select_current_row` (``Shift+Down``), and the cursor position is read through
+:meth:`App.focused_row` from the ``FOCUSED`` state.
 """
 
 import os
@@ -49,13 +51,13 @@ from gi.repository import Atspi  # noqa: E402
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "target", "debug", "grustyfm")
 
-# Свежая сессия D-Bus поднимает gvfs и порталы с нуля — это занимает ~30 с
+# A fresh D-Bus session starts gvfs and the portals from scratch — that takes ~30 s
 STARTUP_TIMEOUT = 90.0
-# Диалоги и обновление панелей происходят асинхронно
+# Dialogs and panel refreshes happen asynchronously
 ACTION_TIMEOUT = 5.0
 POLL_INTERVAL = 0.1
 
-# Keysym'ы X11 для press(). F7 = 0xFFC4 подтверждён экспериментально.
+# The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
     "F1": 0xFFBE, "F2": 0xFFBF, "F3": 0xFFC0, "F4": 0xFFC1,
     "F5": 0xFFC2, "F6": 0xFFC3, "F7": 0xFFC4, "F8": 0xFFC5,
@@ -85,11 +87,11 @@ def _deadline(timeout):
 
 
 class Timeout(AssertionError):
-    """Ожидаемое состояние UI не наступило за отведённое время."""
+    """The expected UI state did not arrive in the time allowed."""
 
 
 def _has_window_manager():
-    """Есть ли на текущем дисплее оконный менеджер."""
+    """Whether the current display has a window manager."""
     try:
         from Xlib import X, display as xdisplay
 
@@ -101,15 +103,15 @@ def _has_window_manager():
 
 
 def keyboard_supported():
-    """Можно ли посылать клавиши в приложение.
+    """Whether keys can be sent to the application.
 
-    XTEST доставляет события окну с X-фокусом, поэтому на живой сессии клавиши
-    ушли бы в окно пользователя. Отбирать у него фокус тесты не должны, так что
-    клавиатурные сценарии включаются явно — переменной ``GRUSTYFM_GUI_KEYBOARD=1``,
-    которую выставляет документированная обёртка с Xvfb.
+    XTEST delivers events to whichever window holds the X focus, so on a live session
+    the keys would land in the user's own window. The tests must not take that focus
+    away, so keyboard scenarios are enabled explicitly — through
+    ``GRUSTYFM_GUI_KEYBOARD=1``, which the documented Xvfb wrapper sets.
 
-    Если переменной нет, включаем клавиатуру только на дисплее без WM: там
-    владельца фокуса всё равно нет и отбирать не у кого.
+    Without the variable, the keyboard is enabled only on a display with no WM: there
+    is no focus owner there anyway, so there is nobody to take it from.
     """
     forced = os.environ.get("GRUSTYFM_GUI_KEYBOARD")
     if forced is not None:
@@ -118,14 +120,14 @@ def keyboard_supported():
 
 
 class App:
-    """Запущенный экземпляр grustyfm, управляемый через AT-SPI.
+    """A running instance of grustyfm, driven over AT-SPI.
 
-    Используется как контекстный менеджер — процесс гарантированно завершается,
-    даже если тест упал.
+    Used as a context manager — the process is killed for certain, even when the test
+    fails.
     """
 
     def __init__(self, files=(), dirs=(), links=None):
-        """links — {имя: цель}; цель может не существовать (битая ссылка)."""
+        """links is {name: target}; the target need not exist (a broken link)."""
         _ensure_atspi()
         self.home = tempfile.mkdtemp(prefix="grustyfm-test-")
         for name in dirs:
@@ -138,8 +140,8 @@ class App:
         for name, target in (links or {}).items():
             os.symlink(target, os.path.join(self.home, name))
 
-        # X11 обязателен: под Wayland XTEST до приложения не доходит, а broadway
-        # лишает его AT-SPI-контекста целиком
+        # X11 is required: under Wayland XTEST never reaches the application, and
+        # broadway strips it of its AT-SPI context entirely
         env = dict(os.environ, HOME=self.home, GDK_BACKEND="x11")
         env.pop("WAYLAND_DISPLAY", None)
         self.proc = subprocess.Popen(
@@ -152,15 +154,15 @@ class App:
         try:
             self._accessible = self._wait_for_app()
         except BaseException:
-            # Приложение не поднялось — фикстура до close() не дойдёт, потому
-            # что объект так и не будет создан. Убираем за собой сами.
+            # The application never came up — the fixture will not reach close(),
+            # because the object is never handed over. Clean up after ourselves.
             self.close()
             raise
 
         self._xdisplay = None
         self._xwindow = None
 
-    # --- жизненный цикл ---
+    # --- lifecycle ---
 
     def __enter__(self):
         return self
@@ -179,12 +181,12 @@ class App:
         shutil.rmtree(self.home, ignore_errors=True)
 
     def _wait_for_app(self):
-        """Ищет своё приложение по PID, а не по имени — чтобы не поймать чужой экземпляр."""
+        """Finds our own application by PID rather than by name, so no other instance is picked up."""
         desktop = Atspi.get_desktop(0)
         for _ in _deadline(STARTUP_TIMEOUT):
             if self.proc.poll() is not None:
                 out = self.proc.stdout.read().decode(errors="replace")
-                raise AssertionError(f"grustyfm завершился при старте:\n{out}")
+                raise AssertionError(f"grustyfm exited during startup:\n{out}")
             for i in range(desktop.get_child_count()):
                 node = desktop.get_child_at_index(i)
                 if node is None:
@@ -194,22 +196,22 @@ class App:
                         return node
                 except Exception:
                     continue
-        raise Timeout("приложение не появилось на a11y-шине")
+        raise Timeout("the application never appeared on the a11y bus")
 
-    # --- путь к файлам ---
+    # --- file paths ---
 
     def path(self, *parts):
-        """Абсолютный путь внутри изолированного HOME."""
+        """An absolute path inside the isolated HOME."""
         return os.path.join(self.home, *parts)
 
     def exists(self, *parts):
         return os.path.exists(self.path(*parts))
 
     def lexists(self, *parts):
-        """Существует ли запись, не идя по символической ссылке."""
+        """Whether the entry exists, without following a symbolic link."""
         return os.path.lexists(self.path(*parts))
 
-    # --- окна ---
+    # --- windows ---
 
     def window_titles(self):
         return [
@@ -221,38 +223,38 @@ class App:
         return self._accessible.get_child_at_index(0)
 
     def app_root(self):
-        """Корень приложения: его дети — все открытые окна.
+        """The application root: its children are every open window.
 
-        Нужен для диалогов без заголовка (GtkAlertDialog), которые из
-        main_window() не видны.
+        Needed for the dialogs without a title (GtkAlertDialog), which main_window()
+        cannot see.
         """
         return self._accessible
 
     def wait_for_dialog(self, title, timeout=ACTION_TIMEOUT):
-        """Ждёт окно с заданным заголовком и возвращает его."""
+        """Waits for the window with the given title and returns it."""
         for _ in _deadline(timeout):
             for i in range(self._accessible.get_child_count()):
                 win = self._accessible.get_child_at_index(i)
                 if win is not None and win.get_name() == title:
                     return win
-        raise Timeout(f"диалог {title!r} не появился; открыто: {self.window_titles()}")
+        raise Timeout(f"dialog {title!r} never appeared; open: {self.window_titles()}")
 
     def wait_for_dialog_closed(self, title, timeout=ACTION_TIMEOUT):
         for _ in _deadline(timeout):
             if title not in self.window_titles():
                 return
-        raise Timeout(f"диалог {title!r} не закрылся")
+        raise Timeout(f"dialog {title!r} never closed")
 
-    # --- поиск виджетов ---
+    # --- finding widgets ---
 
     def find(self, role, label=None, root=None, timeout=ACTION_TIMEOUT):
-        """Первый виджет с заданной ролью (и, опционально, именем)."""
+        """The first widget with the given role (and, optionally, name)."""
         root = root if root is not None else self.main_window()
         for _ in _deadline(timeout):
             hit = _search(root, role, label)
             if hit is not None:
                 return hit
-        raise Timeout(f"не найден {role} {label!r}")
+        raise Timeout(f"no {role} {label!r} found")
 
     def find_all(self, role, root=None):
         root = root if root is not None else self.main_window()
@@ -261,25 +263,25 @@ class App:
         return found
 
     def click(self, label, root=None):
-        """Нажимает кнопку по её подписи."""
+        """Clicks a button by its label."""
         button = self.find("push button", label, root=root)
         if not button.do_action(0):
-            raise AssertionError(f"не удалось нажать {label!r}")
+            raise AssertionError(f"could not click {label!r}")
 
     def type_into(self, widget, text):
-        """Вписывает текст в поле ввода."""
+        """Types text into an entry field."""
         Atspi.EditableText.set_text_contents(widget, text)
 
-    # --- клавиатура ---
+    # --- keyboard ---
 
     def _ensure_x_focus(self):
-        """Отдаёт окну приложения X-фокус ввода — только если некому больше.
+        """Gives the application window the X input focus — only if nobody else will.
 
-        Без оконного менеджера фокус не назначен никому и XTEST-события уходят
-        в никуда, поэтому ставим его сами. Если же WM есть, вмешиваться нельзя:
-        он переродительствует окно во фрейм, и попытка сфокусировать фрейм
-        наоборот отбирает фокус у приложения (проверено на openbox — переставали
-        работать даже оконные акселераторы).
+        With no window manager the focus belongs to nobody and XTEST events go nowhere,
+        so we assign it ourselves. When a WM is present, though, there must be no
+        meddling: it reparents the window into a frame, and focusing that frame takes
+        the focus away from the application instead (measured under openbox — even the
+        window accelerators stopped working).
         """
         if self._xwindow is not None or _has_window_manager():
             return
@@ -306,8 +308,9 @@ class App:
                 continue
         if best is None:
             raise AssertionError(
-                "X-окно приложения не найдено — тесты запущены не под X11? "
-                "Нужен env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- …"
+                "The application's X window was not found — are the tests running "
+                "outside X11? env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- … "
+                "is what it takes."
             )
         best.set_input_focus(X.RevertToParent, X.CurrentTime)
         self._xdisplay.sync()
@@ -322,26 +325,26 @@ class App:
         return self._xdisplay.keysym_to_keycode(keysym)
 
     def press(self, key, times=1, mods=()):
-        """Нажимает клавишу: ``press("F5")``, ``press("Down", times=2)``,
+        """Presses a key: ``press("F5")``, ``press("Down", times=2)``,
         ``press("a", mods=["ctrl"])``.
 
-        Ввод идёт напрямую через XTEST, а не через ``Atspi.generate_keyboard_event``:
-        у последнего аргумент означает keysym для ``SYM``, но keycode для
-        ``PRESS``/``RELEASE``, из-за чего сочетания с модификаторами собрать
-        не удаётся — они молча не доходят.
+        Input goes straight through XTEST rather than through
+        ``Atspi.generate_keyboard_event``: that call's argument means a keysym for
+        ``SYM`` but a keycode for ``PRESS``/``RELEASE``, which makes modifier
+        combinations impossible to build — they silently never arrive.
         """
         from Xlib import X
         from Xlib.ext import xtest
 
         keysym = KEY.get(key)
         if keysym is None:
-            raise KeyError(f"неизвестная клавиша {key!r}; известные: {sorted(KEY)}")
+            raise KeyError(f"unknown key {key!r}; known: {sorted(KEY)}")
         for mod in mods:
             if mod not in MODIFIER:
-                raise KeyError(f"неизвестный модификатор {mod!r}; известные: {sorted(MODIFIER)}")
+                raise KeyError(f"unknown modifier {mod!r}; known: {sorted(MODIFIER)}")
 
         self._ensure_x_focus()
-        self._keycode(keysym)  # гарантирует, что соединение с X открыто
+        self._keycode(keysym)  # makes sure the X connection is open
         mod_codes = [self._keycode(MODIFIER[m]) for m in mods]
         key_code = self._keycode(keysym)
 
@@ -360,21 +363,21 @@ class App:
             time.sleep(0.3)
 
     def select_current_row(self):
-        """Выделяет строку под курсором.
+        """Selects the row under the cursor.
 
-        ``Shift+Down`` расширяет выделение от курсора: у ``GtkMultiSelection``
-        выделение не следует за фокусом, а ``Ctrl+Space`` в ColumnView не
-        срабатывает — проверено. Для последней строки списка расширять некуда,
-        поэтому выделяется ровно она.
+        ``Shift+Down`` extends the selection from the cursor: in a ``GtkMultiSelection``
+        the selection does not follow the focus, and ``Ctrl+Space`` does nothing in a
+        ColumnView — both measured. On the last row of the list there is nowhere to
+        extend to, so exactly that row ends up selected.
         """
         self.press("Down", mods=["shift"])
 
     def focused_row(self):
-        """Имя строки под курсором в списке файлов, либо None.
+        """The name of the row under the cursor in the file list, or None.
 
-        Основной способ понять, где находится клавиатурный курсор: интерфейс
-        Selection список не выставляет (ограничение GTK4), но состояние FOCUSED
-        у строк отдаётся корректно.
+        The main way of telling where the keyboard cursor is: the list exposes no
+        Selection interface (a GTK4 limitation), but the rows do report their FOCUSED
+        state correctly.
         """
         for row in self.find_all("table row"):
             if row.get_state_set().contains(Atspi.StateType.FOCUSED):
@@ -382,26 +385,26 @@ class App:
         return None
 
     def focus_row(self, name, limit=12):
-        """Ведёт курсор вниз до строки с заданным именем."""
+        """Walks the cursor down to the row with the given name."""
         for _ in range(limit):
             if self.focused_row() == name:
                 return
             self.press("Down")
-        raise Timeout(f"не удалось довести курсор до {name!r}; сейчас {self.focused_row()!r}")
+        raise Timeout(f"could not walk the cursor to {name!r}; it is at {self.focused_row()!r}")
 
     def selection_active(self):
-        """Активна ли кнопка «F3 Просмотр».
+        """Whether the "F3 Просмотр" button is enabled.
 
-        Это не «есть ли выделение», а «выбран ли просматриваемый объект»:
-        update_button_states (app/helpers.rs) гасит кнопку для директорий.
+        This is not "is anything selected" but "is a viewable object selected":
+        update_button_states (app/helpers.rs) greys the button out for directories.
         """
         button = self.find("push button", "F3 Просмотр")
         return button.get_state_set().contains(Atspi.StateType.ENABLED)
 
-    # --- содержимое панелей ---
+    # --- panel contents ---
 
     def panel_files(self, side=0, timeout=ACTION_TIMEOUT):
-        """Имена файлов в панели: 0 — левая, 1 — правая."""
+        """The file names in a panel: 0 is the left one, 1 the right."""
         for _ in _deadline(timeout):
             tables = self.find_all("tree table")
             if len(tables) > side:
@@ -412,14 +415,14 @@ class App:
                 ]
                 if names:
                     return names
-        raise Timeout(f"панель {side} не наполнилась")
+        raise Timeout(f"panel {side} never filled up")
 
     def wait_for_file_in_panel(self, name, side=0, timeout=ACTION_TIMEOUT):
-        """Ждёт появления имени в списке — панель обновляется асинхронно."""
+        """Waits for the name to show up in the list — a panel refreshes asynchronously."""
         for _ in _deadline(timeout):
             if name in self.panel_files(side, timeout=0.5):
                 return
-        raise Timeout(f"{name!r} не появился в панели {side}")
+        raise Timeout(f"{name!r} never appeared in panel {side}")
 
 
 def _search(node, role, label, depth=0):

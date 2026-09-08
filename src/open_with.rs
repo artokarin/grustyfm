@@ -1,16 +1,16 @@
-//! Открытие файла во внешней программе.
+//! Opening a file in an external program.
 //!
-//! Список редакторов раньше был продублирован в панели и в обработчике F4;
-//! теперь он один. Разница в поведении сохранена намеренно: двойной клик по
-//! файлу сначала пробует системное приложение, а F4 сразу открывает редактор.
+//! The editor list used to be duplicated between the panel and the F4 handler; now
+//! there is only one. The difference in behaviour is deliberate: a double click on a
+//! file tries the system application first, while F4 goes straight to an editor.
 
 use std::path::Path;
 use tracing::{debug, error};
 
-/// Редакторы в порядке приоритета, если системного приложения нет.
+/// Editors in priority order, for when there is no system application.
 const EDITORS: [&str; 5] = ["code", "gedit", "nano", "vim", "emacs"];
 
-/// Запускает команду и дожидается её в пуле потоков, чтобы не плодить зомби.
+/// Starts a command and reaps it on the thread pool so no zombies pile up.
 fn spawn_detached(program: &str, file_path: &Path) -> bool {
     match std::process::Command::new(program).arg(file_path).spawn() {
         Ok(mut child) => {
@@ -23,9 +23,9 @@ fn spawn_detached(program: &str, file_path: &Path) -> bool {
     }
 }
 
-/// Открывает файл в системном приложении по умолчанию.
+/// Opens the file in the default system application.
 ///
-/// Возвращает `false`, если `xdg-open` не удалось запустить.
+/// Returns `false` when `xdg-open` could not be started.
 pub fn in_default_app(file_path: &Path) -> bool {
     if spawn_detached("xdg-open", file_path) {
         debug!(path = %file_path.display(), "Opening file in system application");
@@ -34,7 +34,7 @@ pub fn in_default_app(file_path: &Path) -> bool {
     false
 }
 
-/// Открывает файл в первом доступном текстовом редакторе.
+/// Opens the file in the first available text editor.
 pub fn in_editor(file_path: &Path) {
     for editor in &EDITORS {
         if spawn_detached(editor, file_path) {
@@ -50,7 +50,7 @@ pub fn in_editor(file_path: &Path) {
     );
 }
 
-/// Открывает файл: сначала системным приложением, при неудаче — редактором.
+/// Opens the file: the system application first, an editor on failure.
 pub fn open_file(file_path: &Path) {
     if !in_default_app(file_path) {
         in_editor(file_path);

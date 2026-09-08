@@ -1,18 +1,18 @@
-//! История навигации по директориям панели.
+//! The panel's directory navigation history.
 
 use std::path::{Path, PathBuf};
 
-/// Максимум записей в истории; самые старые вытесняются.
+/// The maximum number of entries; the oldest ones are evicted.
 pub(super) const MAX_HISTORY_ENTRIES: usize = 100;
 
-/// История навигации по директориям
+/// Navigation history over directories.
 pub(super) struct NavigationHistory {
     entries: Vec<PathBuf>,
     current_index: usize,
 }
 
-/// Список никогда не пуст — на этом держится арифметика в `add`, поэтому
-/// значение по умолчанию тоже содержит одну (пустую) запись.
+/// The list is never empty — the arithmetic in `add` relies on that, so the default
+/// value also holds one (empty) entry.
 impl Default for NavigationHistory {
     fn default() -> Self {
         Self::new(PathBuf::new())
@@ -28,15 +28,15 @@ impl NavigationHistory {
     }
 
     pub(super) fn add(&mut self, path: &Path) {
-        // Удаляем все элементы после текущего
+        // Drop everything after the current entry
         if self.current_index < self.entries.len() - 1 {
             self.entries.drain((self.current_index + 1)..);
         }
-        // Не добавляем дубликат
+        // Do not add a duplicate
         if self.entries.last().is_none_or(|last| last != path) {
             self.entries.push(path.to_path_buf());
             self.current_index = self.entries.len() - 1;
-            // Ограничиваем размер истории
+            // Keep the history bounded
             if self.entries.len() > MAX_HISTORY_ENTRIES {
                 self.entries.remove(0);
                 self.current_index -= 1;
@@ -155,13 +155,13 @@ mod tests {
         for i in 1..=110 {
             h.add(Path::new(&format!("/{}", i)));
         }
-        // 1 (initial) + 110 добавлений = 111, но лимит 100
+        // 1 (initial) + 110 additions = 111, but the limit is 100
         assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
-        // Первый элемент — /11 (удалены /start и /1../10)
+        // The first entry is /11 (/start and /1../10 were evicted)
         assert_eq!(h.entries[0], PathBuf::from("/11"));
-        // Последний — /110
+        // The last one is /110
         assert_eq!(*h.entries.last().unwrap(), PathBuf::from("/110"));
-        // Back работает
+        // Back still works
         assert!(h.can_go_back());
         assert_eq!(h.back(), Some(PathBuf::from("/109")));
     }
@@ -169,15 +169,15 @@ mod tests {
     #[test]
     fn nav_history_limit_after_back_and_add() {
         let mut h = NavigationHistory::new(PathBuf::from("/start"));
-        // Набиваем до лимита
+        // Fill up to the limit
         for i in 1..=99 {
             h.add(Path::new(&format!("/{}", i)));
         }
         assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
-        // Идём назад
+        // Step back
         h.back();
         h.back();
-        // Добавляем новый путь (обрезает forward + проверяет лимит)
+        // Add a new path (truncates forward and re-checks the limit)
         h.add(Path::new("/new"));
         assert!(h.entries.len() <= MAX_HISTORY_ENTRIES);
         assert_eq!(*h.entries.last().unwrap(), PathBuf::from("/new"));

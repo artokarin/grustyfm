@@ -1,4 +1,4 @@
-//! Список томов в панели: модель, отрисовка строк, монтирование и извлечение.
+//! The panel's volume list: the model, row rendering, mounting and ejecting.
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -11,7 +11,7 @@ use tracing::{error, info, warn};
 use super::mount_state::MountState;
 use super::FilePanel;
 
-/// Виджеты одной строки в dropdown томов (создаются в setup, извлекаются в bind)
+/// The widgets of one row in the volumes dropdown (built in setup, found again in bind).
 pub(super) struct VolumeRowWidgets {
     icon: Image,
     label: Label,
@@ -31,10 +31,10 @@ impl VolumeRowWidgets {
         label.set_halign(gtk::Align::Start);
         label.set_hexpand(true);
 
-        // Имя действия здесь не задаём: без параметра GTK отказывается его
-        // активировать («parameter type s, target type NULL»), клик уходит в
-        // строку списка, та выбирается — и том тут же монтируется обратно.
-        // Имя ставится в bind, уже вместе с целью.
+        // The action name is not set here: without a target GTK refuses to activate it
+        // ("parameter type s, target type NULL"), the click falls through to the list
+        // row, the row gets selected — and the volume is mounted right back again.
+        // The name is set in bind, together with its target.
         let eject_button = Button::new();
         eject_button.set_has_frame(false);
         eject_button.add_css_class("flat");
@@ -72,7 +72,7 @@ impl VolumeRowWidgets {
 mod imp {
     use super::*;
 
-    /// Поля неизменяемы после создания, поэтому `OnceCell`, а не `RefCell`.
+    /// The fields never change after construction, hence `OnceCell` and not `RefCell`.
     #[derive(Default)]
     pub struct VolumeItem {
         pub name: OnceCell<String>,
@@ -93,11 +93,11 @@ mod imp {
 }
 
 glib::wrapper! {
-    /// Том в выпадающем списке.
+    /// A volume in the dropdown list.
     ///
-    /// GObject, чтобы лежать прямо в `gio::ListStore`: раньше рядом со списком
-    /// имён жил параллельный `Vec<VolumeItem>`, и строка находила свои данные
-    /// по позиции в нём.
+    /// A GObject so that it can live directly in a `gio::ListStore`: a parallel
+    /// `Vec<VolumeItem>` used to sit next to the list of names, and a row found its
+    /// data by its position in that vector.
     pub struct VolumeItem(ObjectSubclass<imp::VolumeItem>);
 }
 
@@ -146,10 +146,10 @@ impl VolumeItem {
         let object: Self = glib::Object::new();
         let imp = object.imp();
 
-        imp.name.set(name).expect("объект только что создан");
-        imp.mount.set(mount).expect("объект только что создан");
-        imp.volume.set(volume).expect("объект только что создан");
-        imp.uri.set(uri).expect("объект только что создан");
+        imp.name.set(name).expect("the object was just created");
+        imp.mount.set(mount).expect("the object was just created");
+        imp.volume.set(volume).expect("the object was just created");
+        imp.uri.set(uri).expect("the object was just created");
         imp.can_unmount.set(can_unmount);
         imp.can_eject.set(can_eject);
 
@@ -182,10 +182,10 @@ impl VolumeItem {
 }
 
 impl FilePanel {
-    /// Действие извлечения тома, общее для всех строк списка.
+    /// The eject action, shared by every row of the list.
     ///
-    /// Кнопка в строке передаёт имя тома параметром, поэтому подключать сигнал
-    /// на каждую привязку строки больше не нужно.
+    /// A row's button passes the volume name as the action parameter, so there is no
+    /// longer any need to connect a signal on every row binding.
     pub(super) fn install_volume_actions(&self) {
         let group = gio::SimpleActionGroup::new();
         let eject = gio::SimpleAction::new("eject", Some(glib::VariantTy::STRING));
@@ -198,7 +198,7 @@ impl FilePanel {
                     return;
                 };
                 let Some(volume_item) = panel.find_volume(name) else {
-                    warn!(volume = %name, "Том исчез из списка до извлечения");
+                    warn!(volume = %name, "The volume vanished from the list before it could be ejected");
                     return;
                 };
                 panel.eject_volume(&volume_item);
@@ -209,7 +209,7 @@ impl FilePanel {
         self.insert_action_group("volumes", Some(&group));
     }
 
-    /// Ищет том в модели по имени.
+    /// Finds a volume in the model by name.
     fn find_volume(&self, name: &str) -> Option<VolumeItem> {
         let store = self.imp().volumes_store();
         (0..store.n_items())
@@ -217,11 +217,11 @@ impl FilePanel {
             .find(|item| item.name() == name)
     }
 
-    /// Заставляет строки списка перерисоваться под изменившееся состояние
-    /// монтирования: сами элементы модели при этом не меняются.
+    /// Makes the list rows redraw for a changed mount state: the model's items
+    /// themselves do not change.
     ///
-    /// `items_changed` выглядит для модели выбора как полная замена списка,
-    /// поэтому вызов закрыт флагом — иначе он читается как выбор пользователя.
+    /// To the selection model `items_changed` looks like a wholesale replacement of the
+    /// list, so the call is guarded by a flag — otherwise it reads as a user's choice.
     fn refresh_volume_rows(&self) {
         let imp = self.imp();
         let was_updating = imp.updating_dropdown.replace(true);
@@ -230,7 +230,7 @@ impl FilePanel {
         imp.updating_dropdown.set(was_updating);
     }
 
-    /// Позиция тома с заданным именем в модели.
+    /// The position of the volume with the given name in the model.
     fn index_of_volume(&self, name: &str) -> Option<u32> {
         let store = self.imp().volumes_store();
         (0..store.n_items()).find(|&i| {
@@ -244,13 +244,13 @@ impl FilePanel {
     pub(super) fn setup_volume_handlers(&self) {
         let imp = self.imp();
 
-        // Обработчик выбора тома
+        // Picking a volume
         imp.volumes_dropdown
             .connect_selected_item_notify(glib::clone!(
                 #[weak(rename_to = panel)]
                 self,
                 move |dropdown| {
-                    // Проверяем, не обновляем ли мы DropDown программно
+                    // Are we the ones changing the DropDown right now?
                     if panel.imp().updating_dropdown.get() {
                         return;
                     }
@@ -261,19 +261,20 @@ impl FilePanel {
                     };
 
                     if let Some(mount) = volume_item.mount() {
-                        // Том уже смонтирован, переходим к нему с добавлением в историю.
-                        // path() пуст у томов без локального пути (сетевые, MTP) — туда не идём.
+                        // The volume is already mounted; go there and record it in the
+                        // history. path() is empty for volumes without a local path
+                        // (network, MTP) — there is nowhere to go for those.
                         match mount.default_location().path() {
                             Some(mount_path) => panel.navigate_to(&mount_path),
                             None => warn!(
                                 volume = %volume_item.name(),
-                                "У тома нет локального пути, переход невозможен"
+                                "The volume has no local path, cannot navigate to it"
                             ),
                         }
                     } else if let Some(volume) = volume_item.volume() {
                         panel.start_mounting(dropdown, &volume, &volume_item.name());
                     } else if let Some(uri) = volume_item.uri() {
-                        // Системная папка, переходим к ней с добавлением в историю
+                        // A standard directory; go there and record it in the history
                         if let Some(path) = gio::File::for_uri(&uri).path() {
                             panel.navigate_to(&path);
                         }
@@ -281,7 +282,7 @@ impl FilePanel {
                 }
             ));
 
-        // Обработчик mount_added
+        // mount_added
         imp.volume_monitor().connect_mount_added(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -309,7 +310,7 @@ impl FilePanel {
             }
         ));
 
-        // Обработчик mount_removed
+        // mount_removed
         imp.volume_monitor().connect_mount_removed(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -321,14 +322,14 @@ impl FilePanel {
             }
         ));
 
-        // Обработчик volume_added
+        // volume_added
         imp.volume_monitor().connect_volume_added(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             move |_monitor, _volume| panel.update_volumes()
         ));
 
-        // Обработчик volume_removed
+        // volume_removed
         imp.volume_monitor().connect_volume_removed(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -336,20 +337,20 @@ impl FilePanel {
         ));
     }
 
-    /// Монтирует том и переходит в него по завершении.
+    /// Mounts a volume and navigates into it once that is done.
     fn start_mounting(&self, dropdown: &gtk::DropDown, volume: &gio::Volume, volume_name: &str) {
         let imp = self.imp();
 
         if imp.mount_state.borrow().is_mounting(volume_name) {
-            return; // Том уже монтируется
+            return; // already being mounted
         }
         imp.mount_state.borrow_mut().start_mounting(volume_name);
 
-        // Обновляем интерфейс чтобы показать спиннер
+        // Redraw so the spinner shows up
         let current_selected = dropdown.selected();
         self.refresh_volume_rows();
 
-        // Принудительно обновляем кнопку DropDown
+        // Force the DropDown's button to redraw
         imp.updating_dropdown.set(true);
         dropdown.set_selected(gtk::INVALID_LIST_POSITION);
         dropdown.set_selected(current_selected);
@@ -379,13 +380,13 @@ impl FilePanel {
                             Some(mount_path) => panel.navigate_to(&mount_path),
                             None => warn!(
                                 volume = %volume_name,
-                                "Том смонтирован, но не имеет локального пути"
+                                "The volume is mounted but has no local path"
                             ),
                         }
                     }
                 }
                 Err(error) => {
-                    // Обновляем кнопку DropDown
+                    // Redraw the DropDown's button
                     glib::idle_add_local_once(glib::clone!(
                         #[weak]
                         panel,
@@ -415,13 +416,13 @@ impl FilePanel {
         });
     }
 
-    /// Перестраивает список томов.
+    /// Rebuilds the volume list.
     ///
-    /// Замена содержимого сдвигает индексы (смонтированный том встаёт в список
-    /// между другими), из-за чего выбор в DropDown съезжал на соседний том, а
-    /// обработчик выбора принимал это за действие пользователя и уходил в чужой
-    /// том. Поэтому перестройка закрыта флагом, а выбор восстанавливается по
-    /// имени, а не по позиции.
+    /// Replacing the contents shifts the indices (a newly mounted volume takes its
+    /// place among the others), which made the DropDown's selection drift onto a
+    /// neighbouring volume, and the selection handler took that for a user action and
+    /// navigated into a volume nobody asked for. Hence the rebuild is guarded by a
+    /// flag, and the selection is restored by name rather than by position.
     pub(super) fn update_volumes(&self) {
         let imp = self.imp();
 
@@ -444,17 +445,17 @@ impl FilePanel {
         imp.updating_dropdown.set(was_updating);
     }
 
-    /// Собирает список томов.
+    /// Collects the list of volumes.
     ///
-    /// Позиция привязана к самому устройству, а не к состоянию монтирования:
-    /// раньше тома лежали двумя группами — сначала смонтированные, потом
-    /// остальные, — и строка прыгала из второй группы в первую, стоило том
-    /// смонтировать. Теперь порядок задаёт `volumes()`, а монтирование меняет
-    /// только содержимое строки.
+    /// A position is anchored to the device itself rather than to its mount state:
+    /// volumes used to come in two groups — the mounted ones first, everything else
+    /// after — and a row jumped from the second group to the first the moment its
+    /// volume was mounted. Now `volumes()` decides the order and mounting changes only
+    /// the contents of a row.
     fn collect_volumes(volume_monitor: &gio::VolumeMonitor) -> Vec<VolumeItem> {
         let mut volumes = Vec::new();
 
-        // Добавляем системные места
+        // The standard places
         volumes.push(VolumeItem::new_system("Домашняя папка".to_string(), dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"))));
         volumes.push(VolumeItem::new_system("Корень файловой системы".to_string(), PathBuf::from("/")));
 
@@ -477,15 +478,15 @@ impl FilePanel {
             }
         }
 
-        // Монтирования без собственного тома: сетевые шары, FUSE (rclone).
-        // Их не к чему привязать, поэтому они идут следом и по своей природе
-        // появляются и исчезают вместе с монтированием.
+        // Mounts with no volume of their own: network shares, FUSE (rclone).
+        // There is nothing to anchor them to, so they come last, and by their nature
+        // they appear and disappear along with the mount.
         for mount in volume_monitor.mounts() {
             if Self::is_system_mount(&mount) {
                 continue;
             }
             if !listed_roots.insert(mount.default_location().uri().to_string()) {
-                continue; // уже добавлен через свой том
+                continue; // already added through its own volume
             }
             volumes.push(VolumeItem::new_from_mount(&mount));
         }
@@ -493,15 +494,15 @@ impl FilePanel {
         volumes
     }
 
-    /// Служебные точки монтирования, которым в списке не место.
+    /// Housekeeping mount points that have no place in the list.
     fn is_system_mount(mount: &gio::Mount) -> bool {
         let Some(path) = mount.default_location().path() else {
             return false;
         };
         let path_str = path.to_string_lossy();
 
-        // Системные файловые системы. Монты внутри /home не трогаем —
-        // это могут быть пользовательские.
+        // System filesystems. Mounts inside /home are left alone — those may well be
+        // the user's own.
         if path_str.starts_with("/proc")
             || path_str.starts_with("/sys")
             || path_str.starts_with("/dev")
@@ -512,11 +513,11 @@ impl FilePanel {
             return true;
         }
 
-        // Домашняя директория уже есть отдельным пунктом
+        // The home directory is already there as an entry of its own
         path_str == dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home")).to_string_lossy()
     }
 
-    /// Стоит ли показывать несмонтированный том.
+    /// Whether an unmounted volume is worth showing.
     fn is_listable_volume(volume: &gio::Volume) -> bool {
         match volume.uuid() {
             Some(uuid) => !uuid.is_empty(),
@@ -527,7 +528,7 @@ impl FilePanel {
         }
     }
 
-    /// Общий bind для строки тома: иконка, название, спиннер
+    /// The bind shared by every volume row: icon, name, spinner.
     pub(super) fn bind_volume_common(
         w: &VolumeRowWidgets,
         volume_item: &VolumeItem,
@@ -541,10 +542,10 @@ impl FilePanel {
         if is_mounting { w.spinner.start(); } else { w.spinner.stop(); }
     }
 
-    /// Настроить кнопку eject/unmount (только для list_factory).
+    /// Sets up the eject/unmount button (for list_factory only).
     ///
-    /// Никаких подключений сигналов: кнопка привязана к действию
-    /// `volumes.eject`, здесь задаётся только его параметр и вид строки.
+    /// No signal connections: the button is bound to the `volumes.eject` action, and
+    /// all that is set here is its parameter and the look of the row.
     pub(super) fn bind_eject_button(w: &VolumeRowWidgets, volume_item: &VolumeItem) {
         let is_mounting = w.spinner.is_visible();
         let show = !is_mounting
@@ -552,8 +553,8 @@ impl FilePanel {
             && (volume_item.can_unmount() || volume_item.can_eject());
 
         if !show {
-            // Строки переиспользуются, поэтому действие снимаем явно: иначе
-            // скрытая кнопка сохранила бы цель от предыдущего тома.
+            // Rows are recycled, so the action is cleared explicitly: otherwise the
+            // hidden button would keep the target of the previous volume.
             w.eject_button.set_action_name(None);
             w.eject_button.set_visible(false);
             return;
@@ -561,17 +562,17 @@ impl FilePanel {
 
         let tooltip = if volume_item.can_eject() { "Извлечь" } else { "Размонтировать" };
         w.eject_button.set_tooltip_text(Some(tooltip));
-        // Порядок важен: цель до имени, иначе GTK проверит типы на пустой цели
+        // Order matters: the target before the name, or GTK type-checks against an empty target
         w.eject_button.set_action_target_value(Some(&volume_item.name().to_variant()));
         w.eject_button.set_action_name(Some("volumes.eject"));
         w.eject_button.set_visible(true);
     }
 
-    /// Извлекает или размонтирует том.
+    /// Ejects or unmounts a volume.
     ///
-    /// Панель, стоящая внутри точки монтирования, держит её занятой, поэтому
-    /// перед отключением уходим в домашний каталог. Вторая панель этого не
-    /// знает — если занята она, останется диалог принудительного отключения.
+    /// A panel standing inside the mount point keeps it busy, so we navigate home
+    /// before detaching. The other panel knows nothing of this — if it is the one
+    /// holding the mount, the force-detach dialog is what is left.
     fn eject_volume(&self, volume_item: &VolumeItem) {
         let Some(mount) = volume_item.mount() else {
             return;
@@ -636,7 +637,7 @@ impl FilePanel {
 
     fn get_volume_icon(volume_item: &VolumeItem) -> &'static str {
         if let Some(mount) = volume_item.mount() {
-            // Смонтированные тома
+            // Mounted volumes
             if let Some(ref volume) = mount.volume() {
                 match volume.identifier("class") {
                     Some(class) if class.contains("network") => "folder-remote-symbolic",
@@ -650,18 +651,18 @@ impl FilePanel {
                     }
                 }
             } else {
-                // Монт без volume (например, сетевой)
+                // A mount with no volume (a network one, say)
                 "folder-remote-symbolic"
             }
         } else if let Some(volume) = volume_item.volume() {
-            // Несмонтированные тома
+            // Unmounted volumes
             if volume.can_eject() {
                 "drive-removable-media-symbolic"
             } else {
                 "drive-harddisk-symbolic"
             }
         } else {
-            // Системные места
+            // The standard places
             let name = volume_item.name();
             if name.contains("Домашняя") {
                 "user-home-symbolic"

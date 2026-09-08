@@ -1,8 +1,8 @@
-//! Запись о файле для списка панели.
+//! A file record for a panel's list.
 //!
-//! Это GObject, чтобы лежать прямо в `gio::ListStore`. Раньше панель держала
-//! `StringList` отображаемых имён и параллельный `Vec<FileEntry>`, из-за чего
-//! путь к файлу приходилось собирать обратно из строки интерфейса.
+//! It is a GObject so that it can live directly in a `gio::ListStore`. The panel used
+//! to hold a `StringList` of display names alongside a parallel `Vec<FileEntry>`,
+//! which meant the path had to be reassembled from the interface string.
 
 use glib::subclass::prelude::*;
 use std::cell::{Cell, OnceCell};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 mod imp {
     use super::*;
 
-    /// Поля неизменяемы после создания, поэтому `OnceCell`, а не `RefCell`.
+    /// The fields never change after construction, hence `OnceCell` and not `RefCell`.
     #[derive(Default)]
     pub struct FileEntry {
         pub name: OnceCell<String>,
@@ -36,13 +36,13 @@ glib::wrapper! {
 }
 
 impl FileEntry {
-    /// Запись о содержимом каталога.
+    /// A record for one entry of a directory.
     ///
-    /// Битые символические ссылки попадают в список наравне с остальным: тип
-    /// берётся из `DirEntry::file_type()`, а это lstat — по ссылке он не идёт.
-    /// Цель резолвится отдельно и только для ссылки; неудача означает, что
-    /// ссылка битая, а не что запись надо выбросить. Раньше здесь был
-    /// `path.metadata()?`, и такие записи молча исчезали из панели.
+    /// Broken symbolic links reach the list like everything else: the type comes from
+    /// `DirEntry::file_type()`, which is an lstat and does not follow the link. The
+    /// target is resolved separately and only for a link; failure means the link is
+    /// broken, not that the entry should be dropped. This used to be
+    /// `path.metadata()?`, and such entries silently vanished from the panel.
     pub fn from_dir_entry(entry: &std::fs::DirEntry) -> std::io::Result<Self> {
         let file_type = entry.file_type()?;
         let is_symlink = file_type.is_symlink();
@@ -62,8 +62,8 @@ impl FileEntry {
         Ok(Self::build(name, path, is_dir, is_symlink, is_broken, false))
     }
 
-    /// Строка «..»: путь ведёт в родительский каталог, поэтому переход в неё
-    /// ничем не отличается от перехода в обычную папку.
+    /// The ".." row: its path leads to the parent directory, so entering it is no
+    /// different from entering an ordinary folder.
     pub fn parent_link(parent: &Path) -> Self {
         Self::build("..".to_string(), parent.to_path_buf(), true, false, false, true)
     }
@@ -79,8 +79,8 @@ impl FileEntry {
         let object: Self = glib::Object::new();
         let imp = object.imp();
 
-        imp.name.set(name).expect("объект только что создан");
-        imp.path.set(path).expect("объект только что создан");
+        imp.name.set(name).expect("the object was just created");
+        imp.path.set(path).expect("the object was just created");
         imp.is_dir.set(is_dir);
         imp.is_symlink.set(is_symlink);
         imp.is_broken.set(is_broken);
@@ -105,12 +105,12 @@ impl FileEntry {
         self.imp().is_symlink.get()
     }
 
-    /// Символическая ссылка, у которой не резолвится цель.
+    /// A symbolic link whose target does not resolve.
     pub fn is_broken(&self) -> bool {
         self.imp().is_broken.get()
     }
 
-    /// Строка «..», а не настоящий элемент каталога.
+    /// The ".." row rather than a real directory entry.
     pub fn is_parent(&self) -> bool {
         self.imp().is_parent.get()
     }
@@ -121,7 +121,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
-    /// Читает из каталога запись с заданным именем.
+    /// Reads the entry with the given name out of a directory.
     fn entry_named(dir: &Path, name: &str) -> Option<FileEntry> {
         std::fs::read_dir(dir)
             .unwrap()
@@ -163,7 +163,7 @@ mod tests {
         let entry = entry_named(dir.path(), "dir.link").unwrap();
         assert!(entry.is_symlink());
         assert!(!entry.is_broken());
-        // is_dir идёт по ссылке, иначе в неё нельзя было бы войти
+        // is_dir follows the link, otherwise there would be no entering it
         assert!(entry.is_dir());
     }
 
@@ -185,7 +185,7 @@ mod tests {
         symlink("/nonexistent_target_12345", dir.path().join("broken.link")).unwrap();
 
         let entry = entry_named(dir.path(), "broken.link")
-            .expect("битая ссылка должна попадать в список");
+            .expect("a broken link must reach the list");
         assert!(entry.is_symlink());
         assert!(entry.is_broken());
         assert!(!entry.is_dir());

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// Проверяет, является ли файл скрытым (начинается с точки в Unix)
+/// Whether the file is hidden (starts with a dot on Unix).
 pub fn is_hidden_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
@@ -8,10 +8,10 @@ pub fn is_hidden_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Получает иконку для файла в зависимости от его типа
+/// Picks the icon for a file according to its type.
 ///
-/// `is_broken_symlink` — ссылка, у которой не резолвится цель: показывать её
-/// с обычной иконкой «текстовый файл» значило бы вводить в заблуждение.
+/// `is_broken_symlink` is a link whose target does not resolve: showing it with the
+/// ordinary "text file" icon would be misleading.
 pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'static str {
     if is_broken_symlink {
         return "dialog-warning-symbolic";
@@ -37,20 +37,20 @@ pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'st
     }
 }
 
-/// Существует ли запись в каталоге — без перехода по символической ссылке.
+/// Whether the entry exists — without following a symbolic link.
 ///
-/// `Path::exists` резолвит ссылку, поэтому битая ссылка для него не существует:
-/// её нельзя было выбрать источником операции, а занятое ею имя не считалось
-/// конфликтом, и `fs::rename` молча её затирал.
+/// `Path::exists` resolves the link, so to it a broken link does not exist: such a
+/// link could not be picked as the source of an operation, and the name it occupied
+/// did not count as a conflict, so `fs::rename` silently overwrote it.
 pub fn path_exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
-/// Один ли это объект файловой системы.
+/// Whether both paths name one and the same filesystem object.
 ///
-/// Сравниваются устройство и inode, а не пути: одна и та же папка может быть
-/// открыта в панелях разными путями через символическую ссылку, а у файла может
-/// быть жёсткая ссылка — сравнение путей такие случаи пропускает.
+/// Device and inode are compared rather than paths: the very same directory can be
+/// open in the two panels under different paths through a symbolic link, and a file
+/// can have a hard link — comparing paths misses both cases.
 #[cfg(unix)]
 pub fn is_same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -65,7 +65,7 @@ pub fn is_same_file(_a: &Path, _b: &Path) -> bool {
     false
 }
 
-/// Лежит ли `inner` внутри `outer` (или совпадает с ним).
+/// Whether `inner` lies inside `outer` (or is `outer` itself).
 pub fn is_inside(inner: &Path, outer: &Path) -> bool {
     match (inner.canonicalize(), outer.canonicalize()) {
         (Ok(inner), Ok(outer)) => inner.starts_with(outer),
@@ -73,12 +73,12 @@ pub fn is_inside(inner: &Path, outer: &Path) -> bool {
     }
 }
 
-/// Причина, по которой переносить эти объекты в `target_dir` нельзя.
+/// The reason these objects may not be transferred into `target_dir`.
 ///
-/// Копирование файла в себя не бессмысленно, а разрушительно: цель открывается
-/// с усечением до чтения источника, и файл обнуляется. Условие выводится из
-/// самих путей, а не из текущего каталога панели, — так его можно проверить
-/// без GTK.
+/// Copying a file onto itself is not merely pointless but destructive: the target is
+/// opened with truncation before the source is read, and the file is zeroed. The
+/// verdict follows from the paths alone rather than from a panel's current directory,
+/// which is what makes it testable without GTK.
 pub fn transfer_block_reason(sources: &[std::path::PathBuf], target_dir: &Path) -> Option<&'static str> {
     for source in sources {
         if let Some(parent) = source.parent() {
@@ -95,19 +95,19 @@ pub fn transfer_block_reason(sources: &[std::path::PathBuf], target_dir: &Path) 
     None
 }
 
-/// Очищает строку от null байтов для безопасного использования с GTK
+/// Strips null bytes so the string is safe to hand to GTK.
 pub fn sanitize_string_for_gtk(input: &str) -> String {
     input.chars()
         .filter(|&c| c != '\0')
         .collect()
 }
 
-/// Форматирует путь для отображения в UI
+/// Formats a path for display in the UI.
 pub fn format_path_for_display(path: &Path) -> String {
     sanitize_string_for_gtk(&path.to_string_lossy())
 }
 
-/// Форматирует размер в байтах для отображения в UI
+/// Formats a size in bytes for display in the UI.
 pub fn format_file_size(size: u64) -> String {
     const UNITS: &[&str] = &["Б", "КБ", "МБ", "ГБ", "ТБ"];
     let mut size = size as f64;
@@ -215,7 +215,7 @@ mod tests {
         symlink("/nonexistent_target_12345", &link).unwrap();
 
         assert!(path_exists(&link));
-        assert!(!link.exists(), "предпосылка: exists() идёт по ссылке");
+        assert!(!link.exists(), "premise: exists() follows the link");
     }
 
     #[test]
@@ -240,7 +240,7 @@ mod tests {
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        assert!(is_same_file(&real, &link), "одна папка разными путями");
+        assert!(is_same_file(&real, &link), "one directory under two paths");
         assert!(!is_same_file(&real, tmp.path()));
     }
 
@@ -254,7 +254,7 @@ mod tests {
         std::fs::create_dir(&sibling).unwrap();
 
         assert!(is_inside(&inner, &outer));
-        assert!(is_inside(&outer, &outer), "совпадение тоже считается");
+        assert!(is_inside(&outer, &outer), "an exact match counts too");
         assert!(!is_inside(&sibling, &outer));
     }
 

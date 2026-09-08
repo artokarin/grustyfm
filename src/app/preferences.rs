@@ -13,24 +13,24 @@ impl AppWindow {
             .title("Настройки")
             .build();
 
-        // Страница «Общие»
+        // The "Общие" page
         let page = adw::PreferencesPage::builder()
             .title("Общие")
             .icon_name("preferences-other-symbolic")
             .build();
 
-        // Группа «Отображение»
+        // The "Отображение" group
         let group = adw::PreferencesGroup::builder()
             .title("Отображение")
             .build();
 
-        // Переключатель скрытых файлов
+        // The hidden-files switch
         let hidden_row = adw::SwitchRow::builder()
             .title("Показывать скрытые файлы")
             .subtitle("Файлы и папки, начинающиеся с точки")
             .build();
 
-        // Двусторонняя привязка к GSettings
+        // A two-way binding to GSettings
         settings
             .bind("show-hidden-files", &hidden_row, "active")
             .build();

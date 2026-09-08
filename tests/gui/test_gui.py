@@ -1,7 +1,7 @@
-"""GUI-тесты grustyfm через AT-SPI.
+"""grustyfm's GUI tests, over AT-SPI.
 
-Запуск: pytest tests/gui/ -v
-Требуется собранный debug-бинарник и реальный дисплей (см. driver.py).
+Run with: pytest tests/gui/ -v
+Requires a built debug binary and a real display (see driver.py).
 """
 
 import os
@@ -14,14 +14,14 @@ from driver import App, keyboard_supported
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
     not keyboard_supported(),
-    reason="клавиатура доступна только на своём дисплее без WM: "
+    reason="the keyboard only works on a display of our own with no WM: "
            "env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- pytest tests/gui/",
 )
 
 
 @pytest.fixture
 def app():
-    """Приложение с известным содержимым домашнего каталога."""
+    """An application whose home directory has known contents."""
     instance = App(
         files=["alpha.txt", "beta.txt", "gamma.log", ".hidden"],
         dirs=["subdir"],
@@ -34,7 +34,7 @@ def app():
 
 @pytest.fixture
 def app_with_link():
-    """Каталог с битой символической ссылкой."""
+    """A directory holding a broken symbolic link."""
     instance = App(
         files=["alpha.txt"],
         links={"broken.link": "/nonexistent_target_12345"},
@@ -72,7 +72,7 @@ def test_toolbar_buttons_present(app):
 
 
 def test_create_directory(app):
-    """Полный сценарий: кнопка -> диалог -> ввод -> результат на диске."""
+    """The whole path: button -> dialog -> typing -> a result on disk."""
     app.click("F7 Папка")
     dialog = app.wait_for_dialog("Создать новую папку")
 
@@ -80,7 +80,7 @@ def test_create_directory(app):
     app.click("Создать", root=dialog)
 
     app.wait_for_dialog_closed("Создать новую папку")
-    assert app.exists("новая_папка"), "папка не создана на диске"
+    assert app.exists("новая_папка"), "the folder never reached the disk"
     app.wait_for_file_in_panel("новая_папка")
 
 
@@ -96,34 +96,34 @@ def test_create_directory_cancel_does_nothing(app):
 
 
 def test_empty_name_keeps_dialog_open(app):
-    """Пустое имя не должно ни создавать каталог, ни ронять приложение."""
+    """An empty name must neither create a directory nor bring the application down."""
     app.click("F7 Папка")
     dialog = app.wait_for_dialog("Создать новую папку")
     app.click("Создать", root=dialog)
 
-    # Диалог не закрылся — ввод отвергнут
+    # The dialog stayed open — the input was rejected
     assert "Создать новую папку" in app.window_titles()
-    assert app.proc.poll() is None, "приложение упало"
+    assert app.proc.poll() is None, "the application crashed"
 
 
 @NEEDS_KEYBOARD
 def test_hotkey_opens_create_dialog(app):
-    """F7 должна делать то же, что кнопка тулбара."""
+    """F7 must do what the toolbar button does."""
     app.press("F7")
     app.wait_for_dialog("Создать новую папку")
 
 
 @NEEDS_KEYBOARD
 def test_tab_switches_panel_and_selects_first_item(app):
-    """Tab перехватывается окном: переключает панель и выделяет первый элемент."""
+    """Tab is caught by the window: it switches panels and selects the first item."""
     app.press("Tab")
-    # Первый элемент — «..», директория: просмотр для неё недоступен
+    # The first item is "..", a directory: viewing is unavailable for it
     assert not app.selection_active()
 
 
 @NEEDS_KEYBOARD
 def test_arrow_keys_move_cursor(app):
-    """Стрелки водят курсор по списку."""
+    """The arrow keys walk the cursor through the list."""
     assert app.focused_row() == ".."
     app.focus_row("subdir")
     app.focus_row("alpha.txt")
@@ -131,7 +131,7 @@ def test_arrow_keys_move_cursor(app):
 
 @NEEDS_KEYBOARD
 def test_view_button_disabled_for_directory(app):
-    """На директории просмотр недоступен."""
+    """Viewing is unavailable on a directory."""
     app.focus_row("subdir")
     assert not app.selection_active()
 
@@ -141,29 +141,29 @@ def test_enter_navigates_into_directory(app):
     app.focus_row("subdir")
     app.press("Return")
     time.sleep(1.5)
-    assert app.panel_files(0) == [".."], "не вошли в пустой subdir"
+    assert app.panel_files(0) == [".."], "never entered the empty subdir"
 
 
 @NEEDS_KEYBOARD
 def test_ctrl_h_toggles_hidden_files(app):
-    """Ctrl+H — проверка, что сочетания с модификаторами доходят."""
+    """Ctrl+H proves that modifier combinations arrive at all."""
     assert ".hidden" not in app.panel_files(0)
     app.press("h", mods=["ctrl"])
     time.sleep(1)
-    assert ".hidden" in app.panel_files(0), "Ctrl+H не показал скрытые файлы"
+    assert ".hidden" in app.panel_files(0), "Ctrl+H did not reveal the hidden files"
 
 
 @NEEDS_KEYBOARD
 def test_copy_selected_file_to_other_panel(app):
-    """Сквозной сценарий копирования: правая панель в subdir, файл из левой -> F5."""
-    # Правая панель -> subdir
+    """Copying end to end: the right panel in subdir, a file from the left -> F5."""
+    # The right panel -> subdir
     app.press("Tab")
     app.focus_row("subdir")
     app.press("Return")
     time.sleep(1.5)
-    assert app.panel_files(1) == [".."], "правая панель не вошла в subdir"
+    assert app.panel_files(1) == [".."], "the right panel never entered subdir"
 
-    # Обратно в левую, выделяем последний файл списка
+    # Back to the left one, selecting the last file of the list
     app.press("Tab")
     app.focus_row("gamma.log")
     app.select_current_row()
@@ -175,11 +175,11 @@ def test_copy_selected_file_to_other_panel(app):
 
     time.sleep(2.5)
     assert os.listdir(app.path("subdir")) == ["gamma.log"], \
-        f"ожидался gamma.log, получено {os.listdir(app.path('subdir'))}"
+        f"expected gamma.log, got {os.listdir(app.path('subdir'))}"
 
 
 def _copy_gamma_into_subdir(app):
-    """Готовит копирование gamma.log из левой панели в subdir правой."""
+    """Sets up copying gamma.log from the left panel into the right one's subdir."""
     app.press("Tab")
     app.focus_row("subdir")
     app.press("Return")
@@ -193,10 +193,10 @@ def _copy_gamma_into_subdir(app):
 
 @NEEDS_KEYBOARD
 def test_copy_progress_dialog_can_be_closed(app):
-    """После копирования кнопка «Закрыть» должна закрывать окно прогресса.
+    """Once the copy is done, the "Закрыть" button must close the progress window.
 
-    Раньше обработчик кнопки только выставлял флаг отмены, поэтому окно,
-    сменив подпись на «Закрыть», перестать существовать не могло.
+    The button handler used to only ever set the cancellation flag, so the window,
+    having relabelled itself "Закрыть", had no way of ceasing to exist.
     """
     dialog = _copy_gamma_into_subdir(app)
     app.click("Копировать", root=dialog)
@@ -208,24 +208,24 @@ def test_copy_progress_dialog_can_be_closed(app):
 
 @NEEDS_KEYBOARD
 def test_toolbar_buttons_are_wired(app):
-    """Каждую кнопку нужно нажать по-настоящему.
+    """Every button has to be pressed for real.
 
-    Клики разведены в разметке (`clicked => $handle_...() swapped`), а имя
-    обработчика ищется в рантайме — опечатку в .blp компилятор не поймает,
-    и кнопка просто молча перестанет работать.
+    The clicks are wired up in the markup (`clicked => $handle_...() swapped`) and the
+    handler name is resolved at runtime — the compiler catches no typo in the .blp, and
+    the button would simply stop working in silence.
 
-    F4 не жмём: она запускает внешний редактор. F3 последней — окно просмотра
-    остаётся открытым и сместило бы поиск виджетов.
+    F4 is left alone: it launches an external editor. F3 comes last — its viewer window
+    stays open and would shift the widget search.
     """
-    # Правая панель в subdir: перенос в ту же папку запрещён
+    # The right panel in subdir: a transfer into the same folder is refused
     app.press("Tab")
     app.focus_row("subdir")
     app.press("Return")
     time.sleep(1.5)
     app.press("Tab")
 
-    # Только последняя строка выделяется ровно одна: Shift+Down расширяет
-    # выделение вниз (см. driver.select_current_row)
+    # Only the last row yields exactly one selected file: Shift+Down extends the
+    # selection downwards (see driver.select_current_row)
     app.focus_row("gamma.log")
     app.select_current_row()
 
@@ -238,19 +238,19 @@ def test_toolbar_buttons_are_wired(app):
         app.click("Отмена", root=app.wait_for_dialog(title))
         app.wait_for_dialog_closed(title)
 
-    # F8 — AlertDialog без заголовка, отменяем
+    # F8 is an AlertDialog with no title; cancel it
     app.click("F8 Удалить")
     app.click("Отмена", root=app.app_root())
     time.sleep(1)
-    assert app.exists("gamma.log"), "удаление отменено — файл должен остаться"
+    assert app.exists("gamma.log"), "the deletion was cancelled — the file must survive"
 
-    # F6 уносит файл, поэтому после диалогов
+    # F6 carries the file away, so it comes after the dialogs
     app.click("F6 Переместить")
     assert app.find("label", "Перемещено") is not None
     assert app.exists("subdir", "gamma.log")
 
-    # F3 — окно просмотра, в заголовке полный путь.
-    # beta.txt теперь последняя строка, поэтому выделится ровно она
+    # F3 opens the viewer window, whose title holds the full path.
+    # beta.txt is the last row now, so exactly it ends up selected
     app.focus_row("beta.txt")
     app.select_current_row()
     app.click("F3 Просмотр")
@@ -259,12 +259,12 @@ def test_toolbar_buttons_are_wired(app):
         if any(t.startswith("Просмотр") for t in app.window_titles()):
             break
     else:
-        raise AssertionError(f"F3 не открыла просмотр: {app.window_titles()}")
+        raise AssertionError(f"F3 opened no viewer: {app.window_titles()}")
 
 
 @NEEDS_KEYBOARD
 def test_move_reports_result_with_toast(app):
-    """По завершении перемещения показывается итоговое уведомление."""
+    """When a move finishes, a summary notification is shown."""
     app.press("Tab")
     app.focus_row("subdir")
     app.press("Return")
@@ -275,7 +275,7 @@ def test_move_reports_result_with_toast(app):
     app.select_current_row()
     app.press("F6")
 
-    # find ждёт появления, поэтому отдельная пауза не нужна
+    # find waits for it to appear, so no separate pause is needed
     assert app.find("label", "Перемещено") is not None
 
     assert app.exists("subdir", "gamma.log")
@@ -284,10 +284,10 @@ def test_move_reports_result_with_toast(app):
 
 @NEEDS_KEYBOARD
 def test_copy_into_same_folder_is_blocked(app):
-    """Обе панели открыты в одной папке — копировать некуда.
+    """Both panels are open in one folder — there is nowhere to copy to.
 
-    Раньше это запускало копирование файла в себя, а оно его уничтожало:
-    цель открывается с усечением ещё до чтения источника.
+    This used to start copying a file onto itself, which destroyed it: the target is
+    opened with truncation before the source is read.
     """
     before = os.path.getsize(app.path("gamma.log"))
 
@@ -296,29 +296,28 @@ def test_copy_into_same_folder_is_blocked(app):
     app.press("F5")
 
     time.sleep(1.5)
-    assert app.window_titles() == [""], f"открылось лишнее окно: {app.window_titles()}"
-    assert os.path.getsize(app.path("gamma.log")) == before, "файл повреждён"
+    assert app.window_titles() == [""], f"a window opened that should not have: {app.window_titles()}"
+    assert os.path.getsize(app.path("gamma.log")) == before, "the file was damaged"
 
 
 @NEEDS_KEYBOARD
 def test_move_into_same_folder_is_blocked(app):
-    """То же для F6: перемещать файл в его собственную папку незачем."""
+    """The same for F6: there is no point moving a file into its own folder."""
     app.focus_row("gamma.log")
     app.select_current_row()
     app.press("F6")
 
     time.sleep(1.5)
-    assert app.window_titles() == [""], f"открылось лишнее окно: {app.window_titles()}"
+    assert app.window_titles() == [""], f"a window opened that should not have: {app.window_titles()}"
     assert app.exists("gamma.log")
 
 
 @NEEDS_KEYBOARD
 def test_copy_empty_file_completes(app):
-    """Пустой файл: нулевой размер — это не «размер ещё не посчитан».
+    """An empty file: a size of zero is not "the size is not counted yet".
 
-    Раньше диалог навсегда застревал в «Подготовка...», потому что признаком
-    завершения было `copied > 0`, а копировать было нечего; кнопка так и
-    оставалась «Отменить».
+    The dialog used to stay in "Подготовка..." forever, because completion was decided
+    by `copied > 0` and there was nothing to copy; the button stayed "Отменить".
     """
     os.truncate(app.path("gamma.log"), 0)
 
@@ -334,14 +333,14 @@ def test_copy_empty_file_completes(app):
 
 @NEEDS_KEYBOARD
 def test_checksum_results_dialog_is_reachable(app):
-    """Окно результатов MD5 не должно блокироваться диалогом копирования.
+    """The MD5 results window must not be blocked by the copy dialog.
 
-    Диалог прогресса модальный, поэтому он обязан закрыться сам — иначе
-    перехватывает ввод и до результатов не добраться.
+    The progress dialog is modal, so it has to close itself — otherwise it swallows the
+    input and the results cannot be reached.
     """
     dialog = _copy_gamma_into_subdir(app)
 
-    # GtkSwitch виден как «check box», а имя берёт из своего тултипа
+    # A GtkSwitch shows up as a "check box" and takes its name from its tooltip
     switch = app.find(
         "check box",
         "Включить проверку целостности файлов с помощью MD5",
@@ -358,14 +357,14 @@ def test_checksum_results_dialog_is_reachable(app):
 
 
 def test_broken_symlink_is_listed(app_with_link):
-    """Битая ссылка видна в панели: по ней не резолвится metadata(),
-    и раньше запись молча выбрасывалась из листинга."""
+    """A broken link is visible in the panel: metadata() does not resolve through it,
+    and the entry used to be dropped from the listing in silence."""
     assert "broken.link" in app_with_link.panel_files(0)
 
 
 @NEEDS_KEYBOARD
 def test_broken_symlink_can_be_deleted(app_with_link):
-    """Раз ссылка видна — её должно быть можно выделить и удалить."""
+    """Since the link is visible, it must be possible to select and delete it."""
     app = app_with_link
     app.focus_row("broken.link")
     app.select_current_row()
@@ -374,11 +373,11 @@ def test_broken_symlink_can_be_deleted(app_with_link):
     app.click("Удалить", root=app.app_root())
 
     time.sleep(2)
-    assert not app.lexists("broken.link"), "битая ссылка осталась на диске"
+    assert not app.lexists("broken.link"), "the broken link is still on disk"
 
 
 def test_view_button_disabled_without_selection(app):
-    """Кнопки просмотра и правки неактивны, пока ничего не выбрано."""
+    """The view and edit buttons stay disabled while nothing is selected."""
     import gi
 
     gi.require_version("Atspi", "2.0")
@@ -387,4 +386,4 @@ def test_view_button_disabled_without_selection(app):
     for label in ("F3 Просмотр", "F4 Править"):
         button = app.find("push button", label)
         states = button.get_state_set()
-        assert not states.contains(Atspi.StateType.ENABLED), f"{label} активна без выделения"
+        assert not states.contains(Atspi.StateType.ENABLED), f"{label} is enabled with nothing selected"

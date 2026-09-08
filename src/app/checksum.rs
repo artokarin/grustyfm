@@ -17,7 +17,7 @@ pub(crate) struct ChecksumResult {
     pub error_message: Option<String>,
 }
 
-/// Вычисляет ChecksumResult для одного файла: считает MD5 исходного и целевого.
+/// Builds the ChecksumResult for one file: the MD5 of the source and of the target.
 pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> ChecksumResult {
     let source_checksum = AppWindow::calculate_md5_checksum(source_path);
     let target_checksum = AppWindow::calculate_md5_checksum(target_path);
@@ -52,7 +52,7 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
 }
 
 impl AppWindow {
-    // Вычисление MD5 контрольной суммы файла
+    // A file's MD5 checksum
     pub(crate) fn calculate_md5_checksum(file_path: &Path) -> std::io::Result<String> {
         let mut file = std::fs::File::open(file_path)?;
         let mut context = Context::new();
@@ -70,10 +70,10 @@ impl AppWindow {
         Ok(format!("{:x}", digest))
     }
 
-    // Вспомогательная функция для обработки проверки контрольных сумм
-    /// `progress_window` — модальный диалог копирования. Его нужно закрыть
-    /// перед показом результатов: пока он открыт, он перехватывает ввод и
-    /// окно с контрольными суммами оказывается недоступным.
+    // Drives the checksum verification.
+    /// `progress_window` is the modal copy dialog. It has to be closed before the
+    /// results are shown: while it is open it swallows all input and the checksum
+    /// window cannot be reached.
     pub(crate) fn handle_checksum_verification_if_needed(
         source_paths_clone: Vec<std::path::PathBuf>,
         target_dir_clone: std::path::PathBuf,
@@ -109,9 +109,9 @@ impl AppWindow {
 
                 progress_reporter.finish_checksum_phase();
 
-                // idle_add_once вызывается всегда, даже без результатов:
-                // ThreadGuard обязан быть уничтожен в том же потоке, где создан,
-                // а здесь мы в рабочем потоке пула.
+                // idle_add_once runs unconditionally, results or not: a ThreadGuard
+                // must be dropped on the thread that created it, and here we are on a
+                // worker thread of the pool.
                 glib::idle_add_once(move || {
                     progress_window.get_ref().close();
 
@@ -128,7 +128,7 @@ impl AppWindow {
         }
     }
 
-    // === Единая реализация диалога результатов контрольных сумм ===
+    // === The one implementation of the checksum results dialog ===
 
     fn show_checksum_results_dialog_impl(
         parent_window: Option<&ApplicationWindow>,
@@ -160,17 +160,17 @@ impl AppWindow {
         let errors = checksum_results.iter().filter(|r| r.error_message.is_some()).count();
         let all_ok = failed_matches == 0 && errors == 0;
 
-        // Заголовок
+        // Heading
         Self::build_status_header(
             &main_box,
             all_ok,
             &format!("Проверка завершена: {} файлов скопировано", total_files),
         );
 
-        // Статистика
+        // Statistics
         Self::build_stats_frame(&main_box, total_files, successful_matches, failed_matches, errors);
 
-        // Информация о копировании
+        // What was copied
         if let Some((source_paths, target_dir)) = copy_info {
             let info_frame = gtk::Frame::new(Some("Информация о копировании"));
             let info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -194,7 +194,7 @@ impl AppWindow {
             main_box.append(&info_frame);
         }
 
-        // Список файлов с результатами (показываем если есть проблемы или если это детальный просмотр)
+        // The per-file results (shown when something went wrong, or on a detailed view)
         if !checksum_results.is_empty() && (failed_matches > 0 || errors > 0 || copy_info.is_some()) {
             Self::build_file_results_list(&main_box, checksum_results, failed_matches > 0 || errors > 0);
         }
@@ -205,7 +205,7 @@ impl AppWindow {
         dialog_window.present();
     }
 
-    // === Вспомогательные функции для построения UI диалогов ===
+    // === Helpers that build the dialog's UI ===
 
     fn build_status_header(main_box: &gtk::Box, success: bool, text: &str) {
         let result_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -284,12 +284,12 @@ impl AppWindow {
         files_box.set_margin_start(16);
         files_box.set_margin_end(16);
 
-        // Сортируем: проблемные файлы первыми
+        // Sort the troublesome files to the top
         let mut sorted_results: Vec<&ChecksumResult> = results.iter().collect();
         sorted_results.sort_by_key(|r| if !r.checksums_match || r.error_message.is_some() { 0 } else { 1 });
 
         for result in sorted_results {
-            // Если показываем только ошибки — пропускаем успешные
+            // When only errors are wanted, drop the successes
             if only_errors && result.checksums_match && result.error_message.is_none() {
                 continue;
             }

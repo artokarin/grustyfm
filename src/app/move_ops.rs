@@ -11,11 +11,11 @@ use crate::copy_manager::{CopyManager, SymlinkMode};
 use super::AppWindow;
 use super::replace_dialog::ReplaceDecision;
 
-/// Исходы по уже пройденным файлам.
+/// The outcomes of the files walked so far.
 ///
-/// Цепочка продолжений линейна — каждый шаг забирает состояние и отдаёт
-/// следующее, — поэтому счётчики просто едут вместе с ней, без разделяемой
-/// ячейки. Нужны, чтобы в конце показать один тост, а не по одному на файл.
+/// The continuation chain is linear — each step takes the state and hands on the next
+/// one — so the counters simply travel along with it, with no shared cell. They exist
+/// so that the end of the walk shows one toast rather than one per file.
 #[derive(Clone, Copy, Default)]
 struct MoveTally {
     moved: usize,
@@ -28,11 +28,11 @@ impl MoveTally {
     }
 }
 
-/// Состояние обхода списка файлов, возобновляемое после завершения перемещения.
+/// The state of the walk over the file list, resumed once a move has finished.
 ///
-/// Перемещение асинхронно, поэтому к следующему файлу нельзя переходить сразу
-/// после запуска: иначе на разных томах открывается по прогресс-диалогу на файл
-/// и все копирования идут разом.
+/// Moving is asynchronous, so the next file must not be started right after launching
+/// the previous one: across volumes that would open one progress dialog per file and
+/// run every copy at once.
 struct MoveContinuation {
     source_paths: Vec<PathBuf>,
     target_dir: PathBuf,
@@ -44,7 +44,7 @@ struct MoveContinuation {
 }
 
 impl MoveContinuation {
-    /// Продолжает обход, не меняя счётчиков: файл пропущен, а не перемещён.
+    /// Continues the walk without touching the counters: the file was skipped, not moved.
     fn resume(self) {
         AppWindow::process_move_files_sequentially(
             self.source_paths,
@@ -57,7 +57,7 @@ impl MoveContinuation {
         );
     }
 
-    /// Продолжает обход, учтя исход перемещения текущего файла.
+    /// Continues the walk, recording how the current file fared.
     fn resume_after(mut self, moved: bool) {
         if moved {
             self.tally.moved += 1;
@@ -91,14 +91,14 @@ impl AppWindow {
         tally: MoveTally,
     ) {
         if index >= source_paths.len() {
-            // Все файлы обработаны — единственное место, где виден итог целиком
+            // Every file is done — the one place where the whole outcome is visible
             Self::report_move_result(&target_panel, tally);
             return;
         }
 
         let source_path = source_paths[index].clone();
 
-        // Получаем родительское окно
+        // The parent window
         let parent_window = target_panel
             .root()
             .and_then(|root| root.downcast::<gtk::Window>().ok())
@@ -108,7 +108,7 @@ impl AppWindow {
                     .and_then(|w| w.downcast::<gtk::Window>().ok())
             });
 
-        // Состояние для перехода к следующему файлу
+        // The state that carries us to the next file
         let continuation = |replace_all_mode: bool| MoveContinuation {
             source_paths: source_paths.clone(),
             target_dir: target_dir.clone(),
@@ -128,10 +128,10 @@ impl AppWindow {
             return;
         }
 
-        // file_name() пуст только у корня и путей, оканчивающихся на "..";
-        // перемещать такое некуда, поэтому пропускаем
+        // file_name() is empty only for the root and for paths ending in "..";
+        // there is nowhere to move those, so they are skipped
         let Some(file_name) = source_path.file_name() else {
-            warn!(path = %source_path.display(), "Пропуск: не удалось определить имя файла");
+            warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             continuation(replace_all_mode).resume();
             return;
         };
@@ -139,12 +139,12 @@ impl AppWindow {
 
         if target_path.exists() {
             if replace_all_mode {
-                // В режиме "Заменить все" - просто заменяем без диалога
+                // Under "Заменить все" we replace without asking
                 Self::perform_move_operation(&source_path, &target_dir, &source_panel, &target_panel, continuation(true));
                 return;
             }
 
-            // Показываем диалог замены файла
+            // Show the replacement dialog
             if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                 let source_path_clone = source_path.clone();
                 let target_dir_clone = target_dir.clone();
@@ -152,7 +152,7 @@ impl AppWindow {
                 let target_panel_clone = target_panel.clone();
                 let source_paths_clone = source_paths.clone();
 
-                // Показываем кнопку "Заменить все" только если есть еще файлы для обработки
+                // The "Заменить все" button appears only when more files are still to come
                 let has_more_files = index + 1 < source_paths.len();
 
                 Self::show_replace_dialog(
@@ -162,7 +162,7 @@ impl AppWindow {
                     "перемещения",
                     has_more_files,
                     move |replace_decision| {
-                        // Коллбэк типа Fn, поэтому состояние собирается заново на каждый вызов
+                        // An Fn callback, so the state is rebuilt on every call
                         let next = |replace_all_mode: bool| MoveContinuation {
                             source_paths: source_paths_clone.clone(),
                             target_dir: target_dir_clone.clone(),
@@ -178,15 +178,15 @@ impl AppWindow {
                                 Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, next(false));
                             },
                             ReplaceDecision::ReplaceAll => {
-                                // Включаем режим "Заменить все" и перемещаем текущий файл
+                                // Turn "Заменить все" on and move the current file
                                 Self::perform_move_operation(&source_path_clone, &target_dir_clone, &source_panel_clone, &target_panel_clone, next(true));
                             },
                             ReplaceDecision::Skip => {
-                                // Пропускаем файл, переходим к следующему
+                                // Skip this file and move on to the next
                                 next(false).resume();
                             },
                             ReplaceDecision::Cancel => {
-                                // Отменяем всю операцию
+                                // Abandon the whole operation
                                 debug!("Move cancelled by user");
                             }
                         }
@@ -196,14 +196,14 @@ impl AppWindow {
             return;
         }
 
-        // Конфликта нет, просто перемещаем
+        // No conflict, so just move it
         Self::perform_move_operation(&source_path, &target_dir, &source_panel, &target_panel, continuation(replace_all_mode));
     }
 
-    // Выполнение операции перемещения.
+    // Carries out one move.
     //
-    // `continuation` возобновляет обход списка и вызывается ровно один раз — после
-    // фактического завершения, а не сразу после запуска.
+    // `continuation` resumes the walk over the list and is called exactly once — after
+    // the move has actually finished, not right after it was launched.
     fn perform_move_operation(
         source_path: &Path,
         target_dir: &Path,
@@ -223,32 +223,33 @@ impl AppWindow {
         let parent_window = match parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
             Some(window) => window,
             None => {
-                // Продолжаем обход: иначе остаток списка молча потерялся бы
+                // Carry on with the walk: the rest of the list would be lost in silence
                 warn!("Failed to get parent window for move operation");
                 continuation.resume();
                 return;
             }
         };
 
-        // file_name() уже проверен вызывающей стороной
+        // file_name() was already checked by the caller
         let Some(file_name) = source_path.file_name() else {
-            warn!(path = %source_path.display(), "Пропуск: не удалось определить имя файла");
+            warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             continuation.resume();
             return;
         };
         let target_path = target_dir.join(file_name);
 
-        // Коллбэки завершения обязаны быть Send (уходят в пул потоков), а панели и
-        // состояние обхода — Rc. ThreadGuard делает их Send, разрешая доступ только
-        // с потока-создателя; коллбэк приходит именно на него через idle_add_once.
-        // RefCell<Option<_>> даёт вызов ровно один раз из Fn-замыкания.
+        // Completion callbacks have to be Send (they go to the thread pool), while the
+        // panels and the walk state are Rc. ThreadGuard makes them Send by allowing
+        // access only from the creating thread; idle_add_once is what delivers the
+        // callback onto exactly that thread. RefCell<Option<_>> is what gives a single
+        // call out of an Fn closure.
         let finish = glib::thread_guard::ThreadGuard::new(RefCell::new(Some((
             continuation,
             source_panel.clone(),
             target_panel.clone(),
         ))));
 
-        // Оптимизация: на одном томе используем fs::rename() (атомарно и мгновенно)
+        // An optimization: within one volume fs::rename() is atomic and instant
         if is_same_device(source_path, target_dir) {
             let source_path_clone = source_path.to_path_buf();
             let target_path_clone = target_path.clone();
@@ -281,7 +282,7 @@ impl AppWindow {
             return;
         }
 
-        // Разные тома — copy + delete с прогрессом
+        // Across volumes it is copy + delete, with progress
         let file_name = source_path.file_name()
             .unwrap_or_default()
             .to_string_lossy()
@@ -394,10 +395,10 @@ impl AppWindow {
         }
     }
 
-    /// Завершает перемещение одного файла: обновляет панели и продолжает обход.
+    /// Finishes moving one file: refreshes the panels and continues the walk.
     ///
-    /// Вызывается из Fn-коллбэка, поэтому состояние извлекается через `take()` —
-    /// повторные вызовы ничего не делают.
+    /// Called from an Fn callback, so the state is pulled out with `take()` — any
+    /// further call does nothing.
     #[allow(clippy::type_complexity)]
     fn finish_move(
         state: &glib::thread_guard::ThreadGuard<
@@ -415,11 +416,11 @@ impl AppWindow {
         continuation.resume_after(moved);
     }
 
-    /// Итог всей операции одним тостом.
+    /// The outcome of the whole operation, in one toast.
     ///
-    /// Показывается в конце обхода, а не на каждый файл. Молчим, когда обход
-    /// закончился ничем: пользователь отменил или пропустил всё, и сообщать
-    /// не о чем.
+    /// Shown at the end of the walk rather than per file. Nothing is said when the walk
+    /// came to nothing: the user cancelled or skipped everything, and there is nothing
+    /// to report.
     fn report_move_result(target_panel: &FilePanel, tally: MoveTally) {
         if tally.total() == 0 {
             return;
@@ -434,7 +435,7 @@ impl AppWindow {
         } else if tally.moved == 0 {
             "Ничего не перемещено".to_string()
         } else {
-            // Причина у каждой неудачи своя и уже записана в лог
+            // Every failure has its own reason, and each is already in the log
             format!("Перемещено {} из {}", tally.moved, tally.total())
         };
 
@@ -444,7 +445,7 @@ impl AppWindow {
     }
 }
 
-/// Проверяет, находятся ли source и target на одном устройстве (разделе).
+/// Whether source and target sit on the same device (partition).
 #[cfg(unix)]
 fn is_same_device(src: &Path, dst_parent: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;

@@ -1,4 +1,5 @@
-//! Закладки панели: системные каталоги плюс пользовательские из файла GTK.
+//! The panel's bookmarks: the standard directories plus the user's own, read from
+//! GTK's bookmarks file.
 
 use gtk::prelude::*;
 use gtk::{Box, Image, Label, ListBox, ListBoxRow, Orientation};
@@ -12,7 +13,7 @@ impl FilePanel {
         let mut bookmark_paths = Vec::new();
         let mut existing_paths = std::collections::HashSet::new();
         
-        // Сначала добавляем системные закладки
+        // The standard bookmarks come first
         let standard_places = vec![
             (dirs::document_dir(), "Документы", "folder-documents-symbolic"),
             (dirs::download_dir(), "Загрузки", "folder-download-symbolic"),
@@ -21,7 +22,7 @@ impl FilePanel {
             (dirs::video_dir(), "Видео", "folder-videos-symbolic"),
         ];
         
-        // Добавляем системные места в начало
+        // Put the standard places at the top
         for (dir_opt, name, icon_name) in standard_places {
             if let Some(dir) = dir_opt {
                 if dir.exists() {
@@ -51,11 +52,11 @@ impl FilePanel {
             }
         }
         
-        // Путь к файлу закладок GTK
+        // Where GTK keeps its bookmarks file
         let config_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("~/.config"));
         let bookmarks_file = config_dir.join("gtk-3.0/bookmarks");
         
-        // Читаем файл закладок и добавляем пользовательские закладки
+        // Read that file and append the user's own bookmarks
         if let Ok(content) = std::fs::read_to_string(&bookmarks_file).map_err(|e| {
             debug!(path = %bookmarks_file.display(), error = %e, "Failed to read bookmarks file");
             e
@@ -65,20 +66,20 @@ impl FilePanel {
                     continue;
                 }
                 
-                // Парсим строку закладки
+                // Parse the bookmark line
                 let parts: Vec<&str> = line.splitn(2, ' ').collect();
                 let uri = parts[0];
                 let custom_name = parts.get(1).copied();
                 
-                // Преобразуем URI в путь
+                // Turn the URI into a path
                 if let Some(path) = gio::File::for_uri(uri).path() {
-                    // Проверяем на дублирование путей
+                    // Skip a path we already have
                     if existing_paths.contains(&path) {
                         continue;
                     }
                     existing_paths.insert(path.clone());
                     
-                    // Создаем строку для списка закладок
+                    // Build the row for the bookmarks list
                     let row = ListBoxRow::new();
                     let row_box = Box::new(Orientation::Horizontal, 6);
                     row_box.set_margin_start(12);
@@ -86,11 +87,11 @@ impl FilePanel {
                     row_box.set_margin_top(6);
                     row_box.set_margin_bottom(6);
                     
-                    // Иконка
+                    // Icon
                     let icon = Image::from_icon_name("folder-symbolic");
                     icon.set_pixel_size(16);
                     
-                    // Имя закладки
+                    // Bookmark name
                     let name = if let Some(custom) = custom_name {
                         custom.to_string()
                     } else {

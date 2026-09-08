@@ -6,20 +6,20 @@ use tracing::debug;
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::progress_dialog::{ProgressReporter, MultiFileProgressReporter};
 
-const BUFFER_SIZE: usize = 1024 * 1024; // 1MB буфер для чтения
+const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
 
-/// Функция копирования одного файла: источник, цель, переиспользуемый буфер.
+/// The function that copies one file: source, target, reusable buffer.
 type CopyFileFn<'a> = dyn Fn(&Path, &Path, &mut [u8]) -> FmResult<()> + 'a;
 
-/// Режим обработки символических ссылок при копировании.
+/// How symbolic links are treated while copying.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum SymlinkMode {
-    /// Воссоздать симлинк с тем же target path.
+    /// Recreate the link with the same target path.
     #[default]
     Preserve,
-    /// Пропустить симлинки.
+    /// Skip links altogether.
     Skip,
-    /// Файлы — копировать содержимое по ссылке, директории — пропустить.
+    /// Files: copy the content behind the link. Directories: skip.
     FollowFiles,
 }
 
@@ -27,12 +27,12 @@ pub struct CopyManager {
     progress_reporter: ProgressReporter,
 }
 
-// === Общий цикл копирования файла ===
+// === The shared file-copying loop ===
 
-/// Копирует один файл побайтово с проверкой отмены и отчётом прогресса.
-/// `is_cancelled` — проверка флага отмены.
-/// `on_bytes_copied` — вызывается после записи каждого блока.
-/// `total_copied` — текущее суммарное количество скопированных байт (для throttling).
+/// Copies one file block by block, checking for cancellation and reporting progress.
+/// `is_cancelled` reads the cancellation flag.
+/// `on_bytes_copied` is called after every block is written.
+/// `total_copied` is the running total of bytes copied so far (used for throttling).
 fn copy_file_buffered(
     source_path: &Path,
     target_path: &Path,
@@ -41,9 +41,9 @@ fn copy_file_buffered(
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
 ) -> FmResult<()> {
-    // Цель открывается с усечением, поэтому копирование файла в себя обнулило
-    // бы его ещё до чтения. Сравниваем объекты, а не пути: коллизию даёт и
-    // симлинк, и жёсткая ссылка.
+    // The target is opened with truncation, so copying a file onto itself would zero
+    // it before a single byte is read. Objects are compared rather than paths: both a
+    // symbolic link and a hard link produce the same collision.
     if crate::utils::is_same_file(source_path, target_path) {
         return Err(FmError::SameFile(source_path.to_path_buf()));
     }
@@ -73,7 +73,7 @@ fn copy_file_buffered(
             .io_ctx(|| format!("Запись {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
 
-        // Небольшая пауза чтобы не нагружать систему
+        // A short pause so the system is not hammered
         if total_copied().is_multiple_of(BUFFER_SIZE as u64 * 5) {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -84,12 +84,12 @@ fn copy_file_buffered(
     Ok(())
 }
 
-// === Общий обход директории ===
+// === The shared directory walk ===
 
-/// Рекурсивно копирует содержимое директории.
-/// `copy_single_file` — функция копирования одного файла.
-/// `is_cancelled` — проверка флага отмены.
-/// `symlink_mode` — режим обработки символических ссылок.
+/// Copies the contents of a directory recursively.
+/// `copy_single_file` copies one file.
+/// `is_cancelled` reads the cancellation flag.
+/// `symlink_mode` decides how symbolic links are treated.
 fn copy_directory_contents_recursive(
     source_path: &Path,
     target_path: &Path,
@@ -112,7 +112,7 @@ fn copy_directory_contents_recursive(
             return Err(FmError::Cancelled);
         }
 
-        // Обработка символических ссылок
+        // Symbolic links
         if entry_path.is_symlink() {
             match symlink_mode {
                 SymlinkMode::Preserve => {
@@ -123,7 +123,7 @@ fn copy_directory_contents_recursive(
                         .io_ctx(|| format!("Создание симлинка {}", target_entry_path.display()))?;
                     #[cfg(not(unix))]
                     {
-                        warn!(path = %entry_path.display(), "Пропуск симлинка на не-Unix платформе");
+                        warn!(path = %entry_path.display(), "Skipping a link on a non-Unix platform");
                     }
                     continue;
                 }
@@ -131,11 +131,11 @@ fn copy_directory_contents_recursive(
                     continue;
                 }
                 SymlinkMode::FollowFiles => {
-                    // Если симлинк указывает на директорию — пропускаем (защита от циклов)
+                    // A link to a directory is skipped (this is what guards against cycles)
                     if entry_path.is_dir() {
                         continue;
                     }
-                    // Симлинк на файл — копируем содержимое (продолжаем выполнение ниже)
+                    // A link to a file: copy the content (execution continues below)
                 }
             }
         }
@@ -159,9 +159,9 @@ fn copy_directory_contents_recursive(
     Ok(())
 }
 
-// === Общий async-обёртка ===
+// === The shared async wrapper ===
 
-/// Запускает функцию в отдельном потоке и вызывает callback в GTK-потоке.
+/// Runs a function on a worker thread and calls the callback on the GTK thread.
 fn run_in_thread<F, C>(work: F, on_complete: C)
 where
     F: FnOnce() -> FmResult<()> + Send + 'static,
@@ -236,7 +236,7 @@ impl CopyManager {
         );
     }
 
-    // === Сбор файлов из путей ===
+    // === Collecting files from paths ===
 
     pub fn collect_all_files_from_paths(source_paths: &[PathBuf], symlink_mode: SymlinkMode) -> FmResult<Vec<(PathBuf, String)>> {
         let mut all_files = Vec::new();
@@ -278,8 +278,8 @@ impl CopyManager {
                 .io_ctx(|| format!("Элемент в {}", dir_path.display()))?;
             let entry_path = entry.path();
 
-            // Обработка симлинков: для Preserve/Skip — пропускаем (симлинки не участвуют в прогресс-баре).
-            // Для FollowFiles — файловые симлинки добавляются, директории — пропускаются.
+            // Links: Preserve/Skip drop them (links play no part in the progress bar).
+            // FollowFiles adds links to files and skips links to directories.
             if entry_path.is_symlink() {
                 match symlink_mode {
                     SymlinkMode::Preserve | SymlinkMode::Skip => continue,
@@ -287,7 +287,7 @@ impl CopyManager {
                         if entry_path.is_dir() {
                             continue;
                         }
-                        // Симлинк на файл — добавляем как обычный файл
+                        // A link to a file is added as an ordinary file
                     }
                 }
             }
@@ -305,7 +305,7 @@ impl CopyManager {
         Ok(files)
     }
 
-    // === Копирование с expanded progress (папки раскрываются до файлов) ===
+    // === Copying with expanded progress (folders are unfolded into files) ===
 
     fn copy_multiple_with_expanded_progress(
         source_paths: &[PathBuf],
@@ -315,7 +315,7 @@ impl CopyManager {
     ) -> FmResult<()> {
         let all_files = Self::collect_all_files_from_paths(source_paths, symlink_mode)?;
 
-        // Подсчитываем общий размер
+        // Total size first
         let mut total_size = 0u64;
         for (file_path, display_name) in &all_files {
             let file_size = file_path.metadata()
@@ -326,7 +326,7 @@ impl CopyManager {
         }
         progress_reporter.set_total(total_size);
 
-        // Копируем файлы последовательно
+        // Copy the files one after another
         let mut buffer = vec![0u8; BUFFER_SIZE];
         for (file_path, display_name) in &all_files {
             if progress_reporter.is_cancelled() {
@@ -348,7 +348,7 @@ impl CopyManager {
                 file_path, &target_file_path, display_name, progress_reporter, &mut buffer
             );
 
-            // Помечаем файл как завершённый независимо от результата
+            // Mark the file as finished whatever the outcome
             progress_reporter.complete_current_file();
             copy_result?;
         }
@@ -383,7 +383,7 @@ impl CopyManager {
         }
     }
 
-    // === Копирование одного файла с MultiFileProgressReporter ===
+    // === Copying one file with a MultiFileProgressReporter ===
 
     fn copy_single_file_multi(
         source_path: &Path,
@@ -402,7 +402,7 @@ impl CopyManager {
         )
     }
 
-    // === Копирование множественных файлов с individual progress ===
+    // === Copying several files with individual progress ===
 
     fn copy_multiple_with_individual_progress(
         source_paths: &[PathBuf],
@@ -410,7 +410,7 @@ impl CopyManager {
         progress_reporter: &MultiFileProgressReporter,
         symlink_mode: SymlinkMode,
     ) -> FmResult<()> {
-        // Подсчитываем общий размер и индивидуальные размеры
+        // The total size and the individual sizes
         let mut total_size = 0u64;
         for source_path in source_paths {
             let file_size = Self::calculate_total_size(source_path, symlink_mode)?;
@@ -445,7 +445,7 @@ impl CopyManager {
                 Self::copy_single_file_multi(source_path, &target_path, &file_name, progress_reporter, &mut buffer)
             };
 
-            // Помечаем файл как завершённый независимо от результата
+            // Mark the file as finished whatever the outcome
             progress_reporter.complete_current_file();
             copy_result?;
         }
@@ -453,7 +453,7 @@ impl CopyManager {
         Ok(())
     }
 
-    // === Размеры файлов/директорий ===
+    // === Sizes of files and directories ===
 
     fn calculate_total_size(path: &Path, symlink_mode: SymlinkMode) -> FmResult<u64> {
         if path.is_dir() {
@@ -475,8 +475,8 @@ impl CopyManager {
                 .io_ctx(|| format!("Элемент в {}", path.display()))?;
             let entry_path = entry.path();
 
-            // Симлинки: для FollowFiles файловые симлинки считаем по размеру target,
-            // для Preserve/Skip — пропускаем (размер симлинка пренебрежим).
+            // Links: under FollowFiles a link to a file counts as its target's size;
+            // Preserve/Skip drop them (a link's own size is negligible).
             if entry_path.is_symlink() {
                 match symlink_mode {
                     SymlinkMode::Preserve | SymlinkMode::Skip => continue,
@@ -484,7 +484,7 @@ impl CopyManager {
                         if entry_path.is_dir() {
                             continue;
                         }
-                        // Файловый симлинк — считаем размер target
+                        // A link to a file: count the target's size
                     }
                 }
             }
@@ -501,7 +501,7 @@ impl CopyManager {
         Ok(total_size)
     }
 
-    // === Копирование одного файла с ProgressReporter ===
+    // === Copying one file with a ProgressReporter ===
 
     fn copy_file_with_progress(
         source_path: &Path,
@@ -513,7 +513,7 @@ impl CopyManager {
         let total_size = metadata.len();
         progress_reporter.set_total(total_size);
 
-        // Создаём родительские директории если нужно
+        // Create the parent directories if they are missing
         if let Some(parent) = target_path.parent() {
             std::fs::create_dir_all(parent)
                 .io_ctx(|| format!("Создание директории {}", parent.display()))?;
@@ -546,7 +546,7 @@ impl CopyManager {
         )
     }
 
-    // === Копирование директорий ===
+    // === Copying directories ===
 
     fn copy_directory_with_progress(
         source_path: &Path,
@@ -634,8 +634,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
-    /// Главный тест правки: цель открывается с усечением, поэтому без отказа
-    /// файл обнулялся бы ещё до чтения.
+    /// The central test for this: the target is opened with truncation, so without the
+    /// refusal the file would be zeroed before a single byte was read.
     #[test]
     fn copy_file_buffered_refuses_self_copy_and_keeps_content() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -643,7 +643,7 @@ mod tests {
         let mut buf = vec![0u8; 1024];
 
         let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0).unwrap_err();
-        assert!(matches!(err, FmError::SameFile(_)), "получено: {err:?}");
+        assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
 
@@ -657,7 +657,7 @@ mod tests {
         let mut buf = vec![0u8; 1024];
 
         let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0).unwrap_err();
-        assert!(matches!(err, FmError::SameFile(_)), "получено: {err:?}");
+        assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
 
@@ -671,7 +671,7 @@ mod tests {
         let mut buf = vec![0u8; 1024];
 
         let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0).unwrap_err();
-        assert!(matches!(err, FmError::SameFile(_)), "получено: {err:?}");
+        assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
 
@@ -754,7 +754,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let src = make_temp_dir(tmp.path(), "src");
         make_temp_file(&src, "a.txt", b"aaa");
-        // Создаём симлинк-петлю: src/loop -> src
+        // Build a link loop: src/loop -> src
         make_symlink(&src, &src.join("loop"));
 
         let dst = make_temp_dir(tmp.path(), "dst");
@@ -801,7 +801,7 @@ mod tests {
         let src = make_temp_dir(tmp.path(), "src");
         let target_file = make_temp_file(tmp.path(), "target.txt", b"follow_content");
         make_symlink(&target_file, &src.join("link.txt"));
-        // Симлинк на директорию — должен быть пропущен
+        // A link to a directory must be skipped
         let sub = make_temp_dir(tmp.path(), "sub");
         make_temp_file(&sub, "sub.txt", b"sub");
         make_symlink(&sub, &src.join("dir_link"));
@@ -816,11 +816,11 @@ mod tests {
             SymlinkMode::FollowFiles,
         ).unwrap();
 
-        // Файловый симлинк → содержимое скопировано как обычный файл
+        // Link to a file -> the content was copied as an ordinary file
         let copied = dst.join("link.txt");
         assert!(!copied.is_symlink());
         assert_eq!(std::fs::read_to_string(&copied).unwrap(), "follow_content");
-        // Директорный симлинк → пропущен
+        // Link to a directory -> skipped
         assert!(!dst.join("dir_link").exists());
     }
 
@@ -830,10 +830,10 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = make_temp_dir(tmp.path(), "d");
         make_temp_file(&dir, "a.txt", &[0u8; 100]);
-        // Симлинк-петля
+        // A link loop
         make_symlink(&dir, &dir.join("loop"));
 
-        // Не должно зависнуть
+        // Must not hang
         let size = CopyManager::calculate_directory_size(&dir, SymlinkMode::Skip).unwrap();
         assert_eq!(size, 100);
     }
@@ -844,13 +844,13 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = make_temp_dir(tmp.path(), "d");
         make_temp_file(&dir, "a.txt", b"aaa");
-        // Симлинк на файл
+        // A link to a file
         make_symlink(&dir.join("a.txt"), &dir.join("link.txt"));
-        // Симлинк-петля
+        // A link loop
         make_symlink(&dir, &dir.join("loop"));
 
         let result = CopyManager::collect_files_from_directory(&dir, "", SymlinkMode::Skip).unwrap();
-        // Только реальный файл, симлинки пропущены
+        // Only the real file; the links were skipped
         assert_eq!(result.len(), 1);
         assert!(result[0].1.ends_with("a.txt"));
     }
@@ -873,7 +873,7 @@ mod tests {
 
         let result = CopyManager::collect_all_files_from_paths(&[f1, dir], SymlinkMode::default()).unwrap();
         assert_eq!(result.len(), 3);
-        // Первый — одиночный файл
+        // The first one is the standalone file
         assert_eq!(result[0].1, "one.txt");
     }
 

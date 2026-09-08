@@ -7,7 +7,7 @@ use chrono::{DateTime, Local};
 use super::AppWindow;
 
 impl AppWindow {
-    // Обновляет состояние кнопок просмотра и редактирования в зависимости от выделенного элемента
+    // Updates the view and edit buttons for whatever is selected
     pub(crate) fn update_button_states(&self, panel: &FilePanel) {
         let imp = self.imp();
         if let Some(selected_file) = panel.get_selected_file() {
@@ -15,13 +15,13 @@ impl AppWindow {
             imp.view_button.set_sensitive(is_file);
             imp.edit_button.set_sensitive(is_file);
         } else {
-            // Если ничего не выбрано, делаем кнопки неактивными
+            // Nothing selected: grey the buttons out
             imp.view_button.set_sensitive(false);
             imp.edit_button.set_sensitive(false);
         }
     }
 
-    // Получение информации о файле (размер, дата изменения)
+    // A file's details (size, modification date)
     pub(crate) fn get_file_info(file_path: &Path) -> String {
         if let Ok(metadata) = file_path.metadata() {
             let size = if metadata.is_dir() {

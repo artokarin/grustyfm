@@ -15,11 +15,11 @@ pub struct ProgressDialog {
     cancelled: Arc<AtomicBool>,
     total_bytes: Arc<AtomicU64>,
     copied_bytes: Arc<AtomicU64>,
-    /// Размер операции уже посчитан.
+    /// The size of the operation has been worked out.
     ///
-    /// Без этого признака `total == 0` означает сразу и «ещё не посчитали», и
-    /// «копировать нечего» — на пустом файле диалог навсегда застревал в
-    /// «Подготовка...», а кнопка так и не превращалась в «Закрыть».
+    /// Without this flag `total == 0` means both "not counted yet" and "nothing to
+    /// copy" at once — on an empty file the dialog stayed in "Подготовка..." forever
+    /// and the button never turned into "Закрыть".
     total_known: Arc<AtomicBool>,
 }
 
@@ -34,32 +34,32 @@ impl ProgressDialog {
             .resizable(false)
             .build();
 
-        // Основной контейнер
+        // The main container
         let main_box = Box::new(Orientation::Vertical, 16);
         main_box.set_margin_top(20);
         main_box.set_margin_bottom(20);
         main_box.set_margin_start(20);
         main_box.set_margin_end(20);
 
-        // Заголовок
+        // Title
         let title_label = Label::new(Some(&format!("Копирование: {}", file_name)));
         title_label.add_css_class("heading");
         title_label.set_halign(gtk::Align::Start);
         main_box.append(&title_label);
 
-        // Прогресс-бар
+        // Progress bar
         let progress_bar = ProgressBar::new();
         progress_bar.set_hexpand(true);
         progress_bar.set_show_text(true);
         main_box.append(&progress_bar);
 
-        // Статус
+        // Status
         let status_label = Label::new(Some("Подготовка..."));
         status_label.set_halign(gtk::Align::Start);
         status_label.add_css_class("caption");
         main_box.append(&status_label);
 
-        // Кнопка отмены
+        // The cancel button
         let button_box = Box::new(Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
         
@@ -76,7 +76,7 @@ impl ProgressDialog {
         let copied_bytes = Arc::new(AtomicU64::new(0));
         let total_known = Arc::new(AtomicBool::new(false));
 
-        // Обработчик кнопки отмены
+        // What the cancel button does
         let cancelled_for_button = cancelled.clone();
         cancel_button.connect_clicked(move |_| {
             cancelled_for_button.store(true, Ordering::Relaxed);
@@ -99,7 +99,7 @@ impl ProgressDialog {
         self.start_progress_updates();
     }
 
-    // Запускает периодические обновления прогресса
+    // Starts the periodic progress updates
     fn start_progress_updates(&self) {
         let progress_bar = self.progress_bar.clone();
         let status_label = self.status_label.clone();
@@ -110,8 +110,8 @@ impl ProgressDialog {
         let window = self.window.clone();
 
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-            // Размер ещё не посчитан — только он отличает «нечего копировать»
-            // от «не начали»
+            // The size is not known yet — that flag is the only thing telling
+            // "nothing to copy" apart from "not started yet"
             if !total_known.load(Ordering::Relaxed) {
                 status_label.set_text("Подготовка...");
                 return glib::ControlFlow::Continue;
@@ -120,7 +120,7 @@ impl ProgressDialog {
             let total = total_bytes.load(Ordering::Relaxed);
             let copied = copied_bytes.load(Ordering::Relaxed);
 
-            // Пустой файл: делить не на что, но операция всё равно выполнена
+            // An empty file: there is nothing to divide by, but the work is done
             let fraction = if total > 0 { (copied as f64) / (total as f64) } else { 1.0 };
             progress_bar.set_fraction(fraction);
             progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
@@ -137,7 +137,7 @@ impl ProgressDialog {
                 cancel_button.remove_css_class("destructive-action");
                 cancel_button.add_css_class("suggested-action");
 
-                // Автоматически закрываем диалог через 1.5 секунды
+                // Close the dialog by itself after 1.5 seconds
                 let window_to_close = window.clone();
                 glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
                     window_to_close.close();
@@ -150,7 +150,7 @@ impl ProgressDialog {
         });
     }
 
-    // Создает ProgressReporter, связанный с этим диалогом
+    // Builds a ProgressReporter tied to this dialog
     pub fn get_reporter(&self) -> ProgressReporter {
         ProgressReporter {
             cancelled: self.cancelled.clone(),
@@ -161,7 +161,7 @@ impl ProgressDialog {
     }
 }
 
-// Структура для передачи прогресса между потоками
+// Carries progress across threads
 #[derive(Clone)]
 pub struct ProgressReporter {
     pub cancelled: Arc<AtomicBool>,
@@ -189,7 +189,7 @@ impl ProgressReporter {
     }
 }
 
-// Новый диалог для множественного копирования файлов с индивидуальными прогресс-барами
+// The dialog for copying several files, with a progress bar for each
 pub struct MultiFileProgressDialog {
     window: Window,
     overall_progress_bar: ProgressBar,
@@ -201,14 +201,14 @@ pub struct MultiFileProgressDialog {
     file_progress_bars: HashMap<String, (ProgressBar, Label, Arc<AtomicU64>, Arc<AtomicU64>)>,
     current_file: Arc<std::sync::Mutex<Option<String>>>,
     completed_files: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
-    // Состояние фазы контрольных сумм хранится здесь, а не создаётся в
-    // get_reporter: иначе у каждого reporter'а оно было своё, и то, что
-    // выставлял поток проверки, до диалога вообще не доходило.
+    // The checksum-phase state is kept here rather than created in get_reporter:
+    // otherwise every reporter had its own, and what the verifying thread set never
+    // reached the dialog at all.
     checksum_phase: Arc<AtomicBool>,
     checksum_current_file: Arc<std::sync::Mutex<Option<String>>>,
-    /// Операция закончилась — кнопка «Отменить» стала «Закрыть».
+    /// The operation is over — the "Отменить" button has become "Закрыть".
     finished: Arc<AtomicBool>,
-    /// Общий размер уже посчитан (см. одноимённое поле у ProgressDialog).
+    /// The total size is known (see the field of the same name on ProgressDialog).
     total_known: Arc<AtomicBool>,
 }
 
@@ -223,20 +223,20 @@ impl MultiFileProgressDialog {
             .resizable(false)
             .build();
 
-        // Основной контейнер
+        // The main container
         let main_box = Box::new(Orientation::Vertical, 16);
         main_box.set_margin_top(20);
         main_box.set_margin_bottom(20);
         main_box.set_margin_start(20);
         main_box.set_margin_end(20);
 
-        // Заголовок
+        // Title
         let title_label = Label::new(Some(&format!("Копирование файлов ({} файлов)", file_names.len())));
         title_label.add_css_class("heading");
         title_label.set_halign(gtk::Align::Start);
         main_box.append(&title_label);
 
-        // Общий прогресс-бар
+        // The overall progress bar
         let overall_frame = Frame::new(Some("Общий прогресс"));
         let overall_box = Box::new(Orientation::Vertical, 8);
         overall_box.set_margin_top(12);
@@ -257,7 +257,7 @@ impl MultiFileProgressDialog {
         overall_frame.set_child(Some(&overall_box));
         main_box.append(&overall_frame);
 
-        // Контейнер для индивидуальных файлов
+        // The container for the individual files
         let files_frame = Frame::new(Some("Прогресс по файлам"));
         let scrolled = ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -272,7 +272,7 @@ impl MultiFileProgressDialog {
 
         let mut file_progress_bars = HashMap::new();
 
-        // Создаем прогресс-бары для каждого файла
+        // A progress bar per file
         for file_name in file_names {
             let file_box = Box::new(Orientation::Vertical, 4);
             
@@ -296,7 +296,7 @@ impl MultiFileProgressDialog {
 
             files_container.append(&file_box);
 
-            // Сохраняем прогресс-бар и связанные атомики для этого файла
+            // Keep the progress bar and this file's atomics together
             let file_copied = Arc::new(AtomicU64::new(0));
             let file_total = Arc::new(AtomicU64::new(0));
             file_progress_bars.insert(
@@ -309,7 +309,7 @@ impl MultiFileProgressDialog {
         files_frame.set_child(Some(&scrolled));
         main_box.append(&files_frame);
 
-        // Кнопка отмены
+        // The cancel button
         let button_box = Box::new(Orientation::Horizontal, 0);
         button_box.set_halign(gtk::Align::Center);
         
@@ -332,9 +332,9 @@ impl MultiFileProgressDialog {
         let finished = Arc::new(AtomicBool::new(false));
         let total_known = Arc::new(AtomicBool::new(false));
 
-        // Обработчик кнопки. После завершения та же кнопка называется
-        // «Закрыть» — раньше она в любом случае лишь выставляла флаг отмены,
-        // поэтому окно не закрывалось.
+        // What the button does. Once the work is over the very same button reads
+        // "Закрыть" — it used to only ever set the cancellation flag, which is why the
+        // window never closed.
         let cancelled_for_button = cancelled.clone();
         let finished_for_button = finished.clone();
         let window_for_button = window.clone();
@@ -364,7 +364,7 @@ impl MultiFileProgressDialog {
         }
     }
 
-    /// Окно диалога — чтобы вызывающий код мог закрыть его по завершении.
+    /// The dialog's window, so the caller can close it when the work is done.
     pub fn window(&self) -> Window {
         self.window.clone()
     }
@@ -383,7 +383,7 @@ impl MultiFileProgressDialog {
         let current_file = self.current_file.clone();
         let completed_files = self.completed_files.clone();
         
-        // Клонируем HashMap для использования в замыкании
+        // Clone the HashMap for the closure
         let mut file_progress_data = HashMap::new();
         for (file_name, (progress_bar, status_label, file_copied, file_total)) in &self.file_progress_bars {
             file_progress_data.insert(
@@ -398,7 +398,7 @@ impl MultiFileProgressDialog {
         let window = self.window.clone();
 
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-            // Окно закрыли — обновлять больше нечего, иначе таймер живёт вечно
+            // The window is gone — nothing left to update, and the timer would live forever
             if !window.is_visible() {
                 return glib::ControlFlow::Break;
             }
@@ -406,12 +406,12 @@ impl MultiFileProgressDialog {
             let total = total_bytes.load(Ordering::Relaxed);
             let copied = copied_bytes.load(Ordering::Relaxed);
 
-            // Обновляем общий прогресс. Пока размер не посчитан, ноль означает
-            // «неизвестно», а не «копировать нечего»
+            // The overall progress. Until the size is known, zero means "unknown"
+            // rather than "nothing to copy"
             if !total_known.load(Ordering::Relaxed) {
                 overall_status_label.set_text("Подготовка...");
             } else {
-                // Пустой набор: делить не на что, но операция уже выполнена
+                // An empty set: nothing to divide by, but the work is done
                 let fraction = if total > 0 { (copied as f64) / (total as f64) } else { 1.0 };
                 overall_progress_bar.set_fraction(fraction);
 
@@ -422,14 +422,14 @@ impl MultiFileProgressDialog {
                 let total_formatted = crate::utils::format_file_size(total);
                 overall_status_label.set_text(&format!("Скопировано: {} из {}", copied_formatted, total_formatted));
 
-                // Если копирование завершено
+                // Copying has finished
                 if copied >= total {
                     overall_progress_bar.set_fraction(1.0);
                     overall_progress_bar.set_text(Some("100%"));
                     
-                    // Проверяем, находимся ли мы в фазе проверки контрольных сумм
+                    // Are we in the checksum-verification phase?
                     if reporter.is_in_checksum_phase() {
-                        // Проверку сумм прервать нельзя, а закрывать ещё рано
+                        // Checksumming cannot be interrupted, and it is too early to close
                         overall_status_label.set_text("Проверка контрольных сумм...");
                         finished.store(false, Ordering::Relaxed);
                         cancel_button.set_sensitive(false);
@@ -444,7 +444,7 @@ impl MultiFileProgressDialog {
                 }
             }
             
-            // Получаем текущий файл и завершенные файлы из диалога
+            // The current file and the finished ones, as the dialog sees them
             let current_file = if let Ok(current) = current_file.lock() {
                 current.clone()
             } else {
@@ -457,14 +457,14 @@ impl MultiFileProgressDialog {
                 std::collections::HashSet::new()
             };
             
-            // Получаем текущий файл для проверки контрольных сумм
+            // The file currently being checksummed
             let checksum_current_file = if let Ok(current) = reporter.checksum_current_file.lock() {
                 current.clone()
             } else {
                 None
             };
             
-            // Обновляем индивидуальные прогресс-бары
+            // Update the individual progress bars
             for (file_name, (progress_bar, status_label, file_copied, file_total)) in &file_progress_data {
                 let file_total_bytes = file_total.load(Ordering::Relaxed);
                 let file_copied_bytes = file_copied.load(Ordering::Relaxed);
@@ -474,15 +474,15 @@ impl MultiFileProgressDialog {
                 let is_checksum_current = checksum_current_file.as_ref() == Some(file_name);
                 
                 if is_checksum_current && reporter.is_in_checksum_phase() {
-                    // Текущий файл для проверки контрольных сумм
+                    // The file being checksummed right now
                     progress_bar.set_visible(false);
                     status_label.set_text("🔍 Проверка контрольной суммы...");
                 } else if is_completed {
-                    // Файл завершен - скрываем прогресс-бар
+                    // Finished file: hide its progress bar
                     progress_bar.set_visible(false);
                     status_label.set_text("✓ Завершено");
                 } else if is_current {
-                    // Текущий копируемый файл - показываем прогресс-бар
+                    // The file being copied right now: show its progress bar
                     progress_bar.set_visible(true);
                     
                     if file_total_bytes > 0 {
@@ -503,7 +503,7 @@ impl MultiFileProgressDialog {
                         status_label.set_text("Копируется...");
                     }
                 } else {
-                    // Файл еще не начат - скрываем прогресс-бар
+                    // Not started yet: hide its progress bar
                     progress_bar.set_visible(false);
                     status_label.set_text("Ожидание...");
                 }
@@ -531,18 +531,18 @@ impl MultiFileProgressDialog {
     }
 }
 
-// Новый reporter для множественных файлов
+// The reporter for several files
 #[derive(Clone)]
 pub struct MultiFileProgressReporter {
     pub cancelled: Arc<AtomicBool>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
-    pub file_progress: HashMap<String, (Arc<AtomicU64>, Arc<AtomicU64>)>, // (copied, total) для каждого файла
-    pub current_file: Arc<std::sync::Mutex<Option<String>>>, // текущий копируемый файл
-    pub completed_files: Arc<std::sync::Mutex<std::collections::HashSet<String>>>, // завершенные файлы
-    pub checksum_phase: Arc<AtomicBool>, // флаг фазы проверки контрольных сумм
-    pub checksum_current_file: Arc<std::sync::Mutex<Option<String>>>, // текущий файл для проверки контрольных сумм
-    pub total_known: Arc<AtomicBool>, // общий размер посчитан
+    pub file_progress: HashMap<String, (Arc<AtomicU64>, Arc<AtomicU64>)>, // (copied, total) per file
+    pub current_file: Arc<std::sync::Mutex<Option<String>>>, // the file being copied
+    pub completed_files: Arc<std::sync::Mutex<std::collections::HashSet<String>>>, // the files already done
+    pub checksum_phase: Arc<AtomicBool>, // are we in the checksum phase
+    pub checksum_current_file: Arc<std::sync::Mutex<Option<String>>>, // the file being checksummed
+    pub total_known: Arc<AtomicBool>, // the total size has been worked out
 }
 
 impl MultiFileProgressReporter {
@@ -576,7 +576,7 @@ impl MultiFileProgressReporter {
         if let Ok(mut current) = self.current_file.lock() {
             *current = Some(file_name.to_string());
         }
-        // Сбрасываем прогресс файла при начале копирования
+        // Reset this file's progress as its copy begins
         if let Some((file_copied, _)) = self.file_progress.get(file_name) {
             file_copied.store(0, Ordering::Relaxed);
         }
@@ -592,12 +592,12 @@ impl MultiFileProgressReporter {
         }
     }
 
-    // Методы для работы с фазой проверки контрольных сумм
+    // The checksum-phase methods
     pub fn start_checksum_phase(&self) {
         self.checksum_phase.store(true, Ordering::Relaxed);
     }
 
-    /// Проверка сумм закончена — диалог снова показывает «Копирование завершено».
+    /// Checksumming is over — the dialog goes back to showing "Копирование завершено".
     pub fn finish_checksum_phase(&self) {
         self.checksum_phase.store(false, Ordering::Relaxed);
     }

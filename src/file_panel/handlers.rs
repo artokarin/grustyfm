@@ -1,9 +1,9 @@
-//! Подключение обработчиков сигналов к виджетам панели.
+//! Connecting signal handlers to the panel's widgets.
 //!
-//! Виджеты приходят из шаблона, поэтому функциям здесь не нужны аргументы —
-//! всё берётся из `self.imp()`. Панель захватывается слабой ссылкой: замыкания
-//! живут на виджетах, которыми владеет она сама, и сильный захват замкнул бы
-//! цикл, из-за которого панель не освобождалась бы никогда.
+//! The widgets come from the template, so the functions here need no arguments —
+//! everything is taken from `self.imp()`. The panel is captured by a weak reference:
+//! the closures live on widgets the panel itself owns, and a strong capture would
+//! close a cycle that kept the panel alive forever.
 
 use glib::subclass::prelude::*;
 use gtk::gdk::{Key, ModifierType};
@@ -18,10 +18,10 @@ use crate::utils;
 use super::volumes::{VolumeItem, VolumeRowWidgets};
 use super::FilePanel;
 
-/// Элемент, привязанный к строке списка.
+/// The item bound to a list row.
 ///
-/// Раньше данные искались в параллельном векторе по позиции или по имени;
-/// теперь модель типизирована и элемент лежит прямо в `ListItem`.
+/// Data used to be looked up in a parallel vector by position or by name; now the
+/// model is typed and the item sits right there in the `ListItem`.
 fn bound_item<T: glib::object::IsA<glib::Object>>(list_item: &glib::Object) -> Option<T> {
     list_item
         .downcast_ref::<ListItem>()
@@ -29,7 +29,7 @@ fn bound_item<T: glib::object::IsA<glib::Object>>(list_item: &glib::Object) -> O
         .and_downcast::<T>()
 }
 
-/// Виджеты строки тома, созданные в `connect_setup`.
+/// The widgets of a volume row, as created in `connect_setup`.
 fn row_widgets(list_item: &glib::Object) -> Option<VolumeRowWidgets> {
     let main_box = list_item
         .downcast_ref::<ListItem>()
@@ -39,8 +39,8 @@ fn row_widgets(list_item: &glib::Object) -> Option<VolumeRowWidgets> {
 }
 
 impl FilePanel {
-    /// Наполнение строк списков: фабрики объявлены в разметке, а содержимое
-    /// строк создаётся и привязывается здесь.
+    /// Filling in list rows: the factories are declared in the markup, while the row
+    /// contents are created and bound here.
     pub(super) fn connect_factories(&self) {
         let imp = self.imp();
 
@@ -124,7 +124,7 @@ impl FilePanel {
         });
     }
 
-    /// Обработчики навигации, закладок, скрытых файлов и устройств ввода.
+    /// Handlers for navigation, bookmarks, hidden files and input devices.
     pub(super) fn connect_handlers(&self) {
         let imp = self.imp();
 
@@ -159,9 +159,9 @@ impl FilePanel {
             move |_| panel.toggle_hidden_files()
         ));
 
-        // Обработка активации элемента (двойной клик или Enter).
-        // Путь берётся из модели, поэтому «..» ничем не отличается от обычного
-        // каталога: его path уже указывает на родителя.
+        // Activating an item (double click or Enter).
+        // The path comes from the model, so ".." is no different from an ordinary
+        // directory: its path already points at the parent.
         imp.column_view.connect_activate(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -172,7 +172,7 @@ impl FilePanel {
                 };
 
                 if entry.is_broken() {
-                    warn!(path = %entry.path().display(), "Битая ссылка, открывать нечего");
+                    warn!(path = %entry.path().display(), "Broken link, nothing to open");
                     return;
                 }
 
@@ -184,14 +184,14 @@ impl FilePanel {
             }
         ));
 
-        // Выбор элементов переключает активную панель
+        // Selecting items switches the active panel
         imp.selection_model().connect_selection_changed(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             move |_, _, _| panel.notify_selection_changed()
         ));
 
-        // Закладки: MenuButton раскрывает popover сам, остаётся только переход
+        // Bookmarks: the MenuButton opens its popover itself, only navigation is left
         let bookmarks_data = Self::load_bookmarks_into_list(&imp.bookmarks_list);
         imp.bookmarks_list.connect_row_activated(glib::clone!(
             #[weak(rename_to = panel)]
@@ -206,7 +206,7 @@ impl FilePanel {
             }
         ));
 
-        // Alt+стрелки — навигация по истории
+        // Alt+arrows navigate the history
         let key_controller = EventControllerKey::new();
         key_controller.connect_key_pressed(glib::clone!(
             #[weak(rename_to = panel)]
@@ -227,9 +227,9 @@ impl FilePanel {
         ));
         imp.column_view.add_controller(key_controller);
 
-        // Боковые кнопки мыши — тоже история
+        // The side mouse buttons do the same
         let mouse_controller = GestureClick::new();
-        mouse_controller.set_button(0); // слушаем все кнопки
+        mouse_controller.set_button(0); // listen to every button
         mouse_controller.connect_pressed(glib::clone!(
             #[weak(rename_to = panel)]
             self,

@@ -23,7 +23,7 @@ impl AppWindow {
             format!("{} элементов", count)
         };
 
-        // Создаем диалог подтверждения
+        // The confirmation dialog
         let dialog = AlertDialog::builder()
             .modal(true)
             .message(format!("Удалить {}?", files_text))
@@ -44,8 +44,9 @@ impl AppWindow {
                 return;
             }
 
-            // Удаляем асинхронно: раньше на каждый файл запускался подпроцесс `gio trash`
-            // синхронно в UI-потоке, из-за чего окно замирало на всё время операции.
+            // Deleting happens asynchronously: a `gio trash` subprocess used to be run
+            // per file, synchronously on the UI thread, which froze the window for the
+            // whole operation.
             glib::spawn_future_local(async move {
                 let mut failures = Vec::new();
 
@@ -73,10 +74,10 @@ impl AppWindow {
         });
     }
 
-    /// Сообщает пользователю итог удаления.
+    /// Tells the user how the deletion went.
     ///
-    /// Раньше ошибки уходили только в лог: пользователь нажимал F8 и не получал
-    /// ни результата, ни объяснения, почему файл остался на месте.
+    /// Errors used to go to the log and nowhere else: the user pressed F8 and got
+    /// neither a result nor any explanation of why the file was still there.
     fn report_delete_result(
         parent_window: &ApplicationWindow,
         toast_overlay: &ToastOverlay,

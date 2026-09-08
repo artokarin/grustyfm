@@ -1,7 +1,7 @@
-// Дерево виджетов файловой панели.
+// The file panel's widget tree.
 //
-// Модели, фабрики строк и обработчики остаются в коде: разметкой они не
-// выражаются. Здесь только структура и статические свойства.
+// Models, row factories and handlers stay in the code: markup cannot express them.
+// Only the structure and the static properties live here.
 
 using Gtk 4.0;
 
@@ -13,7 +13,7 @@ template $GrustyFmFilePanel : Gtk.Box {
   margin-start: 5;
   margin-end: 5;
 
-  // Шапка: тома слева, кнопки прижаты вправо распоркой
+  // Header: volumes on the left, the buttons pushed right by a spacer
   Gtk.Box {
     orientation: horizontal;
     spacing: 5;
@@ -22,8 +22,8 @@ template $GrustyFmFilePanel : Gtk.Box {
       tooltip-text: "Выбрать том для навигации";
       hexpand: false;
 
-      // Фабрика кнопки (выбранный элемент) и фабрика раскрытого списка.
-      // Обе достаются через template_child и обвешиваются обработчиками.
+      // The button factory (the selected item) and the popup list factory.
+      // Both are reached through template_child and wired up with handlers.
       factory: Gtk.SignalListItemFactory button_factory {};
       list-factory: Gtk.SignalListItemFactory list_factory {};
     }
@@ -62,7 +62,7 @@ template $GrustyFmFilePanel : Gtk.Box {
     }
   }
 
-  // Навигация и путь
+  // Navigation and path
   Gtk.Box {
     orientation: horizontal;
     spacing: 5;
@@ -84,7 +84,7 @@ template $GrustyFmFilePanel : Gtk.Box {
     }
   }
 
-  // Список файлов
+  // The file list
   Gtk.ScrolledWindow {
     hscrollbar-policy: automatic;
     vscrollbar-policy: automatic;

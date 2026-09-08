@@ -1,32 +1,32 @@
 use std::path::PathBuf;
 
-/// Типизированная ошибка файлового менеджера.
+/// A typed file-manager error.
 #[derive(Debug, thiserror::Error)]
 pub enum FmError {
-    /// Ошибка ввода-вывода с контекстом пути.
+    /// An I/O error carrying the path it happened on.
     #[error("{context}: {source}")]
     Io {
         source: std::io::Error,
         context: String,
     },
 
-    /// Операция отменена пользователем.
+    /// The operation was cancelled by the user.
     #[error("Операция отменена пользователем")]
     Cancelled,
 
-    /// Не удалось получить имя файла из пути.
+    /// The file name could not be taken from the path.
     #[error("Не удалось получить имя из пути: {0}")]
     NoFileName(PathBuf),
 
-    /// Файл не принадлежит ни одному из исходных путей.
+    /// The file belongs to none of the source paths.
     #[error("Файл не принадлежит ни одному из исходных путей: {0}")]
     OrphanFile(PathBuf),
 
-    /// Не удалось построить относительный путь.
+    /// A relative path could not be built.
     #[error("Не удалось получить относительный путь: {child} относительно {base}")]
     StripPrefix { child: PathBuf, base: PathBuf },
 
-    /// Источник и цель — один и тот же объект файловой системы.
+    /// Source and target are one and the same filesystem object.
     #[error("Источник и цель — один и тот же файл: {0}")]
     SameFile(PathBuf),
 }
@@ -34,7 +34,7 @@ pub enum FmError {
 pub type FmResult<T> = Result<T, FmError>;
 
 impl FmError {
-    /// Оборачивает `std::io::Error` с контекстом операции и пути.
+    /// Wraps a `std::io::Error` with the operation and path it came from.
     pub fn io(source: std::io::Error, context: impl Into<String>) -> Self {
         Self::Io {
             source,
@@ -42,13 +42,13 @@ impl FmError {
         }
     }
 
-    /// Возвращает `true`, если ошибка — отмена пользователем.
+    /// Returns `true` when the error is a cancellation by the user.
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled)
     }
 }
 
-/// Трейт для удобного добавления контекста к `io::Result`.
+/// Convenience trait for attaching context to an `io::Result`.
 pub trait IoContext<T> {
     fn io_ctx(self, context: impl FnOnce() -> String) -> FmResult<T>;
 }

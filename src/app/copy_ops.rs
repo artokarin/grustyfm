@@ -11,10 +11,10 @@ use crate::copy_manager::{CopyManager, SymlinkMode};
 use super::AppWindow;
 use super::replace_dialog::ReplaceDecision;
 
-/// Набор файлов, одобренных к копированию, и режим разрешения конфликтов.
+/// The set of files approved for copying, plus the conflict-resolution mode.
 ///
-/// Выделено из UI, чтобы правила отбора можно было проверить без GTK: диалоги
-/// асинхронные, и логика легко разъезжается с намерением пользователя.
+/// Pulled out of the UI so the selection rules can be tested without GTK: the dialogs
+/// are asynchronous, and the logic drifts away from the user's intent all too easily.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ConflictResolution {
     approved: Vec<PathBuf>,
@@ -23,12 +23,12 @@ pub(crate) struct ConflictResolution {
 }
 
 impl ConflictResolution {
-    /// Берёт файл в набор без вопросов (конфликта нет либо выбрано «Заменить все»).
+    /// Takes a file into the set without asking (no conflict, or "Заменить все" is on).
     pub(crate) fn accept(&mut self, path: PathBuf) {
         self.approved.push(path);
     }
 
-    /// Применяет ответ пользователя на конфликт по файлу `path`.
+    /// Applies the user's answer to the conflict over `path`.
     pub(crate) fn apply(&mut self, path: PathBuf, decision: ReplaceDecision) {
         match decision {
             ReplaceDecision::Replace => self.approved.push(path),
@@ -44,7 +44,7 @@ impl ConflictResolution {
         }
     }
 
-    /// Нужно ли спрашивать пользователя об очередном конфликте.
+    /// Whether the user still has to be asked about the next conflict.
     pub(crate) fn needs_prompt(&self) -> bool {
         !self.replace_all
     }
@@ -91,7 +91,7 @@ impl AppWindow {
         info_label.set_halign(gtk::Align::Start);
         main_box.append(&info_label);
 
-        // Путь назначения
+        // The destination path
         let path_frame = gtk::Frame::new(Some("Путь назначения"));
         let path_label = gtk::Label::new(Some(&target_dir.display().to_string()));
         path_label.set_halign(gtk::Align::Start);
@@ -104,7 +104,7 @@ impl AppWindow {
         path_frame.set_child(Some(&path_label));
         main_box.append(&path_frame);
 
-        // Список файлов (если их больше 1)
+        // The file list (when there is more than one)
         if count > 1 {
             let files_frame = gtk::Frame::new(Some("Файлы для копирования"));
             let scrolled = gtk::ScrolledWindow::new();
@@ -133,7 +133,7 @@ impl AppWindow {
             main_box.append(&files_frame);
         }
 
-        // Переключатель проверки контрольных сумм
+        // The checksum-verification switch
         let checksum_frame = gtk::Frame::new(Some("Параметры копирования"));
         let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         checksum_box.set_margin_top(8);
@@ -154,7 +154,7 @@ impl AppWindow {
         checksum_frame.set_child(Some(&checksum_box));
         main_box.append(&checksum_frame);
 
-        // Режим обработки символических ссылок
+        // How symbolic links are treated
         let symlink_frame = gtk::Frame::new(Some("Символические ссылки"));
         let symlink_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
         symlink_box.set_margin_top(8);
@@ -176,7 +176,7 @@ impl AppWindow {
         symlink_frame.set_child(Some(&symlink_box));
         main_box.append(&symlink_frame);
 
-        // Кнопки
+        // Buttons
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
@@ -226,11 +226,11 @@ impl AppWindow {
         copy_button.grab_focus();
     }
 
-    // Разрешение конфликтов имён перед копированием.
+    // Resolving name conflicts before the copy.
     //
-    // Копирование батчевое: на весь набор создаётся один прогресс-диалог. Поэтому
-    // сначала последовательно опрашиваем пользователя по каждому конфликту и лишь
-    // затем запускаем копирование — один раз, для одобренного набора.
+    // Copying happens in one batch: a single progress dialog covers the whole set. So
+    // the user is asked about every conflict first, one after another, and only then is
+    // the copy launched — once, over the approved set.
     fn check_file_conflicts_and_copy(
         source_paths: &[PathBuf],
         target_dir: &Path,
@@ -251,9 +251,9 @@ impl AppWindow {
         );
     }
 
-    // Обрабатывает файл под номером `index`, затем рекурсивно переходит к следующему.
-    // Рекурсия, а не цикл, потому что диалог замены асинхронный: продолжать обход
-    // можно только из его коллбэка.
+    // Handles the file at `index`, then recurses into the next one. Recursion rather
+    // than a loop because the replacement dialog is asynchronous: the walk can only be
+    // continued from its callback.
     #[allow(clippy::too_many_arguments)]
     fn resolve_copy_conflicts(
         source_paths: Vec<PathBuf>,
@@ -265,11 +265,11 @@ impl AppWindow {
         index: usize,
         resolution: ConflictResolution,
     ) {
-        // Весь список пройден — запускаем копирование одобренного набора
+        // The whole list is walked — start copying the approved set
         if index >= source_paths.len() {
             let approved = resolution.into_approved();
             if approved.is_empty() {
-                debug!("Копирование отменено: не осталось файлов");
+                debug!("Copy abandoned: no files left");
                 return;
             }
             Self::start_actual_copy_operation(
@@ -285,7 +285,7 @@ impl AppWindow {
 
         let source_path = source_paths[index].clone();
 
-        // Продолжение обхода со следующего файла с обновлённым состоянием
+        // Continues the walk from the next file, with the state as it now stands
         let advance = |resolution: ConflictResolution| {
             Self::resolve_copy_conflicts(
                 source_paths.clone(),
@@ -306,16 +306,16 @@ impl AppWindow {
             return;
         }
 
-        // file_name() пуст только у корня и путей, оканчивающихся на "..";
-        // копировать такое некуда, поэтому пропускаем
+        // file_name() is empty only for the root and for paths ending in "..";
+        // there is nowhere to copy those, so they are skipped
         let Some(file_name) = source_path.file_name() else {
-            warn!(path = %source_path.display(), "Пропуск: не удалось определить имя файла");
+            warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             advance(resolution);
             return;
         };
         let target_path = target_dir.join(file_name);
 
-        // Нет конфликта либо пользователь уже выбрал «Заменить все» — берём без вопросов
+        // No conflict, or the user already chose "Заменить все" — take it without asking
         if !crate::utils::path_exists(&target_path) || !resolution.needs_prompt() {
             let mut resolution = resolution;
             resolution.accept(source_path);
@@ -323,7 +323,7 @@ impl AppWindow {
             return;
         }
 
-        // Кнопку «Заменить все» показываем, только если впереди ещё есть файлы
+        // The "Заменить все" button appears only when more files are still to come
         let has_more_files = index + 1 < source_paths.len();
 
         let source_paths_for_dialog = source_paths.clone();
@@ -339,12 +339,12 @@ impl AppWindow {
             "копирования",
             has_more_files,
             move |decision| {
-                // Коллбэк типа Fn, поэтому состояние клонируется на каждый вызов
+                // An Fn callback, so the state is cloned on every call
                 let mut resolution = resolution.clone();
                 resolution.apply(source_path_for_dialog.clone(), decision);
 
                 if resolution.is_cancelled() {
-                    debug!("Копирование отменено пользователем");
+                    debug!("Copy cancelled by the user");
                     return;
                 }
 
@@ -362,7 +362,7 @@ impl AppWindow {
         );
     }
 
-    // Запуск фактической операции копирования после разрешения конфликтов
+    // Starts the copy proper, once the conflicts are settled
     fn start_actual_copy_operation(
         source_paths: &[PathBuf],
         target_dir: &Path,
@@ -373,9 +373,9 @@ impl AppWindow {
     ) {
         let has_directories = source_paths.iter().any(|path| path.is_dir());
 
-        // Собираем имена файлов для прогресс-диалога
+        // The file names for the progress dialog
         let file_names: Vec<String> = if has_directories {
-            // Если есть папки — раскрываем их до файлов
+            // Folders are unfolded into files
             match CopyManager::collect_all_files_from_paths(source_paths, symlink_mode) {
                 Ok(files) => files.into_iter().map(|(_, display_name)| display_name).collect(),
                 Err(e) => {
@@ -403,14 +403,15 @@ impl AppWindow {
         let target_dir_clone = target_dir.to_path_buf();
         let reporter_for_callback = multi_progress_reporter.clone();
 
-        // Коллбэк завершения обязан быть Send (он уходит в пул потоков), а FilePanel
-        // не Send. ThreadGuard закрывает это: он Send при любом T, а доступ к значению
-        // разрешает только с потока-создателя. Здесь это главный поток — коллбэк
-        // приходит через glib::idle_add_once (см. run_in_thread в copy_manager.rs).
+        // The completion callback has to be Send (it goes to the thread pool), while
+        // FilePanel is not. ThreadGuard closes that gap: it is Send for any T and allows
+        // access to the value only from the creating thread. Here that is the main
+        // thread — the callback arrives through glib::idle_add_once (see run_in_thread
+        // in copy_manager.rs).
         let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
         let window_guard = glib::thread_guard::ThreadGuard::new(multi_progress_dialog.window());
 
-        // Выбираем метод копирования в зависимости от наличия папок
+        // Which copy method to use depends on whether there are folders
         if has_directories {
             CopyManager::copy_multiple_with_expanded_progress_async(
                 multi_progress_reporter,
@@ -430,7 +431,7 @@ impl AppWindow {
         }
     }
 
-    /// Создаёт callback завершения копирования (общий для обоих путей — с папками и без).
+    /// Builds the copy-completion callback (shared by both paths, with folders and without).
     fn make_copy_completion_callback(
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
@@ -440,15 +441,16 @@ impl AppWindow {
         progress_window: glib::thread_guard::ThreadGuard<gtk::Window>,
     ) -> impl Fn(FmResult<()>) + Send + 'static {
         move |result| {
-            // Обновляем панель при любом исходе: после отмены или ошибки часть
-            // файлов уже могла оказаться на диске
+            // Refresh the panel whatever the outcome: after a cancellation or an error
+            // some of the files may already be on disk
             target_panel.get_ref().refresh();
 
             match result {
                 Ok(()) => {
                     info!(count = source_paths.len(), "All files copied successfully");
-                    // Замыкание вызывается как Fn, поэтому охранник не отдаём, а
-                    // заводим новый вокруг клона окна — мы на главном потоке.
+                    // The closure is called as an Fn, so the guard is not given away;
+                    // a new one is made around a clone of the window — we are on the
+                    // main thread.
                     Self::handle_checksum_verification_if_needed(
                         source_paths.clone(),
                         target_dir.clone(),
@@ -459,7 +461,7 @@ impl AppWindow {
                 }
                 Err(ref error) if error.is_cancelled() => {
                     debug!("Copy cancelled by user");
-                    // Иначе диалог остаётся висеть с неработающей кнопкой
+                    // Otherwise the dialog hangs around with a dead button
                     progress_window.get_ref().close();
                 }
                 Err(error) => {
@@ -498,8 +500,8 @@ mod tests {
     fn replace_adds_only_current_file() {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("a.txt"), ReplaceDecision::Replace);
-        // Следующий конфликт всё ещё требует вопроса — это и был баг:
-        // согласие заменить один файл перезаписывало все остальные
+        // The next conflict still has to be asked about — this was the bug:
+        // agreeing to replace one file overwrote every other one
         assert!(resolution.needs_prompt());
         assert_eq!(resolution.into_approved(), vec![path("a.txt")]);
     }
@@ -516,7 +518,7 @@ mod tests {
     fn skip_omits_file_but_continues() {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("a.txt"), ReplaceDecision::Skip);
-        // Пропуск одного файла не отменяет операцию целиком
+        // Skipping one file does not abandon the whole operation
         assert!(!resolution.is_cancelled());
         assert!(resolution.needs_prompt());
         assert!(resolution.into_approved().is_empty());
@@ -552,7 +554,7 @@ mod tests {
     fn replace_all_then_accepts_rest_without_prompting() {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("a.txt"), ReplaceDecision::ReplaceAll);
-        // Дальнейшие конфликтующие файлы проходят через accept, минуя диалог
+        // Any further conflicting file goes through accept, bypassing the dialog
         assert!(!resolution.needs_prompt());
         resolution.accept(path("b.txt"));
         resolution.accept(path("c.txt"));

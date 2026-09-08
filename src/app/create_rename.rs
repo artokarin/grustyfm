@@ -8,7 +8,7 @@ use super::AppWindow;
 
 impl AppWindow {
     pub(crate) fn create_directory(parent_window: &ApplicationWindow, current_dir: &std::path::Path, active_panel: &FilePanel) {
-        // Создаем окно для ввода имени директории
+        // The window that asks for the directory name
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
@@ -18,25 +18,25 @@ impl AppWindow {
             .resizable(false)
             .build();
 
-        // Основной контейнер
+        // The main container
         let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
         main_box.set_margin_top(20);
         main_box.set_margin_bottom(20);
         main_box.set_margin_start(20);
         main_box.set_margin_end(20);
 
-        // Метка
+        // Label
         let label = gtk::Label::new(Some("Введите имя новой папки:"));
         label.set_halign(gtk::Align::Start);
         main_box.append(&label);
 
-        // Поле ввода
+        // Entry
         let entry = gtk::Entry::new();
         entry.set_text("Новая папка");
         entry.set_hexpand(true);
         main_box.append(&entry);
 
-        // Контейнер для кнопок
+        // The button container
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
@@ -54,7 +54,7 @@ impl AppWindow {
         let active_panel_clone = active_panel.clone();
         let dialog_window_clone = dialog_window.clone();
 
-        // Обработчик кнопки "Создать"
+        // What the "Создать" button does
         let entry_clone = entry.clone();
         let dialog_window_for_create = dialog_window.clone();
         create_button.connect_clicked(move |_| {
@@ -65,7 +65,7 @@ impl AppWindow {
                 return;
             }
 
-            // Проверяем на недопустимые символы в имени
+            // Reject characters a name may not contain
             if folder_name.contains('/') || folder_name.contains('\0') {
                 let message = format!("Недопустимые символы в имени папки: {}\n\nИмя папки не может содержать символы / и \\0", folder_name);
                 Self::show_error_dialog(&dialog_window_for_create, "Ошибка", &message);
@@ -80,7 +80,7 @@ impl AppWindow {
                 return;
             }
 
-            // Создаем директорию
+            // Create the directory
             match std::fs::create_dir(&new_dir_path) {
                 Ok(()) => {
                     info!(path = %new_dir_path.display(), "Directory created");
@@ -94,18 +94,18 @@ impl AppWindow {
             }
         });
 
-        // Обработчик кнопки "Отмена"
+        // What the "Отмена" button does
         cancel_button.connect_clicked(move |_| {
             dialog_window_clone.close();
         });
 
-        // Обработчик Enter в поле ввода
+        // Enter in the entry field
         let create_button_clone = create_button.clone();
         entry.connect_activate(move |_| {
             create_button_clone.emit_clicked();
         });
 
-        // Показываем окно и устанавливаем фокус
+        // Show the window and give it focus
         dialog_window.present();
         entry.grab_focus();
         entry.select_region(0, -1);
@@ -124,7 +124,7 @@ impl AppWindow {
 
         let file_type = if file_path.is_dir() { "папку" } else { "файл" };
 
-        // Создаем диалоговое окно для переименования
+        // The rename dialog
         let dialog_window = Window::builder()
             .transient_for(parent_window)
             .modal(true)
@@ -134,25 +134,25 @@ impl AppWindow {
             .resizable(false)
             .build();
 
-        // Основной контейнер
+        // The main container
         let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
         main_box.set_margin_top(20);
         main_box.set_margin_bottom(20);
         main_box.set_margin_start(20);
         main_box.set_margin_end(20);
 
-        // Метка
+        // Label
         let label = gtk::Label::new(Some(&format!("Введите новое имя для {}:", file_type)));
         label.set_halign(gtk::Align::Start);
         main_box.append(&label);
 
-        // Поле ввода с текущим именем
+        // The entry, pre-filled with the current name
         let entry = gtk::Entry::new();
         entry.set_text(&current_name);
         entry.set_hexpand(true);
         main_box.append(&entry);
 
-        // Контейнер для кнопок
+        // The button container
         let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         button_box.set_halign(gtk::Align::End);
 
@@ -170,7 +170,7 @@ impl AppWindow {
         let active_panel_clone = active_panel.clone();
         let dialog_window_clone = dialog_window.clone();
 
-        // Обработчик кнопки "Переименовать"
+        // What the "Переименовать" button does
         let entry_clone = entry.clone();
         let dialog_window_for_rename = dialog_window.clone();
         rename_button.connect_clicked(move |_| {
@@ -182,12 +182,12 @@ impl AppWindow {
             }
 
             if new_name == current_name {
-                // Имя не изменилось, просто закрываем диалог
+                // The name did not change; just close the dialog
                 dialog_window_for_rename.close();
                 return;
             }
 
-            // Проверяем на недопустимые символы в имени
+            // Reject characters a name may not contain
             if new_name.contains('/') || new_name.contains('\0') {
                 warn!(name = %new_name, "Invalid characters in name");
                 return;
@@ -201,7 +201,7 @@ impl AppWindow {
                 return;
             }
 
-            // Выполняем переименование
+            // Do the rename
             match std::fs::rename(&file_path_clone, &new_path) {
                 Ok(()) => {
                     info!(
@@ -223,18 +223,18 @@ impl AppWindow {
             }
         });
 
-        // Обработчик кнопки "Отмена"
+        // What the "Отмена" button does
         cancel_button.connect_clicked(move |_| {
             dialog_window_clone.close();
         });
 
-        // Обработчик Enter в поле ввода
+        // Enter in the entry field
         let rename_button_clone = rename_button.clone();
         entry.connect_activate(move |_| {
             rename_button_clone.emit_clicked();
         });
 
-        // Показываем окно и устанавливаем фокус
+        // Show the window and give it focus
         dialog_window.present();
         entry.grab_focus();
         entry.select_region(0, -1);
