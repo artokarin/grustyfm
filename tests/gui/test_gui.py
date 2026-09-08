@@ -207,6 +207,36 @@ def test_copy_progress_dialog_can_be_closed(app):
 
 
 @NEEDS_KEYBOARD
+def test_copy_into_same_folder_is_blocked(app):
+    """Обе панели открыты в одной папке — копировать некуда.
+
+    Раньше это запускало копирование файла в себя, а оно его уничтожало:
+    цель открывается с усечением ещё до чтения источника.
+    """
+    before = os.path.getsize(app.path("gamma.log"))
+
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("F5")
+
+    time.sleep(1.5)
+    assert app.window_titles() == [""], f"открылось лишнее окно: {app.window_titles()}"
+    assert os.path.getsize(app.path("gamma.log")) == before, "файл повреждён"
+
+
+@NEEDS_KEYBOARD
+def test_move_into_same_folder_is_blocked(app):
+    """То же для F6: перемещать файл в его собственную папку незачем."""
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("F6")
+
+    time.sleep(1.5)
+    assert app.window_titles() == [""], f"открылось лишнее окно: {app.window_titles()}"
+    assert app.exists("gamma.log")
+
+
+@NEEDS_KEYBOARD
 def test_copy_empty_file_completes(app):
     """Пустой файл: нулевой размер — это не «размер ещё не посчитан».
 

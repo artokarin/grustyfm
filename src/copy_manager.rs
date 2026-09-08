@@ -41,6 +41,13 @@ fn copy_file_buffered(
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
 ) -> FmResult<()> {
+    // Цель открывается с усечением, поэтому копирование файла в себя обнулило
+    // бы его ещё до чтения. Сравниваем объекты, а не пути: коллизию даёт и
+    // симлинк, и жёсткая ссылка.
+    if crate::utils::is_same_file(source_path, target_path) {
+        return Err(FmError::SameFile(source_path.to_path_buf()));
+    }
+
     let mut reader = File::open(source_path)
         .io_ctx(|| format!("Открытие {}", source_path.display()))?;
 
@@ -625,6 +632,47 @@ mod tests {
 
         copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
+    }
+
+    /// Главный тест правки: цель открывается с усечением, поэтому без отказа
+    /// файл обнулялся бы ещё до чтения.
+    #[test]
+    fn copy_file_buffered_refuses_self_copy_and_keeps_content() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.txt", b"important");
+        let mut buf = vec![0u8; 1024];
+
+        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0).unwrap_err();
+        assert!(matches!(err, FmError::SameFile(_)), "получено: {err:?}");
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_file_buffered_refuses_self_copy_through_symlink() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.txt", b"important");
+        let link = tmp.path().join("link.txt");
+        std::os::unix::fs::symlink(&src, &link).unwrap();
+        let mut buf = vec![0u8; 1024];
+
+        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0).unwrap_err();
+        assert!(matches!(err, FmError::SameFile(_)), "получено: {err:?}");
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_file_buffered_refuses_self_copy_through_hard_link() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.txt", b"important");
+        let twin = tmp.path().join("twin.txt");
+        std::fs::hard_link(&src, &twin).unwrap();
+        let mut buf = vec![0u8; 1024];
+
+        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0).unwrap_err();
+        assert!(matches!(err, FmError::SameFile(_)), "получено: {err:?}");
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
 
     #[test]

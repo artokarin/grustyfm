@@ -13,9 +13,10 @@ use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, gio, Application, ApplicationWindow, EventControllerKey};
 use libadwaita::Toast;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::file_panel::FilePanel;
+use crate::utils;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PanelSide {
@@ -335,11 +336,29 @@ impl AppWindow {
         }
     }
 
+    /// Отсекает перенос, который ничего не даёт или разрушает данные.
+    ///
+    /// Проверка живёт здесь, а не на кнопках: F5/F6 приходят от контроллера
+    /// клавиш прямо сюда, мимо кнопок, так что гашение кнопок ничего бы
+    /// не гарантировало.
+    fn transfer_allowed(&self, sources: &[PathBuf], target_dir: &Path) -> bool {
+        match utils::transfer_block_reason(sources, target_dir) {
+            Some(reason) => {
+                self.show_toast(reason);
+                false
+            }
+            None => true,
+        }
+    }
+
     fn handle_copy(&self) {
         let (active, target) = self.panels();
         let selected_files = active.get_selected_files();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
+            if !self.transfer_allowed(&selected_files, &target_path) {
+                return;
+            }
             Self::show_copy_dialog_multiple(
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_files,
@@ -354,6 +373,9 @@ impl AppWindow {
         let selected_files = active.get_selected_files();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
+            if !self.transfer_allowed(&selected_files, &target_path) {
+                return;
+            }
             Self::move_files_multiple(&selected_files, &target_path, &active, &target);
         }
     }

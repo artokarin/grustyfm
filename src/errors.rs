@@ -25,6 +25,10 @@ pub enum FmError {
     /// Не удалось построить относительный путь.
     #[error("Не удалось получить относительный путь: {child} относительно {base}")]
     StripPrefix { child: PathBuf, base: PathBuf },
+
+    /// Источник и цель — один и тот же объект файловой системы.
+    #[error("Источник и цель — один и тот же файл: {0}")]
+    SameFile(PathBuf),
 }
 
 pub type FmResult<T> = Result<T, FmError>;

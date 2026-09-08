@@ -46,6 +46,55 @@ pub fn path_exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
+/// Один ли это объект файловой системы.
+///
+/// Сравниваются устройство и inode, а не пути: одна и та же папка может быть
+/// открыта в панелях разными путями через символическую ссылку, а у файла может
+/// быть жёсткая ссылка — сравнение путей такие случаи пропускает.
+#[cfg(unix)]
+pub fn is_same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.metadata(), b.metadata()) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+pub fn is_same_file(_a: &Path, _b: &Path) -> bool {
+    false
+}
+
+/// Лежит ли `inner` внутри `outer` (или совпадает с ним).
+pub fn is_inside(inner: &Path, outer: &Path) -> bool {
+    match (inner.canonicalize(), outer.canonicalize()) {
+        (Ok(inner), Ok(outer)) => inner.starts_with(outer),
+        _ => false,
+    }
+}
+
+/// Причина, по которой переносить эти объекты в `target_dir` нельзя.
+///
+/// Копирование файла в себя не бессмысленно, а разрушительно: цель открывается
+/// с усечением до чтения источника, и файл обнуляется. Условие выводится из
+/// самих путей, а не из текущего каталога панели, — так его можно проверить
+/// без GTK.
+pub fn transfer_block_reason(sources: &[std::path::PathBuf], target_dir: &Path) -> Option<&'static str> {
+    for source in sources {
+        if let Some(parent) = source.parent() {
+            if is_same_file(parent, target_dir) {
+                return Some("Источник и приёмник — одна и та же папка");
+            }
+        }
+
+        if source.is_dir() && is_inside(target_dir, source) {
+            return Some("Нельзя поместить папку внутрь самой себя");
+        }
+    }
+
+    None
+}
+
 /// Очищает строку от null байтов для безопасного использования с GTK
 pub fn sanitize_string_for_gtk(input: &str) -> String {
     input.chars()
@@ -178,6 +227,82 @@ mod tests {
         assert!(path_exists(&file));
         assert!(path_exists(dir.path()));
         assert!(!path_exists(&dir.path().join("nope")));
+    }
+
+    // === is_same_file / is_inside / transfer_block_reason ===
+
+    #[cfg(unix)]
+    #[test]
+    fn same_file_sees_through_symlinked_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let real = tmp.path().join("docs");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        assert!(is_same_file(&real, &link), "одна папка разными путями");
+        assert!(!is_same_file(&real, tmp.path()));
+    }
+
+    #[test]
+    fn is_inside_detects_subtree() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let outer = tmp.path().join("outer");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        let sibling = tmp.path().join("sibling");
+        std::fs::create_dir(&sibling).unwrap();
+
+        assert!(is_inside(&inner, &outer));
+        assert!(is_inside(&outer, &outer), "совпадение тоже считается");
+        assert!(!is_inside(&sibling, &outer));
+    }
+
+    #[test]
+    fn block_reason_for_file_from_target_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.txt");
+        std::fs::write(&file, b"x").unwrap();
+
+        assert_eq!(
+            transfer_block_reason(&[file], tmp.path()),
+            Some("Источник и приёмник — одна и та же папка")
+        );
+    }
+
+    #[test]
+    fn block_reason_absent_for_other_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let target = tmp.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+
+        assert_eq!(transfer_block_reason(&[file], &target), None);
+    }
+
+    #[test]
+    fn block_reason_for_directory_into_own_subtree() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let outer = tmp.path().join("outer");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+
+        assert_eq!(
+            transfer_block_reason(&[outer], &inner),
+            Some("Нельзя поместить папку внутрь самой себя")
+        );
+    }
+
+    #[test]
+    fn block_reason_absent_for_sibling_directory() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source_dir = tmp.path().join("src/data");
+        std::fs::create_dir_all(&source_dir).unwrap();
+        let target = tmp.path().join("dst");
+        std::fs::create_dir(&target).unwrap();
+
+        assert_eq!(transfer_block_reason(&[source_dir], &target), None);
     }
 
     // === sanitize_string_for_gtk ===

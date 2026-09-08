@@ -140,7 +140,9 @@ children are all open windows.
   which `get_selected_files()` filters out — so Tab alone never yields a selection.
 - **`App.selection_active()` is not "is anything selected".** It reads the `F3 Просмотр`
   button, which `update_button_states` disables for directories. To check that the app
-  really sees a selection, press `F5` and assert the copy dialog opens.
+  really sees a selection, press `F5` and assert the copy dialog opens — but first move
+  one panel elsewhere: both panels start in the same directory, and a transfer into the
+  folder the files already live in is refused with a toast, so F5 opens nothing.
 - **The file list exposes no `Selection` interface** (`ColumnView`, role `tree table`);
   `Table`/`TableCell` do not exist in GTK 4.14 at all and rows offer only a
   `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
