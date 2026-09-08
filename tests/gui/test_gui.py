@@ -406,3 +406,37 @@ def test_interface_is_translated_not_hardcoded():
     with App(files=["alpha.txt"]) as russian:
         names = {node.name for node in russian.find_all("push button") if node.name}
         assert "F7 Папка" in names, f"the catalogue was not applied: {sorted(names)}"
+
+
+def test_closing_the_window_is_clean():
+    """Closing the window must not make GTK complain.
+
+    Every other test ends by killing the process with SIGTERM, which skips GTK's
+    teardown entirely — so nothing that happens at dispose is otherwise exercised. This
+    one closes the window the way a user does, and reads the application's own output.
+
+    It exists because of a real bug: dispose_template() unparented the window's child
+    behind GtkWindow's back, and the chained-up GtkWindow dispose then freed it a
+    second time, printing on every single quit:
+
+        Gtk-CRITICAL: gtk_widget_unparent: assertion 'GTK_IS_WIDGET (widget)' failed
+    """
+    app = App(files=["alpha.txt"], dirs=["subdir"])
+    try:
+        code, output = app.close_window_gracefully()
+    finally:
+        app.close()
+
+    assert code == 0, f"the application exited with {code}:\n{output}"
+
+    # Only the application's own diagnostics count. A test session brings up portals
+    # and an accessibility bus that grumble for reasons of their own.
+    ours = [
+        line
+        for line in output.splitlines()
+        if ("CRITICAL" in line or "assertion" in line or "WARNING **" in line)
+        and "xdg-desktop-portal" not in line
+        and "dbind-WARNING" not in line
+        and "libEGL" not in line
+    ]
+    assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)

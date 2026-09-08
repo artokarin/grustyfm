@@ -221,6 +221,68 @@ class App:
                 self.proc.wait(timeout=5)
         shutil.rmtree(self.home, ignore_errors=True)
 
+    def close_window_gracefully(self, timeout=20):
+        """Closes the window the way the X button does, and returns (exit code, output).
+
+        SIGTERM — what :meth:`close` sends — kills the process outright, so GTK never
+        runs dispose and a whole class of teardown bugs stays invisible. This sends the
+        WM_DELETE_WINDOW client message instead, which is what a window manager sends
+        and what makes GTK shut the window down properly.
+        """
+        from Xlib import X, display as xdisplay, protocol
+
+        d = xdisplay.Display()
+        pid_atom = d.intern_atom("_NET_WM_PID")
+        wm_protocols = d.intern_atom("WM_PROTOCOLS")
+        wm_delete = d.intern_atom("WM_DELETE_WINDOW")
+
+        # The whole tree, not just the root's children: a window manager reparents the
+        # client into a frame. And the window must be mapped — GTK also creates an
+        # unmapped group-leader window that carries _NET_WM_PID and WM_PROTOCOLS just
+        # like the real one, and silently ignores the close message.
+        target = None
+        for _ in _deadline(ACTION_TIMEOUT):
+            stack = [d.screen().root]
+            while stack:
+                win = stack.pop()
+                try:
+                    prop = win.get_full_property(pid_atom, X.AnyPropertyType)
+                    if prop and prop.value[0] == self.proc.pid:
+                        protos = win.get_full_property(wm_protocols, X.AnyPropertyType)
+                        if (
+                            win.get_attributes().map_state == X.IsViewable
+                            and protos is not None
+                            and wm_delete in list(protos.value)
+                        ):
+                            target = win
+                            break
+                    stack.extend(win.query_tree().children)
+                except Exception:
+                    continue
+            if target is not None:
+                break
+        else:
+            raise Timeout("no mapped toplevel of ours accepts WM_DELETE_WINDOW")
+
+        target.send_event(
+            protocol.event.ClientMessage(
+                window=target,
+                client_type=wm_protocols,
+                data=(32, [wm_delete, X.CurrentTime, 0, 0, 0]),
+            ),
+            event_mask=X.NoEventMask,
+        )
+        d.flush()
+
+        try:
+            output, _ = self.proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.communicate()
+            raise Timeout("the window did not close on WM_DELETE_WINDOW")
+        # The pipe is opened in binary mode, and a path in the output need not be UTF-8
+        return self.proc.returncode, (output or b"").decode("utf-8", "replace")
+
     def _wait_for_app(self):
         """Finds our own application by PID rather than by name, so no other instance is picked up."""
         desktop = Atspi.get_desktop(0)

@@ -89,6 +89,22 @@ mod imp {
         }
 
         fn dispose(&self) {
+            // The child and the titlebar are given back to GtkWindow before the
+            // template is torn down, and the order is what matters.
+            //
+            // gtk_widget_dispose_template() unparents the template's widgets directly.
+            // For a GtkWindow two of them — `child` and `titlebar` — are also held in
+            // the window's own private fields, and gtk_widget_unparent() does not clear
+            // those. Unparenting the child released the last reference to it, and the
+            // GtkWindow dispose that glib chains up to afterwards then unparented the
+            // freed object a second time:
+            //
+            //     Gtk-CRITICAL: gtk_widget_unparent: assertion 'GTK_IS_WIDGET (widget)'
+            //
+            // set_child(None) and set_titlebar(None) go through GtkWindow, so the
+            // private fields are cleared too and it has nothing left to free.
+            self.obj().set_child(None::<&gtk::Widget>);
+            self.obj().set_titlebar(None::<&gtk::Widget>);
             self.dispose_template();
         }
     }

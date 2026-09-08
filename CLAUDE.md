@@ -91,7 +91,7 @@ cargo test                                  # unit tests, headless
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
-# GUI tests — quick, ~10 s (10 run, 15 skip), on the live session
+# GUI tests — quick, ~12 s (11 run, 15 skip), on the live session
 pytest tests/gui/ -v
 ```
 
@@ -118,6 +118,15 @@ not exist, which is how broken symlinks are set up.
 Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
 `wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
 children are all open windows.
+
+**`App.close()` sends SIGTERM**, which kills the process before GTK runs dispose — so
+nothing about teardown is exercised by an ordinary test. `App.close_window_gracefully()`
+sends a real `WM_DELETE_WINDOW` instead and returns the exit code together with
+everything the application printed; `test_closing_the_window_is_clean` uses it to assert
+that GTK stayed quiet. Note that the window has to be found by walking the whole X tree:
+a window manager reparents the client into a frame, and GTK's unmapped group-leader
+window carries `_NET_WM_PID` and `WM_PROTOCOLS` exactly like the real toplevel while
+ignoring the close message.
 
 **The locale is pinned, not inherited.** Tests look widgets up by their visible label,
 so `App` starts the application in `ru_RU.UTF-8` and the labels above are Russian. That
@@ -208,6 +217,16 @@ from the catalogue and is not baked into the binary.
   `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
   **after** the panels are pointed at a directory — `grab_focus` on an empty list
   model leaves no focused row, which the arrow-key GUI test catches.
+- **Disposal differs between the window and the panel.** `FilePanel` (a `GtkBox`) just
+  calls `dispose_template()`. `AppWindow` must **unset `child` and `titlebar` first**:
+  `gtk_widget_dispose_template()` unparents the template's widgets directly, but
+  `GtkWindow` also keeps those two in private fields that `gtk_widget_unparent()` does
+  not clear. Unparenting the child dropped its last reference, and the `GtkWindow`
+  dispose that glib chains up to afterwards freed it a second time —
+  `Gtk-CRITICAL: gtk_widget_unparent: assertion 'GTK_IS_WIDGET (widget)' failed` on
+  every quit. Going through `set_child(None)`/`set_titlebar(None)` clears the private
+  fields too. Reproduce with a real `WM_DELETE_WINDOW`: SIGTERM never runs dispose, so
+  the GUI tests cannot see this class of bug at all.
 - **Two key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F8, `Ctrl+H` and `Tab`; the panel's
   ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history. The
