@@ -163,6 +163,38 @@ def test_ctrl_h_toggles_hidden_files(app):
 
 
 @NEEDS_KEYBOARD
+def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
+    """Ctrl+? opens the shortcuts window, and it holds our own strings.
+
+    The window itself is GTK's — GtkShortcutsWindow, installed as the window's help
+    overlay — so what is worth asserting is the part that is ours: that the sections
+    were filled in at all, and that the accelerators were handed over in a syntax GTK
+    could parse. "Alt + ←" is the proof of the second: GTK produces that label from
+    "<Alt>Left" itself, and prints nothing at all for a string it cannot parse.
+
+    Note that the window is not reachable through wait_for_dialog: AT-SPI reports it as
+    a nameless panel (see App.secondary_window_labels).
+    """
+    assert app.secondary_window_labels() == [], "a second window was open from the start"
+
+    app.press("question", mods=["ctrl", "shift"])
+    time.sleep(1.5)
+    labels = app.secondary_window_labels()
+
+    assert "Операции с файлами" in labels, f"the groups never arrived: {labels}"
+    assert "Навигация" in labels
+    for key in ("F2", "F5", "F8", "Tab"):
+        assert key in labels, f"{key} is missing from the window: {labels}"
+    assert "Копировать в противоположную панель" in labels
+    # GTK renders the accelerators itself, and only if it could parse them
+    assert "←" in labels, f"<Alt>Left never became a key label: {labels}"
+
+    app.press("Escape")
+    time.sleep(1)
+    assert app.secondary_window_labels() == [], "the shortcuts window did not close"
+
+
+@NEEDS_KEYBOARD
 def test_copy_selected_file_to_other_panel(app):
     """Copying end to end: the right panel in subdir, a file from the left -> F5."""
     # The right panel -> subdir

@@ -8,6 +8,7 @@ pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod preferences;
+pub(crate) mod shortcuts;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -129,6 +130,7 @@ impl AppWindow {
             .build();
 
         window.install_actions(app, settings);
+        window.install_help_overlay(app);
         window.open_home(settings);
 
         // Only now that the list has contents: focus grabbed on an empty model lands
@@ -223,16 +225,6 @@ impl AppWindow {
             ))
             .build();
 
-        let shortcuts = gio::ActionEntry::builder("shortcuts")
-            .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_app: &Application, _, _| {
-                    Self::show_shortcuts_window(window.upcast_ref::<ApplicationWindow>());
-                }
-            ))
-            .build();
-
         let preferences = gio::ActionEntry::builder("preferences")
             .activate(glib::clone!(
                 #[weak(rename_to = window)]
@@ -248,7 +240,9 @@ impl AppWindow {
             ))
             .build();
 
-        app.add_action_entries([about, shortcuts, preferences]);
+        // "Keyboard Shortcuts" is not here: gtk_application_window_set_help_overlay()
+        // installs win.show-help-overlay itself (see shortcuts.rs).
+        app.add_action_entries([about, preferences]);
     }
 
     /// Opens the home directory in both panels and follows the hidden-files setting.

@@ -72,6 +72,8 @@ KEY = {
     "Up": 0xFF52, "Down": 0xFF54, "Left": 0xFF51, "Right": 0xFF53,
     "space": 0x0020, "Insert": 0xFF63, "Delete": 0xFFFF,
     "a": 0x0061, "h": 0x0068,
+    # "?" is a shifted key on the usual layouts, so it goes with mods=["ctrl", "shift"]
+    "question": 0x003F,
 }
 
 MODIFIER = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
@@ -342,6 +344,42 @@ class App:
                     return win
         raise Timeout(f"dialog {title!r} never appeared; open: {self.window_titles()}")
 
+    def secondary_window_labels(self, depth=20):
+        """Every piece of text in every open window except the main one.
+
+        This is how the keyboard-shortcuts window has to be read. It is a
+        ``GtkShortcutsWindow``, and AT-SPI presents it as a nameless ``panel`` rather
+        than a titled ``frame`` — even though the window does carry a title, which
+        ``_NET_WM_NAME`` shows — so :meth:`wait_for_dialog` cannot find it at all. Its
+        rows also sit deeper than the default search depth, hence the larger limit.
+
+        ``caption`` is collected next to ``label`` because a group's title is not a
+        label in the tree: GtkShortcutsGroup builds it with
+        ``accessible-role: CAPTION`` (gtkshortcutsgroup.c), so a search for labels
+        alone finds every shortcut and not one group heading. A caption also has no
+        accessible *name* — its text is reachable only through the Text interface,
+        which is why the name is not simply read off every node.
+        """
+        root = self.app_root()
+        found = []
+        for i in range(1, root.get_child_count()):
+            window = root.get_child_at_index(i)
+            if window is None:
+                continue
+            for role in ("label", "caption"):
+                _collect(window, role, found, limit=depth)
+
+        texts = []
+        for node in found:
+            text = node.get_name()
+            if not text:
+                try:
+                    text = Atspi.Text.get_text(node, 0, -1)
+                except Exception:
+                    text = ""
+            texts.append(text)
+        return texts
+
     def wait_for_dialog_closed(self, title, timeout=ACTION_TIMEOUT):
         for _ in _deadline(timeout):
             if title not in self.window_titles():
@@ -543,12 +581,12 @@ def _search(node, role, label, depth=0):
     return None
 
 
-def _collect(node, role, out, depth=0):
+def _collect(node, role, out, depth=0, limit=12):
     if node.get_role_name() == role:
         out.append(node)
-    if depth >= 12:
+    if depth >= limit:
         return
     for i in range(node.get_child_count()):
         child = node.get_child_at_index(i)
         if child is not None:
-            _collect(child, role, out, depth + 1)
+            _collect(child, role, out, depth + 1, limit)

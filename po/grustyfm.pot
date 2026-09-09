@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 17:44+0300\n"
+"POT-Creation-Date: 2026-09-09 18:14+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,71 +16,71 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/app_window.blp:12 src/app/dialogs.rs:74 src/app/dialogs.rs:82
+#: src/app/app_window.blp:12 src/app/shortcuts.rs:89 src/app/shortcuts.rs:98
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/app/app_window.blp:17 src/app/preferences.rs:14
+#: src/app/app_window.blp:19 src/app/preferences.rs:14
 msgid "Preferences"
 msgstr ""
 
-#: src/app/app_window.blp:22
+#: src/app/app_window.blp:24
 msgid "About GrustyFM"
 msgstr ""
 
-#: src/app/app_window.blp:35
+#: src/app/app_window.blp:37
 msgid "F2 Rename"
 msgstr ""
 
-#: src/app/app_window.blp:36
+#: src/app/app_window.blp:38
 msgid "Rename the file or folder (F2)"
 msgstr ""
 
-#: src/app/app_window.blp:43
+#: src/app/app_window.blp:45
 msgid "F3 View"
 msgstr ""
 
-#: src/app/app_window.blp:44
+#: src/app/app_window.blp:46
 msgid "View the file (F3)"
 msgstr ""
 
-#: src/app/app_window.blp:51
+#: src/app/app_window.blp:53
 msgid "F4 Edit"
 msgstr ""
 
-#: src/app/app_window.blp:52
+#: src/app/app_window.blp:54
 msgid "Edit the file (F4)"
 msgstr ""
 
-#: src/app/app_window.blp:59
+#: src/app/app_window.blp:61
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:60
+#: src/app/app_window.blp:62
 msgid "Copy the file (F5)"
 msgstr ""
 
-#: src/app/app_window.blp:67
+#: src/app/app_window.blp:69
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:68
+#: src/app/app_window.blp:70
 msgid "Move the file (F6)"
 msgstr ""
 
-#: src/app/app_window.blp:75
+#: src/app/app_window.blp:77
 msgid "F7 Folder"
 msgstr ""
 
-#: src/app/app_window.blp:76
+#: src/app/app_window.blp:78
 msgid "Create a new folder (F7)"
 msgstr ""
 
-#: src/app/app_window.blp:83
+#: src/app/app_window.blp:85
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:84
+#: src/app/app_window.blp:86
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -154,7 +154,7 @@ msgstr ""
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:407 src/app/dialogs.rs:219 src/progress_dialog.rs:302
+#: src/app/checksum.rs:407 src/progress_dialog.rs:302
 msgid "Close"
 msgstr ""
 
@@ -221,7 +221,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: src/app/copy_ops.rs:253 src/app/dialogs.rs:112
+#: src/app/copy_ops.rs:253 src/app/shortcuts.rs:52
 msgid "Copy"
 msgstr ""
 
@@ -239,7 +239,7 @@ msgstr ""
 msgid "Copying files"
 msgstr ""
 
-#: src/app/create_rename.rs:16 src/app/dialogs.rs:114
+#: src/app/create_rename.rs:16 src/app/shortcuts.rs:54
 msgid "Create a new folder"
 msgstr ""
 
@@ -304,7 +304,7 @@ msgstr ""
 msgid "Enter a new name for the file:"
 msgstr ""
 
-#: src/app/create_rename.rs:168 src/app/dialogs.rs:109
+#: src/app/create_rename.rs:168 src/app/shortcuts.rs:49
 msgid "Rename"
 msgstr ""
 
@@ -326,7 +326,7 @@ msgstr[1] ""
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:37 src/app/dialogs.rs:115
+#: src/app/delete_ops.rs:37 src/app/shortcuts.rs:55
 msgid "Delete"
 msgstr ""
 
@@ -352,97 +352,15 @@ msgstr ""
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/dialogs.rs:49
+#: src/app/dialogs.rs:48
 msgid "A two-pane file manager in the Total Commander style"
 msgstr ""
 
-#. The file-operations group
-#: src/app/dialogs.rs:101
-msgid "File operations"
-msgstr ""
-
-#: src/app/dialogs.rs:109
-msgid "Rename the file or folder"
-msgstr ""
-
-#: src/app/dialogs.rs:110
-msgid "Open the file in the viewer"
-msgstr ""
-
-#: src/app/dialogs.rs:110
-msgid "View"
-msgstr ""
-
-#: src/app/dialogs.rs:111
-msgid "Edit"
-msgstr ""
-
-#: src/app/dialogs.rs:111
-msgid "Open the file in the editor"
-msgstr ""
-
-#: src/app/dialogs.rs:112
-msgid "Copy to the opposite panel"
-msgstr ""
-
-#: src/app/dialogs.rs:113
-msgid "Move"
-msgstr ""
-
-#: src/app/dialogs.rs:113
-msgid "Move to the opposite panel"
-msgstr ""
-
-#: src/app/dialogs.rs:114
-msgid "New folder"
-msgstr ""
-
-#: src/app/dialogs.rs:115
-msgid "Move to the wastebasket"
-msgstr ""
-
-#. The navigation group
-#: src/app/dialogs.rs:159
-msgid "Navigation"
-msgstr ""
-
-#: src/app/dialogs.rs:167
-msgid "Switch between the left and right panels"
-msgstr ""
-
-#: src/app/dialogs.rs:167
-msgid "Switch panel"
-msgstr ""
-
-#: src/app/dialogs.rs:168
-msgid "Hidden files"
-msgstr ""
-
-#: src/app/dialogs.rs:168
-msgid "Show or hide hidden files"
-msgstr ""
-
-#: src/app/dialogs.rs:169
-msgid "Back in history"
-msgstr ""
-
-#: src/app/dialogs.rs:169
-msgid "Go to the previous folder in the navigation history"
-msgstr ""
-
-#: src/app/dialogs.rs:170
-msgid "Forward in history"
-msgstr ""
-
-#: src/app/dialogs.rs:170
-msgid "Go to the next folder in the navigation history"
-msgstr ""
-
-#: src/app/dialogs.rs:240
+#: src/app/dialogs.rs:73
 msgid "OK"
 msgstr ""
 
-#: src/app/dialogs.rs:252
+#: src/app/dialogs.rs:85
 msgid "View - {}"
 msgstr ""
 
@@ -500,11 +418,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:312
+#: src/app/mod.rs:306
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:324
+#: src/app/mod.rs:318
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -624,6 +542,98 @@ msgstr ""
 
 #: src/app/replace_dialog.rs:208
 msgid "Replace all"
+msgstr ""
+
+#: src/app/shortcuts.rs:43
+msgid "Shortcuts"
+msgstr ""
+
+#: src/app/shortcuts.rs:47
+msgid "File operations"
+msgstr ""
+
+#: src/app/shortcuts.rs:49
+msgid "Rename the file or folder"
+msgstr ""
+
+#: src/app/shortcuts.rs:50
+msgid "Open the file in the viewer"
+msgstr ""
+
+#: src/app/shortcuts.rs:50
+msgid "View"
+msgstr ""
+
+#: src/app/shortcuts.rs:51
+msgid "Edit"
+msgstr ""
+
+#: src/app/shortcuts.rs:51
+msgid "Open the file in the editor"
+msgstr ""
+
+#: src/app/shortcuts.rs:52
+msgid "Copy to the opposite panel"
+msgstr ""
+
+#: src/app/shortcuts.rs:53
+msgid "Move"
+msgstr ""
+
+#: src/app/shortcuts.rs:53
+msgid "Move to the opposite panel"
+msgstr ""
+
+#: src/app/shortcuts.rs:54
+msgid "New folder"
+msgstr ""
+
+#: src/app/shortcuts.rs:55
+msgid "Move to the wastebasket"
+msgstr ""
+
+#: src/app/shortcuts.rs:60
+msgid "Navigation"
+msgstr ""
+
+#: src/app/shortcuts.rs:64
+msgid "Switch panel"
+msgstr ""
+
+#: src/app/shortcuts.rs:65
+msgid "Switch between the left and right panels"
+msgstr ""
+
+#: src/app/shortcuts.rs:69
+msgid "Hidden files"
+msgstr ""
+
+#: src/app/shortcuts.rs:70
+msgid "Show or hide hidden files"
+msgstr ""
+
+#: src/app/shortcuts.rs:74
+msgid "Back in history"
+msgstr ""
+
+#: src/app/shortcuts.rs:75
+msgid "Go to the previous folder in the navigation history"
+msgstr ""
+
+#: src/app/shortcuts.rs:79
+msgid "Forward in history"
+msgstr ""
+
+#: src/app/shortcuts.rs:80
+msgid "Go to the next folder in the navigation history"
+msgstr ""
+
+#: src/app/shortcuts.rs:86
+msgid "General"
+msgstr ""
+
+#: src/app/shortcuts.rs:90
+msgid "Show this window"
 msgstr ""
 
 #: src/copy_manager.rs:58 src/copy_manager.rs:90

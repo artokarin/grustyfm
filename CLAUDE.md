@@ -8,7 +8,9 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
 
 - **Language**: Rust (edition 2021)
 - **GUI**: GTK4 (v0.9) + Libadwaita (v0.7); widget trees in blueprint (`.blp`)
-  markup loaded through `CompositeTemplate`
+  markup loaded through `CompositeTemplate`. The gtk4 crate is built with the `v4_14`
+  feature, so **GTK 4.14 is the minimum**, checked at build time — see
+  [shortcuts.rs](src/app/shortcuts.rs) for what needs it.
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
 - **Dependencies**: gio, glib, thiserror, chrono, dirs, md5, threadpool,
   tracing + tracing-subscriber, gettext-rs + tr (translation)
@@ -25,6 +27,7 @@ src/
     copy_ops.rs      — copy dialog + name-conflict resolution
     move_ops.rs      — move, sequential traversal of the file list
     delete_ops.rs    — delete to trash
+    shortcuts.rs     — the keyboard-shortcuts window (GTK's, as the help overlay)
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -92,7 +95,7 @@ cargo test                                  # unit tests, headless
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
-# GUI tests — quick, ~12 s (11 run, 15 skip), on the live session
+# GUI tests — quick, ~12 s (11 run, 20 skip), on the live session
 pytest tests/gui/ -v
 ```
 
@@ -185,6 +188,20 @@ from the catalogue and is not baked into the binary.
   label of its own. The MD5 toggle in the copy dialog is found as
   `find("check box", "Включить проверку целостности файлов с помощью MD5")`.
   Radio buttons in that dialog are `check box` too.
+- **The keyboard-shortcuts window is read through `App.secondary_window_labels()`**,
+  and every part of that is forced by AT-SPI. A `GtkShortcutsWindow` appears as a
+  **nameless `panel`**, not a titled `frame` — `wait_for_dialog` cannot find it, even
+  though the window really does carry a title (`_NET_WM_NAME` has it). Its rows sit
+  deeper than the default search depth of 12. And a group's heading is **not a
+  `label`**: GtkShortcutsGroup builds it with `accessible-role: CAPTION`, and a caption
+  has no accessible *name* at all — the text comes back only through the Text
+  interface. The window is opened with `Ctrl+?`, i.e. `press("question",
+  mods=["ctrl", "shift"])`; `?` is a shifted key.
+- **Items in a `GtkPopoverMenu` have no accessible name** in GTK 4.14 — the main
+  menu's three entries are all `menu item ''`, so a test cannot click one by its
+  label. That the menu's actions exist and are enabled can be read off the bus
+  instead: `gdbus call --session --dest com.github.grustyfm --object-path
+  /com/github/grustyfm/window/1 --method org.gtk.Actions.DescribeAll`.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, and its popover contents never
   appear in the tree — not even after opening it with a real XTEST mouse click. So the
@@ -229,6 +246,23 @@ from the catalogue and is not baked into the binary.
   every quit. Going through `set_child(None)`/`set_titlebar(None)` clears the private
   fields too. Reproduce with a real `WM_DELETE_WINDOW`: SIGTERM never runs dispose, so
   the GUI tests cannot see this class of bug at all.
+- **The shortcuts window is GTK's, and it is installed as the *help overlay***
+  ([shortcuts.rs](src/app/shortcuts.rs)). `gtk_application_window_set_help_overlay()`
+  is what puts the `win.show-help-overlay` action behind the menu item, keeps one
+  instance across openings rather than building a window per click, and destroys it
+  with the main window. The accelerator (`<Control>question`) is set on the
+  application, as GNOME applications do. There used to be ~160 lines of hand-built
+  boxes, frames and monospace labels here; `GtkShortcutsWindow` lays the groups out in
+  columns, renders the accelerators through `GtkShortcutLabel` — `<Alt>Left` becomes
+  "Alt + ←", with the key names in GTK's own translation — and brings its own search.
+  Two things this depends on:
+  - **GTK 4.14, hence the `v4_14` feature.** `gtk_shortcuts_window_add_section()` and
+    its two companions did not exist before it; the only documented way to fill the
+    window in was a `GtkBuilder` file, which no binding could do from code. Building
+    the sections in Rust keeps the strings next to the `tr!` calls that already hold
+    the same wording for the toolbar.
+  - **`add_section`, never `set_child`.** The window keeps its pages in a stack of its
+    own; `set_child` would replace the lot.
 - **Two key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F8, `Ctrl+H` and `Tab`; the panel's
   ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history. The
@@ -366,4 +400,5 @@ Two exceptions a grep for Cyrillic will turn up, both deliberate:
   `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
   they need a display.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
-  F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history
+  F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history,
+  Ctrl+?=the shortcuts window (GTK's own action, see below)

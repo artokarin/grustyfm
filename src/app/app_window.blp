@@ -10,7 +10,9 @@ using Adw 1;
 menu app_menu {
   item {
     label: _("Keyboard Shortcuts");
-    action: "app.shortcuts";
+    // Installed by gtk_application_window_set_help_overlay(), not by us — see
+    // src/app/shortcuts.rs.
+    action: "win.show-help-overlay";
   }
 
   item {

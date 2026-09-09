@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 17:44+0300\n"
+"POT-Creation-Date: 2026-09-09 18:14+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -17,71 +17,71 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: src/app/app_window.blp:12 src/app/dialogs.rs:74 src/app/dialogs.rs:82
+#: src/app/app_window.blp:12 src/app/shortcuts.rs:89 src/app/shortcuts.rs:98
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
-#: src/app/app_window.blp:17 src/app/preferences.rs:14
+#: src/app/app_window.blp:19 src/app/preferences.rs:14
 msgid "Preferences"
 msgstr "Настройки"
 
-#: src/app/app_window.blp:22
+#: src/app/app_window.blp:24
 msgid "About GrustyFM"
 msgstr "О приложении"
 
-#: src/app/app_window.blp:35
+#: src/app/app_window.blp:37
 msgid "F2 Rename"
 msgstr "F2 Переименовать"
 
-#: src/app/app_window.blp:36
+#: src/app/app_window.blp:38
 msgid "Rename the file or folder (F2)"
 msgstr "Переименовать файл или папку (F2)"
 
-#: src/app/app_window.blp:43
+#: src/app/app_window.blp:45
 msgid "F3 View"
 msgstr "F3 Просмотр"
 
-#: src/app/app_window.blp:44
+#: src/app/app_window.blp:46
 msgid "View the file (F3)"
 msgstr "Просмотреть файл (F3)"
 
-#: src/app/app_window.blp:51
+#: src/app/app_window.blp:53
 msgid "F4 Edit"
 msgstr "F4 Править"
 
-#: src/app/app_window.blp:52
+#: src/app/app_window.blp:54
 msgid "Edit the file (F4)"
 msgstr "Редактировать файл (F4)"
 
-#: src/app/app_window.blp:59
+#: src/app/app_window.blp:61
 msgid "F5 Copy"
 msgstr "F5 Копия"
 
-#: src/app/app_window.blp:60
+#: src/app/app_window.blp:62
 msgid "Copy the file (F5)"
 msgstr "Копировать файл (F5)"
 
-#: src/app/app_window.blp:67
+#: src/app/app_window.blp:69
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:68
+#: src/app/app_window.blp:70
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
-#: src/app/app_window.blp:75
+#: src/app/app_window.blp:77
 msgid "F7 Folder"
 msgstr "F7 Папка"
 
-#: src/app/app_window.blp:76
+#: src/app/app_window.blp:78
 msgid "Create a new folder (F7)"
 msgstr "Создать новую папку (F7)"
 
-#: src/app/app_window.blp:83
+#: src/app/app_window.blp:85
 msgid "F8 Delete"
 msgstr "F8 Удалить"
 
-#: src/app/app_window.blp:84
+#: src/app/app_window.blp:86
 msgid "Move to the wastebasket (F8)"
 msgstr "Удалить в корзину (F8)"
 
@@ -156,7 +156,7 @@ msgstr "Исходный:"
 msgid "Target:"
 msgstr "Целевой: "
 
-#: src/app/checksum.rs:407 src/app/dialogs.rs:219 src/progress_dialog.rs:302
+#: src/app/checksum.rs:407 src/progress_dialog.rs:302
 msgid "Close"
 msgstr "Закрыть"
 
@@ -224,7 +224,7 @@ msgstr "Следовать (файлы), пропустить (директор�
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/app/copy_ops.rs:253 src/app/dialogs.rs:112
+#: src/app/copy_ops.rs:253 src/app/shortcuts.rs:52
 msgid "Copy"
 msgstr "Копировать"
 
@@ -244,7 +244,7 @@ msgstr "Ошибка копирования"
 msgid "Copying files"
 msgstr "Копирование файлов"
 
-#: src/app/create_rename.rs:16 src/app/dialogs.rs:114
+#: src/app/create_rename.rs:16 src/app/shortcuts.rs:54
 msgid "Create a new folder"
 msgstr "Создать новую папку"
 
@@ -315,7 +315,7 @@ msgstr "Введите новое имя для папки:"
 msgid "Enter a new name for the file:"
 msgstr "Введите новое имя для файла:"
 
-#: src/app/create_rename.rs:168 src/app/dialogs.rs:109
+#: src/app/create_rename.rs:168 src/app/shortcuts.rs:49
 msgid "Rename"
 msgstr "Переименовать"
 
@@ -338,7 +338,7 @@ msgstr[2] "Удалить {n} элементов?"
 msgid "The files will be moved to the wastebasket."
 msgstr "Файлы будут перемещены в корзину."
 
-#: src/app/delete_ops.rs:37 src/app/dialogs.rs:115
+#: src/app/delete_ops.rs:37 src/app/shortcuts.rs:55
 msgid "Delete"
 msgstr "Удалить"
 
@@ -369,97 +369,15 @@ msgstr ""
 msgid "Deletion error"
 msgstr "Ошибка удаления"
 
-#: src/app/dialogs.rs:49
+#: src/app/dialogs.rs:48
 msgid "A two-pane file manager in the Total Commander style"
 msgstr "Двухпанельный файловый менеджер в стиле Total Commander"
 
-#. The file-operations group
-#: src/app/dialogs.rs:101
-msgid "File operations"
-msgstr "Операции с файлами"
-
-#: src/app/dialogs.rs:109
-msgid "Rename the file or folder"
-msgstr "Переименовать файл или папку"
-
-#: src/app/dialogs.rs:110
-msgid "Open the file in the viewer"
-msgstr "Открыть файл в режиме просмотра"
-
-#: src/app/dialogs.rs:110
-msgid "View"
-msgstr "Просмотр"
-
-#: src/app/dialogs.rs:111
-msgid "Edit"
-msgstr "Редактирование"
-
-#: src/app/dialogs.rs:111
-msgid "Open the file in the editor"
-msgstr "Открыть файл в редакторе"
-
-#: src/app/dialogs.rs:112
-msgid "Copy to the opposite panel"
-msgstr "Копировать в противоположную панель"
-
-#: src/app/dialogs.rs:113
-msgid "Move"
-msgstr "Перемещение"
-
-#: src/app/dialogs.rs:113
-msgid "Move to the opposite panel"
-msgstr "Переместить в противоположную панель"
-
-#: src/app/dialogs.rs:114
-msgid "New folder"
-msgstr "Новая папка"
-
-#: src/app/dialogs.rs:115
-msgid "Move to the wastebasket"
-msgstr "Переместить в корзину"
-
-#. The navigation group
-#: src/app/dialogs.rs:159
-msgid "Navigation"
-msgstr "Навигация"
-
-#: src/app/dialogs.rs:167
-msgid "Switch between the left and right panels"
-msgstr "Переключиться между левой и правой панелями"
-
-#: src/app/dialogs.rs:167
-msgid "Switch panel"
-msgstr "Переключение панели"
-
-#: src/app/dialogs.rs:168
-msgid "Hidden files"
-msgstr "Скрытые файлы"
-
-#: src/app/dialogs.rs:168
-msgid "Show or hide hidden files"
-msgstr "Показать/скрыть скрытые файлы"
-
-#: src/app/dialogs.rs:169
-msgid "Back in history"
-msgstr "Назад по истории"
-
-#: src/app/dialogs.rs:169
-msgid "Go to the previous folder in the navigation history"
-msgstr "Перейти к предыдущей папке в истории навигации"
-
-#: src/app/dialogs.rs:170
-msgid "Forward in history"
-msgstr "Вперед по истории"
-
-#: src/app/dialogs.rs:170
-msgid "Go to the next folder in the navigation history"
-msgstr "Перейти к следующей папке в истории навигации"
-
-#: src/app/dialogs.rs:240
+#: src/app/dialogs.rs:73
 msgid "OK"
 msgstr "ОК"
 
-#: src/app/dialogs.rs:252
+#: src/app/dialogs.rs:85
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
@@ -534,11 +452,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:312
+#: src/app/mod.rs:306
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:324
+#: src/app/mod.rs:318
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -671,6 +589,98 @@ msgstr "Слить"
 #: src/app/replace_dialog.rs:208
 msgid "Replace all"
 msgstr "Заменить все"
+
+#: src/app/shortcuts.rs:43
+msgid "Shortcuts"
+msgstr "Горячие клавиши"
+
+#: src/app/shortcuts.rs:47
+msgid "File operations"
+msgstr "Операции с файлами"
+
+#: src/app/shortcuts.rs:49
+msgid "Rename the file or folder"
+msgstr "Переименовать файл или папку"
+
+#: src/app/shortcuts.rs:50
+msgid "Open the file in the viewer"
+msgstr "Открыть файл в режиме просмотра"
+
+#: src/app/shortcuts.rs:50
+msgid "View"
+msgstr "Просмотр"
+
+#: src/app/shortcuts.rs:51
+msgid "Edit"
+msgstr "Редактирование"
+
+#: src/app/shortcuts.rs:51
+msgid "Open the file in the editor"
+msgstr "Открыть файл в редакторе"
+
+#: src/app/shortcuts.rs:52
+msgid "Copy to the opposite panel"
+msgstr "Копировать в противоположную панель"
+
+#: src/app/shortcuts.rs:53
+msgid "Move"
+msgstr "Перемещение"
+
+#: src/app/shortcuts.rs:53
+msgid "Move to the opposite panel"
+msgstr "Переместить в противоположную панель"
+
+#: src/app/shortcuts.rs:54
+msgid "New folder"
+msgstr "Новая папка"
+
+#: src/app/shortcuts.rs:55
+msgid "Move to the wastebasket"
+msgstr "Переместить в корзину"
+
+#: src/app/shortcuts.rs:60
+msgid "Navigation"
+msgstr "Навигация"
+
+#: src/app/shortcuts.rs:64
+msgid "Switch panel"
+msgstr "Переключение панели"
+
+#: src/app/shortcuts.rs:65
+msgid "Switch between the left and right panels"
+msgstr "Переключиться между левой и правой панелями"
+
+#: src/app/shortcuts.rs:69
+msgid "Hidden files"
+msgstr "Скрытые файлы"
+
+#: src/app/shortcuts.rs:70
+msgid "Show or hide hidden files"
+msgstr "Показать/скрыть скрытые файлы"
+
+#: src/app/shortcuts.rs:74
+msgid "Back in history"
+msgstr "Назад по истории"
+
+#: src/app/shortcuts.rs:75
+msgid "Go to the previous folder in the navigation history"
+msgstr "Перейти к предыдущей папке в истории навигации"
+
+#: src/app/shortcuts.rs:79
+msgid "Forward in history"
+msgstr "Вперед по истории"
+
+#: src/app/shortcuts.rs:80
+msgid "Go to the next folder in the navigation history"
+msgstr "Перейти к следующей папке в истории навигации"
+
+#: src/app/shortcuts.rs:86
+msgid "General"
+msgstr "Общие"
+
+#: src/app/shortcuts.rs:90
+msgid "Show this window"
+msgstr "Показать это окно"
 
 #: src/copy_manager.rs:58 src/copy_manager.rs:90
 msgid "Creating {}"

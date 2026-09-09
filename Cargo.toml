@@ -6,7 +6,13 @@ edition = "2021"
 [dependencies]
 # blueprint: the .blp markup is compiled by a macro at build time, so the external
 # blueprint-compiler (the package goes by that name) is required. It pulls in no crates.
-gtk = { version = "0.9", package = "gtk4", features = ["v4_10", "blueprint"] }
+# v4_14 is the minimum GTK, not just the API level the bindings expose: GTK checks it
+# at build time. It is what GtkShortcutsWindow needs — gtk_shortcuts_window_add_section()
+# and its two companions were added in 4.14, and before them the window could only be
+# filled in from a GtkBuilder file, which is no way to keep the strings next to the tr!
+# calls that already carry the same wording (see src/app/shortcuts.rs). Ubuntu 24.04 —
+# what the CI runs and what the build instructions name — ships 4.14.
+gtk = { version = "0.9", package = "gtk4", features = ["v4_14", "blueprint"] }
 libadwaita = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
 gio = { version = "0.20", features = ["v2_76"] }
 glib = "0.20"
