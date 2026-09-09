@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 18:14+0300\n"
+"POT-Creation-Date: 2026-09-09 20:07+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -381,7 +381,11 @@ msgstr "ОК"
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
-#: src/app/file_view_edit.rs:28
+#: src/app/file_view_edit.rs:44
+msgid "Could not open the external previewer"
+msgstr "Не удалось открыть внешний просмотрщик"
+
+#: src/app/file_view_edit.rs:74
 msgid ""
 "The file \"{}\" is a binary file of type \".{}\".\n"
 "\n"
@@ -397,18 +401,18 @@ msgstr ""
 "Используйте F4 для открытия во внешнем приложении или дважды щелкните по "
 "файлу для открытия в системном приложении по умолчанию."
 
-#: src/app/file_view_edit.rs:40
+#: src/app/file_view_edit.rs:86
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] "Файл слишком большой для просмотра (размер: {n} байт)"
 msgstr[1] "Файл слишком большой для просмотра (размер: {n} байта)"
 msgstr[2] "Файл слишком большой для просмотра (размер: {n} байт)"
 
-#: src/app/file_view_edit.rs:45
+#: src/app/file_view_edit.rs:91
 msgid "The file is empty"
 msgstr "Файл пуст"
 
-#: src/app/file_view_edit.rs:52
+#: src/app/file_view_edit.rs:98
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -430,7 +434,7 @@ msgstr[2] ""
 "\n"
 "Используйте F4 для открытия во внешнем приложении."
 
-#: src/app/file_view_edit.rs:61
+#: src/app/file_view_edit.rs:107
 msgid "Error reading the file: {}"
 msgstr "Ошибка чтения файла: {}"
 
@@ -452,11 +456,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:306
+#: src/app/mod.rs:316
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:318
+#: src/app/mod.rs:328
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -515,6 +519,30 @@ msgstr "Показывать скрытые файлы"
 #: src/app/preferences.rs:31
 msgid "Files and folders whose name begins with a dot"
 msgstr "Файлы и папки, начинающиеся с точки"
+
+#: src/app/preferences.rs:44
+msgctxt "preferences group"
+msgid "Viewing"
+msgstr "Просмотр"
+
+#: src/app/preferences.rs:48
+msgid "External previewer"
+msgstr "Внешний просмотрщик"
+
+#: src/app/preferences.rs:49
+msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
+msgstr ""
+"Использовать GNOME Sushi для предпросмотра изображений, PDF, видео и шрифтов"
+
+#: src/app/preferences.rs:91
+msgid "GNOME Sushi is not installed"
+msgstr "GNOME Sushi не установлен"
+
+#: src/app/preferences.rs:93
+msgid ""
+"Install the gnome-sushi package to preview files without leaving the panel."
+msgstr ""
+"Установите пакет gnome-sushi, чтобы смотреть файлы не выходя из панели."
 
 #: src/app/replace_dialog.rs:24
 msgid "Conflict while copying"
@@ -841,7 +869,7 @@ msgstr "Вы хотите принудительно отключить его?"
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/main.rs:38
+#: src/main.rs:39
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 

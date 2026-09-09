@@ -1,10 +1,56 @@
-use gtk::ApplicationWindow;
+use glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::{glib, ApplicationWindow};
 use std::path::Path;
 use tr::tr;
 
 use super::AppWindow;
 
 impl AppWindow {
+    /// Shows a file with F3: the external previewer when it is wanted and reachable,
+    /// the built-in viewer otherwise.
+    ///
+    /// Nothing is filtered by type on the way to the previewer. Working out what it can
+    /// render is its job, and it renders a great deal more than text — which is why
+    /// `view_file`'s extension list stays behind on the built-in path.
+    ///
+    /// The fallback arrives asynchronously: a failed call is only known about after the
+    /// round trip, so the built-in viewer can open a moment late. That beats the
+    /// alternative of asking whether the service exists before every F3.
+    pub(crate) fn preview_file(&self, file_path: &Path) {
+        let wanted = self
+            .imp()
+            .settings
+            .get()
+            .is_some_and(|settings| settings.boolean("use-external-previewer"));
+
+        // No session bus means nothing to ask — what a session started outside a
+        // desktop sees, the GUI tests included.
+        let connection = self.application().and_then(|app| app.dbus_connection());
+
+        let (true, Some(connection)) = (wanted, connection) else {
+            Self::view_file(self.upcast_ref::<ApplicationWindow>(), file_path);
+            return;
+        };
+
+        let fallback_path = file_path.to_path_buf();
+        crate::previewer::show_file(
+            &connection,
+            file_path,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_error| {
+                    window.show_toast(&tr!("Could not open the external previewer"));
+                    Self::view_file(
+                        window.upcast_ref::<ApplicationWindow>(),
+                        &fallback_path,
+                    );
+                }
+            ),
+        );
+    }
+
     pub(crate) fn view_file(parent_window: &ApplicationWindow, file_path: &Path) {
         // The extension is what tells us the type
         let extension = file_path.extension()

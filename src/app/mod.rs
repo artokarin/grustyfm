@@ -33,7 +33,7 @@ mod imp {
     use gtk::subclass::prelude::*;
     use gtk::TemplateChild;
     use libadwaita::ToastOverlay;
-    use std::cell::Cell;
+    use std::cell::{Cell, OnceCell};
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/app/app_window.blp")]
@@ -60,6 +60,10 @@ mod imp {
         pub delete_button: TemplateChild<gtk::Button>,
 
         pub active_panel: Cell<PanelSide>,
+        /// Kept so that handlers reached from the key controller and the toolbar can
+        /// read a setting. `constructed()` runs before the application exists, so this
+        /// is filled in by `AppWindow::new`.
+        pub settings: OnceCell<gio::Settings>,
     }
 
     #[glib::object_subclass]
@@ -128,6 +132,12 @@ impl AppWindow {
         let window: Self = glib::Object::builder()
             .property("application", app)
             .build();
+
+        window
+            .imp()
+            .settings
+            .set(settings.clone())
+            .expect("the window was just created");
 
         window.install_actions(app, settings);
         window.install_help_overlay(app);
@@ -301,7 +311,7 @@ impl AppWindow {
         let panel = self.active_panel();
         if let Some(selected_file) = panel.get_selected_file() {
             if selected_file.is_file() {
-                Self::view_file(self.upcast_ref::<ApplicationWindow>(), &selected_file);
+                self.preview_file(&selected_file);
             } else if selected_file.is_dir() {
                 self.show_toast(&tr!("A folder cannot be viewed"));
             }

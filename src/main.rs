@@ -8,6 +8,7 @@ mod progress_dialog;
 mod copy_manager;
 mod copy_plan;
 mod open_with;
+mod previewer;
 mod settings;
 mod thread_pool;
 

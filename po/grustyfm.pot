@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 18:14+0300\n"
+"POT-Creation-Date: 2026-09-09 20:07+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -364,7 +364,11 @@ msgstr ""
 msgid "View - {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:28
+#: src/app/file_view_edit.rs:44
+msgid "Could not open the external previewer"
+msgstr ""
+
+#: src/app/file_view_edit.rs:74
 msgid ""
 "The file \"{}\" is a binary file of type \".{}\".\n"
 "\n"
@@ -374,17 +378,17 @@ msgid ""
 "it in the system's default application."
 msgstr ""
 
-#: src/app/file_view_edit.rs:40
+#: src/app/file_view_edit.rs:86
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:45
+#: src/app/file_view_edit.rs:91
 msgid "The file is empty"
 msgstr ""
 
-#: src/app/file_view_edit.rs:52
+#: src/app/file_view_edit.rs:98
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -396,7 +400,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:61
+#: src/app/file_view_edit.rs:107
 msgid "Error reading the file: {}"
 msgstr ""
 
@@ -418,11 +422,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:306
+#: src/app/mod.rs:316
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:318
+#: src/app/mod.rs:328
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -474,6 +478,28 @@ msgstr ""
 
 #: src/app/preferences.rs:31
 msgid "Files and folders whose name begins with a dot"
+msgstr ""
+
+#: src/app/preferences.rs:44
+msgctxt "preferences group"
+msgid "Viewing"
+msgstr ""
+
+#: src/app/preferences.rs:48
+msgid "External previewer"
+msgstr ""
+
+#: src/app/preferences.rs:49
+msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
+msgstr ""
+
+#: src/app/preferences.rs:91
+msgid "GNOME Sushi is not installed"
+msgstr ""
+
+#: src/app/preferences.rs:93
+msgid ""
+"Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
 
 #: src/app/replace_dialog.rs:24
@@ -795,7 +821,7 @@ msgstr ""
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/main.rs:38
+#: src/main.rs:39
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 

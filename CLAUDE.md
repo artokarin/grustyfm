@@ -38,6 +38,7 @@ src/
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
+  previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
   progress_dialog.rs — the progress dialog, with an explicit operation outcome
@@ -123,6 +124,22 @@ Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
 `wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
 children are all open windows.
 
+**GSettings are seeded, and the backend is `keyfile` — never dconf.** `App(settings={…})`
+merges over `DEFAULT_SETTINGS` and runs `gsettings set` before launching, in the same
+environment the application then gets, so GIO creates the keyfile itself and no path has
+to be guessed at. The default backend would defeat the isolated `HOME` entirely:
+dconf-service is already running for the real user and serves *that* user's database
+whatever `HOME` its client was handed, so both the seeding and anything the application
+saved would land in the developer's own configuration. `GSETTINGS_SCHEMA_DIR` points
+`gsettings` at `OUT_DIR`, found by comparing each `target/debug/build/grustyfm-*/out/`
+copy of the schema against `data/` — stale directories from earlier builds sit alongside
+the current one, so mtime alone is not enough.
+
+`DEFAULT_SETTINGS` turns the external previewer **off**, because the tests assert on the
+built-in viewer's window. Its real default is on, and under `dbus-run-session` the fresh
+bus can see the system-wide `org.gnome.NautilusPreviewer.service`, so on a machine with
+gnome-sushi installed F3 would really start Sushi and that window would never appear.
+
 **`App.close()` sends SIGTERM**, which kills the process before GTK runs dispose — so
 nothing about teardown is exercised by an ordinary test. `App.close_window_gracefully()`
 sends a real `WM_DELETE_WINDOW` instead and returns the exit code together with
@@ -188,6 +205,15 @@ from the catalogue and is not baked into the binary.
   label of its own. The MD5 toggle in the copy dialog is found as
   `find("check box", "Включить проверку целостности файлов с помощью MD5")`.
   Radio buttons in that dialog are `check box` too.
+- **An `adw::SwitchRow` is a `list item`, and it carries the state itself** — measured on
+  the preferences dialog. The row holds two `label` children (title and subtitle) and a
+  `check box`, and *both* the row and the check box report `CHECKED`, while `SENSITIVE`
+  is cleared on the **row**, not on the box. An `adw::PreferencesGroup` shows up as a
+  `label` with the group's title next to a `list` of the same name. The preferences
+  window itself is an ordinary titled `frame`, so `wait_for_dialog` does find it — but
+  reaching it needs `org.gtk.Actions.Activate` for `preferences` on
+  `/com/github/grustyfm` (an **application** action, hence that path rather than the
+  window's), because the menu items that would open it have no accessible name.
 - **The keyboard-shortcuts window is read through `App.secondary_window_labels()`**,
   and every part of that is forced by AT-SPI. A `GtkShortcutsWindow` appears as a
   **nameless `panel`**, not a titled `frame` — `wait_for_dialog` cannot find it, even
@@ -263,6 +289,31 @@ from the catalogue and is not baked into the binary.
     the same wording for the toolbar.
   - **`add_section`, never `set_child`.** The window keeps its pages in a stack of its
     own; `set_child` would replace the lot.
+- **F3's external previewer is GNOME Sushi, over D-Bus**
+  ([previewer.rs](src/previewer.rs)), behind the `use-external-previewer` setting, which
+  defaults to on. A plugin system was considered for this and is the wrong shape: Sushi
+  is a D-Bus service, which is how GNOME extends a file manager, so the integration is
+  one module with no state of its own. Four things it depends on:
+  - **The interface is `org.gnome.NautilusPreviewer2`**, not the one the shipped `sushi`
+    command-line tool calls. Sushi exports both on `/org/gnome/NautilusPreviewer` and its
+    README says applications are to use the second. The first takes an X11 window id as
+    an `i` and formats `"x11:%d"` from it internally — meaningless under Wayland.
+  - **Nothing is filtered by type on the way out.** Working out what it can render is
+    Sushi's job; `view_file`'s `binary_extensions` list is the built-in path only.
+  - **The window handle is empty.** Sushi wants `"x11:<xid>"` or `"wayland:<token>"`, and
+    GTK4 hands out neither from safe Rust — the first needs `gdk4-x11`, the second an
+    asynchronous handle export. Sushi logs `Unhandled parent window type` and shows an
+    unparented window. Its own launcher passes a window id of 0, i.e. the same nonsense.
+  - **Availability is `ListActivatableNames`, not `ListNames`.** Sushi is started on
+    demand and is normally not running; asking for activatable names sees the installed
+    service (the Flatpak build included) without starting it, which matters because the
+    preferences dialog asks on every opening. Failure at F3 time is different and needs
+    no pre-check: the call is simply tried, and its error callback raises a toast and
+    falls back to the built-in viewer.
+- **These D-Bus calls are the one kind of I/O that does not go to the thread pool.**
+  `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
+  callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
+  it touch widgets directly, with no `ThreadGuard`.
 - **Two key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F8, `Ctrl+H` and `Tab`; the panel's
   ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history. The

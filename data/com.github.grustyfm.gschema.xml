@@ -6,5 +6,10 @@
       <summary>Show hidden files</summary>
       <description>Whether to show hidden files and directories starting with a dot.</description>
     </key>
+    <key name="use-external-previewer" type="b">
+      <default>true</default>
+      <summary>Use an external previewer</summary>
+      <description>Whether F3 hands the file to GNOME Sushi instead of the built-in viewer. When Sushi is not installed the built-in viewer is used regardless.</description>
+    </key>
   </schema>
 </schemalist>

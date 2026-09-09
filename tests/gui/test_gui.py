@@ -5,6 +5,7 @@ Requires a built debug binary and a real display (see driver.py).
 """
 
 import os
+import subprocess
 import time
 
 import pytest
@@ -16,6 +17,31 @@ NEEDS_KEYBOARD = pytest.mark.skipif(
     not keyboard_supported(),
     reason="the keyboard only works on a display of our own with no WM: "
            "env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- pytest tests/gui/",
+)
+
+
+def _previewer_installed():
+    """Whether GNOME Sushi could be activated on this session bus.
+
+    Asks for activatable names rather than running ones — Sushi is started on demand —
+    and asking does not start it.
+    """
+    try:
+        reply = subprocess.run(
+            ["gdbus", "call", "--session",
+             "--dest", "org.freedesktop.DBus",
+             "--object-path", "/org/freedesktop/DBus",
+             "--method", "org.freedesktop.DBus.ListActivatableNames"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "org.gnome.NautilusPreviewer" in reply.stdout
+
+
+NEEDS_PREVIEWER = pytest.mark.skipif(
+    not _previewer_installed(),
+    reason="gnome-sushi is not installed, so there is no external previewer to hand over to",
 )
 
 
@@ -417,6 +443,51 @@ def test_broken_symlink_can_be_deleted(app_with_link):
 
     time.sleep(2)
     assert not app.lexists("broken.link"), "the broken link is still on disk"
+
+
+def _view_the_only_file(app):
+    """Selects the single regular file in the panel and asks for it to be viewed."""
+    app.focus_row("beta.txt")
+    app.select_current_row()
+    app.click("F3 Просмотр")
+
+
+def _built_in_viewer_opened(app, timeout=5.0):
+    """Whether the built-in viewer's window came up. Its title carries the path."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if any(title.startswith("Просмотр") for title in app.window_titles()):
+            return True
+        time.sleep(0.25)
+    return False
+
+
+# The two tests below are a pair: same file, same keys, opposite setting, opposite
+# outcome. Either alone would prove much less — an assertion that no window appeared
+# passes just as well when nothing was selected in the first place.
+
+@NEEDS_KEYBOARD
+def test_built_in_viewer_is_used_when_the_external_previewer_is_off():
+    with App(files=["beta.txt"], settings={"use-external-previewer": "false"}) as app:
+        _view_the_only_file(app)
+        assert _built_in_viewer_opened(app), \
+            f"F3 opened no built-in viewer: {app.window_titles()}"
+
+
+@NEEDS_KEYBOARD
+@NEEDS_PREVIEWER
+def test_external_previewer_replaces_the_built_in_viewer():
+    """With the previewer on, F3 hands the file over instead of opening the viewer.
+
+    What Sushi then renders is Sushi's business and is not asserted on — its window is
+    a nameless panel to AT-SPI, the same way GtkShortcutsWindow is.
+    """
+    with App(files=["beta.txt"], settings={"use-external-previewer": "true"}) as app:
+        _view_the_only_file(app)
+        assert not _built_in_viewer_opened(app), (
+            "the external previewer is enabled, yet the built-in viewer opened: "
+            f"{app.window_titles()}"
+        )
 
 
 def test_view_button_disabled_without_selection(app):

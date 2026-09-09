@@ -36,6 +36,7 @@ GTK4 gap, not a defect of this application. Hence selection is driven by keys:
 :meth:`App.focused_row` from the ``FOCUSED`` state.
 """
 
+import glob
 import os
 import shutil
 import signal
@@ -50,6 +51,16 @@ from gi.repository import Atspi  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "target", "debug", "grustyfm")
+APP_ID = "com.github.grustyfm"
+SCHEMA_SOURCE = os.path.join(REPO_ROOT, "data", f"{APP_ID}.gschema.xml")
+
+# Settings every test starts with, unless it asks for something else.
+#
+# The external previewer is turned off because the tests assert on the built-in viewer's
+# window. Its default is on, and under ``dbus-run-session`` the fresh bus can see the
+# system-wide org.gnome.NautilusPreviewer.service — so on a machine with gnome-sushi
+# installed F3 would really start Sushi and the viewer window would never appear.
+DEFAULT_SETTINGS = {"use-external-previewer": "false"}
 
 # The locale the application is started in. It has to be an actual, generated locale:
 # glibc treats C.UTF-8 as the C locale and then ignores LANGUAGE entirely, so
@@ -111,6 +122,38 @@ def _ensure_locale(lang):
     _checked_locales.add(lang)
 
 
+def _schema_dir():
+    """The directory build.rs compiled the GSettings schema into.
+
+    A debug build finds its schema there when the application is not installed
+    system-wide (see src/settings.rs), and ``gsettings`` has to be pointed at the same
+    place to seed a value. Several stale ``out/`` directories from earlier builds sit
+    alongside the current one, so the copy of the schema each of them holds is compared
+    against the source — that identifies the current build without relying on mtimes.
+    """
+    with open(SCHEMA_SOURCE, "rb") as fh:
+        current = fh.read()
+
+    matches = []
+    for out in glob.glob(os.path.join(REPO_ROOT, "target", "debug", "build", "grustyfm-*", "out")):
+        copied = os.path.join(out, f"{APP_ID}.gschema.xml")
+        if not os.path.exists(os.path.join(out, "gschemas.compiled")):
+            continue
+        try:
+            with open(copied, "rb") as fh:
+                if fh.read() == current:
+                    matches.append(out)
+        except OSError:
+            continue
+
+    if not matches:
+        raise RuntimeError(
+            "no compiled GSettings schema matching data/ under target/debug/build. "
+            "Build the debug binary first: cargo build"
+        )
+    return max(matches, key=os.path.getmtime)
+
+
 def _deadline(timeout):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -158,12 +201,15 @@ class App:
     fails.
     """
 
-    def __init__(self, files=(), dirs=(), links=None, lang=RUSSIAN_LOCALE):
+    def __init__(self, files=(), dirs=(), links=None, lang=RUSSIAN_LOCALE, settings=None):
         """links is {name: target}; the target need not exist (a broken link).
 
         lang pins the application's locale. It has to be pinned: the tests look widgets
         up by their visible label, so an inherited locale would make them pass or fail
         depending on the machine. Pass C_LOCALE to get the untranslated msgids.
+
+        settings is {key: value} of GSettings to seed, merged over DEFAULT_SETTINGS.
+        Values are in the syntax ``gsettings set`` takes, i.e. "true"/"false".
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -179,14 +225,28 @@ class App:
             os.symlink(target, os.path.join(self.home, name))
 
         # X11 is required: under Wayland XTEST never reaches the application, and
-        # broadway strips it of its AT-SPI context entirely
-        env = dict(os.environ, HOME=self.home, GDK_BACKEND="x11")
+        # broadway strips it of its AT-SPI context entirely.
+        #
+        # GSETTINGS_BACKEND=keyfile is what keeps the settings inside the temporary
+        # HOME. The default dconf backend would not: dconf-service is already running
+        # for the real user and serves that user's database whatever HOME its client
+        # was given, so both the seeding below and anything the application saves would
+        # land in the developer's own configuration.
+        env = dict(
+            os.environ,
+            HOME=self.home,
+            GDK_BACKEND="x11",
+            GSETTINGS_BACKEND="keyfile",
+        )
         env.pop("WAYLAND_DISPLAY", None)
         # LANGUAGE would be ignored anyway whenever the locale is C or C.UTF-8, so the
         # locale itself is what gets set. It is cleared so that a LANGUAGE inherited
         # from the developer's session cannot override the locale asked for here.
         env.update(LC_ALL=lang, LANG=lang)
         env.pop("LANGUAGE", None)
+
+        self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))
+
         self.proc = subprocess.Popen(
             [BINARY],
             env=env,
@@ -204,6 +264,28 @@ class App:
 
         self._xdisplay = None
         self._xwindow = None
+
+    @staticmethod
+    def _seed_settings(env, settings):
+        """Writes the settings into the temporary HOME, before the application starts.
+
+        GIO is left to create the keyfile itself rather than the path being guessed at:
+        ``gsettings`` runs in the same environment the application will, so whatever it
+        writes is what the application reads. The schema is not installed system-wide
+        during development, hence GSETTINGS_SCHEMA_DIR.
+        """
+        if not settings:
+            return
+
+        seed_env = dict(env, GSETTINGS_SCHEMA_DIR=_schema_dir())
+        for key, value in settings.items():
+            subprocess.run(
+                ["gsettings", "set", APP_ID, key, value],
+                env=seed_env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
 
     # --- lifecycle ---
 

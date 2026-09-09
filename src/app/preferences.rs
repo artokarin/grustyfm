@@ -1,5 +1,5 @@
 use gtk::prelude::*;
-use gtk::{gio, ApplicationWindow};
+use gtk::{gio, glib, ApplicationWindow};
 use libadwaita as adw;
 use adw::prelude::*;
 use tr::tr;
@@ -38,8 +38,65 @@ impl AppWindow {
 
         group.add(&hidden_row);
         page.add(&group);
-        prefs_window.add(&page);
 
+        // The "Viewing" group
+        let viewing_group = adw::PreferencesGroup::builder()
+            .title(tr!("preferences group" => "Viewing"))
+            .build();
+
+        let previewer_row = adw::SwitchRow::builder()
+            .title(tr!("External previewer"))
+            .subtitle(tr!("Use GNOME Sushi to preview images, PDFs, video and fonts"))
+            .build();
+
+        settings
+            .bind("use-external-previewer", &previewer_row, "active")
+            .build();
+
+        viewing_group.add(&previewer_row);
+        page.add(&viewing_group);
+
+        prefs_window.add(&page);
         prefs_window.present();
+
+        // Whether the previewer exists is answered by the bus, so the dialog goes up
+        // first and the row is corrected when the answer arrives. Leaving the switch
+        // usable while the setting does nothing would be a lie, hence set_sensitive.
+        match parent.application().and_then(|app| app.dbus_connection()) {
+            Some(connection) => crate::previewer::is_available(
+                &connection,
+                glib::clone!(
+                    #[weak]
+                    viewing_group,
+                    #[weak]
+                    previewer_row,
+                    move |available| {
+                        if !available {
+                            mark_previewer_missing(&viewing_group, &previewer_row);
+                        }
+                    }
+                ),
+            ),
+            // Without a session bus the previewer cannot be reached either.
+            None => mark_previewer_missing(&viewing_group, &previewer_row),
+        }
     }
+}
+
+/// Disables the switch and says why.
+fn mark_previewer_missing(group: &adw::PreferencesGroup, row: &adw::SwitchRow) {
+    row.set_sensitive(false);
+
+    let hint = adw::ActionRow::builder()
+        .title(tr!("GNOME Sushi is not installed"))
+        .subtitle(tr!(
+            "Install the gnome-sushi package to preview files without leaving the panel."
+        ))
+        // The sentence is longer than a row is wide, and a truncated instruction is
+        // worse than none.
+        .subtitle_lines(0)
+        .build();
+    hint.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
+
+    group.add(&hint);
 }
