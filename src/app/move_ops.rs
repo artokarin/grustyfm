@@ -1,16 +1,61 @@
 use gtk::prelude::*;
 use gtk::ApplicationWindow;
 use gtk::glib;
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use tr::tr;
 use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
-use crate::progress_dialog::ProgressDialog;
-use crate::copy_manager::{CopyManager, SymlinkMode};
+use crate::progress_dialog::OperationOutcome;
+use crate::copy_plan::SymlinkMode;
 
 use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
+
+/// How one file fared.
+///
+/// `SourceLeftBehind` is deliberately not a plain failure: the data reached the target
+/// and is still there. Only the source could not be cleared away, and the user has to
+/// be told which copy is which.
+enum MoveOutcome {
+    Moved,
+    Failed,
+    /// The user interrupted this file. Unlike a failure, that is an answer about the
+    /// whole operation, so the walk over the remaining files stops too.
+    Cancelled,
+    SourceLeftBehind { source: PathBuf, error: String },
+}
+
+/// What became of the source directory or file after a successful cross-volume copy.
+enum SourceRemoval {
+    /// The source is gone: the move is complete.
+    Removed,
+    /// The copy is in place, but the source could not be removed.
+    Failed(std::io::Error),
+}
+
+/// Removes the source once its contents have been copied elsewhere.
+///
+/// Split out of the GTK callback so the awkward case is an ordinary unit test: a source
+/// directory that can be emptied but not unlinked, because its *parent* is read-only.
+///
+/// The target is never touched here, and that is the whole point. `remove_dir_all` is
+/// not atomic — it can delete every entry and still fail to unlink the directory
+/// itself — so a failure says nothing about the source tree still being whole. Deleting
+/// the freshly made copy on this path used to destroy the last remaining copy of the
+/// data.
+fn remove_moved_source(source: &Path) -> SourceRemoval {
+    let removed = if source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        std::fs::remove_dir_all(source)
+    } else {
+        std::fs::remove_file(source)
+    };
+
+    match removed {
+        Ok(()) => SourceRemoval::Removed,
+        Err(error) => SourceRemoval::Failed(error),
+    }
+}
 
 /// The outcomes of the files walked so far.
 ///
@@ -120,7 +165,7 @@ impl AppWindow {
             tally,
         };
 
-        if !source_path.exists() {
+        if !crate::utils::path_exists(&source_path) {
             let message = tr!("The file or directory does not exist:\n{}", source_path.display());
             if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                 Self::show_error_dialog(&window, &tr!("Move error"), &message);
@@ -138,7 +183,7 @@ impl AppWindow {
         };
         let target_path = target_dir.join(file_name);
 
-        if target_path.exists() {
+        if crate::utils::path_exists(&target_path) {
             if replace_all_mode {
                 // Under "Replace all" we replace without asking
                 Self::perform_move_operation(&source_path, &target_dir, &source_panel, &target_panel, continuation(true));
@@ -184,6 +229,12 @@ impl AppWindow {
                             },
                             ReplaceDecision::Skip => {
                                 // Skip this file and move on to the next
+                                next(false).resume();
+                            },
+                            ReplaceDecision::Merge => {
+                                // Never offered for a move: see `can_merge` in
+                                // replace_dialog.rs. Skipping is the safe reading.
+                                warn!("Merge is not offered for a move; skipping");
                                 next(false).resume();
                             },
                             ReplaceDecision::Cancel => {
@@ -242,13 +293,12 @@ impl AppWindow {
         // Completion callbacks have to be Send (they go to the thread pool), while the
         // panels and the walk state are Rc. ThreadGuard makes them Send by allowing
         // access only from the creating thread; idle_add_once is what delivers the
-        // callback onto exactly that thread. RefCell<Option<_>> is what gives a single
-        // call out of an Fn closure.
-        let finish = glib::thread_guard::ThreadGuard::new(RefCell::new(Some((
+        // callback onto exactly that thread.
+        let finish = glib::thread_guard::ThreadGuard::new((
             continuation,
             source_panel.clone(),
             target_panel.clone(),
-        ))));
+        ));
 
         // An optimization: within one volume fs::rename() is atomic and instant
         if is_same_device(source_path, target_dir) {
@@ -258,14 +308,14 @@ impl AppWindow {
             crate::thread_pool::spawn(move || {
                 let result = std::fs::rename(&source_path_clone, &target_path_clone);
                 glib::idle_add_once(move || {
-                    let moved = match result {
+                    let outcome = match result {
                         Ok(()) => {
                             info!(
                                 source = %source_path_clone.display(),
                                 target = %target_path_clone.display(),
                                 "File/directory moved via rename"
                             );
-                            true
+                            MoveOutcome::Moved
                         }
                         Err(err) => {
                             error!(
@@ -274,147 +324,130 @@ impl AppWindow {
                                 error = %err,
                                 "rename() failed on same device"
                             );
-                            false
+                            MoveOutcome::Failed
                         }
                     };
-                    Self::finish_move(&finish, moved);
+                    Self::finish_move(finish, outcome);
                 });
             });
             return;
         }
 
-        // Across volumes it is copy + delete, with progress
-        let file_name = source_path.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-
-        let progress_dialog = ProgressDialog::new(
+        // Across volumes it is copy + delete, with progress. The copy goes through the
+        // very same plan and executor as F5, so a link is moved as a link, an empty
+        // directory survives, and permissions come across.
+        let dialog = Rc::new(crate::progress_dialog::MultiFileProgressDialog::new(
             &parent_window,
             &tr!("Moving a file"),
-            &file_name,
-        );
+        ));
+        dialog.show();
 
-        let progress_reporter = progress_dialog.get_reporter();
-        progress_dialog.show();
-
-        let copy_manager = CopyManager::new(progress_reporter);
-
+        let dialog_for_plan = glib::thread_guard::ThreadGuard::new(Rc::clone(&dialog));
+        let dialog_for_done = glib::thread_guard::ThreadGuard::new(Rc::clone(&dialog));
         let source_path_clone = source_path.to_path_buf();
+        let target_path_clone = target_path.clone();
 
-        if source_path.is_dir() {
-            copy_manager.copy_directory_async(
-                source_path_clone.clone(),
-                target_path.clone(),
-                SymlinkMode::Preserve,
-                move |result| {
-                    let moved = match result {
-                        Ok(()) => {
-                            match std::fs::remove_dir_all(&source_path_clone) {
-                                Ok(()) => {
-                                    info!(
-                                        source = %source_path_clone.display(),
-                                        target = %target_path.display(),
-                                        "Directory moved (copy+delete)"
-                                    );
-                                    true
-                                }
-                                Err(err) => {
-                                    warn!(
-                                        source = %source_path_clone.display(),
-                                        error = %err,
-                                        "Directory copied but failed to remove source"
-                                    );
-                                    if let Err(e) = std::fs::remove_dir_all(&target_path) {
-                                        warn!(
-                                            path = %target_path.display(),
-                                            error = %e,
-                                            "Failed to remove target directory during rollback"
-                                        );
-                                    }
-                                    false
-                                }
+        crate::copy_manager::copy_async(
+            vec![source_path.to_path_buf()],
+            target_dir.to_path_buf(),
+            SymlinkMode::Preserve,
+            Vec::new(),
+            move |plan| {
+                let dialog = dialog_for_plan.get_ref();
+                dialog.set_files(&plan.file_display_names());
+                dialog.get_reporter()
+            },
+            move |copy_outcome| {
+                let outcome = match copy_outcome.result {
+                    Ok(()) => match remove_moved_source(&source_path_clone) {
+                        SourceRemoval::Removed => {
+                            info!(
+                                source = %source_path_clone.display(),
+                                target = %target_path_clone.display(),
+                                "Moved across volumes (copy+delete)"
+                            );
+                            MoveOutcome::Moved
+                        }
+                        SourceRemoval::Failed(err) => {
+                            warn!(
+                                source = %source_path_clone.display(),
+                                error = %err,
+                                "Copied but failed to remove the source; keeping the copy"
+                            );
+                            MoveOutcome::SourceLeftBehind {
+                                source: source_path_clone.clone(),
+                                error: err.to_string(),
                             }
                         }
-                        Err(ref error) if error.is_cancelled() => {
-                            debug!("Directory move cancelled");
-                            false
-                        }
-                        Err(error) => {
-                            error!(error = %error, "Directory move failed");
-                            false
-                        }
-                    };
-                    Self::finish_move(&finish, moved);
+                    },
+                    Err(ref error) if error.is_cancelled() => {
+                        debug!("Move cancelled");
+                        MoveOutcome::Cancelled
+                    }
+                    Err(ref error) => {
+                        error!(error = %error, "Move failed");
+                        MoveOutcome::Failed
+                    }
+                };
+
+                // On success the window goes at once: the walk carries straight on to
+                // the next file, and a dialog waiting to be dismissed would have the
+                // next one stack on top of it. Anything the user needs to read keeps
+                // its window, and those outcomes end the walk.
+                let dialog = dialog_for_done.get_ref();
+                match &outcome {
+                    MoveOutcome::Moved => dialog.window().close(),
+                    MoveOutcome::Cancelled => dialog.finish(OperationOutcome::Cancelled),
+                    MoveOutcome::SourceLeftBehind { error, .. } => {
+                        dialog.finish(OperationOutcome::Failed(error.clone()))
+                    }
+                    MoveOutcome::Failed => {
+                        let message = match copy_outcome.result {
+                            Err(ref error) => error.to_string(),
+                            Ok(()) => String::new(),
+                        };
+                        dialog.finish(OperationOutcome::Failed(message))
+                    }
                 }
-            );
-        } else {
-            copy_manager.copy_file_async(
-                source_path_clone.clone(),
-                target_path.clone(),
-                move |result| {
-                    let moved = match result {
-                        Ok(()) => {
-                            match std::fs::remove_file(&source_path_clone) {
-                                Ok(()) => {
-                                    info!(
-                                        source = %source_path_clone.display(),
-                                        target = %target_path.display(),
-                                        "File moved (copy+delete)"
-                                    );
-                                    true
-                                }
-                                Err(err) => {
-                                    warn!(
-                                        source = %source_path_clone.display(),
-                                        error = %err,
-                                        "File copied but failed to remove source"
-                                    );
-                                    if let Err(e) = std::fs::remove_file(&target_path) {
-                                        warn!(
-                                            path = %target_path.display(),
-                                            error = %e,
-                                            "Failed to remove target file during rollback"
-                                        );
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Err(ref error) if error.is_cancelled() => {
-                            debug!("File move cancelled");
-                            false
-                        }
-                        Err(error) => {
-                            error!(error = %error, "File move failed");
-                            false
-                        }
-                    };
-                    Self::finish_move(&finish, moved);
-                }
-            );
-        }
+
+                Self::finish_move(finish, outcome);
+            },
+        );
     }
 
     /// Finishes moving one file: refreshes the panels and continues the walk.
-    ///
-    /// Called from an Fn callback, so the state is pulled out with `take()` — any
-    /// further call does nothing.
-    #[allow(clippy::type_complexity)]
     fn finish_move(
-        state: &glib::thread_guard::ThreadGuard<
-            RefCell<Option<(MoveContinuation, FilePanel, FilePanel)>>,
-        >,
-        moved: bool,
+        state: glib::thread_guard::ThreadGuard<(MoveContinuation, FilePanel, FilePanel)>,
+        outcome: MoveOutcome,
     ) {
-        let Some((continuation, source_panel, target_panel)) = state.get_ref().borrow_mut().take()
-        else {
-            return;
-        };
+        let (continuation, source_panel, target_panel) = state.into_inner();
 
         source_panel.refresh();
         target_panel.refresh();
-        continuation.resume_after(moved);
+
+        // A half-done move is the one outcome the end-of-walk toast cannot express: it
+        // has to name the path that was left behind, and it has to say so while the
+        // user can still connect it to the file they picked.
+        if let MoveOutcome::SourceLeftBehind { source, error } = &outcome {
+            let message = tr!(
+                "The data was copied, but the original \"{}\" could not be removed:\n\n{}\n\nBoth copies are still on disk.",
+                source.display(),
+                error
+            );
+            if let Some(window) = target_panel.root().and_downcast::<AppWindow>() {
+                Self::show_error_dialog(&window, &tr!("Move error"), &message);
+            }
+        }
+
+        // Cancelling is an answer about the whole operation, not just this file: the
+        // walk stops and reports what it managed before that.
+        if matches!(outcome, MoveOutcome::Cancelled) {
+            let tally = continuation.tally;
+            Self::report_move_result(&target_panel, tally);
+            return;
+        }
+
+        continuation.resume_after(matches!(outcome, MoveOutcome::Moved));
     }
 
     /// The outcome of the whole operation, in one toast.
@@ -443,10 +476,15 @@ impl AppWindow {
 }
 
 /// Whether source and target sit on the same device (partition).
+///
+/// The source is measured with `symlink_metadata`: `metadata` would resolve a symbolic
+/// link and report the device of whatever it points at. A link into another filesystem
+/// then looked like a cross-device move even inside one directory, and the copy+delete
+/// branch replaced the link with a copy of its target before deleting the original.
 #[cfg(unix)]
 fn is_same_device(src: &Path, dst_parent: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    match (src.metadata(), dst_parent.metadata()) {
+    match (src.symlink_metadata(), dst_parent.metadata()) {
         (Ok(s), Ok(d)) => s.dev() == d.dev(),
         _ => false,
     }
@@ -479,5 +517,85 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let nonexistent = tmp.path().join("no_such_file");
         assert!(!is_same_device(&nonexistent, tmp.path()));
+    }
+
+    /// A broken link has no target to resolve, so `metadata()` used to fail here and
+    /// report "different devices" for a move that is really a plain rename.
+    #[cfg(unix)]
+    #[test]
+    fn same_device_sees_a_broken_symlink_as_local() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let link = tmp.path().join("broken.link");
+        std::os::unix::fs::symlink("/nonexistent_target_12345", &link).unwrap();
+
+        assert!(is_same_device(&link, tmp.path()));
+    }
+
+    // === remove_moved_source ===
+
+    #[test]
+    fn remove_moved_source_deletes_a_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.txt");
+        std::fs::write(&file, b"data").unwrap();
+
+        assert!(matches!(remove_moved_source(&file), SourceRemoval::Removed));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn remove_moved_source_deletes_a_directory_tree() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join("d");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), b"data").unwrap();
+
+        assert!(matches!(remove_moved_source(&dir), SourceRemoval::Removed));
+        assert!(!dir.exists());
+    }
+
+    /// A symbolic link to a directory must be unlinked, not walked into: `remove_dir_all`
+    /// refuses it, and the tree it points at is not ours to delete.
+    #[cfg(unix)]
+    #[test]
+    fn remove_moved_source_unlinks_a_symlink_without_touching_its_target() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("keep.txt"), b"keep").unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        assert!(matches!(remove_moved_source(&link), SourceRemoval::Removed));
+        assert!(link.symlink_metadata().is_err());
+        assert!(real.join("keep.txt").exists(), "the link's target was deleted");
+    }
+
+    /// The scenario behind the rollback that used to destroy the last copy: the source
+    /// directory can be emptied, but its read-only parent will not let it be unlinked.
+    /// Whatever happens, this function must not report success — and must not be given
+    /// the target to delete.
+    #[cfg(unix)]
+    #[test]
+    fn remove_moved_source_reports_failure_when_the_parent_is_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let parent = tmp.path().join("locked");
+        std::fs::create_dir(&parent).unwrap();
+        let source = parent.join("src");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("a.txt"), b"data").unwrap();
+
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let outcome = remove_moved_source(&source);
+        // Restore write access before the assertions, so a failure still leaves a
+        // removable temporary directory behind.
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(
+            matches!(outcome, SourceRemoval::Failed(_)),
+            "emptying the directory is not removing it"
+        );
     }
 }

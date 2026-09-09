@@ -20,14 +20,6 @@ pub enum FmError {
     #[error("{}", tr!("Could not take a file name from the path: {}", .0.display()))]
     NoFileName(PathBuf),
 
-    /// The file belongs to none of the source paths.
-    #[error("{}", tr!("The file belongs to none of the source paths: {}", .0.display()))]
-    OrphanFile(PathBuf),
-
-    /// A relative path could not be built.
-    #[error("{}", tr!("Could not build a relative path: {} relative to {}", .child.display(), .base.display()))]
-    StripPrefix { child: PathBuf, base: PathBuf },
-
     /// Source and target are one and the same filesystem object.
     #[error("{}", tr!("Source and target are the same file: {}", .0.display()))]
     SameFile(PathBuf),
@@ -103,22 +95,6 @@ mod tests {
     fn display_no_file_name() {
         let msg = FmError::NoFileName(PathBuf::from("/foo")).to_string();
         assert!(msg.contains("/foo"), "got: {msg}");
-    }
-
-    #[test]
-    fn display_orphan_file() {
-        let msg = FmError::OrphanFile(PathBuf::from("/bar")).to_string();
-        assert!(msg.contains("/bar"), "got: {msg}");
-    }
-
-    #[test]
-    fn display_strip_prefix() {
-        let msg = FmError::StripPrefix {
-            child: PathBuf::from("/a/b"),
-            base: PathBuf::from("/c"),
-        }.to_string();
-        assert!(msg.contains("/a/b"), "got: {msg}");
-        assert!(msg.contains("/c"), "got: {msg}");
     }
 
     #[test]

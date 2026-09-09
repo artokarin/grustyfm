@@ -96,14 +96,23 @@ def test_create_directory_cancel_does_nothing(app):
 
 
 def test_empty_name_keeps_dialog_open(app):
-    """An empty name must neither create a directory nor bring the application down."""
+    """An empty name must neither create a directory nor bring the application down.
+
+    The field has to be cleared first: it comes up pre-filled with "Новая папка", so
+    clicking straight through used to create that folder and close the dialog. The
+    assertion below still passed, because the title list is read before the close
+    reaches AT-SPI — the test proved nothing about empty names at all.
+    """
     app.click("F7 Папка")
     dialog = app.wait_for_dialog("Создать новую папку")
+    app.type_into(app.find("text", root=dialog), "")
     app.click("Создать", root=dialog)
 
     # The dialog stayed open — the input was rejected
     assert "Создать новую папку" in app.window_titles()
     assert app.proc.poll() is None, "the application crashed"
+    # Nothing was created — in particular not under the name the field came filled with
+    assert not app.exists("Новая папка")
 
 
 @NEEDS_KEYBOARD
@@ -440,3 +449,131 @@ def test_closing_the_window_is_clean():
         and "libEGL" not in line
     ]
     assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
+
+
+# === What the copy engine must not lose ===
+#
+# These four go through the real F5/F6 path. Each one reproduces a defect that the
+# unit tests also cover at engine level; they are here because the wiring between the
+# dialog, the plan and the executor is exactly where the old code lost things.
+
+
+@pytest.fixture
+def app_with_tree():
+    """A folder holding an empty subfolder and a symbolic link.
+
+    Both are things the old copy dropped silently: the list that drove the copy held
+    files only, so an empty directory contributed nothing and a link was filtered out.
+    """
+    instance = App(
+        files=["alpha.txt"],
+        # "empty" is here rather than made later: the panels read their directory once
+        # at startup, so anything created afterwards is simply not on screen.
+        dirs=["tree", "tree/hollow", "dest", "empty"],
+    )
+    os.symlink("alpha.txt", os.path.join(instance.home, "tree", "link.txt"))
+    with open(os.path.join(instance.home, "tree", "inner.txt"), "w") as f:
+        f.write("inner")
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def _copy_into_dest(app, name):
+    """Points the right panel at dest and copies `name` from the left one into it."""
+    app.press("Tab")
+    app.focus_row("dest")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+    app.focus_row(name)
+    app.select_current_row()
+    app.press("F5")
+    return app.wait_for_dialog("Копировать файлы")
+
+
+@NEEDS_KEYBOARD
+def test_copying_an_empty_folder_creates_it(app_with_tree):
+    """F5 on an empty folder must produce that folder at the destination.
+
+    It used to report "готово" and create nothing whatsoever: an empty directory adds
+    no files to a file-only list, so there was nothing for the copy to do.
+    """
+    app = app_with_tree
+
+    dialog = _copy_into_dest(app, "empty")
+    app.click("Копировать", root=dialog)
+    time.sleep(2.5)
+
+    assert os.path.isdir(app.path("dest", "empty")), \
+        f"dest holds {os.listdir(app.path('dest'))}"
+
+
+@NEEDS_KEYBOARD
+def test_copying_a_folder_keeps_links_and_empty_subfolders(app_with_tree):
+    """Everything in the tree must arrive, not just its regular files."""
+    app = app_with_tree
+
+    dialog = _copy_into_dest(app, "tree")
+    app.click("Копировать", root=dialog)
+    time.sleep(3)
+
+    assert app.exists("dest", "tree", "inner.txt"), "the ordinary file did not arrive"
+    assert os.path.isdir(app.path("dest", "tree", "hollow")), \
+        "the empty subfolder was lost"
+    assert os.path.islink(app.path("dest", "tree", "link.txt")), \
+        "the symbolic link was lost or turned into a copy of its target"
+
+
+@NEEDS_KEYBOARD
+def test_folder_conflict_offers_merging(app_with_tree):
+    """A folder over a folder is a choice, not a foregone conclusion.
+
+    "Заменить" used to mean merging silently, so there was no way to ask for the
+    destination folder to actually be replaced — or to know that it would not be.
+    """
+    app = app_with_tree
+    os.mkdir(app.path("dest", "tree"))
+
+    dialog = _copy_into_dest(app, "tree")
+    app.click("Копировать", root=dialog)
+
+    conflict = app.wait_for_dialog("Конфликт при копировании")
+    assert app.find("push button", "Слить", root=conflict) is not None
+    assert app.find("push button", "Заменить", root=conflict) is not None
+
+
+@pytest.fixture
+def app_with_link_in_the_way():
+    """A destination folder whose "alpha.txt" is a broken symbolic link."""
+    instance = App(
+        files=["alpha.txt"],
+        dirs=["dest"],
+        links={"dest/alpha.txt": "/nonexistent_target_12345"},
+    )
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+@NEEDS_KEYBOARD
+def test_moving_onto_a_broken_link_asks_first(app_with_link_in_the_way):
+    """A broken link occupies its name, so F6 onto it is a conflict.
+
+    Path::exists() resolves the link, so a broken one looked like a free name and
+    fs::rename() replaced it without a word.
+    """
+    app = app_with_link_in_the_way
+
+    app.press("Tab")
+    app.focus_row("dest")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+    app.focus_row("alpha.txt")
+    app.select_current_row()
+    app.press("F6")
+
+    app.wait_for_dialog("Конфликт при перемещении")

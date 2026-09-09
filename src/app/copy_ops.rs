@@ -2,15 +2,37 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window, Switch};
 use gtk::glib;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use tr::tr;
 use tracing::{info, debug, error, warn};
-use crate::errors::FmResult;
 use crate::file_panel::FilePanel;
-use crate::progress_dialog::MultiFileProgressDialog;
-use crate::copy_manager::{CopyManager, SymlinkMode};
+use crate::progress_dialog::{MultiFileProgressDialog, OperationOutcome};
+use crate::copy_plan::SymlinkMode;
 
 use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
+
+/// What becomes of a directory that already occupies the destination name.
+///
+/// "Replace" used to mean this silently and only ever one way: the files were poured
+/// into the directory that was already there, and whatever it held besides survived.
+/// For a file that is what replacing means; for a directory it is merging, which is a
+/// different thing, so the user is now asked which one they meant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ExistingDir {
+    /// Pour the copy into the directory that is already there.
+    #[default]
+    Merge,
+    /// Take the directory that is already there away first.
+    Replace,
+}
+
+/// One source the user has agreed to copy, and how its destination is to be treated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ApprovedSource {
+    pub(crate) path: PathBuf,
+    pub(crate) existing_dir: ExistingDir,
+}
 
 /// The set of files approved for copying, plus the conflict-resolution mode.
 ///
@@ -18,24 +40,42 @@ use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 /// are asynchronous, and the logic drifts away from the user's intent all too easily.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ConflictResolution {
-    approved: Vec<PathBuf>,
+    approved: Vec<ApprovedSource>,
     replace_all: bool,
     cancelled: bool,
 }
 
 impl ConflictResolution {
-    /// Takes a file into the set without asking (no conflict, or "Replace all" is on).
+    /// Takes a file into the set without asking.
+    ///
+    /// Either there was no conflict — so there is nothing at the destination to
+    /// replace — or "Replace all" is on, which carries the replacing answer with it.
     pub(crate) fn accept(&mut self, path: PathBuf) {
-        self.approved.push(path);
+        let existing_dir = if self.replace_all {
+            ExistingDir::Replace
+        } else {
+            ExistingDir::Merge
+        };
+        self.approved.push(ApprovedSource { path, existing_dir });
     }
 
     /// Applies the user's answer to the conflict over `path`.
     pub(crate) fn apply(&mut self, path: PathBuf, decision: ReplaceDecision) {
         match decision {
-            ReplaceDecision::Replace => self.approved.push(path),
+            ReplaceDecision::Merge => self.approved.push(ApprovedSource {
+                path,
+                existing_dir: ExistingDir::Merge,
+            }),
+            ReplaceDecision::Replace => self.approved.push(ApprovedSource {
+                path,
+                existing_dir: ExistingDir::Replace,
+            }),
             ReplaceDecision::ReplaceAll => {
                 self.replace_all = true;
-                self.approved.push(path);
+                self.approved.push(ApprovedSource {
+                    path,
+                    existing_dir: ExistingDir::Replace,
+                });
             }
             ReplaceDecision::Skip => {}
             ReplaceDecision::Cancel => {
@@ -54,7 +94,30 @@ impl ConflictResolution {
         self.cancelled
     }
 
-    pub(crate) fn into_approved(self) -> Vec<PathBuf> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.approved.is_empty()
+    }
+
+    pub(crate) fn source_paths(&self) -> Vec<PathBuf> {
+        self.approved.iter().map(|a| a.path.clone()).collect()
+    }
+
+    /// The destination directories that have to be taken away before copying.
+    ///
+    /// Only directories: a file at the destination is replaced by the copy itself, in
+    /// one atomic rename.
+    pub(crate) fn directories_to_replace(&self, target_dir: &Path) -> Vec<PathBuf> {
+        self.approved
+            .iter()
+            .filter(|a| a.existing_dir == ExistingDir::Replace)
+            .filter_map(|a| a.path.file_name())
+            .map(|name| target_dir.join(name))
+            .filter(|target| target.symlink_metadata().is_ok_and(|m| m.is_dir()))
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_approved(self) -> Vec<ApprovedSource> {
         self.approved
     }
 }
@@ -257,9 +320,14 @@ impl AppWindow {
         );
     }
 
-    // Handles the file at `index`, then recurses into the next one. Recursion rather
-    // than a loop because the replacement dialog is asynchronous: the walk can only be
-    // continued from its callback.
+    // Walks the selection from `index`, settling every conflict on the way.
+    //
+    // The loop runs as far as it can and only gives up the thread when it has to ask
+    // the user something; the answer's callback calls back in with the next index. It
+    // used to recurse for *every* file, conflict or not, and each frame held a fresh
+    // clone of the whole selection — so the live memory grew with the square of the
+    // number of files and the stack with their number. Selecting a large directory and
+    // pressing F5 exhausted both before a single byte was copied.
     #[allow(clippy::too_many_arguments)]
     fn resolve_copy_conflicts(
         source_paths: Vec<PathBuf>,
@@ -268,214 +336,159 @@ impl AppWindow {
         verify_checksums: bool,
         symlink_mode: SymlinkMode,
         parent_window: ApplicationWindow,
-        index: usize,
+        start_index: usize,
         resolution: ConflictResolution,
     ) {
-        // The whole list is walked — start copying the approved set
-        if index >= source_paths.len() {
-            let approved = resolution.into_approved();
-            if approved.is_empty() {
-                debug!("Copy abandoned: no files left");
-                return;
+        let mut resolution = resolution;
+
+        for index in start_index..source_paths.len() {
+            let source_path = source_paths[index].clone();
+
+            if !crate::utils::path_exists(&source_path) {
+                let message = tr!("The file or directory does not exist:\n{}", source_path.display());
+                Self::show_error_dialog(&parent_window, &tr!("Copy error"), &message);
+                continue;
             }
-            Self::start_actual_copy_operation(
-                &approved,
-                &target_dir,
-                &target_panel,
-                verify_checksums,
-                symlink_mode,
+
+            // file_name() is empty only for the root and for paths ending in "..";
+            // there is nowhere to copy those, so they are skipped
+            let Some(file_name) = source_path.file_name() else {
+                warn!(path = %source_path.display(), "Skipping: could not work out the file name");
+                continue;
+            };
+            let target_path = target_dir.join(file_name);
+
+            // No conflict, or the user already chose "Replace all" — take it without asking
+            if !crate::utils::path_exists(&target_path) || !resolution.needs_prompt() {
+                resolution.accept(source_path);
+                continue;
+            }
+
+            // The one case that cannot be settled here and now. The rest of the walk
+            // resumes from the dialog's callback.
+            let has_more_files = index + 1 < source_paths.len();
+
+            let source_paths_for_dialog = source_paths.clone();
+            let target_dir_for_dialog = target_dir.clone();
+            let target_panel_for_dialog = target_panel.clone();
+            let parent_window_for_dialog = parent_window.clone();
+            let source_path_for_dialog = source_path.clone();
+
+            Self::show_replace_dialog(
                 &parent_window,
+                &source_path,
+                &target_path,
+                ConflictOperation::Copy,
+                has_more_files,
+                move |decision| {
+                    // An Fn callback, so the state is cloned on every call
+                    let mut resolution = resolution.clone();
+                    resolution.apply(source_path_for_dialog.clone(), decision);
+
+                    if resolution.is_cancelled() {
+                        debug!("Copy cancelled by the user");
+                        return;
+                    }
+
+                    Self::resolve_copy_conflicts(
+                        source_paths_for_dialog.clone(),
+                        target_dir_for_dialog.clone(),
+                        target_panel_for_dialog.clone(),
+                        verify_checksums,
+                        symlink_mode,
+                        parent_window_for_dialog.clone(),
+                        index + 1,
+                        resolution,
+                    );
+                },
             );
             return;
         }
 
-        let source_path = source_paths[index].clone();
-
-        // Continues the walk from the next file, with the state as it now stands
-        let advance = |resolution: ConflictResolution| {
-            Self::resolve_copy_conflicts(
-                source_paths.clone(),
-                target_dir.clone(),
-                target_panel.clone(),
-                verify_checksums,
-                symlink_mode,
-                parent_window.clone(),
-                index + 1,
-                resolution,
-            );
-        };
-
-        if !crate::utils::path_exists(&source_path) {
-            let message = tr!("The file or directory does not exist:\n{}", source_path.display());
-            Self::show_error_dialog(&parent_window, &tr!("Copy error"), &message);
-            advance(resolution);
+        // The whole list is settled — start copying the approved set
+        if resolution.is_empty() {
+            debug!("Copy abandoned: no files left");
             return;
         }
 
-        // file_name() is empty only for the root and for paths ending in "..";
-        // there is nowhere to copy those, so they are skipped
-        let Some(file_name) = source_path.file_name() else {
-            warn!(path = %source_path.display(), "Skipping: could not work out the file name");
-            advance(resolution);
-            return;
-        };
-        let target_path = target_dir.join(file_name);
-
-        // No conflict, or the user already chose "Replace all" — take it without asking
-        if !crate::utils::path_exists(&target_path) || !resolution.needs_prompt() {
-            let mut resolution = resolution;
-            resolution.accept(source_path);
-            advance(resolution);
-            return;
-        }
-
-        // The "Replace all" button appears only when more files are still to come
-        let has_more_files = index + 1 < source_paths.len();
-
-        let source_paths_for_dialog = source_paths.clone();
-        let target_dir_for_dialog = target_dir.clone();
-        let target_panel_for_dialog = target_panel.clone();
-        let parent_window_for_dialog = parent_window.clone();
-        let source_path_for_dialog = source_path.clone();
-
-        Self::show_replace_dialog(
+        Self::start_actual_copy_operation(
+            &resolution,
+            &target_dir,
+            &target_panel,
+            verify_checksums,
+            symlink_mode,
             &parent_window,
-            &source_path,
-            &target_path,
-            ConflictOperation::Copy,
-            has_more_files,
-            move |decision| {
-                // An Fn callback, so the state is cloned on every call
-                let mut resolution = resolution.clone();
-                resolution.apply(source_path_for_dialog.clone(), decision);
-
-                if resolution.is_cancelled() {
-                    debug!("Copy cancelled by the user");
-                    return;
-                }
-
-                Self::resolve_copy_conflicts(
-                    source_paths_for_dialog.clone(),
-                    target_dir_for_dialog.clone(),
-                    target_panel_for_dialog.clone(),
-                    verify_checksums,
-                    symlink_mode,
-                    parent_window_for_dialog.clone(),
-                    index + 1,
-                    resolution,
-                );
-            },
         );
     }
 
-    // Starts the copy proper, once the conflicts are settled
+    // Starts the copy proper, once the conflicts are settled.
+    //
+    // Nothing here walks the source tree: that happens on a worker thread inside
+    // copy_async, and the dialog is told what it is showing when the plan comes back.
+    // Building the list here used to freeze the window for as long as the walk took.
     fn start_actual_copy_operation(
-        source_paths: &[PathBuf],
+        resolution: &ConflictResolution,
         target_dir: &Path,
         target_panel: &FilePanel,
         verify_checksums: bool,
         symlink_mode: SymlinkMode,
         parent_window: &ApplicationWindow,
     ) {
-        let has_directories = source_paths.iter().any(|path| path.is_dir());
-
-        // The file names for the progress dialog
-        let file_names: Vec<String> = if has_directories {
-            // Folders are unfolded into files
-            match CopyManager::collect_all_files_from_paths(source_paths, symlink_mode) {
-                Ok(files) => files.into_iter().map(|(_, display_name)| display_name).collect(),
-                Err(e) => {
-                    error!(error = %e, "Failed to collect files for copying");
-                    Self::show_error_dialog(parent_window, &tr!("Error"), &tr!("Could not build the list of files: {}", e));
-                    return;
-                }
-            }
-        } else {
-            source_paths.iter()
-                .map(|path| path.file_name().unwrap_or_default().to_string_lossy().to_string())
-                .collect()
-        };
-
-        let multi_progress_dialog = MultiFileProgressDialog::new(
+        let dialog = Rc::new(MultiFileProgressDialog::new(
             parent_window,
             &tr!("Copying files"),
-            &file_names,
-        );
+        ));
+        dialog.show();
 
-        let multi_progress_reporter = multi_progress_dialog.get_reporter();
-        multi_progress_dialog.show();
-
-        let source_paths_clone = source_paths.to_vec();
-        let target_dir_clone = target_dir.to_path_buf();
-        let reporter_for_callback = multi_progress_reporter.clone();
-
-        // The completion callback has to be Send (it goes to the thread pool), while
-        // FilePanel is not. ThreadGuard closes that gap: it is Send for any T and allows
-        // access to the value only from the creating thread. Here that is the main
-        // thread — the callback arrives through glib::idle_add_once (see run_in_thread
-        // in copy_manager.rs).
+        // Both callbacks below run on the main thread but must be Send to get there.
+        // ThreadGuard is what makes that legal: it is Send for any T and grants access
+        // only from the creating thread, which is exactly where idle_add_once delivers.
+        let dialog_for_plan = glib::thread_guard::ThreadGuard::new(Rc::clone(&dialog));
+        let dialog_for_done = glib::thread_guard::ThreadGuard::new(Rc::clone(&dialog));
         let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
-        let window_guard = glib::thread_guard::ThreadGuard::new(multi_progress_dialog.window());
 
-        // Which copy method to use depends on whether there are folders
-        if has_directories {
-            CopyManager::copy_multiple_with_expanded_progress_async(
-                multi_progress_reporter,
-                source_paths_clone.clone(),
-                target_dir_clone.clone(),
-                symlink_mode,
-                Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback, panel_guard, window_guard),
-            );
-        } else {
-            CopyManager::copy_multiple_with_individual_progress_async(
-                multi_progress_reporter,
-                source_paths_clone.clone(),
-                target_dir_clone.clone(),
-                symlink_mode,
-                Self::make_copy_completion_callback(source_paths_clone, target_dir_clone, verify_checksums, reporter_for_callback, panel_guard, window_guard),
-            );
-        }
-    }
+        crate::copy_manager::copy_async(
+            resolution.source_paths(),
+            target_dir.to_path_buf(),
+            symlink_mode,
+            resolution.directories_to_replace(target_dir),
+            move |plan| {
+                // The rows have to exist before the reporter is taken: it snapshots
+                // their counters.
+                let dialog = dialog_for_plan.get_ref();
+                dialog.set_files(&plan.file_display_names());
+                dialog.get_reporter()
+            },
+            move |outcome| {
+                let dialog = dialog_for_done.get_ref();
 
-    /// Builds the copy-completion callback (shared by both paths, with folders and without).
-    fn make_copy_completion_callback(
-        source_paths: Vec<PathBuf>,
-        target_dir: PathBuf,
-        verify_checksums: bool,
-        reporter: crate::progress_dialog::MultiFileProgressReporter,
-        target_panel: glib::thread_guard::ThreadGuard<FilePanel>,
-        progress_window: glib::thread_guard::ThreadGuard<gtk::Window>,
-    ) -> impl Fn(FmResult<()>) + Send + 'static {
-        move |result| {
-            // Refresh the panel whatever the outcome: after a cancellation or an error
-            // some of the files may already be on disk
-            target_panel.get_ref().refresh();
+                // Refresh the panel whatever the outcome: after a cancellation or an
+                // error some of the files may already be on disk
+                panel_guard.get_ref().refresh();
 
-            match result {
-                Ok(()) => {
-                    info!(count = source_paths.len(), "All files copied successfully");
-                    // The closure is called as an Fn, so the guard is not given away;
-                    // a new one is made around a clone of the window — we are on the
-                    // main thread.
-                    Self::handle_checksum_verification_if_needed(
-                        source_paths.clone(),
-                        target_dir.clone(),
-                        verify_checksums,
-                        reporter.clone(),
-                        glib::thread_guard::ThreadGuard::new(progress_window.get_ref().clone()),
-                    );
+                match outcome.result {
+                    Ok(()) => {
+                        info!(items = outcome.plan.items.len(), "All files copied successfully");
+                        if verify_checksums {
+                            Self::verify_copied_files(&outcome.plan, dialog);
+                        } else {
+                            dialog.finish(OperationOutcome::Completed);
+                        }
+                    }
+                    Err(ref error) if error.is_cancelled() => {
+                        debug!("Copy cancelled by user");
+                        dialog.finish(OperationOutcome::Cancelled);
+                    }
+                    Err(error) => {
+                        // Reported in the window rather than only in the log: the
+                        // dialog used to just disappear, leaving a half-filled target
+                        // directory and no explanation.
+                        error!(error = %error, "File copy failed");
+                        dialog.finish(OperationOutcome::Failed(error.to_string()));
+                    }
                 }
-                Err(ref error) if error.is_cancelled() => {
-                    debug!("Copy cancelled by user");
-                    // Otherwise the dialog hangs around with a dead button
-                    progress_window.get_ref().close();
-                }
-                Err(error) => {
-                    error!(error = %error, "File copy failed");
-                    progress_window.get_ref().close();
-                }
-            }
-        }
+            },
+        );
     }
 }
 
@@ -487,19 +500,36 @@ mod tests {
         PathBuf::from(name)
     }
 
+    /// Just the paths, for the cases that do not care how a directory is treated.
+    fn paths_of(resolution: ConflictResolution) -> Vec<PathBuf> {
+        resolution.into_approved().into_iter().map(|a| a.path).collect()
+    }
+
     #[test]
     fn resolution_starts_empty() {
         let resolution = ConflictResolution::default();
         assert!(resolution.needs_prompt());
         assert!(!resolution.is_cancelled());
-        assert!(resolution.into_approved().is_empty());
+        assert!(resolution.is_empty());
     }
 
     #[test]
     fn accept_adds_file() {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("a.txt"));
-        assert_eq!(resolution.into_approved(), vec![path("a.txt")]);
+        assert_eq!(paths_of(resolution), vec![path("a.txt")]);
+    }
+
+    /// Nothing was in the way, so there is no directory at the destination to take
+    /// away — accepting must never imply replacing one.
+    #[test]
+    fn accept_without_a_conflict_does_not_replace_a_directory() {
+        let mut resolution = ConflictResolution::default();
+        resolution.accept(path("a.txt"));
+        assert_eq!(
+            resolution.into_approved()[0].existing_dir,
+            ExistingDir::Merge
+        );
     }
 
     #[test]
@@ -509,7 +539,7 @@ mod tests {
         // The next conflict still has to be asked about — this was the bug:
         // agreeing to replace one file overwrote every other one
         assert!(resolution.needs_prompt());
-        assert_eq!(resolution.into_approved(), vec![path("a.txt")]);
+        assert_eq!(paths_of(resolution), vec![path("a.txt")]);
     }
 
     #[test]
@@ -517,7 +547,7 @@ mod tests {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("a.txt"), ReplaceDecision::ReplaceAll);
         assert!(!resolution.needs_prompt());
-        assert_eq!(resolution.into_approved(), vec![path("a.txt")]);
+        assert_eq!(paths_of(resolution), vec![path("a.txt")]);
     }
 
     #[test]
@@ -527,7 +557,7 @@ mod tests {
         // Skipping one file does not abandon the whole operation
         assert!(!resolution.is_cancelled());
         assert!(resolution.needs_prompt());
-        assert!(resolution.into_approved().is_empty());
+        assert!(resolution.is_empty());
     }
 
     #[test]
@@ -535,7 +565,7 @@ mod tests {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("a.txt"));
         resolution.apply(path("b.txt"), ReplaceDecision::Skip);
-        assert_eq!(resolution.into_approved(), vec![path("a.txt")]);
+        assert_eq!(paths_of(resolution), vec![path("a.txt")]);
     }
 
     #[test]
@@ -544,7 +574,7 @@ mod tests {
         resolution.accept(path("a.txt"));
         resolution.apply(path("b.txt"), ReplaceDecision::Cancel);
         assert!(resolution.is_cancelled());
-        assert!(resolution.into_approved().is_empty());
+        assert!(resolution.is_empty());
     }
 
     #[test]
@@ -553,7 +583,7 @@ mod tests {
         resolution.apply(path("a.txt"), ReplaceDecision::Replace);
         resolution.apply(path("b.txt"), ReplaceDecision::Skip);
         resolution.apply(path("c.txt"), ReplaceDecision::Replace);
-        assert_eq!(resolution.into_approved(), vec![path("a.txt"), path("c.txt")]);
+        assert_eq!(paths_of(resolution), vec![path("a.txt"), path("c.txt")]);
     }
 
     #[test]
@@ -565,7 +595,7 @@ mod tests {
         resolution.accept(path("b.txt"));
         resolution.accept(path("c.txt"));
         assert_eq!(
-            resolution.into_approved(),
+            paths_of(resolution),
             vec![path("a.txt"), path("b.txt"), path("c.txt")]
         );
     }
@@ -576,6 +606,71 @@ mod tests {
         resolution.accept(path("a.txt"));
         resolution.accept(path("b.txt"));
         assert!(resolution.needs_prompt());
-        assert_eq!(resolution.into_approved(), vec![path("a.txt"), path("b.txt")]);
+        assert_eq!(paths_of(resolution), vec![path("a.txt"), path("b.txt")]);
+    }
+
+    // === Merging versus replacing a folder ===
+
+    #[test]
+    fn merge_keeps_the_existing_directory() {
+        let mut resolution = ConflictResolution::default();
+        resolution.apply(path("dir"), ReplaceDecision::Merge);
+        assert_eq!(
+            resolution.into_approved()[0].existing_dir,
+            ExistingDir::Merge
+        );
+    }
+
+    #[test]
+    fn replace_takes_the_existing_directory_away() {
+        let mut resolution = ConflictResolution::default();
+        resolution.apply(path("dir"), ReplaceDecision::Replace);
+        assert_eq!(
+            resolution.into_approved()[0].existing_dir,
+            ExistingDir::Replace
+        );
+    }
+
+    /// "Replace all" is the destructive answer applied to everything that follows, so
+    /// the files it sweeps up must carry the replacing decision too.
+    #[test]
+    fn replace_all_carries_the_replacing_answer_to_later_files() {
+        let mut resolution = ConflictResolution::default();
+        resolution.apply(path("first"), ReplaceDecision::ReplaceAll);
+        resolution.accept(path("second"));
+
+        let approved = resolution.into_approved();
+        assert_eq!(approved[1].existing_dir, ExistingDir::Replace);
+    }
+
+    /// Only real directories are listed for replacement: a file at the destination is
+    /// replaced by the copy itself, in one atomic rename.
+    #[test]
+    fn only_existing_directories_are_listed_for_replacement() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target_dir = tmp.path();
+        std::fs::create_dir(target_dir.join("dir")).unwrap();
+        std::fs::write(target_dir.join("file.txt"), b"x").unwrap();
+
+        let mut resolution = ConflictResolution::default();
+        resolution.apply(path("/somewhere/dir"), ReplaceDecision::Replace);
+        resolution.apply(path("/somewhere/file.txt"), ReplaceDecision::Replace);
+        resolution.apply(path("/somewhere/absent"), ReplaceDecision::Replace);
+
+        assert_eq!(
+            resolution.directories_to_replace(target_dir),
+            vec![target_dir.join("dir")]
+        );
+    }
+
+    #[test]
+    fn merging_asks_for_no_replacement() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir(tmp.path().join("dir")).unwrap();
+
+        let mut resolution = ConflictResolution::default();
+        resolution.apply(path("/somewhere/dir"), ReplaceDecision::Merge);
+
+        assert!(resolution.directories_to_replace(tmp.path()).is_empty());
     }
 }

@@ -1,6 +1,6 @@
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::io::Read;
 use md5::Context;
 use gtk::glib;
@@ -71,62 +71,78 @@ impl AppWindow {
         Ok(format!("{:x}", digest))
     }
 
-    // Drives the checksum verification.
-    /// `progress_window` is the modal copy dialog. It has to be closed before the
-    /// results are shown: while it is open it swallows all input and the checksum
-    /// window cannot be reached.
-    pub(crate) fn handle_checksum_verification_if_needed(
-        source_paths_clone: Vec<std::path::PathBuf>,
-        target_dir_clone: std::path::PathBuf,
-        verify_checksums: bool,
-        progress_reporter: crate::progress_dialog::MultiFileProgressReporter,
-        progress_window: glib::thread_guard::ThreadGuard<Window>,
+    /// Verifies every file the copy actually produced.
+    ///
+    /// The pairs come from the copy plan, so the contents of a selected folder are
+    /// covered. Verification used to walk the user's original selection and test
+    /// `is_file()` on each entry, which meant that picking a folder and turning MD5 on
+    /// verified nothing whatsoever, silently.
+    ///
+    /// The progress dialog is closed before the results are shown: it is modal, and
+    /// while it is up the results window cannot be reached.
+    pub(crate) fn verify_copied_files(
+        plan: &crate::copy_plan::CopyPlan,
+        dialog: &crate::progress_dialog::MultiFileProgressDialog,
     ) {
-        if verify_checksums {
-            crate::thread_pool::spawn(move || {
-                progress_reporter.start_checksum_phase();
-
-                let mut checksum_results = Vec::new();
-
-                for source_path in &source_paths_clone {
-                    if source_path.is_file() {
-                        let file_name = source_path.file_name().unwrap().to_string_lossy().to_string();
-                        let target_path = target_dir_clone.join(source_path.file_name().unwrap());
-
-                        progress_reporter.set_checksum_current_file(&file_name);
-                        checksum_results.push(verify_file_checksum(source_path, &target_path));
-                        progress_reporter.complete_checksum_file();
-                    }
+        let pairs: Vec<(PathBuf, PathBuf, String)> = plan
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                crate::copy_plan::CopyItem::File { source, target, display_name, .. } => {
+                    Some((source.clone(), target.clone(), display_name.clone()))
                 }
+                _ => None,
+            })
+            .collect();
 
-                let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
-                let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
-                info!(
-                    total = checksum_results.len(),
-                    successful,
-                    failed,
-                    "Checksum verification completed"
-                );
+        let target_dir = plan
+            .items
+            .first()
+            .and_then(|item| item.target().parent().map(Path::to_path_buf))
+            .unwrap_or_default();
 
-                progress_reporter.finish_checksum_phase();
+        let progress_reporter = dialog.get_reporter();
+        let progress_window = glib::thread_guard::ThreadGuard::new(dialog.window());
 
-                // idle_add_once runs unconditionally, results or not: a ThreadGuard
-                // must be dropped on the thread that created it, and here we are on a
-                // worker thread of the pool.
-                glib::idle_add_once(move || {
-                    progress_window.get_ref().close();
+        crate::thread_pool::spawn(move || {
+            progress_reporter.start_checksum_phase();
 
-                    if !checksum_results.is_empty() {
-                        Self::show_checksum_results_dialog_impl(
-                            None,
-                            &tr!("Checksum verification result"),
-                            &checksum_results,
-                            Some((&source_paths_clone, &target_dir_clone)),
-                        );
-                    }
-                });
+            let mut checksum_results = Vec::new();
+            for (source_path, target_path, display_name) in &pairs {
+                progress_reporter.set_checksum_current_file(display_name);
+                checksum_results.push(verify_file_checksum(source_path, target_path));
+                progress_reporter.complete_checksum_file();
+            }
+
+            let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
+            let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
+            info!(
+                total = checksum_results.len(),
+                successful,
+                failed,
+                "Checksum verification completed"
+            );
+
+            progress_reporter.finish_checksum_phase();
+
+            // idle_add_once runs unconditionally, results or not: a ThreadGuard
+            // must be dropped on the thread that created it, and here we are on a
+            // worker thread of the pool.
+            glib::idle_add_once(move || {
+                progress_window.get_ref().close();
+
+                if !checksum_results.is_empty() {
+                    let sources: Vec<PathBuf> =
+                        checksum_results.iter().map(|r| r.source_path.clone()).collect();
+                    Self::show_checksum_results_dialog_impl(
+                        None,
+                        &tr!("Checksum verification result"),
+                        &checksum_results,
+                        Some((&sources, &target_dir)),
+                    );
+                }
             });
-        }
+        });
     }
 
     // === The one implementation of the checksum results dialog ===

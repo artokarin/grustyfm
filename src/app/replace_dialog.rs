@@ -30,6 +30,8 @@ impl ConflictOperation {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ReplaceDecision {
     Replace,
+    /// Directories only: keep what is already there and add to it.
+    Merge,
     Skip,
     Cancel,
     ReplaceAll,
@@ -75,7 +77,21 @@ impl AppWindow {
         // File or folder? Each branch carries a whole sentence of its own. Composing
         // one from a noun and a predicate would leave the translator unable to make
         // them agree.
-        let is_directory = source_path.is_dir();
+        //
+        // Measured without following links: a link is its own kind of object, and
+        // describing one as the folder it points at names the wrong thing entirely.
+        let is_directory = source_path
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_dir());
+
+        // Merging is only meaningful when there is a directory on both sides, and only
+        // for a copy. Moving a folder onto an existing one goes through `rename`, which
+        // refuses a non-empty destination outright — there is no merge to offer.
+        let can_merge = is_directory
+            && matches!(operation, ConflictOperation::Copy)
+            && target_path
+                .symlink_metadata()
+                .is_ok_and(|metadata| metadata.is_dir());
 
         let heading = if is_directory {
             tr!("The folder already exists")
@@ -172,6 +188,18 @@ impl AppWindow {
 
         button_box.append(&cancel_button);
         button_box.append(&skip_button);
+
+        // Merging keeps what is already in the folder, so it comes before the
+        // destructive answer and is the one suggested.
+        let merge_button = if can_merge {
+            let button = gtk::Button::with_label(&tr!("Merge"));
+            button.add_css_class("suggested-action");
+            button_box.append(&button);
+            Some(button)
+        } else {
+            None
+        };
+
         button_box.append(&replace_button);
 
         // The "Replace all" button is added only when asked for (BEFORE the dialog
@@ -215,6 +243,15 @@ impl AppWindow {
             callback_for_skip(ReplaceDecision::Skip);
             dialog_for_skip.close();
         });
+
+        if let Some(merge_btn) = merge_button {
+            let callback_for_merge = callback_clone.clone();
+            let dialog_for_merge = dialog_clone.clone();
+            merge_btn.connect_clicked(move |_| {
+                callback_for_merge(ReplaceDecision::Merge);
+                dialog_for_merge.close();
+            });
+        }
 
         let callback_for_replace = callback_clone.clone();
         let dialog_for_replace = dialog_clone.clone();

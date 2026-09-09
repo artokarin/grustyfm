@@ -22,7 +22,7 @@ mod history;
 mod mount_state;
 mod volumes;
 
-use directory::refresh_directory;
+use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::NavigationHistory;
 use volumes::VolumeItem;
 
@@ -79,6 +79,10 @@ mod imp {
         pub(in crate::file_panel) history: RefCell<NavigationHistory>,
         pub(in crate::file_panel) mount_state: RefCell<MountState>,
         pub updating_dropdown: Cell<bool>,
+        /// Bumped by every directory read. A read whose generation is no longer the
+        /// current one has been overtaken by a later navigation and is discarded:
+        /// reads finish in whatever order the disk gives them back.
+        pub listing_generation: Cell<u64>,
         pub on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         pub on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
     }
@@ -181,7 +185,9 @@ impl FilePanel {
         imp.path_entry
             .set_text(&utils::format_path_for_display(&initial_path));
 
-        refresh_directory(imp.store(), &initial_path, show_hidden);
+        // Synchronous, and only here: AppWindow grabs focus straight after this, and
+        // grab_focus on an empty list model leaves no focused row at all.
+        refresh_directory_blocking(imp.store(), &initial_path, show_hidden);
     }
 
     pub fn current_path(&self) -> PathBuf {
@@ -191,7 +197,21 @@ impl FilePanel {
     pub fn refresh(&self) {
         let imp = self.imp();
         let path = self.current_path();
-        refresh_directory(imp.store(), &path, imp.show_hidden.get());
+        self.read_directory_into_model(&path, imp.show_hidden.get());
+    }
+
+    /// Starts a directory read, discarding it if a later one has been asked for since.
+    fn read_directory_into_model(&self, path: &Path, show_hidden: bool) {
+        let imp = self.imp();
+        let generation = imp.listing_generation.get().wrapping_add(1);
+        imp.listing_generation.set(generation);
+
+        // The panel itself cannot be captured — it is not Send — so the check goes
+        // through a counter shared with it.
+        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
+        refresh_directory_async(imp.store(), path, show_hidden, move || {
+            panel.get_ref().imp().listing_generation.get() == generation
+        });
     }
 
     /// Sets whether hidden files are shown (idempotent).
@@ -210,8 +230,8 @@ impl FilePanel {
             imp.hidden_button.remove_css_class("suggested-action");
         }
 
-        let current_path = imp.current_path.borrow();
-        refresh_directory(imp.store(), &current_path, show);
+        let current_path = imp.current_path.borrow().clone();
+        self.read_directory_into_model(&current_path, show);
     }
 
     pub fn toggle_hidden_files(&self) {
@@ -334,7 +354,7 @@ impl FilePanel {
         *imp.current_path.borrow_mut() = new_path.to_path_buf();
         imp.path_entry
             .set_text(&utils::format_path_for_display(new_path));
-        refresh_directory(imp.store(), new_path, imp.show_hidden.get());
+        self.read_directory_into_model(new_path, imp.show_hidden.get());
         self.update_nav_buttons();
     }
 

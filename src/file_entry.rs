@@ -38,28 +38,17 @@ glib::wrapper! {
 impl FileEntry {
     /// A record for one entry of a directory.
     ///
-    /// Broken symbolic links reach the list like everything else: the type comes from
-    /// `DirEntry::file_type()`, which is an lstat and does not follow the link. The
-    /// target is resolved separately and only for a link; failure means the link is
-    /// broken, not that the entry should be dropped. This used to be
-    /// `path.metadata()?`, and such entries silently vanished from the panel.
-    pub fn from_dir_entry(entry: &std::fs::DirEntry) -> std::io::Result<Self> {
-        let file_type = entry.file_type()?;
-        let is_symlink = file_type.is_symlink();
-        let path = entry.path();
-
-        let (is_dir, is_broken) = if is_symlink {
-            match path.metadata() {
-                Ok(metadata) => (metadata.is_dir(), false),
-                Err(_) => (false, true),
-            }
-        } else {
-            (file_type.is_dir(), false)
-        };
-
-        let name = entry.file_name().to_string_lossy().to_string();
-
-        Ok(Self::build(name, path, is_dir, is_symlink, is_broken, false))
+    /// The values are read on a worker thread and this runs on the main one: a
+    /// `FileEntry` is a GObject and cannot cross a thread boundary, whereas the plain
+    /// values it is made of can. See `file_panel::directory`.
+    pub fn from_data(
+        name: String,
+        path: PathBuf,
+        is_dir: bool,
+        is_symlink: bool,
+        is_broken: bool,
+    ) -> Self {
+        Self::build(name, path, is_dir, is_symlink, is_broken, false)
     }
 
     /// The ".." row: its path leads to the parent directory, so entering it is no
@@ -119,25 +108,23 @@ impl FileEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
 
-    /// Reads the entry with the given name out of a directory.
-    fn entry_named(dir: &Path, name: &str) -> Option<FileEntry> {
-        std::fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .find(|e| e.file_name() == name)
-            .map(|e| FileEntry::from_dir_entry(&e).unwrap())
-    }
+    /// How a directory entry is classified is decided in `file_panel::directory`, and
+    /// tested there. What is left here is the object itself: that it keeps what it was
+    /// given, and that the ".." row behaves like the directory it stands for.
 
     #[test]
-    fn plain_file_is_not_dir() {
-        let dir = tempfile::TempDir::new().unwrap();
-        std::fs::write(dir.path().join("a.txt"), b"hi").unwrap();
+    fn from_data_keeps_every_field() {
+        let entry = FileEntry::from_data(
+            "a.txt".to_string(),
+            PathBuf::from("/tmp/a.txt"),
+            false,
+            false,
+            false,
+        );
 
-        let entry = entry_named(dir.path(), "a.txt").unwrap();
         assert_eq!(entry.name(), "a.txt");
-        assert_eq!(entry.path(), dir.path().join("a.txt"));
+        assert_eq!(entry.path(), PathBuf::from("/tmp/a.txt"));
         assert!(!entry.is_dir());
         assert!(!entry.is_symlink());
         assert!(!entry.is_broken());
@@ -145,51 +132,34 @@ mod tests {
     }
 
     #[test]
-    fn plain_directory_is_dir() {
-        let dir = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
+    fn from_data_carries_the_link_flags() {
+        let entry = FileEntry::from_data(
+            "broken.link".to_string(),
+            PathBuf::from("/tmp/broken.link"),
+            false,
+            true,
+            true,
+        );
 
-        let entry = entry_named(dir.path(), "sub").unwrap();
-        assert!(entry.is_dir());
-        assert!(!entry.is_symlink());
-    }
-
-    #[test]
-    fn symlink_to_directory_is_dir() {
-        let dir = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
-        symlink("sub", dir.path().join("dir.link")).unwrap();
-
-        let entry = entry_named(dir.path(), "dir.link").unwrap();
-        assert!(entry.is_symlink());
-        assert!(!entry.is_broken());
-        // is_dir follows the link, otherwise there would be no entering it
-        assert!(entry.is_dir());
-    }
-
-    #[test]
-    fn symlink_to_file_is_not_dir() {
-        let dir = tempfile::TempDir::new().unwrap();
-        std::fs::write(dir.path().join("a.txt"), b"hi").unwrap();
-        symlink("a.txt", dir.path().join("file.link")).unwrap();
-
-        let entry = entry_named(dir.path(), "file.link").unwrap();
-        assert!(entry.is_symlink());
-        assert!(!entry.is_broken());
-        assert!(!entry.is_dir());
-    }
-
-    #[test]
-    fn broken_symlink_is_kept_and_marked() {
-        let dir = tempfile::TempDir::new().unwrap();
-        symlink("/nonexistent_target_12345", dir.path().join("broken.link")).unwrap();
-
-        let entry = entry_named(dir.path(), "broken.link")
-            .expect("a broken link must reach the list");
         assert!(entry.is_symlink());
         assert!(entry.is_broken());
-        assert!(!entry.is_dir());
-        assert_eq!(entry.path(), dir.path().join("broken.link"));
+        assert!(!entry.is_parent());
+    }
+
+    /// A link to a directory is a directory as far as the list is concerned, otherwise
+    /// there would be no entering it.
+    #[test]
+    fn a_directory_link_is_a_directory_to_the_list() {
+        let entry = FileEntry::from_data(
+            "dir.link".to_string(),
+            PathBuf::from("/tmp/dir.link"),
+            true,
+            true,
+            false,
+        );
+
+        assert!(entry.is_dir());
+        assert!(entry.is_symlink());
     }
 
     #[test]

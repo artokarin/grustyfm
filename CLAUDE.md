@@ -29,14 +29,15 @@ src/
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
     mod.rs           — FilePanel GObject subclass, public API, state
-    directory.rs     — reads a directory into the list model
+    directory.rs     — reads a directory into the list model (off the main thread)
     volumes.rs       — VolumeItem model, row rendering, mount/eject
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
-  copy_manager.rs    — async file/directory copying with progress
-  progress_dialog.rs — progress dialogs (single and multi-file)
+  copy_plan.rs       — one walk of the source tree: what a copy will do
+  copy_manager.rs    — carrying a copy plan out, with progress
+  progress_dialog.rs — the progress dialog, with an explicit operation outcome
   thread_pool.rs     — the shared pool every file operation runs in
   utils.rs           — helper functions (incl. format_file_size, path_exists)
   i18n.rs            — locale setup, finding the message catalogue
@@ -200,10 +201,11 @@ from the catalogue and is not baked into the binary.
   panels as `$GrustyFmFilePanel`, so `FilePanel::ensure_type()` must run in
   `class_init` before the template is parsed. Handlers capture the widget with
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
-  the object itself owns. The one `Rc` left in `src/` is in
-  [replace_dialog.rs](src/app/replace_dialog.rs), where a single `Fn` callback is
-  shared between four button handlers. It lives on the short-lived conflict dialog,
-  which nothing else owns, so it goes away with that window.
+  the object itself owns. `Rc` appears only where something main-thread-only is shared
+  for the length of one operation: the conflict dialog's `Fn` callback across its button
+  handlers ([replace_dialog.rs](src/app/replace_dialog.rs)), the progress dialog between
+  its two completion callbacks, and that dialog's per-file widget map with its own
+  refresh timer. Each dies with the short-lived window it belongs to.
 - **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
   `clicked => $handle_copy() swapped` and resolved through
   `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by
@@ -238,6 +240,50 @@ from the catalogue and is not baked into the binary.
 - **Panel refresh**: happens in those completion callbacks, never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
 - **Sequencing**: file operations are asynchronous, so the loop over a selection continues from the completion callback (`MoveContinuation` in `move_ops.rs`) — never right after launching one
 - **Copy buffer**: 1 MB
+- **One plan, one walk**: [copy_plan.rs](src/copy_plan.rs) walks the source tree once
+  and produces a `CopyPlan` — directories (empty ones included), symbolic links and
+  files, parents before their contents. That single list feeds the progress dialog, the
+  executor and the MD5 pass. There used to be three walks with three different ideas of
+  what counts, and the one that drove the copy held *files only*: empty directories and
+  links were silently dropped while the operation reported success. Anything that needs
+  to know what a copy will do asks the plan.
+- **Every entry is classified with `symlink_metadata`**, top-level selections included.
+  `is_dir()`/`is_file()` resolve the link, which is why a link the user picked directly
+  ignored the chosen `SymlinkMode` and was copied as a plain file.
+- **Files are written aside and renamed into place** (`PendingFile` in
+  [copy_manager.rs](src/copy_manager.rs)). The destination used to be opened with
+  `truncate(true)` before the first byte was read, so a cancelled or failed copy
+  destroyed the previous version; and opening by name follows a link, so replacing a
+  link in the destination overwrote whatever it pointed at. `rename` fixes both, and the
+  source's mode is applied to the temporary file before it — created 0600 — moves into
+  place. Directory modes come last, deepest first: a `0555` directory applied on the way
+  down would refuse its own contents.
+- **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
+  copy that follows can still be cancelled, and deleting first would leave neither the
+  old folder nor a complete new one. `Drop` puts it back; only success removes it.
+  "Merge" and "Replace" are separate answers in the conflict dialog, and merging is
+  offered for a copy only — moving a folder onto an existing one goes through `rename`,
+  which refuses a non-empty destination outright.
+- **A move never rolls back the copy.** If the source cannot be removed after a
+  successful copy, the copy stays and the user is told. `remove_dir_all` is not atomic —
+  it can empty a directory and still fail to unlink it — so deleting the destination on
+  that path destroyed the last surviving copy of the data. The decision is a free
+  function (`remove_moved_source`) precisely so the awkward case is a unit test.
+- **The progress dialog is told how the operation ended** (`OperationOutcome`), rather
+  than inferring it from `copied >= total`. That guess left a cancelled or failed
+  operation with a window that never closed and a timer that ran for the life of the
+  process. There is one progress dialog for both F5 and F6; the single-file one is gone.
+- **The file list arrives after the dialog does.** `MultiFileProgressDialog::new` takes
+  no file names; `set_files` fills the rows in when the plan comes back from the worker
+  thread, and `get_reporter` must be called after that — the reporter snapshots those
+  counters. This is what keeps the tree walk off the main thread.
+- **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
+  except the very first one: `AppWindow::new` grabs focus straight after it, and
+  `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
+  and not `Send`, so the worker returns plain `EntryData` and the objects are built on
+  the main thread. Reads finish in whatever order the disk gives them back, so each
+  carries a generation number and a stale one is discarded — otherwise walking quickly
+  through directories could leave the panel showing one the user had already left.
 
 ## Internationalisation
 

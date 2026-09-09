@@ -161,6 +161,16 @@ impl VolumeItem {
         self.imp().name.get().cloned().unwrap_or_default()
     }
 
+    /// What identifies this volume among the others.
+    ///
+    /// The mount's URI, which is unique per mount, rather than the displayed name,
+    /// which is a label the user can set to anything and two drives can share. Every
+    /// row that offers an eject button has a mount, and therefore a URI; the fallback
+    /// to the name only ever applies to rows without one, which have no button.
+    pub(super) fn key(&self) -> String {
+        self.uri().unwrap_or_else(|| self.name())
+    }
+
     fn mount(&self) -> Option<gio::Mount> {
         self.imp().mount.get().cloned().flatten()
     }
@@ -185,7 +195,7 @@ impl VolumeItem {
 impl FilePanel {
     /// The eject action, shared by every row of the list.
     ///
-    /// A row's button passes the volume name as the action parameter, so there is no
+    /// A row's button passes the volume's key as the action parameter, so there is no
     /// longer any need to connect a signal on every row binding.
     pub(super) fn install_volume_actions(&self) {
         let group = gio::SimpleActionGroup::new();
@@ -195,11 +205,11 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             move |_, parameter| {
-                let Some(name) = parameter.and_then(|value| value.str()) else {
+                let Some(key) = parameter.and_then(|value| value.str()) else {
                     return;
                 };
-                let Some(volume_item) = panel.find_volume(name) else {
-                    warn!(volume = %name, "The volume vanished from the list before it could be ejected");
+                let Some(volume_item) = panel.find_volume(key) else {
+                    warn!(volume = %key, "The volume vanished from the list before it could be ejected");
                     return;
                 };
                 panel.eject_volume(&volume_item);
@@ -210,12 +220,16 @@ impl FilePanel {
         self.insert_action_group("volumes", Some(&group));
     }
 
-    /// Finds a volume in the model by name.
-    fn find_volume(&self, name: &str) -> Option<VolumeItem> {
+    /// Finds a volume in the model by its key.
+    ///
+    /// The key and not the displayed name: two drives can carry the same label, and
+    /// looking up the first match then ejected whichever of them came first in the
+    /// list rather than the one whose button was pressed.
+    fn find_volume(&self, key: &str) -> Option<VolumeItem> {
         let store = self.imp().volumes_store();
         (0..store.n_items())
             .filter_map(|i| store.item(i).and_downcast::<VolumeItem>())
-            .find(|item| item.name() == name)
+            .find(|item| item.key() == key)
     }
 
     /// Makes the list rows redraw for a changed mount state: the model's items
@@ -564,7 +578,7 @@ impl FilePanel {
         let tooltip = if volume_item.can_eject() { tr!("Eject") } else { tr!("Unmount") };
         w.eject_button.set_tooltip_text(Some(&tooltip));
         // Order matters: the target before the name, or GTK type-checks against an empty target
-        w.eject_button.set_action_target_value(Some(&volume_item.name().to_variant()));
+        w.eject_button.set_action_target_value(Some(&volume_item.key().to_variant()));
         w.eject_button.set_action_name(Some("volumes.eject"));
         w.eject_button.set_visible(true);
     }

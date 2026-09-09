@@ -35,42 +35,30 @@ impl AppWindow {
         }
 
         // Everything else is tried as text
-        let content = match std::fs::read_to_string(file_path) {
-            Ok(content) => {
-                if content.len() > 1024 * 1024 {  // Cap the viewer at 1MB
-                    tr!("The file is too large to view (size: {n} byte)"
-                        | "The file is too large to view (size: {n} bytes)" % content.len())
+        let content = match read_capped(file_path) {
+            Ok(Capped::TooLarge { size }) => {
+                tr!("The file is too large to view (size: {n} byte)"
+                    | "The file is too large to view (size: {n} bytes)" % size)
+            }
+            Ok(Capped::Content(bytes)) => {
+                if bytes.is_empty() {
+                    tr!("The file is empty")
                 } else {
-                    content
-                }
-            }
-            Err(_) => {
-                // Read it as bytes and see whether it is text after all
-                match std::fs::read(file_path) {
-                    Ok(bytes) => {
-                        if bytes.len() > 1024 * 1024 {
-                            tr!("The file is too large to view (size: {n} byte)"
-                                | "The file is too large to view (size: {n} bytes)" % bytes.len())
-                        } else if bytes.is_empty() {
-                            tr!("The file is empty")
-                        } else {
-                            // Null bytes in the first 1024 give a binary file away
-                            let sample_size = std::cmp::min(1024, bytes.len());
-                            let sample = &bytes[..sample_size];
+                    // Null bytes in the first 1024 give a binary file away
+                    let sample_size = std::cmp::min(1024, bytes.len());
+                    let sample = &bytes[..sample_size];
 
-                            if sample.contains(&0) {
-                                tr!("A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
-                                    | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
-                                    % bytes.len())
-                            } else {
-                                // Try to make UTF-8 of it
-                                String::from_utf8_lossy(&bytes).to_string()
-                            }
-                        }
+                    if sample.contains(&0) {
+                        tr!("A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
+                            | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
+                            % bytes.len())
+                    } else {
+                        // Try to make UTF-8 of it
+                        String::from_utf8_lossy(&bytes).to_string()
                     }
-                    Err(err) => tr!("Error reading the file: {}", err)
                 }
             }
+            Err(err) => tr!("Error reading the file: {}", err),
         };
 
         Self::show_content_viewer(parent_window, file_path, &content);
@@ -78,5 +66,114 @@ impl AppWindow {
 
     pub(crate) fn edit_file(file_path: &Path) {
         crate::open_with::in_editor(file_path);
+    }
+}
+
+/// What the viewer is prepared to hold in memory at once.
+const VIEW_LIMIT: u64 = 1024 * 1024;
+
+/// The outcome of reading a file for the built-in viewer.
+enum Capped {
+    /// The file is within the limit; here is all of it.
+    Content(Vec<u8>),
+    /// The file is over the limit and was not read.
+    TooLarge { size: u64 },
+}
+
+/// Reads at most [`VIEW_LIMIT`] bytes, and decides by what came back.
+///
+/// The limit used to be applied *after* `read_to_string` had pulled the whole file into
+/// memory — and again after a second full read through `fs::read` when the first failed
+/// to decode. Opening a multi-gigabyte log with F3 therefore asked for that much memory
+/// and blocked the GTK thread while it did. One byte over the limit is read on purpose:
+/// it is what tells "exactly at the limit" apart from "larger than it".
+///
+/// Only regular files are opened. A fifo or a device node reports no useful size and
+/// would block the read for as long as nothing writes to it.
+fn read_capped(file_path: &Path) -> std::io::Result<Capped> {
+    use std::io::Read;
+
+    let metadata = file_path.metadata()?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    if metadata.len() > VIEW_LIMIT {
+        return Ok(Capped::TooLarge { size: metadata.len() });
+    }
+
+    let mut buffer = Vec::new();
+    std::fs::File::open(file_path)?
+        .take(VIEW_LIMIT + 1)
+        .read_to_end(&mut buffer)?;
+
+    // The file grew between the stat and the read.
+    if buffer.len() as u64 > VIEW_LIMIT {
+        return Ok(Capped::TooLarge { size: buffer.len() as u64 });
+    }
+
+    Ok(Capped::Content(buffer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_small_file_whole() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.txt");
+        std::fs::write(&file, b"hello").unwrap();
+
+        match read_capped(&file).unwrap() {
+            Capped::Content(bytes) => assert_eq!(bytes, b"hello"),
+            Capped::TooLarge { .. } => panic!("a five-byte file was called too large"),
+        }
+    }
+
+    #[test]
+    fn reads_an_empty_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("empty.txt");
+        std::fs::write(&file, b"").unwrap();
+
+        match read_capped(&file).unwrap() {
+            Capped::Content(bytes) => assert!(bytes.is_empty()),
+            Capped::TooLarge { .. } => panic!("an empty file was called too large"),
+        }
+    }
+
+    #[test]
+    fn a_file_exactly_at_the_limit_is_still_shown() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("exact.bin");
+        std::fs::write(&file, vec![b'x'; VIEW_LIMIT as usize]).unwrap();
+
+        match read_capped(&file).unwrap() {
+            Capped::Content(bytes) => assert_eq!(bytes.len() as u64, VIEW_LIMIT),
+            Capped::TooLarge { .. } => panic!("a file exactly at the limit was refused"),
+        }
+    }
+
+    /// The point of the whole function: an oversized file must be refused without ever
+    /// being read into memory.
+    #[test]
+    fn an_oversized_file_is_refused_without_being_read() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("big.bin");
+        std::fs::write(&file, vec![b'x'; VIEW_LIMIT as usize + 1]).unwrap();
+
+        match read_capped(&file).unwrap() {
+            Capped::TooLarge { size } => assert_eq!(size, VIEW_LIMIT + 1),
+            Capped::Content(_) => panic!("an oversized file was read whole"),
+        }
+    }
+
+    #[test]
+    fn a_directory_is_not_read() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        assert!(read_capped(tmp.path()).is_err());
     }
 }
