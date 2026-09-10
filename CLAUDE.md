@@ -39,6 +39,7 @@ src/
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
+  archive.rs         — opening an archive as a folder, through gvfs `archive://`
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
   progress_dialog.rs — the progress dialog, with an explicit operation outcome
@@ -92,11 +93,17 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 ```bash
 cargo test                                  # unit tests, headless
 
-# GUI tests — full set, ~2 min, keyboard scenarios enabled
-env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
+# GUI tests — full set, ~3 min → 37 passed, 1 skipped.
+# The runtime directory of its own is what the archive tests need; the single test it
+# costs is the external previewer's. See "two runs, not one" below.
+env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
-# GUI tests — quick, ~12 s (11 run, 20 skip), on the live session
+# ...and the previewer test, which needs the real runtime directory, ~40 s → 2 passed
+env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
+  dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v -k previewer'
+
+# GUI tests — quick, ~12 s, on the live session
 pytest tests/gui/ -v
 ```
 
@@ -139,6 +146,29 @@ the current one, so mtime alone is not enough.
 built-in viewer's window. Its real default is on, and under `dbus-run-session` the fresh
 bus can see the system-wide `org.gnome.NautilusPreviewer.service`, so on a machine with
 gnome-sushi installed F3 would really start Sushi and that window would never appear.
+
+**The archive tests need `XDG_RUNTIME_DIR` set from outside, and the driver cannot do
+it.** gvfsd-fuse mounts at `$XDG_RUNTIME_DIR/gvfs`, and only one daemon can own that
+directory: under `dbus-run-session` the fresh session's copy cannot take the real one,
+which the login session already holds, and is refused with `Permission denied`. The
+archive then mounts but `g_file_get_path()` returns `NULL`, so there is no path to open it
+by. Handing the *application* its own runtime directory does **not** help — gvfsd is
+started by D-Bus activation and inherits the environment of the **bus daemon**, not of the
+client that asked for it. Hence `XDG_RUNTIME_DIR="$(mktemp -d)"` on the wrapper, before
+`dbus-run-session`. Without it `NEEDS_ARCHIVES` skips those tests, and its condition is
+exactly that mismatch — our own bus plus a `$XDG_RUNTIME_DIR/gvfs` that is already a mount
+— evaluated at import, while a fresh directory has no `gvfs` in it yet.
+
+**Two runs, not one — the archive tests and the previewer test need opposite
+environments.** A runtime directory of its own has no Wayland socket in it, and GNOME
+Sushi (somebody else's GTK application, D-Bus activated) then dies at startup with
+`Can't create a GtkStyleContext without a display connection`; X11 on `:99` does not save
+it, though the display is reachable and grustyfm itself uses it. With the *real* runtime
+directory Sushi starts — because it finds `/run/user/<uid>/wayland-0` and quietly connects
+to the **developer's own desktop**, which is where its window went all along. So the
+previewer test used to pass by leaving the sandbox, and it is `NEEDS_PREVIEWER` that keeps
+this straight: it activates Sushi for real (`Peer.Ping`) rather than merely asking whether
+the name is activatable, and skips when it cannot start.
 
 **`App.close()` sends SIGTERM**, which kills the process before GTK runs dispose — so
 nothing about teardown is exercised by an ordinary test. `App.close_window_gracefully()`
@@ -310,6 +340,51 @@ from the catalogue and is not baked into the binary.
     preferences dialog asks on every opening. Failure at F3 time is different and needs
     no pre-check: the call is simply tried, and its error callback raises a toast and
     falls back to the built-in viewer.
+- **An archive is opened as a folder by mounting it with gvfs** ([archive.rs](src/archive.rs)).
+  Enter on a `.zip` mounts it through the `archive://` backend and the panel walks into
+  the FUSE path that comes back. That path is an ordinary POSIX directory, which is the
+  whole reason this was cheap: every `PathBuf` in the application — reading a directory,
+  F3, F5, the MD5 pass — works inside an archive with no change at all. A plugin system
+  would not have helped; a gvfs backend *is* how GNOME extends a file manager. What it
+  gives is **read-only**. Measured, not assumed:
+  - **The host is escaped twice.** `archive://` + the archive's `file://` URI escaped, and
+    escaped again. Escaped only once it still *mounts*, and the resulting mount is then
+    unreachable — every call against it fails with "the specified location is not
+    mounted". The FUSE directory carries the host in that same doubled form, so reading it
+    back takes two unescapes. Both directions are unit-tested.
+  - **The format list is what `gvfsd-archive` actually mounts**: zip, tar, tar.gz, tar.bz2,
+    tar.xz, tar.zst, cpio. **7z and rar are refused** — libarchive reads the stream without
+    seeking (`Current client reader does not support seeking a device`) — and plain `.gz`
+    is not an archive. They fall through to the system application, as before.
+  - **The list is of content types, not "is it a zip"**: `.docx`, `.odt`, `.jar`, `.epub`
+    and `.apk` are zip containers too, and opening a document as a folder would be a poor
+    answer to Enter. Each has its own type, so naming the archive formats excludes them.
+  - **Being inside an archive is decided by parsing the mount directory's name**, not by
+    `g_file_find_enclosing_mount()`. The tidier API is a synchronous D-Bus round trip, and
+    this question is asked on every selection change. The cost is a dependency on how
+    gvfsd-fuse names mounts; if that changes, ".." leads to the mount directory and the
+    refusals stop firing — a poor message, not a risk to data.
+  - **Nothing is unmounted.** Mounts outlive the process, unmounting is asynchronous and
+    would have to race the shutdown, and Nautilus leaves them up too. Re-opening the same
+    archive is then free, because gvfs answers `AlreadyMounted` — which is treated as
+    success. They do not clutter the volumes dropdown either: `is_system_mount`
+    ([volumes.rs](src/file_panel/volumes.rs)) already drops everything under `/run`.
+  - **`..` at the top of an archive is overridden** (`archive::parent_of`, used by
+    [directory.rs](src/file_panel/directory.rs)): the real parent is the gvfs mount
+    directory, which lists every mount in the session and is not where the user came from.
+  - **Paths are shown as folders**, through `utils::format_path_for_display` — the gvfs
+    mount point is a line of percent escapes that says nothing. Such a path cannot be typed
+    back into the path entry, which is harmless: the entry already resets itself when what
+    was typed does not resolve.
+  - **Writes are refused up front** with a message per case (`archive::WriteBlock`), rather
+    than left to fail as "unsupported operation" halfway through. F6 *out of* an archive is
+    refused too and names copying instead: the copy would succeed and the removal of the
+    source could not.
+  - **Nested archives work for free.** `g_file_get_path()`'s inverse gives an `archive://`
+    URI for a file already inside a mount, so an archive within an archive mounts as
+    `archive://archive%253A%252F%252Ffile%…` with no special handling.
+  - **Symbolic links inside an archive are flattened** into ordinary files by the backend
+    (it logs `FIXME: follow symlinks`), so `SymlinkMode` does not apply in there.
 - **These D-Bus calls are the one kind of I/O that does not go to the thread pool.**
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets

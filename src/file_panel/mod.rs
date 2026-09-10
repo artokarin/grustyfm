@@ -37,6 +37,9 @@ mod imp {
 
     use super::mount_state::MountState;
 
+    /// Reports a message the panel cannot show itself.
+    type ErrorCallback = std::boxed::Box<dyn Fn(&str)>;
+
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
     pub struct FilePanel {
@@ -85,6 +88,9 @@ mod imp {
         pub listing_generation: Cell<u64>,
         pub on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         pub on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
+        /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
+        /// the window, not to the panel.
+        pub on_error_callback: RefCell<Option<ErrorCallback>>,
     }
 
     impl FilePanel {
@@ -283,6 +289,24 @@ impl FilePanel {
     {
         *self.imp().on_selection_changed_callback.borrow_mut() =
             Some(std::boxed::Box::new(callback));
+    }
+
+    pub fn set_on_error_callback<F>(&self, callback: F)
+    where
+        F: Fn(&str) + 'static,
+    {
+        *self.imp().on_error_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    /// Passes a message to whoever can show it.
+    ///
+    /// A method rather than an inline borrow, for the same reason as
+    /// `notify_selection_changed`: inside a closure the `Ref` would outlive the upgraded
+    /// weak reference and the borrow would not check.
+    pub(super) fn report_error(&self, message: &str) {
+        if let Some(callback) = self.imp().on_error_callback.borrow().as_ref() {
+            callback(message);
+        }
     }
 
     /// Notifies subscribers that the selection changed.

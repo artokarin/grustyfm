@@ -82,7 +82,9 @@ impl AppWindow {
     pub(crate) fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &std::path::Path, content: &str) {
         // The viewer window
         let viewer_window = Window::builder()
-            .title(tr!("View - {}", file_path.display()))
+            // Through the same formatter the panel uses, so a file inside an archive is
+            // named by the archive rather than by its gvfs mount point.
+            .title(tr!("View - {}", crate::utils::format_path_for_display(file_path)))
             .default_width(800)
             .default_height(600)
             .transient_for(parent_window)

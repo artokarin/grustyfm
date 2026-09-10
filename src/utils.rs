@@ -31,7 +31,10 @@ pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'st
             "mp3" | "wav" | "ogg" | "flac" => "audio-x-generic-symbolic",
             "mp4" | "avi" | "mkv" | "mov" => "video-x-generic-symbolic",
             "pdf" => "application-pdf-symbolic",
-            "zip" | "tar" | "gz" | "7z" | "rar" => "package-x-generic-symbolic",
+            // Everything gvfs can open as a folder, plus the formats it cannot — those
+            // are still archives to the user, they just open elsewhere.
+            "zip" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "zst" | "cpio" | "7z"
+            | "rar" => "package-x-generic-symbolic",
             _ => "text-x-generic-symbolic",
         }
     } else {
@@ -131,8 +134,11 @@ pub fn sanitize_string_for_gtk(input: &str) -> String {
 }
 
 /// Formats a path for display in the UI.
+///
+/// A path inside a mounted archive is shown as though the archive were a folder — the
+/// gvfs mount point it really is says nothing to anyone.
 pub fn format_path_for_display(path: &Path) -> String {
-    sanitize_string_for_gtk(&path.to_string_lossy())
+    sanitize_string_for_gtk(&crate::archive::display_path(path).to_string_lossy())
 }
 
 /// Formats a size in bytes for display in the UI.

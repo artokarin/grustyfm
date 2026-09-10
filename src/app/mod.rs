@@ -220,6 +220,15 @@ impl AppWindow {
             }
         ));
 
+        // A panel has no ToastOverlay of its own, so what it cannot report itself comes
+        // up here.
+        for panel in [imp.left_panel.get(), imp.right_panel.get()] {
+            panel.set_on_error_callback(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |message: &str| window.show_toast(message)
+            ));
+        }
     }
 
     /// The menu actions. They live at the application level, so they are installed
@@ -335,14 +344,32 @@ impl AppWindow {
     /// The check lives here rather than on the buttons: F5/F6 arrive from the key
     /// controller straight into this method, bypassing the buttons, so greying the
     /// buttons out would have guaranteed nothing.
-    fn transfer_allowed(&self, sources: &[PathBuf], target_dir: &Path) -> bool {
-        match utils::transfer_block_reason(sources, target_dir) {
-            Some(reason) => {
-                self.show_toast(&reason.message());
-                false
-            }
-            None => true,
+    fn transfer_allowed(&self, sources: &[PathBuf], target_dir: &Path, is_move: bool) -> bool {
+        if let Some(reason) = utils::transfer_block_reason(sources, target_dir) {
+            self.show_toast(&reason.message());
+            return false;
         }
+
+        // An archive is read-only, so say so plainly rather than letting the operation
+        // start and fail on "unsupported operation" halfway through.
+        if let Some(reason) = crate::archive::transfer_block_reason(sources, target_dir, is_move) {
+            self.show_toast(&reason.message());
+            return false;
+        }
+
+        true
+    }
+
+    /// Turns away an operation that would write inside an archive.
+    ///
+    /// Returns whether the operation may go ahead, showing the reason when it may not.
+    fn write_allowed(&self, path: &Path, reason: crate::archive::WriteBlock) -> bool {
+        if crate::archive::is_inside(path) {
+            self.show_toast(&reason.message());
+            return false;
+        }
+
+        true
     }
 
     #[template_callback]
@@ -351,7 +378,7 @@ impl AppWindow {
         let selected_files = active.get_selected_files();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
-            if !self.transfer_allowed(&selected_files, &target_path) {
+            if !self.transfer_allowed(&selected_files, &target_path, false) {
                 return;
             }
             Self::show_copy_dialog_multiple(
@@ -369,7 +396,7 @@ impl AppWindow {
         let selected_files = active.get_selected_files();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
-            if !self.transfer_allowed(&selected_files, &target_path) {
+            if !self.transfer_allowed(&selected_files, &target_path, true) {
                 return;
             }
             Self::move_files_multiple(&selected_files, &target_path, &active, &target);
@@ -380,6 +407,9 @@ impl AppWindow {
     fn handle_rename(&self) {
         let panel = self.active_panel();
         if let Some(selected_file) = panel.get_selected_file() {
+            if !self.write_allowed(&selected_file, crate::archive::WriteBlock::Rename) {
+                return;
+            }
             Self::rename_file(
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_file,
@@ -392,6 +422,9 @@ impl AppWindow {
     fn handle_create_dir(&self) {
         let panel = self.active_panel();
         let current_dir = panel.current_path();
+        if !self.write_allowed(&current_dir, crate::archive::WriteBlock::CreateFolder) {
+            return;
+        }
         Self::create_directory(
             self.upcast_ref::<ApplicationWindow>(),
             &current_dir,
@@ -404,6 +437,12 @@ impl AppWindow {
         let panel = self.active_panel();
         let selected_files = panel.get_selected_files();
         if !selected_files.is_empty() {
+            // One archived file is enough: the deletion would be attempted for it and
+            // refused, after the others were already gone.
+            if selected_files.iter().any(|path| crate::archive::is_inside(path)) {
+                self.show_toast(&crate::archive::WriteBlock::Delete.message());
+                return;
+            }
             Self::delete_files_multiple(
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_files,

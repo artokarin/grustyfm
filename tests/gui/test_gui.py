@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from driver import App, C_LOCALE, keyboard_supported
+from driver import App, C_LOCALE, gvfs_dir, keyboard_supported
 
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
@@ -20,28 +20,33 @@ NEEDS_KEYBOARD = pytest.mark.skipif(
 )
 
 
-def _previewer_installed():
-    """Whether GNOME Sushi could be activated on this session bus.
+def _previewer_can_run():
+    """Whether GNOME Sushi can actually start on this session bus.
 
-    Asks for activatable names rather than running ones — Sushi is started on demand —
-    and asking does not start it.
+    Being installed is not enough, so this really activates it rather than asking for
+    activatable names. Sushi is a GTK application of somebody else's, and on a display
+    with no Wayland socket it dies on startup with "Can't create a GtkStyleContext
+    without a display connection" — measured under Xvfb with a runtime directory of our
+    own, which is exactly what the archive tests need. Activation is cheap and Sushi
+    exits when idle.
     """
     try:
-        reply = subprocess.run(
+        return subprocess.run(
             ["gdbus", "call", "--session",
-             "--dest", "org.freedesktop.DBus",
-             "--object-path", "/org/freedesktop/DBus",
-             "--method", "org.freedesktop.DBus.ListActivatableNames"],
-            capture_output=True, text=True, timeout=10, check=False,
-        )
+             "--dest", "org.gnome.NautilusPreviewer",
+             "--object-path", "/org/gnome/NautilusPreviewer",
+             "--method", "org.freedesktop.DBus.Peer.Ping"],
+            capture_output=True, text=True, timeout=30, check=False,
+        ).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
-    return "org.gnome.NautilusPreviewer" in reply.stdout
 
 
 NEEDS_PREVIEWER = pytest.mark.skipif(
-    not _previewer_installed(),
-    reason="gnome-sushi is not installed, so there is no external previewer to hand over to",
+    not _previewer_can_run(),
+    reason="GNOME Sushi cannot start here — either it is not installed, or this display "
+           "has no Wayland socket for it (which is the case under a runtime directory of "
+           "our own, the one the archive tests need)",
 )
 
 
@@ -680,3 +685,167 @@ def test_moving_onto_a_broken_link_asks_first(app_with_link_in_the_way):
     app.press("F6")
 
     app.wait_for_dialog("Конфликт при перемещении")
+
+
+# --- archives -----------------------------------------------------------------
+#
+# An archive is opened by mounting it with gvfs and walking into the FUSE path that
+# comes back, so the whole feature only exists when gvfsd-archive is installed.
+
+
+def _archives_can_be_opened():
+    """Whether a mounted archive can get a local path in this environment.
+
+    Two things have to hold. The backend must be installed, and gvfsd-fuse must be able to
+    own ``$XDG_RUNTIME_DIR/gvfs`` — only one daemon can, and the login session already
+    holds the real one. So being on a session bus of our own while pointed at the login
+    session's runtime directory is the combination that cannot work: the archive mounts
+    and has no local path. That is an environment which cannot run these tests, not a
+    defect to report.
+
+    Note what is *not* used here: whether ``$XDG_RUNTIME_DIR/gvfs`` is a mount. Our own
+    gvfsd-fuse mounts there too, as soon as anything touches gvfs — including the Sushi
+    activation above — so that test says nothing about whose mount it is, and would skip
+    these tests depending on how early they happened to be collected.
+    """
+    if not any(
+        os.path.exists(p)
+        for p in ("/usr/libexec/gvfsd-archive", "/usr/lib/gvfs/gvfsd-archive")
+    ):
+        return False
+
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    on_our_own_bus = f"unix:path={runtime}/bus" not in os.environ.get(
+        "DBUS_SESSION_BUS_ADDRESS", ""
+    )
+    return not (on_our_own_bus and runtime == f"/run/user/{os.getuid()}")
+
+
+NEEDS_ARCHIVES = pytest.mark.skipif(
+    not _archives_can_be_opened(),
+    reason="archives cannot be mounted here: either the gvfs archive backend is missing, "
+           "or the login session holds $XDG_RUNTIME_DIR/gvfs and this bus is not its own. "
+           "Pass XDG_RUNTIME_DIR=$(mktemp -d) outside dbus-run-session",
+)
+
+
+@pytest.fixture
+def app_with_archive():
+    """A home directory holding one zip with a folder inside it."""
+    instance = App(
+        files=["alpha.txt"],
+        archives={
+            "backup.zip": {
+                "top.txt": "hello from the archive",
+                "sub/inner.txt": "nested",
+            }
+        },
+    )
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def _enter_the_archive(app):
+    """Walks into backup.zip and returns the panel's contents."""
+    app.focus_row("backup.zip")
+    app.press("Return")
+    # Mounting goes over D-Bus and the panel is refreshed from the callback.
+    for _ in range(30):
+        time.sleep(0.5)
+        files = app.panel_files(0, timeout=0.5)
+        if "top.txt" in files:
+            return files
+
+    raise AssertionError(
+        f"never entered the archive; the panel shows {app.panel_files(0)}, "
+        f"and gvfs holds {sorted(os.listdir(gvfs_dir())) if os.path.isdir(gvfs_dir()) else 'nothing'}"
+    )
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_entering_an_archive_shows_its_contents(app_with_archive):
+    """Enter on a zip opens it in the panel, rather than handing it to an application."""
+    files = _enter_the_archive(app_with_archive)
+
+    assert "sub" in files, f"the folder inside the archive is missing: {files}"
+    assert "top.txt" in files
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_leaving_an_archive_returns_to_the_folder_it_lives_in(app_with_archive):
+    """"..'' at the top of an archive goes back to the archive's own folder.
+
+    Without the override it would lead to the gvfs mount directory, which lists every
+    mount in the session and is not where the user came from.
+    """
+    app = app_with_archive
+    _enter_the_archive(app)
+
+    app.focus_row("..")
+    app.press("Return")
+    time.sleep(2)
+
+    files = app.panel_files(0)
+    assert "backup.zip" in files, f"did not come back to the archive's folder: {files}"
+    assert "alpha.txt" in files
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_creating_a_folder_inside_an_archive_is_refused(app_with_archive):
+    """The backend is read-only, so F7 says so instead of opening the dialog."""
+    app = app_with_archive
+    _enter_the_archive(app)
+
+    app.press("F7")
+
+    assert app.find("label", "Нельзя создать папку внутри архива") is not None
+    assert "Создать новую папку" not in app.window_titles()
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_copying_a_file_out_of_an_archive(app_with_archive):
+    """Extracting is an ordinary copy, which is the whole point of the mount.
+
+    The right panel stays in the home directory while the left one walks into the
+    archive, so F5 goes from inside it to outside.
+    """
+    app = app_with_archive
+    _enter_the_archive(app)
+
+    app.focus_row("top.txt")
+    app.select_current_row()
+    app.press("F5")
+
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+    time.sleep(3)
+
+    assert app.exists("top.txt"), "the file never came out of the archive"
+    with open(app.path("top.txt")) as fh:
+        assert fh.read() == "hello from the archive", "the contents did not survive"
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_moving_a_file_out_of_an_archive_is_refused(app_with_archive):
+    """A move would have to delete the source, and the archive will not allow that.
+
+    Left alone it would copy the file and then fail to remove it — a half-done operation
+    with a message about an unsupported operation. Refusing up front and naming the
+    alternative is the better answer.
+    """
+    app = app_with_archive
+    _enter_the_archive(app)
+
+    app.focus_row("top.txt")
+    app.select_current_row()
+    app.press("F6")
+
+    assert app.find("label", "Файл из архива можно только скопировать, но не переместить")
+    assert not app.exists("top.txt"), "the file was moved out despite the refusal"

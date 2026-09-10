@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 20:07+0300\n"
+"POT-Creation-Date: 2026-09-10 13:18+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -377,7 +377,9 @@ msgstr "Двухпанельный файловый менеджер в стил
 msgid "OK"
 msgstr "ОК"
 
-#: src/app/dialogs.rs:85
+#. Through the same formatter the panel uses, so a file inside an archive is
+#. named by the archive rather than by its gvfs mount point.
+#: src/app/dialogs.rs:87
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
@@ -456,11 +458,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:316
+#: src/app/mod.rs:325
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:328
+#: src/app/mod.rs:337
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -710,6 +712,38 @@ msgstr "Общие"
 msgid "Show this window"
 msgstr "Показать это окно"
 
+#: src/archive.rs:199
+msgid "A file inside an archive cannot be renamed"
+msgstr "Нельзя переименовать файл внутри архива"
+
+#: src/archive.rs:200
+msgid "A folder cannot be created inside an archive"
+msgstr "Нельзя создать папку внутри архива"
+
+#: src/archive.rs:201
+msgid "A file inside an archive cannot be deleted"
+msgstr "Нельзя удалить файл внутри архива"
+
+#: src/archive.rs:202
+msgid "Files cannot be copied into an archive"
+msgstr "Нельзя скопировать файлы в архив"
+
+#: src/archive.rs:203
+msgid "Files cannot be moved into an archive"
+msgstr "Нельзя переместить файлы в архив"
+
+#: src/archive.rs:204
+msgid "A file cannot be moved out of an archive, only copied"
+msgstr "Файл из архива можно только скопировать, но не переместить"
+
+#: src/archive.rs:267
+msgid "The archive could not be opened"
+msgstr "Не удалось открыть архив"
+
+#: src/archive.rs:268
+msgid "Archive support needs the gvfs-fuse package"
+msgstr "Для работы с архивами нужен пакет gvfs-fuse"
+
 #: src/copy_manager.rs:58 src/copy_manager.rs:90
 msgid "Creating {}"
 msgstr "Создание {}"
@@ -869,7 +903,7 @@ msgstr "Вы хотите принудительно отключить его?"
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/main.rs:39
+#: src/main.rs:40
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
@@ -952,35 +986,35 @@ msgstr ""
 "Схема GSettings «{}» не установлена.\n"
 "Установите приложение: sudo make install"
 
-#: src/utils.rs:95
+#: src/utils.rs:98
 msgid "The source and the target are the same folder"
 msgstr "Источник и приёмник — одна и та же папка"
 
-#: src/utils.rs:96
+#: src/utils.rs:99
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
 
-#: src/utils.rs:154
+#: src/utils.rs:160
 msgctxt "file size unit"
 msgid "B"
 msgstr "Б"
 
-#: src/utils.rs:155
+#: src/utils.rs:161
 msgctxt "file size unit"
 msgid "kB"
 msgstr "КБ"
 
-#: src/utils.rs:156
+#: src/utils.rs:162
 msgctxt "file size unit"
 msgid "MB"
 msgstr "МБ"
 
-#: src/utils.rs:157
+#: src/utils.rs:163
 msgctxt "file size unit"
 msgid "GB"
 msgstr "ГБ"
 
-#: src/utils.rs:158
+#: src/utils.rs:164
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"

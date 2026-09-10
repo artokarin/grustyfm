@@ -27,6 +27,14 @@ the documentation:
 * Headless does not work at all: under ``GDK_BACKEND=broadway`` GTK4 creates no AT-SPI
   context (it does so only for X11/Wayland) and the application is invisible to the
   driver.
+* ``XDG_RUNTIME_DIR=$(mktemp -d)`` is what makes the archive tests work, and it has to be
+  set **outside** ``dbus-run-session``, not by this driver. gvfsd is started by D-Bus
+  activation and therefore inherits the environment of the *bus daemon*, not of the
+  application that asked for it — so a variable set for the application alone never
+  reaches it. gvfsd-fuse mounts at ``$XDG_RUNTIME_DIR/gvfs``, and the fresh session's copy
+  cannot take the real one (the login session already holds it, and the mount is refused
+  with "Permission denied"), leaving an archive mounted with no local path to reach it by.
+  Without the variable the archive tests skip themselves; see :func:`gvfs_dir`.
 
 Selecting files: the list (``ColumnView``, role ``tree table``) exposes no ``Selection``
 interface, the ``Table``/``TableCell`` interfaces do not exist in GTK 4.14 at all, and a
@@ -43,6 +51,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import zipfile
 
 import gi
 
@@ -177,6 +186,16 @@ def _has_window_manager():
         return False
 
 
+def gvfs_dir():
+    """Where gvfsd-fuse mounts, which is where a mounted archive appears.
+
+    It exists only once gvfs has been used, so its absence does not by itself mean the
+    environment is wrong — see the note about ``XDG_RUNTIME_DIR`` at the top of this
+    module for the case where it never appears at all.
+    """
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "gvfs")
+
+
 def keyboard_supported():
     """Whether keys can be sent to the application.
 
@@ -201,8 +220,14 @@ class App:
     fails.
     """
 
-    def __init__(self, files=(), dirs=(), links=None, lang=RUSSIAN_LOCALE, settings=None):
+    def __init__(
+        self, files=(), dirs=(), links=None, archives=None, lang=RUSSIAN_LOCALE, settings=None
+    ):
         """links is {name: target}; the target need not exist (a broken link).
+
+        archives is {name: {member path: contents}}, written as zip files with the
+        standard library — the archive tests need no external tool. A member path with
+        slashes in it creates the folders inside the archive.
 
         lang pins the application's locale. It has to be pinned: the tests look widgets
         up by their visible label, so an inherited locale would make them pass or fail
@@ -223,6 +248,10 @@ class App:
                 fh.write(name)
         for name, target in (links or {}).items():
             os.symlink(target, os.path.join(self.home, name))
+        for name, members in (archives or {}).items():
+            with zipfile.ZipFile(os.path.join(self.home, name), "w") as archive:
+                for member, contents in members.items():
+                    archive.writestr(member, contents)
 
         # X11 is required: under Wayland XTEST never reaches the application, and
         # broadway strips it of its AT-SPI context entirely.

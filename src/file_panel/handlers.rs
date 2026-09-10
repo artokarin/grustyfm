@@ -9,7 +9,7 @@ use glib::subclass::prelude::*;
 use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use gtk::{Box, EventControllerKey, GestureClick, Image, Label, ListItem};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tracing::warn;
 
 use crate::file_entry::FileEntry;
@@ -39,6 +39,31 @@ fn row_widgets(list_item: &glib::Object) -> Option<VolumeRowWidgets> {
 }
 
 impl FilePanel {
+    /// Mounts the archive and shows its contents, as though it were a folder.
+    ///
+    /// Mounting is asynchronous, so the panel moves only once gvfs answers. Failure is
+    /// not the end of the road: the file is handed to the system application instead,
+    /// which is what it did before archives were understood at all — a damaged archive,
+    /// or one in a format the backend cannot read, still opens in the archive manager.
+    fn open_archive(&self, path: &Path) {
+        let fallback = path.to_path_buf();
+
+        crate::archive::open(
+            path,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |result| match result {
+                    Ok(mounted) => panel.navigate_to(&mounted),
+                    Err(error) => {
+                        panel.report_error(&error.message());
+                        crate::open_with::open_file(&fallback);
+                    }
+                }
+            ),
+        );
+    }
+
     /// Filling in list rows: the factories are declared in the markup, while the row
     /// contents are created and bound here.
     pub(super) fn connect_factories(&self) {
@@ -178,6 +203,8 @@ impl FilePanel {
 
                 if entry.is_dir() {
                     panel.navigate_to(&entry.path());
+                } else if crate::archive::is_archive(&entry.path()) {
+                    panel.open_archive(&entry.path());
                 } else {
                     crate::open_with::open_file(&entry.path());
                 }

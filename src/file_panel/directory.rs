@@ -99,6 +99,10 @@ fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
 }
 
 /// The directory's contents: directories first, then files, both by name.
+///
+/// The ".." row does not come from `Path::parent` but from [`crate::archive::parent_of`]:
+/// at the top of a mounted archive the real parent is the gvfs mount directory, which
+/// lists every mount in the session and is not where the user came from.
 fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
     let mut entries = Vec::new();
 
@@ -108,7 +112,7 @@ fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
             return DirectoryListing {
                 entries,
-                parent: path.parent().map(Path::to_path_buf),
+                parent: crate::archive::parent_of(path),
             };
         }
     };
@@ -137,7 +141,7 @@ fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
 
     DirectoryListing {
         entries,
-        parent: path.parent().map(Path::to_path_buf),
+        parent: crate::archive::parent_of(path),
     }
 }
 
