@@ -428,6 +428,29 @@ from the catalogue and is not baked into the binary.
   the filesystem root, so that case is the panel before it has been pointed anywhere,
   and GTK renders an empty selection as a literal "(None)". The choice itself is a pure
   function over the roots, hence unit-tested without a display.
+- **The line between the standard places and the drives is a section header**, not a
+  separator packed into a row: a row's background covers everything the row holds, so a
+  separator inside it was highlighted along with the row — and wrapping the row in a box
+  to hold one also pushed its text a couple of pixels up, because a vertical box hands a
+  child its natural height and packs it at the top. Sections need a section model, which
+  a `GListStore` is not, so the dropdown is handed a `GtkSortListModel` whose section
+  sorter is its main sorter too (sections have to be contiguous runs; the sort is stable,
+  so the order within each stays the one `collect_volumes` built). The header factory
+  draws the line for every section but the first. That this reaches the popup at all
+  rests on `GtkFilterListModel` and `GtkSingleSelection` — what `GtkDropDown` wraps a
+  model in — both implementing `GtkSectionModel`, checked in GTK's sources. Positions
+  handed to `set_selected` index that sectioned model, which is why `dropdown_items()`
+  reads it and not the store. The **one CSS rule in the application** belongs to this
+  (`install_header_css`, matched by the `volumes-dropdown` style class the markup puts on
+  the widget), and both rules in it are the same lesson — the theme sizes a widget for
+  what it usually holds, and these hold something smaller. The header is sized for text
+  (a letter above a group of names), so its `min-height` and padding showed as a gap above
+  the first row and a hole under the last standard place; the spacing around the line is
+  the separator's own margins instead. The eject button is sized as a button, taller than
+  a row of an icon and a label, so a row grew by ~8px the moment its volume was mounted
+  and the button appeared; its height is now its icon's. Measured: `min-height: 20px`
+  still stretched the row, 24px more so. Width costs no height, so the button is kept
+  wide enough to hit.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread

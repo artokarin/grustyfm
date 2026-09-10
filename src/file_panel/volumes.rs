@@ -2,7 +2,7 @@
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{AlertDialog, Box, Button, Image, Label, Orientation, Spinner};
+use gtk::{AlertDialog, Box, Button, Image, Label, Orientation, Separator, Spinner};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,9 @@ mod imp {
         pub uri: OnceCell<Option<String>>,
         pub can_unmount: Cell<bool>,
         pub can_eject: Cell<bool>,
+        /// One of the standard places (the home folder, the filesystem root) rather than
+        /// a drive. This is what the list is grouped into sections by.
+        pub is_standard_place: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -133,7 +136,9 @@ impl VolumeItem {
 
     fn new_system(name: String, path: PathBuf) -> Self {
         let uri = Some(gio::File::for_path(&path).uri().to_string());
-        Self::build(name, None, None, uri, false, false)
+        let item = Self::build(name, None, None, uri, false, false);
+        item.imp().is_standard_place.set(true);
+        item
     }
 
     fn build(
@@ -202,9 +207,118 @@ impl VolumeItem {
     fn can_eject(&self) -> bool {
         self.imp().can_eject.get()
     }
+
+    fn is_standard_place(&self) -> bool {
+        self.imp().is_standard_place.get()
+    }
 }
 
 impl FilePanel {
+    /// Hands the dropdown a view of the volumes that is grouped into sections: the
+    /// standard places, then the drives.
+    ///
+    /// The line between the two is a **section header**, and that is the whole point of
+    /// the arrangement: a header is drawn by the list itself, between the rows and
+    /// outside them, so selecting the row under it does not paint over it. A separator
+    /// packed inside the row was highlighted along with the row, because a row's
+    /// background covers everything it holds.
+    ///
+    /// `GtkSortListModel` is here only to carry the sections — a `GListStore` has none,
+    /// and a section has to be a contiguous run, so the section sorter is the main sorter
+    /// too. The sort is stable, so the order within each section stays the one
+    /// `collect_volumes` built. The dropdown wraps this in a filter model and a selection
+    /// of its own, and both of those pass sections through (checked in GTK's sources,
+    /// not assumed).
+    pub(super) fn setup_volume_model(&self) {
+        let imp = self.imp();
+
+        let sorter = gtk::CustomSorter::new(|a, b| {
+            let standard = |item: &glib::Object| {
+                item.downcast_ref::<VolumeItem>()
+                    .is_some_and(VolumeItem::is_standard_place)
+            };
+            match (standard(a), standard(b)) {
+                (true, false) => gtk::Ordering::Smaller,
+                (false, true) => gtk::Ordering::Larger,
+                _ => gtk::Ordering::Equal,
+            }
+        });
+
+        let sections = gtk::SortListModel::new(
+            Some(imp.volumes_store().clone()),
+            Some(sorter.clone()),
+        );
+        sections.set_section_sorter(Some(&sorter));
+
+        imp.volumes_dropdown.set_model(Some(&sections));
+        imp.volumes_dropdown
+            .set_header_factory(Some(&Self::section_header_factory()));
+        Self::install_dropdown_css();
+    }
+
+    /// Cuts the theme's own sizes out of two widgets in the volumes dropdown, once for
+    /// the whole display.
+    ///
+    /// Both are there because the theme sizes a widget for what it usually holds, and
+    /// ours hold something smaller:
+    ///
+    /// * A **section header** is sized for the text it normally carries — a letter above
+    ///   a group of names — so its `min-height` and padding showed as a gap above the
+    ///   first row and a hole under the last of the standard places. Ours holds a line,
+    ///   and the first section's header holds nothing at all. The spacing around the line
+    ///   is the separator's own margins instead, where it can be seen and changed.
+    /// * The **eject button** is sized as a button, which is taller than a row of an icon
+    ///   and a label — so a row grew by some 8px the moment its volume was mounted and
+    ///   the button appeared. Its height is now its icon's, which fits inside the row, so
+    ///   mounting changes nothing but the row's contents. Measured: a `min-height` of
+    ///   20px still stretched the row, 24px more so. The width is left generous — that
+    ///   costs no height at all and the button is a small target as it is.
+    fn install_dropdown_css() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+
+        ONCE.call_once(|| {
+            let Some(display) = gtk::gdk::Display::default() else {
+                return;
+            };
+            let provider = gtk::CssProvider::new();
+            provider.load_from_string(
+                ".volumes-dropdown listview > header { padding: 0; min-height: 0; }
+                 .volumes-dropdown listview button { padding: 0 4px; min-height: 0; min-width: 24px; }",
+            );
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        });
+    }
+
+    /// The header of a section: the line that tells the standard places from the drives.
+    ///
+    /// The first section opens the list and has nothing above it to be told apart from,
+    /// so its header is left without a child at all.
+    fn section_header_factory() -> gtk::SignalListItemFactory {
+        let factory = gtk::SignalListItemFactory::new();
+
+        factory.connect_bind(|_, header| {
+            let Some(header) = header.downcast_ref::<gtk::ListHeader>() else {
+                return;
+            };
+
+            if header.start() == 0 {
+                header.set_child(gtk::Widget::NONE);
+                return;
+            }
+
+            let separator = Separator::new(Orientation::Horizontal);
+            separator.set_margin_top(3);
+            separator.set_margin_bottom(3);
+            header.set_child(Some(&separator));
+        });
+
+        factory
+    }
+
     /// The eject action, shared by every row of the list.
     ///
     /// A row's button passes the volume's key as the action parameter, so there is no
@@ -259,15 +373,26 @@ impl FilePanel {
         imp.updating_dropdown.set(was_updating);
     }
 
-    /// The position of the volume with the given name in the model.
+    /// The volumes as the dropdown itself sees them.
+    ///
+    /// A position means something to `set_selected` only in this model — the sectioned
+    /// view built by `setup_volume_model`, not the store underneath it.
+    fn dropdown_items(&self) -> Vec<VolumeItem> {
+        let Some(model) = self.imp().volumes_dropdown.model() else {
+            return Vec::new();
+        };
+        (0..model.n_items())
+            .map(|i| model.item(i).and_downcast::<VolumeItem>())
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
+    }
+
+    /// The position of the volume with the given name, as the dropdown counts them.
     fn index_of_volume(&self, name: &str) -> Option<u32> {
-        let store = self.imp().volumes_store();
-        (0..store.n_items()).find(|&i| {
-            store
-                .item(i)
-                .and_downcast::<VolumeItem>()
-                .is_some_and(|item| item.name() == name)
-        })
+        self.dropdown_items()
+            .iter()
+            .position(|item| item.name() == name)
+            .map(|index| index as u32)
     }
 
     /// The volume a path lives on: the one whose root is the longest prefix of it.
@@ -297,14 +422,10 @@ impl FilePanel {
     /// a step into a subdirectory, or `..` out of a drive.
     pub(super) fn sync_volume_selection(&self) {
         let imp = self.imp();
-        let store = imp.volumes_store();
-        let roots: Vec<Option<PathBuf>> = (0..store.n_items())
-            .map(|i| {
-                store
-                    .item(i)
-                    .and_downcast::<VolumeItem>()
-                    .and_then(|item| item.root())
-            })
+        let roots: Vec<Option<PathBuf>> = self
+            .dropdown_items()
+            .iter()
+            .map(VolumeItem::root)
             .collect();
 
         // Inside an archive the path to match on is where the archive itself lives: the

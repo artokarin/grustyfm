@@ -26,6 +26,9 @@ template $GrustyFmFilePanel : Gtk.Box {
       // Both are reached through template_child and wired up with handlers.
       factory: Gtk.SignalListItemFactory button_factory {};
       list-factory: Gtk.SignalListItemFactory list_factory {};
+
+      // What the section header's own style rule matches on, see volumes.rs
+      styles ["volumes-dropdown"]
     }
 
     Gtk.Label {

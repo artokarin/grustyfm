@@ -163,8 +163,8 @@ impl FilePanel {
         let imp = self.imp();
 
         imp.column_view.set_model(Some(imp.selection_model()));
-        imp.volumes_dropdown.set_model(Some(imp.volumes_store()));
 
+        self.setup_volume_model();
         self.install_volume_actions();
         self.setup_volume_handlers();
         self.update_volumes();
