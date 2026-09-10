@@ -237,6 +237,8 @@ impl FilePanel {
     ///
     /// To the selection model `items_changed` looks like a wholesale replacement of the
     /// list, so the call is guarded by a flag — otherwise it reads as a user's choice.
+    /// Only the fallback handler in `setup_volume_handlers` acts on that; activation,
+    /// which is what normally drives the dropdown, is never emitted by a redraw.
     fn refresh_volume_rows(&self) {
         let imp = self.imp();
         let was_updating = imp.updating_dropdown.replace(true);
@@ -256,46 +258,101 @@ impl FilePanel {
         })
     }
 
+    /// Goes to the volume the user picked, mounting it first if it is not mounted yet.
+    fn open_volume(&self, volume_item: &VolumeItem) {
+        if let Some(mount) = volume_item.mount() {
+            // The volume is already mounted; go there and record it in the history.
+            // path() is empty for volumes without a local path (network, MTP) — there
+            // is nowhere to go for those.
+            match mount.default_location().path() {
+                Some(mount_path) => self.navigate_to(&mount_path),
+                None => warn!(
+                    volume = %volume_item.name(),
+                    "The volume has no local path, cannot navigate to it"
+                ),
+            }
+        } else if let Some(volume) = volume_item.volume() {
+            self.start_mounting(&self.imp().volumes_dropdown, &volume, &volume_item.name());
+        } else if let Some(uri) = volume_item.uri() {
+            // A standard directory; go there and record it in the history
+            if let Some(path) = gio::File::for_uri(&uri).path() {
+                self.navigate_to(&path);
+            }
+        }
+    }
+
+    /// The list inside the dropdown's popup.
+    ///
+    /// `GtkDropDown` does not expose it, so it is looked up in the widget tree: the
+    /// popup is a `GtkPopover` child of the dropdown, and that list is the only
+    /// `GtkListView` anywhere under it (`gtkdropdown.ui`).
+    fn popup_list(widget: &gtk::Widget) -> Option<gtk::ListView> {
+        if let Some(list) = widget.downcast_ref::<gtk::ListView>() {
+            return Some(list.clone());
+        }
+
+        let mut child = widget.first_child();
+        while let Some(candidate) = child {
+            if let Some(found) = Self::popup_list(&candidate) {
+                return Some(found);
+            }
+            child = candidate.next_sibling();
+        }
+
+        None
+    }
+
     pub(super) fn setup_volume_handlers(&self) {
         let imp = self.imp();
 
-        // Picking a volume
-        imp.volumes_dropdown
-            .connect_selected_item_notify(glib::clone!(
+        // Picking a volume, through the popup list's activation rather than the
+        // dropdown's selection.
+        //
+        // A pick that lands on the row that is already selected changes no selection and
+        // emits no `notify::selected-item`, so picking "Home folder" did nothing at all
+        // from anywhere inside home: that row is selected from startup and the selection
+        // never follows the panel. The popup list is `single-click-activate`, so it
+        // reports every pick, the repeated one included.
+        //
+        // Should a future GTK build the dropdown differently, the list is not found and
+        // the selection is listened to instead — that is the old behaviour, not none.
+        match Self::popup_list(imp.volumes_dropdown.upcast_ref()) {
+            Some(popup_list) => popup_list.connect_activate(glib::clone!(
                 #[weak(rename_to = panel)]
                 self,
-                move |dropdown| {
-                    // Are we the ones changing the DropDown right now?
-                    if panel.imp().updating_dropdown.get() {
-                        return;
-                    }
-
-                    let Some(volume_item) = dropdown.selected_item().and_downcast::<VolumeItem>()
+                move |list, position| {
+                    // The position is into the list's own model, which is the dropdown's
+                    // filtered view of the volumes rather than the store itself.
+                    let Some(volume_item) = list
+                        .model()
+                        .and_then(|model| model.item(position))
+                        .and_downcast::<VolumeItem>()
                     else {
                         return;
                     };
-
-                    if let Some(mount) = volume_item.mount() {
-                        // The volume is already mounted; go there and record it in the
-                        // history. path() is empty for volumes without a local path
-                        // (network, MTP) — there is nowhere to go for those.
-                        match mount.default_location().path() {
-                            Some(mount_path) => panel.navigate_to(&mount_path),
-                            None => warn!(
-                                volume = %volume_item.name(),
-                                "The volume has no local path, cannot navigate to it"
-                            ),
-                        }
-                    } else if let Some(volume) = volume_item.volume() {
-                        panel.start_mounting(dropdown, &volume, &volume_item.name());
-                    } else if let Some(uri) = volume_item.uri() {
-                        // A standard directory; go there and record it in the history
-                        if let Some(path) = gio::File::for_uri(&uri).path() {
-                            panel.navigate_to(&path);
-                        }
-                    }
+                    panel.open_volume(&volume_item);
                 }
-            ));
+            )),
+            None => {
+                warn!("The volumes dropdown has no list of its own, falling back to its selection");
+                imp.volumes_dropdown
+                    .connect_selected_item_notify(glib::clone!(
+                        #[weak(rename_to = panel)]
+                        self,
+                        move |dropdown| {
+                            // Are we the ones changing the DropDown right now?
+                            if panel.imp().updating_dropdown.get() {
+                                return;
+                            }
+                            if let Some(volume_item) =
+                                dropdown.selected_item().and_downcast::<VolumeItem>()
+                            {
+                                panel.open_volume(&volume_item);
+                            }
+                        }
+                    ))
+            }
+        };
 
         // mount_added
         imp.volume_monitor().connect_mount_added(glib::clone!(

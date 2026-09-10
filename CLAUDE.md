@@ -259,10 +259,16 @@ from the catalogue and is not baked into the binary.
   instead: `gdbus call --session --dest com.github.grustyfm --object-path
   /com/github/grustyfm/window/1 --method org.gtk.Actions.DescribeAll`.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
-  `combo box` with no actions and no child buttons, and its popover contents never
-  appear in the tree — not even after opening it with a real XTEST mouse click. So the
-  volume list, mounting and eject are **not reachable by GUI tests at all** and have to
-  be checked by hand with a physical drive.
+  `combo box` with no actions and no child buttons, its popover contents never appear in
+  the tree — not even after opening it with a real XTEST mouse click — and its extents
+  come back as `(0, 0)`. So mounting and eject are **not reachable by GUI tests at all**
+  and have to be checked by hand with a physical drive. A *pick*, on the other hand, can
+  be driven by a real mouse click at coordinates read off a screenshot
+  (`import -window root`, `Atspi.generate_mouse_event(x, y, "b1c")`), and the panel's path
+  entry then says where it went — that is how the popup-activation handler below was
+  verified. Move the pointer to the row first: the dropdown's own tooltip covers the
+  first row of the popup and swallows the click. Such a probe is not committed, as it
+  depends on pixel coordinates and on whatever volumes the machine happens to have.
 
 ## Architecture Notes
 
@@ -394,6 +400,18 @@ from the catalogue and is not baked into the binary.
   ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history. The
   window's `match` ends in `Propagation::Proceed`, which is what lets the panel's
   keys through it. A new hotkey goes into whichever owns the state it acts on.
+- **The volumes dropdown is driven by its popup list's activation, not by its
+  selection** ([volumes.rs](src/file_panel/volumes.rs)). A pick that lands on the row
+  already selected changes no selection and emits no `notify::selected-item`, so picking
+  "Home folder" did nothing from anywhere inside home: that row is selected from startup
+  and the selection never follows the panel. `GtkDropDown` does not expose its list, so
+  it is found by walking the widget tree — the popup is a `GtkPopover` child of the
+  dropdown and the list is the only `GtkListView` under it (`gtkdropdown.ui`) — and that
+  list is `single-click-activate`, so it reports every pick, the repeated one included.
+  Should a future GTK build the dropdown differently, the walk finds nothing and the
+  selection is listened to instead: the failure mode is the old behaviour, not none.
+  The `updating_dropdown` flag guards that fallback only — activation is never emitted
+  by `set_selected`.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
