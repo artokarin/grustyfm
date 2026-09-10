@@ -5,7 +5,7 @@ use gtk::prelude::*;
 use gtk::{AlertDialog, Box, Button, Image, Label, Orientation, Spinner};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{error, info, warn};
 
@@ -175,6 +175,18 @@ impl VolumeItem {
         self.imp().mount.get().cloned().flatten()
     }
 
+    /// Where the volume sits in the filesystem, if it is anywhere at all.
+    ///
+    /// A volume that is not mounted has no place yet, and a network or MTP mount never
+    /// gets one — neither of those can hold the panel, so neither can be what the
+    /// dropdown shows.
+    fn root(&self) -> Option<PathBuf> {
+        match self.mount() {
+            Some(mount) => mount.default_location().path(),
+            None => self.uri().and_then(|uri| gio::File::for_uri(&uri).path()),
+        }
+    }
+
     fn volume(&self) -> Option<gio::Volume> {
         self.imp().volume.get().cloned().flatten()
     }
@@ -258,6 +270,61 @@ impl FilePanel {
         })
     }
 
+    /// The volume a path lives on: the one whose root is the longest prefix of it.
+    ///
+    /// Longest, because the roots nest — everything is under the filesystem root, and
+    /// the home folder is under it too, so the shortest match would name `/` for every
+    /// path in the panel. Prefixes are compared by component, so `/media/usb2` is not
+    /// a path on `/media/usb`.
+    ///
+    /// The roots are an argument rather than read from the model, which is what lets
+    /// the choice be tested without a display.
+    fn volume_for_path(roots: &[Option<PathBuf>], path: &Path) -> Option<usize> {
+        roots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, root)| root.as_ref().map(|root| (index, root)))
+            .filter(|(_, root)| path.starts_with(root))
+            .max_by_key(|(_, root)| root.components().count())
+            .map(|(index, _)| index)
+    }
+
+    /// Points the dropdown at the volume the panel is standing on.
+    ///
+    /// Called on every navigation: the selection is a function of where the panel is,
+    /// and nothing else sets it. It used to be set only by picking from the list, so
+    /// the button kept naming a volume the panel had long since left — after a bookmark,
+    /// a step into a subdirectory, or `..` out of a drive.
+    pub(super) fn sync_volume_selection(&self) {
+        let imp = self.imp();
+        let store = imp.volumes_store();
+        let roots: Vec<Option<PathBuf>> = (0..store.n_items())
+            .map(|i| {
+                store
+                    .item(i)
+                    .and_downcast::<VolumeItem>()
+                    .and_then(|item| item.root())
+            })
+            .collect();
+
+        // Inside an archive the path to match on is where the archive itself lives: the
+        // gvfs mount point belongs to no volume in the list — `is_system_mount` drops
+        // everything under /run — so matching the real path would name `/` instead.
+        let current = self.current_path();
+        let displayed = crate::archive::display_path(&current);
+
+        // No match at all leaves the dropdown alone rather than blanking it: an absolute
+        // path always matches at least the filesystem root, so this is the panel before
+        // it has been pointed anywhere.
+        let Some(index) = Self::volume_for_path(&roots, &displayed) else {
+            return;
+        };
+
+        let was_updating = imp.updating_dropdown.replace(true);
+        imp.volumes_dropdown.set_selected(index as u32);
+        imp.updating_dropdown.set(was_updating);
+    }
+
     /// Goes to the volume the user picked, mounting it first if it is not mounted yet.
     fn open_volume(&self, volume_item: &VolumeItem) {
         if let Some(mount) = volume_item.mount() {
@@ -266,10 +333,15 @@ impl FilePanel {
             // is nowhere to go for those.
             match mount.default_location().path() {
                 Some(mount_path) => self.navigate_to(&mount_path),
-                None => warn!(
-                    volume = %volume_item.name(),
-                    "The volume has no local path, cannot navigate to it"
-                ),
+                None => {
+                    warn!(
+                        volume = %volume_item.name(),
+                        "The volume has no local path, cannot navigate to it"
+                    );
+                    // The pick moved the selection onto it; put the label back on the
+                    // volume the panel is really standing on, since it did not move.
+                    self.sync_volume_selection();
+                }
             }
         } else if let Some(volume) = volume_item.volume() {
             self.start_mounting(&self.imp().volumes_dropdown, &volume, &volume_item.name());
@@ -493,16 +565,11 @@ impl FilePanel {
     /// Replacing the contents shifts the indices (a newly mounted volume takes its
     /// place among the others), which made the DropDown's selection drift onto a
     /// neighbouring volume, and the selection handler took that for a user action and
-    /// navigated into a volume nobody asked for. Hence the rebuild is guarded by a
-    /// flag, and the selection is restored by name rather than by position.
+    /// navigated into a volume nobody asked for. Hence the rebuild is guarded by a flag,
+    /// and the selection is put back afterwards — from where the panel stands, which is
+    /// what decides it everywhere else too.
     pub(super) fn update_volumes(&self) {
         let imp = self.imp();
-
-        let selected_name = imp
-            .volumes_dropdown
-            .selected_item()
-            .and_downcast::<VolumeItem>()
-            .map(|item| item.name());
 
         let was_updating = imp.updating_dropdown.replace(true);
 
@@ -510,11 +577,9 @@ impl FilePanel {
         let store = imp.volumes_store();
         store.splice(0, store.n_items(), &volumes);
 
-        if let Some(index) = selected_name.and_then(|name| self.index_of_volume(&name)) {
-            imp.volumes_dropdown.set_selected(index);
-        }
-
         imp.updating_dropdown.set(was_updating);
+
+        self.sync_volume_selection();
     }
 
     /// Collects the list of volumes.
@@ -751,5 +816,66 @@ impl FilePanel {
                 _ => "folder-symbolic",
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The list as `collect_volumes` builds it: the standard places first, the drives
+    /// after them.
+    fn roots() -> Vec<Option<PathBuf>> {
+        vec![
+            Some(PathBuf::from("/home/u")),      // the home folder
+            Some(PathBuf::from("/")),            // the filesystem root
+            Some(PathBuf::from("/media/usb")),   // a mounted drive
+            None,                                // a drive that is not mounted
+            Some(PathBuf::from("/media/usb2")),  // another one, sharing a name prefix
+        ]
+    }
+
+    #[test]
+    fn volume_of_a_subdirectory_is_the_one_it_is_on() {
+        let index = FilePanel::volume_for_path(&roots(), Path::new("/home/u/sub/deeper"));
+        assert_eq!(index, Some(0));
+    }
+
+    #[test]
+    fn volume_home_wins_over_the_filesystem_root() {
+        // Both are prefixes of it, and the longest one is the answer.
+        let index = FilePanel::volume_for_path(&roots(), Path::new("/home/u"));
+        assert_eq!(index, Some(0));
+    }
+
+    #[test]
+    fn volume_of_a_path_on_no_drive_is_the_filesystem_root() {
+        let index = FilePanel::volume_for_path(&roots(), Path::new("/etc/apt"));
+        assert_eq!(index, Some(1));
+    }
+
+    #[test]
+    fn volume_of_a_path_on_a_drive_is_that_drive() {
+        let index = FilePanel::volume_for_path(&roots(), Path::new("/media/usb/photos"));
+        assert_eq!(index, Some(2));
+    }
+
+    #[test]
+    fn volume_match_is_by_component_not_by_string() {
+        // /media/usb2 is not a path on /media/usb, though the one name starts with the
+        // other.
+        let index = FilePanel::volume_for_path(&roots(), Path::new("/media/usb2/photos"));
+        assert_eq!(index, Some(4));
+    }
+
+    #[test]
+    fn volume_that_is_not_mounted_never_matches() {
+        assert_eq!(FilePanel::volume_for_path(&[None], Path::new("/home/u")), None);
+    }
+
+    #[test]
+    fn volume_of_a_path_that_is_nowhere_is_nothing() {
+        // The panel as constructed, before it has been pointed at a directory.
+        assert_eq!(FilePanel::volume_for_path(&roots(), Path::new("")), None);
     }
 }

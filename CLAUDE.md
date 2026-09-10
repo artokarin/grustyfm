@@ -93,7 +93,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 ```bash
 cargo test                                  # unit tests, headless
 
-# GUI tests — full set, ~3 min → 37 passed, 1 skipped.
+# GUI tests — full set, ~3 min → 38 passed, 1 skipped.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -262,13 +262,17 @@ from the catalogue and is not baked into the binary.
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
   come back as `(0, 0)`. So mounting and eject are **not reachable by GUI tests at all**
-  and have to be checked by hand with a physical drive. A *pick*, on the other hand, can
-  be driven by a real mouse click at coordinates read off a screenshot
-  (`import -window root`, `Atspi.generate_mouse_event(x, y, "b1c")`), and the panel's path
-  entry then says where it went — that is how the popup-activation handler below was
-  verified. Move the pointer to the row first: the dropdown's own tooltip covers the
-  first row of the popup and swallows the click. Such a probe is not committed, as it
-  depends on pixel coordinates and on whatever volumes the machine happens to have.
+  and have to be checked by hand with a physical drive. Two things are reachable, though:
+  - **What it says.** The `GtkDropDown` template declares itself `labelled-by` the item
+    on its button, so the combo box's accessible *name* is the selected volume's text —
+    `App.volume_label(side)`, which is what
+    `test_the_volumes_dropdown_names_where_the_panel_is` asserts.
+  - **A pick**, by a real mouse click at coordinates read off a screenshot
+    (`import -window root`, then `Atspi.generate_mouse_event(x, y, "b1c")`); the panel's
+    path entry then says where it went. That is how the popup-activation handler was
+    verified. Move the pointer to the row before clicking — the dropdown's own tooltip
+    covers the first row of the popup and swallows the click. Such a probe is not
+    committed: it depends on pixel coordinates and on whatever volumes the machine has.
 
 ## Architecture Notes
 
@@ -412,6 +416,18 @@ from the catalogue and is not baked into the binary.
   selection is listened to instead: the failure mode is the old behaviour, not none.
   The `updating_dropdown` flag guards that fallback only — activation is never emitted
   by `set_selected`.
+- **The selection is a function of where the panel stands** (`sync_volume_selection`,
+  called from every navigation and from the rebuild of the list): the volume whose root
+  is the **longest** prefix of the current path, because the roots nest and the shortest
+  match would name `/` for everything. Nothing else sets it — it used to be set by a pick
+  and by nothing else, so the button named a volume the panel had long since left. Two
+  details: the match is on the path as *displayed*, so inside an archive it names the
+  volume the archive file lives on rather than `/` (the gvfs mount point is under `/run`
+  and `is_system_mount` keeps it out of the list); and a path that matches nothing leaves
+  the dropdown alone rather than blanking it — an absolute path always matches at least
+  the filesystem root, so that case is the panel before it has been pointed anywhere,
+  and GTK renders an empty selection as a literal "(None)". The choice itself is a pure
+  function over the roots, hence unit-tested without a display.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread

@@ -190,6 +190,7 @@ impl FilePanel {
         *imp.history.borrow_mut() = NavigationHistory::new(initial_path.clone());
         imp.path_entry
             .set_text(&utils::format_path_for_display(&initial_path));
+        self.sync_volume_selection();
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
@@ -380,6 +381,7 @@ impl FilePanel {
             .set_text(&utils::format_path_for_display(new_path));
         self.read_directory_into_model(new_path, imp.show_hidden.get());
         self.update_nav_buttons();
+        self.sync_volume_selection();
     }
 
     /// Navigates home when the volume we are standing on is unmounted.

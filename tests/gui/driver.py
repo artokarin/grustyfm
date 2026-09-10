@@ -669,6 +669,18 @@ class App:
                     return names
         raise Timeout(f"panel {side} never filled up")
 
+    def volume_label(self, side=0):
+        """What a panel's volumes dropdown says: 0 is the left one, 1 the right.
+
+        The dropdown cannot be *operated* through AT-SPI, but it can be read: the
+        `GtkDropDown` template declares itself ``labelled-by`` the item shown on its
+        button, so its accessible name is the selected volume's own text.
+        """
+        combos = self.find_all("combo box")
+        if len(combos) <= side:
+            raise AssertionError(f"panel {side} has no volumes dropdown")
+        return combos[side].get_name()
+
     def wait_for_file_in_panel(self, name, side=0, timeout=ACTION_TIMEOUT):
         """Waits for the name to show up in the list — a panel refreshes asynchronously."""
         for _ in _deadline(timeout):

@@ -185,6 +185,36 @@ def test_enter_navigates_into_directory(app):
 
 
 @NEEDS_KEYBOARD
+def test_the_volumes_dropdown_names_where_the_panel_is(app):
+    """The dropdown follows the panel instead of keeping whatever was picked last.
+
+    Picking a volume is not testable — the dropdown takes no AT-SPI action and its
+    popover never appears in the tree — but what it *says* is, and that is what went
+    wrong: the selection was set by a pick and by nothing else, so the button named a
+    volume the panel had long since left.
+
+    The walk out of the temporary home lands in /tmp, which belongs to no volume of its
+    own: `is_system_mount` drops everything under /tmp, so the answer there is the
+    filesystem root on any machine.
+    """
+    assert app.volume_label() == "Домашняя папка"
+
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    assert app.volume_label() == "Домашняя папка", "a subdirectory is on the same volume"
+
+    for _ in range(2):
+        app.focus_row("..")
+        app.press("Return")
+        time.sleep(1.5)
+    assert app.volume_label() == "Корень файловой системы"
+
+    # The other panel stayed at home and its dropdown says so
+    assert app.volume_label(1) == "Домашняя папка"
+
+
+@NEEDS_KEYBOARD
 def test_ctrl_h_toggles_hidden_files(app):
     """Ctrl+H proves that modifier combinations arrive at all."""
     assert ".hidden" not in app.panel_files(0)
