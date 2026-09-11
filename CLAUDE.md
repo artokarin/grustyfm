@@ -34,12 +34,14 @@ src/
     mod.rs           — FilePanel GObject subclass, public API, state
     directory.rs     — reads a directory into the list model (off the main thread)
     volumes.rs       — VolumeItem model, row rendering, mount/eject
+    connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
+  remote.rs          — network locations (sftp, smb, dav, …) through gvfs
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
   progress_dialog.rs — the progress dialog, with an explicit operation outcome
@@ -93,7 +95,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 ```bash
 cargo test                                  # unit tests, headless
 
-# GUI tests — full set, ~3 min → 38 passed, 1 skipped.
+# GUI tests — full set, ~3.5 min → 47 passed, 1 skipped.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -157,7 +159,18 @@ started by D-Bus activation and inherits the environment of the **bus daemon**, 
 client that asked for it. Hence `XDG_RUNTIME_DIR="$(mktemp -d)"` on the wrapper, before
 `dbus-run-session`. Without it `NEEDS_ARCHIVES` skips those tests, and its condition is
 exactly that mismatch — our own bus plus a `$XDG_RUNTIME_DIR/gvfs` that is already a mount
-— evaluated at import, while a fresh directory has no `gvfs` in it yet.
+— evaluated at import, while a fresh directory has no `gvfs` in it yet. `NEEDS_GVFS`, which
+gates the network tests, is the same condition with the same reasoning.
+
+**The network tests use `localtest://`, a gvfs backend that needs no server.** It ships
+with gvfs, serves local files, asks for no credentials and adds no dependency, while being
+a network location in every way this application decides on: a scheme that is not `file`, a
+mount under `$XDG_RUNTIME_DIR/gvfs`, and something `can_unmount` is true of. The share used
+is `/tmp`, which is where the driver puts each test's temporary home — so finding that home
+in the listing proves the panel is really reading the share and not the local directory of
+the same name. Its own root is `/`, which is what makes the ".." test possible. What it
+cannot cover is the half that only a real server has: authentication, and the operations
+WebDAV refuses. Those are checked by hand, against a wsgidav instance on localhost.
 
 **Two runs, not one — the archive tests and the previewer test need opposite
 environments.** A runtime directory of its own has no Wayland socket in it, and GNOME
@@ -202,6 +215,13 @@ from the catalogue and is not baked into the binary.
 - A fresh D-Bus session starts gvfs and portals from scratch: startup takes ~30 s.
   That is why `STARTUP_TIMEOUT` is 90 s.
 
+**An ad-hoc probe against the *real* session bus needs no other grustyfm running.** The
+application has an `application_id`, so a second instance hands its request to the first
+over D-Bus and exits at once — which the driver reports as "grustyfm exited during startup"
+with no output at all. The committed tests never meet this, because `dbus-run-session`
+gives each run a bus of its own; a probe pointed at the live session (the way to reach a
+share that is already mounted there) does.
+
 **Verified limitations — do not waste time rediscovering them:**
 
 - **No headless.** Under `GDK_BACKEND=broadway` GTK4 creates no AT-SPI context (it does
@@ -230,7 +250,32 @@ from the catalogue and is not baked into the binary.
   Nautilus behaves identically. It is why selection is driven by keys rather than by
   AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
 - **The bookmarks button is a `GtkMenuButton`**, so its AT-SPI role is
-  `toggle button`, not `push button`. Only F2–F8 are plain buttons.
+  `toggle button`, not `push button`. Only F2–F8 are plain buttons. The network button
+  next to it is one too, and so is the volumes dropdown's own button — three per panel —
+  so they are told apart by name (their tooltip) and never by index. Being a *toggle*, an
+  already-open menu closes if the button is activated again: `open_network_menu` checks
+  `CHECKED` first.
+- **The path entry cannot be driven through AT-SPI at all** — measured all three ways. Its
+  `activate` action reports success and emits nothing (a local path typed into it does not
+  navigate), `Atspi.Component.grab_focus` raises `atspi_error`, and its extents come back
+  at (0, 0), so there is nowhere to click either. *Reading* it works, and that is what
+  `panel_path()` is for. This is why the network tests go through the menu even though the
+  entry also takes an address, and why the entry's URI handling is verified by hand.
+- **A `GtkListBoxRow` carries no accessible action and no extents either** (0, 0, like
+  everything else here). That is why the network menu is a box of flat **buttons**
+  ([connect.rs](src/file_panel/connect.rs)) and not a `GtkListBox` like the bookmarks: a
+  button has a name and a `click` action, so the menu can be driven. It also removed the
+  row-index bookkeeping — each button holds the address it opens.
+- **A `GtkColumnView` realizes only the rows on screen**, so `panel_files()` sees only
+  those. Waiting for a name that sorts far down a long listing waits forever; pick one
+  from the top.
+- **A `GtkMenuButton` with no label takes its accessible name from what its popover
+  holds.** The network button came out called "Подключиться к серверу…", and with servers
+  remembered, all of them run together — which a screen reader would read out as the
+  button's name, and which made a test's own lookup match the button instead of the item
+  inside it. Fixed by pinning the name in the markup (`accessibility { label: … }`);
+  `test_the_network_menu_offers_connecting_when_nothing_is_remembered` is what caught it,
+  and the bookmarks button escapes only because list rows contribute no label.
 - **A `GtkSwitch` appears as role `check box`, named by its *tooltip*** — it has no
   label of its own. The MD5 toggle in the copy dialog is found as
   `find("check box", "Включить проверку целостности файлов с помощью MD5")`.
@@ -395,6 +440,72 @@ from the catalogue and is not baked into the binary.
     `archive://archive%253A%252F%252Ffile%…` with no special handling.
   - **Symbolic links inside an archive are flattened** into ordinary files by the backend
     (it logs `FIXME: follow symlinks`), so `SymlinkMode` does not apply in there.
+- **A server is reached the same way an archive is** ([remote.rs](src/remote.rs)): gvfs
+  mounts `sftp://`, `smb://`, `dav://`, `ftp://` and the rest, `gvfsd-fuse` shows the
+  result as an ordinary POSIX directory, and every `PathBuf` in the application works on
+  it unchanged. Authentication is not ours: `gtk::MountOperation` is GTK's own
+  `GMountOperation`, asking for the password, verifying an unknown host key and offering to
+  remember the answer, and gvfsd puts what it is told into the keyring. There is no
+  password anywhere in this code. Measured, not assumed:
+  - **The reverse mapping is free, but only for what is really mounted.**
+    `g_file_new_for_path(<FUSE path>).get_uri()` gives `sftp://example-server/mnt/storage` in
+    4.4 µs (2000 calls in 8.8 ms), so *display* needs no parsing. It answers `file:///run/…`
+    for a path that merely looks like a mount, so **decisions cannot use it**: is this a
+    server, what does ".." do, may F8 use the wastebasket — all of those read the mount
+    directory's name, the same bet [archive.rs](src/archive.rs) already makes, and all of
+    them are plain functions with unit tests.
+  - **The URI is shown unescaped**, so a folder with a Russian name reads as one, and that
+    costs nothing: `g_file_new_for_uri` accepts the unescaped form and resolves it to the
+    same path. What is shown can still be typed back in — unlike an archive's display path.
+  - **The scheme tells a server from everything else.** `mount.root().uri_scheme()` gives
+    `file`, `archive`, `sftp`, `dav`, `localtest`, and `is_system_mount`
+    ([volumes.rs](src/file_panel/volumes.rs)) now decides on that instead of on the path.
+    It used to drop everything under `/run` — which is where gvfs mounts — so a share the
+    user was **already connected to was invisible to this application**. Archives are still
+    dropped, now because they are archives. gvfs reports no pseudo-backends among its mounts
+    (no trash, recent, burn or network), checked on a machine where all are installed.
+  - **A mount has two interesting places, and they are not the same on a server.** For sftp
+    `root` is `sftp://example-server/` and `default_location` is the remote home,
+    `/mnt/storage/home/user`; for every other backend here they are one path, which
+    is why this keeps catching people out. The rule is which question is being asked:
+    - **"Where does this start?"** → `default_location`, but only when the user picked a
+      *server* rather than wrote an *address*. `remote::Landing` makes every call site say
+      which it is: the volumes dropdown and the network menu hold servers and go where the
+      server says to begin (the remote home, as `sftp://host/` does in Nautilus); the path
+      entry and the connect dialog take an address and honour it to the letter,
+      `sftp://host/` included. Getting this wrong in either direction was reported: first
+      the menu and the dropdown landed in two different places, then the rule was applied
+      to typed addresses too and the path entry stopped going where it was told.
+    - **"Is this path on the mount?"** → `root`. Three places ask it, and all three were
+      wrong: the prefix match that names the volume in the dropdown, and — as a real bug —
+      both paths that move a panel off a mount that is going away. Asked about the remote
+      home, a panel standing at `sftp://host/` or `sftp://host/home` was left sitting on a
+      dead mount. `g_file_get_path` on the root still answers after the mount is gone,
+      which is what makes the check possible at that moment at all.
+  - **`..` at the top of a share leads nowhere**, like the root of the filesystem. The real
+    parent is the gvfs directory, which lists every mount in the session under a raw name.
+    `remote::parent_of` is the one place the panel asks "what is above this?" and it
+    dispatches: an archive to `archive.rs`, a share to `None` at its root, anything else to
+    `Path::parent`.
+  - **What the backends cannot do, and what follows.** WebDAV answers `chmod`, `symlink`
+    and `g_file_trash` with "operation not supported" while creating, writing, `rename`,
+    `mkdir`, `unlink` and `statvfs` all work; sftp carries real modes. Two consequences,
+    both real bugs before this: applying the source's mode in
+    [copy_manager.rs](src/copy_manager.rs) was fatal, so **F5 onto WebDAV failed after the
+    data was written** — it is a warning now, and locally a `chmod` of a file we have just
+    created does not fail anyway. And F8 cannot use the wastebasket, so `delete_ops.rs`
+    decides **by location** and says "deleted permanently" in the confirmation *before* the
+    user agrees. That deletion is recursive on the thread pool (`remove_dir_all`), because
+    `g_file_delete` refuses a directory that is not empty — the one case a file manager has
+    to handle.
+  - **The menu remembers servers, not folders**: one entry per share, keyed by the mount's
+    own URI, written from the single navigation funnel so it fills in whichever way the
+    panel got there. Ten are kept, newest first, in the `recent-servers` GSetting, and both
+    panels follow the setting's `changed` signal rather than rebuilding when the menu opens
+    — otherwise the other panel's menu shows yesterday's list until someone opens it.
+  - **Nothing is unmounted**, as with archives. Disconnecting is the volume dropdown's
+    existing eject button, which a share reaches for free (`can_unmount` is true, there is
+    no volume, and the icon is already `folder-remote-symbolic`); only the wording changes.
 - **These D-Bus calls are the one kind of I/O that does not go to the thread pool.**
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets

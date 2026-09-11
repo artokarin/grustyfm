@@ -47,9 +47,6 @@ const SUPPORTED: &[&str] = &[
 /// How `gvfsd-fuse` names the mount directory of an `archive://` mount.
 const MOUNT_PREFIX: &str = "archive:host=";
 
-/// The directory `gvfsd-fuse` mounts itself on, inside the runtime directory.
-const GVFS_DIR: &str = "gvfs";
-
 /// Whether the file should be opened as a folder rather than handed to an application.
 ///
 /// The type is guessed from the name alone — no bytes are read, and the file need not
@@ -80,15 +77,9 @@ pub struct ArchiveLocation {
     pub mount_root: PathBuf,
 }
 
-/// The directory `gvfsd-fuse` mounts under, or `None` when there is no runtime directory
-/// to look in — in which case nothing can be inside an archive.
-fn gvfs_root() -> Option<PathBuf> {
-    dirs::runtime_dir().map(|dir| dir.join(GVFS_DIR))
-}
-
 /// The archive `path` lies inside, if it lies inside one.
 pub fn enclosing_archive(path: &Path) -> Option<ArchiveLocation> {
-    enclosing_archive_under(path, &gvfs_root()?)
+    enclosing_archive_under(path, &crate::remote::gvfs_root()?)
 }
 
 /// Whether the path lies inside a mounted archive.
@@ -135,13 +126,13 @@ fn enclosing_archive_under(path: &Path, gvfs_root: &Path) -> Option<ArchiveLocat
 /// Such a path cannot be typed back in, and does not have to be. The path entry already
 /// resets itself to the current directory when what was typed does not resolve.
 pub fn display_path(path: &Path) -> Cow<'_, Path> {
-    match gvfs_root() {
+    match crate::remote::gvfs_root() {
         Some(root) => display_path_under(path, &root),
         None => Cow::Borrowed(path),
     }
 }
 
-fn display_path_under<'a>(path: &'a Path, gvfs_root: &Path) -> Cow<'a, Path> {
+pub(crate) fn display_path_under<'a>(path: &'a Path, gvfs_root: &Path) -> Cow<'a, Path> {
     let Some(location) = enclosing_archive_under(path, gvfs_root) else {
         return Cow::Borrowed(path);
     };
@@ -152,19 +143,16 @@ fn display_path_under<'a>(path: &'a Path, gvfs_root: &Path) -> Cow<'a, Path> {
     Cow::Owned(location.archive.join(inner))
 }
 
-/// The directory the ".." row should lead to.
+/// The directory the ".." row should lead to, at the top of an archive.
 ///
-/// At the root of an archive the real parent is the gvfs mount directory, which holds
-/// every mount in the session and is not where the user came from. They came from
-/// wherever the archive file lives.
-pub fn parent_of(path: &Path) -> Option<PathBuf> {
-    match gvfs_root() {
-        Some(root) => parent_of_under(path, &root),
-        None => path.parent().map(Path::to_path_buf),
-    }
-}
-
-fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
+/// The real parent there is the gvfs mount directory, which holds every mount in the
+/// session and is not where the user came from. They came from wherever the archive file
+/// lives.
+///
+/// Reached through [`crate::remote::parent_of`], which is the one place the panel asks
+/// "what is above this?" — a share answers differently, and an ordinary directory
+/// differently again.
+pub(crate) fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
     if let Some(location) = enclosing_archive_under(path, gvfs_root) {
         if location.mount_root == path {
             return location.archive.parent().map(Path::to_path_buf);
@@ -217,7 +205,7 @@ pub fn transfer_block_reason(
     target_dir: &Path,
     is_move: bool,
 ) -> Option<WriteBlock> {
-    match gvfs_root() {
+    match crate::remote::gvfs_root() {
         Some(root) => transfer_block_reason_under(sources, target_dir, is_move, &root),
         None => None,
     }

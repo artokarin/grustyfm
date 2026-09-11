@@ -182,12 +182,17 @@ impl VolumeItem {
 
     /// Where the volume sits in the filesystem, if it is anywhere at all.
     ///
-    /// A volume that is not mounted has no place yet, and a network or MTP mount never
-    /// gets one — neither of those can hold the panel, so neither can be what the
-    /// dropdown shows.
+    /// The mount's **root**, not its default location, because this is what paths are
+    /// matched against to decide which volume the panel is standing on. The two differ on
+    /// a server: sftp mounts the remote filesystem at the root and points the default
+    /// location at the remote home, so matching on the latter would leave everything above
+    /// that home unaccounted for and the dropdown would name the local filesystem root
+    /// instead. For a local drive the two are the same path.
+    ///
+    /// A volume that is not mounted has no place yet.
     fn root(&self) -> Option<PathBuf> {
         match self.mount() {
-            Some(mount) => mount.default_location().path(),
+            Some(mount) => mount.root().path(),
             None => self.uri().and_then(|uri| gio::File::for_uri(&uri).path()),
         }
     }
@@ -210,6 +215,16 @@ impl VolumeItem {
 
     fn is_standard_place(&self) -> bool {
         self.imp().is_standard_place.get()
+    }
+
+    /// Whether this is a server rather than something attached to this machine.
+    ///
+    /// Asked of the mount itself, which knows its own scheme, rather than of the FUSE path
+    /// it is reachable by. What it changes is only the wording on the button: detaching a
+    /// drive and disconnecting from a server are the same call and a different sentence.
+    fn is_remote(&self) -> bool {
+        self.mount()
+            .is_some_and(|mount| !matches!(mount.root().uri_scheme().as_deref(), Some("file")))
     }
 }
 
@@ -580,7 +595,12 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             move |_monitor, mount| {
-                if let Some(mount_path) = mount.default_location().path() {
+                // The mount's root, not its default location: this asks whether the panel
+                // is anywhere on what has just gone away, and on a server those are two
+                // different places. Asked about the default location — the remote home —
+                // a panel standing at `sftp://host/` or anywhere else outside that home
+                // was left sitting on a dead mount.
+                if let Some(mount_path) = mount.root().path() {
                     panel.navigate_home_if_in_unmounted_path(&mount_path);
                 }
                 panel.update_volumes();
@@ -752,9 +772,33 @@ impl FilePanel {
         volumes
     }
 
-    /// Housekeeping mount points that have no place in the list.
+    /// Whether a mount has no place in the list.
+    ///
+    /// Decided by the scheme of the mount's own root URI, not by where gvfs happens to put
+    /// it. Everything gvfs mounts lands under `/run`, so the old path rule dropped every
+    /// server along with the housekeeping mounts — a share the user was already connected
+    /// to was simply invisible to this application. Archives are dropped still, but now
+    /// because they are archives: an archive is a file, it is reached by opening it, and
+    /// there is nothing in the volume list for it to be.
+    ///
+    /// Anything else is a place worth offering. gvfs reports no pseudo-backends among its
+    /// mounts — no trash, recent, burn or network — measured on a machine where all of
+    /// them are installed.
     fn is_system_mount(mount: &gio::Mount) -> bool {
-        let Some(path) = mount.default_location().path() else {
+        let root = mount.root();
+
+        match root.uri_scheme().as_deref() {
+            Some("file") => Self::is_system_path(root.path().as_deref()),
+            Some(crate::remote::ARCHIVE_SCHEME) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether a local path is housekeeping rather than somewhere to go.
+    ///
+    /// Split out from the mount so the rule can be tested without a volume monitor.
+    fn is_system_path(path: Option<&Path>) -> bool {
+        let Some(path) = path else {
             return false;
         };
         let path_str = path.to_string_lossy();
@@ -818,7 +862,13 @@ impl FilePanel {
             return;
         }
 
-        let tooltip = if volume_item.can_eject() { tr!("Eject") } else { tr!("Unmount") };
+        let tooltip = if volume_item.is_remote() {
+            tr!("Disconnect")
+        } else if volume_item.can_eject() {
+            tr!("Eject")
+        } else {
+            tr!("Unmount")
+        };
         w.eject_button.set_tooltip_text(Some(&tooltip));
         // Order matters: the target before the name, or GTK type-checks against an empty target
         w.eject_button.set_action_target_value(Some(&volume_item.key().to_variant()));
@@ -831,6 +881,10 @@ impl FilePanel {
     /// A panel standing inside the mount point keeps it busy, so we navigate home
     /// before detaching. The other panel knows nothing of this — if it is the one
     /// holding the mount, the force-detach dialog is what is left.
+    ///
+    /// "Inside" is measured from the mount's **root**, which on a server is not its
+    /// default location: standing at `sftp://host/` is standing on the mount just as
+    /// much as standing in the remote home is.
     fn eject_volume(&self, volume_item: &VolumeItem) {
         let Some(mount) = volume_item.mount() else {
             return;
@@ -838,7 +892,7 @@ impl FilePanel {
         let volume_name = volume_item.name();
         let can_eject = volume_item.can_eject();
 
-        if let Some(mount_path) = mount.default_location().path() {
+        if let Some(mount_path) = mount.root().path() {
             self.navigate_home_if_in_unmounted_path(&mount_path);
         }
 
@@ -998,5 +1052,43 @@ mod tests {
     fn volume_of_a_path_that_is_nowhere_is_nothing() {
         // The panel as constructed, before it has been pointed at a directory.
         assert_eq!(FilePanel::volume_for_path(&roots(), Path::new("")), None);
+    }
+
+    // === is_system_path ===
+
+    #[test]
+    fn housekeeping_mounts_are_not_offered() {
+        for path in ["/proc", "/sys/fs/cgroup", "/dev/shm", "/tmp/scratch", "/"] {
+            assert!(
+                FilePanel::is_system_path(Some(Path::new(path))),
+                "{path} should be kept out of the list"
+            );
+        }
+    }
+
+    /// A drive mounted where drives are mounted, and one inside the home directory —
+    /// which may well be the user's own and is deliberately left alone.
+    #[test]
+    fn a_real_drive_is_offered() {
+        for path in ["/media/usb", "/mnt/backup", "/home/u/projects"] {
+            assert!(
+                !FilePanel::is_system_path(Some(Path::new(path))),
+                "{path} should be in the list"
+            );
+        }
+    }
+
+    /// The gvfs mount directory is under /run, which is what used to hide every server:
+    /// a share is now told apart by its scheme and never reaches this rule at all.
+    #[test]
+    fn the_gvfs_directory_is_housekeeping_as_a_path() {
+        assert!(FilePanel::is_system_path(Some(Path::new(
+            "/run/user/1000/gvfs/sftp:host=example-server"
+        ))));
+    }
+
+    #[test]
+    fn a_mount_without_a_path_is_not_judged_by_one() {
+        assert!(!FilePanel::is_system_path(None));
     }
 }

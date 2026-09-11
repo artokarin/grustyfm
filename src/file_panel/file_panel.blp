@@ -35,6 +35,40 @@ template $GrustyFmFilePanel : Gtk.Box {
       hexpand: true;
     }
 
+    Gtk.MenuButton network_button {
+      icon-name: "network-server-symbolic";
+      tooltip-text: _("Network locations");
+
+      // Pinned, or the button takes its name from what its popover holds and ends up
+      // called "Подключиться к серверу…", or that plus every server in the list. A
+      // MenuButton with no label of its own derives one from its child tree, and the
+      // items here are buttons with labels — unlike the bookmarks' list rows.
+      accessibility {
+        label: _("Network locations");
+      }
+
+      popover: Gtk.Popover {
+        position: bottom;
+
+        Gtk.ScrolledWindow {
+          hscrollbar-policy: never;
+          vscrollbar-policy: automatic;
+          max-content-height: 400;
+          propagate-natural-height: true;
+
+          // A box of flat buttons, not a ListBox: a GtkListBoxRow carries no accessible
+          // action and reports no coordinates, so nothing could activate one but a real
+          // user. A button is a button to everybody. See connect.rs.
+          Gtk.Box network_list {
+            orientation: vertical;
+            width-request: 250;
+
+            styles ["menu"]
+          }
+        }
+      };
+    }
+
     Gtk.MenuButton bookmarks_button {
       icon-name: "starred-symbolic";
       tooltip-text: _("Bookmarks");

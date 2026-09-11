@@ -112,7 +112,7 @@ fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
             return DirectoryListing {
                 entries,
-                parent: crate::archive::parent_of(path),
+                parent: crate::remote::parent_of(path),
             };
         }
     };
@@ -141,7 +141,7 @@ fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
 
     DirectoryListing {
         entries,
-        parent: crate::archive::parent_of(path),
+        parent: crate::remote::parent_of(path),
     }
 }
 

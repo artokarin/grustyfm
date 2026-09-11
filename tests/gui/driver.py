@@ -681,6 +681,89 @@ class App:
             raise AssertionError(f"panel {side} has no volumes dropdown")
         return combos[side].get_name()
 
+    # --- the path entry ---
+
+    def path_entry(self, side=0):
+        """A panel's path entry: 0 is the left one, 1 the right.
+
+        The panels hold the only ``text`` widgets in the main window, in the order they
+        are laid out, so the side is the index — the same way `panel_files` finds its
+        table. A dialog's entry is not among them: a dialog is a window of its own, and
+        `find_all` searches from the main window down.
+        """
+        entries = self.find_all("text", root=self.main_window())
+        if len(entries) <= side:
+            raise AssertionError(f"panel {side} has no path entry")
+        return entries[side]
+
+    def panel_path(self, side=0):
+        """What a panel's path entry says — a path, or the address of a server."""
+        entry = self.path_entry(side)
+        return Atspi.Text.get_text(entry, 0, Atspi.Text.get_character_count(entry))
+
+    # There is deliberately no way to *use* the path entry here. It takes an address as
+    # well as a path, and that side of it cannot be driven from outside the process:
+    # its ``activate`` action reports success and emits nothing, `Component.grab_focus`
+    # raises, and its extents come back at (0, 0) — as every widget's do in this build —
+    # so there is nowhere to click either. Reading it is all that works, which is why
+    # the network menu is a row of buttons.
+
+    # --- the network menu ---
+
+    NETWORK_BUTTON = "Сетевые ресурсы"
+    CONNECT_ITEM = "Подключиться к серверу…"
+
+    def open_network_menu(self, side=0):
+        """Opens a panel's network menu and hands back the labels of its items.
+
+        The button is a `GtkMenuButton`, so its AT-SPI role is ``toggle button``, and it
+        is found by name — the tooltip is what names it, the same way the MD5 switch in
+        the copy dialog is found. Index would not do: the volumes dropdown's own button
+        is a toggle button too.
+        """
+        buttons = [
+            button
+            for button in self.find_all("toggle button", root=self.main_window())
+            if button.get_name() == self.NETWORK_BUTTON
+        ]
+        if len(buttons) <= side:
+            raise AssertionError(f"panel {side} has no network button")
+
+        # The button toggles, so opening an already-open menu would close it — and the
+        # rows would then be read from a popover on its way out.
+        if not buttons[side].get_state_set().contains(Atspi.StateType.CHECKED):
+            buttons[side].do_action(0)
+        for _ in _deadline(ACTION_TIMEOUT):
+            items = self.network_menu_items()
+            if items:
+                return items
+        raise Timeout("the network menu never opened")
+
+    def network_menu_items(self):
+        """The labels of the items in the open network menu, in order.
+
+        Found from the one item that is always there: everything in the menu is a child
+        of the same box. Items are push buttons rather than list rows precisely so this
+        is possible — see connect.rs.
+        """
+        try:
+            connect = self.find("push button", self.CONNECT_ITEM, root=self.app_root(), timeout=1)
+        except Timeout:
+            return []
+
+        menu = connect.get_parent()
+        return [
+            child.get_name()
+            for child in (
+                menu.get_child_at_index(i) for i in range(menu.get_child_count())
+            )
+            if child is not None and child.get_role_name() == "push button"
+        ]
+
+    def click_network_item(self, label):
+        """Activates an item of the open network menu by its label."""
+        self.click(label, root=self.app_root())
+
     def wait_for_file_in_panel(self, name, side=0, timeout=ACTION_TIMEOUT):
         """Waits for the name to show up in the list — a panel refreshes asynchronously."""
         for _ in _deadline(timeout):

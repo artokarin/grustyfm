@@ -78,8 +78,18 @@ impl PendingFile {
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = source_metadata.permissions().mode();
-            file.set_permissions(std::fs::Permissions::from_mode(mode))
-                .io_ctx(|| tr!("Setting the permissions of {}", target.display()))?;
+            // Not fatal, and deliberately so: the bytes are already written, and a
+            // filesystem that has no permissions to set is not a filesystem that failed.
+            // WebDAV answers `chmod` with "operation not supported" (measured), which used
+            // to abort a copy that had in fact succeeded. Locally, setting the mode of a
+            // file we have just created does not fail.
+            if let Err(error) = file.set_permissions(std::fs::Permissions::from_mode(mode)) {
+                warn!(
+                    path = %target.display(),
+                    %error,
+                    "The permissions could not be applied to the copy"
+                );
+            }
         }
         #[cfg(not(unix))]
         let _ = source_metadata;
@@ -264,6 +274,10 @@ fn create_symlink(link_target: &Path, target: &Path) -> FmResult<()> {
 ///
 /// Deepest first because a read-only directory cannot be written into: applying the
 /// modes on the way down would lock the copy out of the very directories it is filling.
+///
+/// A mode that cannot be applied is logged and not an error, for the same reason as in
+/// [`PendingFile::commit`]: the directories are there, and a destination that keeps no
+/// permissions of its own has not failed at anything.
 fn apply_directory_modes(plan: &CopyPlan) -> FmResult<()> {
     #[cfg(unix)]
     for item in plan.items.iter().rev() {
@@ -273,8 +287,13 @@ fn apply_directory_modes(plan: &CopyPlan) -> FmResult<()> {
         let metadata = source
             .metadata()
             .io_ctx(|| tr!("Metadata of {}", source.display()))?;
-        std::fs::set_permissions(target, metadata.permissions())
-            .io_ctx(|| tr!("Setting the permissions of {}", target.display()))?;
+        if let Err(error) = std::fs::set_permissions(target, metadata.permissions()) {
+            warn!(
+                path = %target.display(),
+                %error,
+                "The permissions could not be applied to the copied directory"
+            );
+        }
     }
     #[cfg(not(unix))]
     let _ = plan;

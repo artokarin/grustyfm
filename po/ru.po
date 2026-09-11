@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-10 13:18+0300\n"
+"POT-Creation-Date: 2026-09-10 22:05+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -219,8 +219,9 @@ msgid "Follow (files), skip (directories)"
 msgstr "Следовать (файлы), пропустить (директории)"
 
 #: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
-#: src/app/create_rename.rs:167 src/app/delete_ops.rs:37
-#: src/app/replace_dialog.rs:184 src/file_panel/volumes.rs:640
+#: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
+#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:228
+#: src/file_panel/volumes.rs:928
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -334,22 +335,36 @@ msgstr[0] "Удалить {n} элемент?"
 msgstr[1] "Удалить {n} элемента?"
 msgstr[2] "Удалить {n} элементов?"
 
-#: src/app/delete_ops.rs:36
+#: src/app/delete_ops.rs:40
+msgid ""
+"The files are on a server and will be deleted permanently, without going to "
+"the wastebasket."
+msgstr ""
+"Файлы находятся на сервере и будут удалены безвозвратно, минуя корзину."
+
+#: src/app/delete_ops.rs:42
 msgid "The files will be moved to the wastebasket."
 msgstr "Файлы будут перемещены в корзину."
 
-#: src/app/delete_ops.rs:37 src/app/shortcuts.rs:55
+#: src/app/delete_ops.rs:50 src/app/shortcuts.rs:55
 msgid "Delete"
 msgstr "Удалить"
 
-#: src/app/delete_ops.rs:95
+#: src/app/delete_ops.rs:188
+msgid "{n} item deleted permanently"
+msgid_plural "{n} items deleted permanently"
+msgstr[0] "Безвозвратно удалён {n} элемент"
+msgstr[1] "Безвозвратно удалено {n} элемента"
+msgstr[2] "Безвозвратно удалено {n} элементов"
+
+#: src/app/delete_ops.rs:191
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] "В корзину перемещён {n} элемент"
 msgstr[1] "В корзину перемещено {n} элемента"
 msgstr[2] "В корзину перемещено {n} элементов"
 
-#: src/app/delete_ops.rs:109
+#: src/app/delete_ops.rs:206
 msgid ""
 "Could not delete:\n"
 "{}"
@@ -357,7 +372,7 @@ msgstr ""
 "Не удалось удалить:\n"
 "{}"
 
-#: src/app/delete_ops.rs:112
+#: src/app/delete_ops.rs:209
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
@@ -365,7 +380,7 @@ msgstr ""
 "Удалено {} из {}. Не удалось:\n"
 "{}"
 
-#: src/app/delete_ops.rs:119
+#: src/app/delete_ops.rs:216
 msgid "Deletion error"
 msgstr "Ошибка удаления"
 
@@ -712,39 +727,39 @@ msgstr "Общие"
 msgid "Show this window"
 msgstr "Показать это окно"
 
-#: src/archive.rs:199
+#: src/archive.rs:187
 msgid "A file inside an archive cannot be renamed"
 msgstr "Нельзя переименовать файл внутри архива"
 
-#: src/archive.rs:200
+#: src/archive.rs:188
 msgid "A folder cannot be created inside an archive"
 msgstr "Нельзя создать папку внутри архива"
 
-#: src/archive.rs:201
+#: src/archive.rs:189
 msgid "A file inside an archive cannot be deleted"
 msgstr "Нельзя удалить файл внутри архива"
 
-#: src/archive.rs:202
+#: src/archive.rs:190
 msgid "Files cannot be copied into an archive"
 msgstr "Нельзя скопировать файлы в архив"
 
-#: src/archive.rs:203
+#: src/archive.rs:191
 msgid "Files cannot be moved into an archive"
 msgstr "Нельзя переместить файлы в архив"
 
-#: src/archive.rs:204
+#: src/archive.rs:192
 msgid "A file cannot be moved out of an archive, only copied"
 msgstr "Файл из архива можно только скопировать, но не переместить"
 
-#: src/archive.rs:267
+#: src/archive.rs:255
 msgid "The archive could not be opened"
 msgstr "Не удалось открыть архив"
 
-#: src/archive.rs:268
+#: src/archive.rs:256
 msgid "Archive support needs the gvfs-fuse package"
 msgstr "Для работы с архивами нужен пакет gvfs-fuse"
 
-#: src/copy_manager.rs:58 src/copy_manager.rs:90
+#: src/copy_manager.rs:58 src/copy_manager.rs:100
 msgid "Creating {}"
 msgstr "Создание {}"
 
@@ -752,36 +767,32 @@ msgstr "Создание {}"
 msgid "Flushing the buffer of {}"
 msgstr "Сброс буфера {}"
 
-#: src/copy_manager.rs:82 src/copy_manager.rs:277
-msgid "Setting the permissions of {}"
-msgstr "Установка прав доступа для {}"
-
-#: src/copy_manager.rs:145
+#: src/copy_manager.rs:155
 msgid "Opening {}"
 msgstr "Открытие {}"
 
-#: src/copy_manager.rs:147 src/copy_manager.rs:275 src/copy_plan.rs:130
+#: src/copy_manager.rs:157 src/copy_manager.rs:289 src/copy_plan.rs:130
 #: src/copy_plan.rs:154
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
-#: src/copy_manager.rs:159
+#: src/copy_manager.rs:169
 msgid "Reading {}"
 msgstr "Чтение {}"
 
-#: src/copy_manager.rs:165
+#: src/copy_manager.rs:175
 msgid "Writing {}"
 msgstr "Запись {}"
 
-#: src/copy_manager.rs:206
+#: src/copy_manager.rs:216
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:244 src/copy_manager.rs:250
+#: src/copy_manager.rs:254 src/copy_manager.rs:260
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:311
+#: src/copy_manager.rs:330
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
@@ -841,69 +852,93 @@ msgstr "Видео"
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
 
+#: src/file_panel/connect.rs:88
+msgid "Connect to server…"
+msgstr "Подключиться к серверу…"
+
+#: src/file_panel/connect.rs:188
+msgid "Connect to a server"
+msgstr "Подключение к серверу"
+
+#: src/file_panel/connect.rs:203
+msgid "Address of the server:"
+msgstr "Адрес сервера:"
+
+#: src/file_panel/connect.rs:229
+msgid "Connect"
+msgstr "Подключиться"
+
 #: src/file_panel/file_panel.blp:22
 msgid "Choose a volume to browse"
 msgstr "Выбрать том для навигации"
 
-#: src/file_panel/file_panel.blp:37
+#: src/file_panel/file_panel.blp:40 src/file_panel/file_panel.blp:47
+msgid "Network locations"
+msgstr "Сетевые ресурсы"
+
+#: src/file_panel/file_panel.blp:74
 msgid "Bookmarks"
 msgstr "Закладки"
 
-#: src/file_panel/file_panel.blp:61
+#: src/file_panel/file_panel.blp:98
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr "Показать/скрыть скрытые файлы (Ctrl+H)"
 
-#: src/file_panel/file_panel.blp:72
+#: src/file_panel/file_panel.blp:109
 msgid "Back"
 msgstr "Назад"
 
-#: src/file_panel/file_panel.blp:78
+#: src/file_panel/file_panel.blp:115
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:98
+#: src/file_panel/file_panel.blp:135
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
 
-#: src/file_panel/volumes.rs:421
+#: src/file_panel/volumes.rs:686
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:422 src/progress_dialog.rs:296
+#: src/file_panel/volumes.rs:687 src/progress_dialog.rs:296
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
 #. The standard places
-#: src/file_panel/volumes.rs:474
+#: src/file_panel/volumes.rs:732
 msgid "Home folder"
 msgstr "Домашняя папка"
 
-#: src/file_panel/volumes.rs:475
+#: src/file_panel/volumes.rs:733
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:578
+#: src/file_panel/volumes.rs:861
+msgid "Disconnect"
+msgstr "Отключить"
+
+#: src/file_panel/volumes.rs:863
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:578
+#: src/file_panel/volumes.rs:865
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:638
+#: src/file_panel/volumes.rs:926
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:639
+#: src/file_panel/volumes.rs:927
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:640
+#: src/file_panel/volumes.rs:928
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/main.rs:40
+#: src/main.rs:41
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
@@ -977,6 +1012,16 @@ msgstr "Начинается копирование..."
 msgid "Copying..."
 msgstr "Копируется..."
 
+#: src/remote.rs:281
+msgid "Could not connect: {}"
+msgstr ""
+"Не удалось подключиться: {}Не удалось удалить:\n"
+"{}"
+
+#: src/remote.rs:282
+msgid "Connecting to a server needs the gvfs-fuse package"
+msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
+
 #. The line break separates the diagnosis from what to do about it; keep it.
 #: src/settings.rs:54
 msgid ""
@@ -994,39 +1039,27 @@ msgstr "Источник и приёмник — одна и та же папк�
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
 
-#: src/utils.rs:160
+#: src/utils.rs:161
 msgctxt "file size unit"
 msgid "B"
 msgstr "Б"
 
-#: src/utils.rs:161
+#: src/utils.rs:162
 msgctxt "file size unit"
 msgid "kB"
 msgstr "КБ"
 
-#: src/utils.rs:162
+#: src/utils.rs:163
 msgctxt "file size unit"
 msgid "MB"
 msgstr "МБ"
 
-#: src/utils.rs:163
+#: src/utils.rs:164
 msgctxt "file size unit"
 msgid "GB"
 msgstr "ГБ"
 
-#: src/utils.rs:164
+#: src/utils.rs:165
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
-
-#~ msgid "Could not build the list of files: {}"
-#~ msgstr "Не удалось собрать список файлов: {}"
-
-#~ msgid "The file belongs to none of the source paths: {}"
-#~ msgstr "Файл не принадлежит ни одному из исходных путей: {}"
-
-#~ msgid "Could not build a relative path: {} relative to {}"
-#~ msgstr "Не удалось получить относительный путь: {} относительно {}"
-
-#~ msgid "Copying: {}"
-#~ msgstr "Копирование: {}"

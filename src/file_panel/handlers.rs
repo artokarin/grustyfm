@@ -9,7 +9,7 @@ use glib::subclass::prelude::*;
 use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use gtk::{Box, EventControllerKey, GestureClick, Image, Label, ListItem};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tracing::warn;
 
 use crate::file_entry::FileEntry;
@@ -165,15 +165,27 @@ impl FilePanel {
             move |_| panel.navigate_forward()
         ));
 
+        // The path entry takes an address as readily as a path: "sftp://server/folder"
+        // mounts and walks in, which is the second way to reach a server besides the
+        // network menu. A `file://` URI is unwrapped into the path it names.
         imp.path_entry.connect_activate(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             move |entry| {
-                let new_path = PathBuf::from(entry.text());
-                if new_path.exists() && new_path.is_dir() {
-                    panel.navigate_to(&new_path);
-                } else {
-                    entry.set_text(&utils::format_path_for_display(&panel.current_path()));
+                match crate::remote::parse_location(&entry.text()) {
+                    // To the letter: an address typed out here is a request for that
+                    // place, `sftp://host/` included.
+                    crate::remote::Location::Remote(uri) => {
+                        panel.open_location(&uri, crate::remote::Landing::Exactly)
+                    }
+                    crate::remote::Location::Local(new_path) => {
+                        if new_path.exists() && new_path.is_dir() {
+                            panel.navigate_to(&new_path);
+                        } else {
+                            entry
+                                .set_text(&utils::format_path_for_display(&panel.current_path()));
+                        }
+                    }
                 }
             }
         ));

@@ -135,10 +135,11 @@ pub fn sanitize_string_for_gtk(input: &str) -> String {
 
 /// Formats a path for display in the UI.
 ///
-/// A path inside a mounted archive is shown as though the archive were a folder — the
-/// gvfs mount point it really is says nothing to anyone.
+/// Anything mounted through gvfs is shown as what the user asked for rather than as the
+/// mount point it really is: an archive as a folder, a share as its address. See
+/// [`crate::remote::display`].
 pub fn format_path_for_display(path: &Path) -> String {
-    sanitize_string_for_gtk(&crate::archive::display_path(path).to_string_lossy())
+    sanitize_string_for_gtk(&crate::remote::display(path))
 }
 
 /// Formats a size in bytes for display in the UI.

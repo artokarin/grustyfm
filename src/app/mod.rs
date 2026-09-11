@@ -270,8 +270,8 @@ impl AppWindow {
         let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
 
         let imp = self.imp();
-        imp.left_panel.initialize(home.clone(), show_hidden);
-        imp.right_panel.initialize(home, show_hidden);
+        imp.left_panel.initialize(settings, home.clone(), show_hidden);
+        imp.right_panel.initialize(settings, home, show_hidden);
 
         settings.connect_changed(
             Some("show-hidden-files"),

@@ -1,0 +1,347 @@
+//! The network menu and the dialog behind its last item.
+//!
+//! The menu is a `GtkMenuButton` over a **box of flat buttons**, and both halves of that
+//! were forced by what can be driven from outside the process. A `GtkPopoverMenu` is the
+//! obvious choice and wrong twice over: its items would have to come from a `GMenuModel`,
+//! which cannot carry a list that changes as the user goes about, and in GTK 4.14 they
+//! have no accessible name at all. A `GtkListBox` — what the bookmarks next to this use —
+//! is no better for a different reason, measured here: its rows carry **no accessible
+//! action and no coordinates** (extents come back at 0,0, exactly as the volumes dropdown
+//! does), so nothing outside the application could ever activate one.
+//!
+//! A button is a button to everybody, with a name and a `click` action. It also does away
+//! with the row-index bookkeeping: each button holds the address it opens.
+
+use glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::{Box, Button, Image, Label, Orientation, Separator};
+use std::path::Path;
+use tr::tr;
+use tracing::warn;
+
+use crate::remote;
+
+use super::FilePanel;
+
+impl FilePanel {
+    /// Fills the network menu in, and keeps it filled in.
+    ///
+    /// Rebuilt whenever the remembered servers change rather than when the menu opens.
+    /// The list is shared — by both panels, and by any other window of the application —
+    /// so the setting is the thing to follow; watching the popover would leave the other
+    /// panel's menu showing yesterday's list until someone opened it.
+    ///
+    /// Called from `initialize` rather than from `setup`, because the settings do not
+    /// exist yet when the panel is constructed.
+    pub(super) fn connect_network_menu(&self) {
+        if let Some(settings) = self.imp().settings.get() {
+            settings.connect_changed(
+                Some(remote::RECENT_KEY),
+                glib::clone!(
+                    #[weak(rename_to = panel)]
+                    self,
+                    move |_, _| panel.rebuild_network_menu()
+                ),
+            );
+        }
+
+        self.rebuild_network_menu();
+    }
+
+    /// Builds the menu: the remembered servers, then the way to reach a new one.
+    fn rebuild_network_menu(&self) {
+        let imp = self.imp();
+        let list = &imp.network_list;
+
+        while let Some(child) = list.first_child() {
+            list.remove(&child);
+        }
+
+        let servers = match imp.settings.get() {
+            Some(settings) => remote::recent_servers(settings),
+            None => Vec::new(),
+        };
+
+        for uri in servers.iter() {
+            let button = Self::menu_button("folder-remote-symbolic", &remote::server_label(uri));
+            button.set_tooltip_text(Some(uri));
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[strong]
+                uri,
+                move |_| {
+                    panel.imp().network_button.popdown();
+                    // The menu holds servers, not folders, so this is the same gesture as
+                    // picking one in the volumes dropdown — and lands in the same place.
+                    panel.open_location(&uri, remote::Landing::WhereTheServerStarts);
+                }
+            ));
+            list.append(&button);
+        }
+
+        if !servers.is_empty() {
+            let separator = Separator::new(Orientation::Horizontal);
+            separator.set_margin_top(3);
+            separator.set_margin_bottom(3);
+            list.append(&separator);
+        }
+
+        let connect = Self::menu_button("list-add-symbolic", &tr!("Connect to server…"));
+        connect.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| {
+                panel.imp().network_button.popdown();
+                panel.show_connect_dialog();
+            }
+        ));
+        list.append(&connect);
+    }
+
+    /// One item of the menu: an icon and a label, in a button that does not look like one.
+    fn menu_button(icon_name: &str, text: &str) -> Button {
+        let content = Box::new(Orientation::Horizontal, 6);
+
+        let icon = Image::from_icon_name(icon_name);
+        icon.set_pixel_size(16);
+
+        let label = Label::new(Some(text));
+        label.set_halign(gtk::Align::Start);
+        label.set_hexpand(true);
+
+        content.append(&icon);
+        content.append(&label);
+
+        let button = Button::new();
+        button.set_child(Some(&content));
+        button.set_has_frame(false);
+        button.add_css_class("flat");
+        // The label carries the name a test looks the item up by; without this the
+        // button would be named after its whole child tree or not at all.
+        button.update_property(&[gtk::accessible::Property::Label(text)]);
+
+        button
+    }
+
+    /// Remembers the server a path is on, if it is on one.
+    ///
+    /// Called from the single funnel every navigation goes through, so the menu fills
+    /// itself in whichever way the user got there — this menu, the path entry, or the
+    /// volumes dropdown. What is remembered is the share, not the folder inside it: one
+    /// entry per server instead of a dozen near-identical addresses.
+    pub(super) fn remember_if_remote(&self, path: &Path) {
+        let Some(settings) = self.imp().settings.get() else {
+            return;
+        };
+        let Some(server) = remote::server_of(path) else {
+            return;
+        };
+
+        remote::remember_server(settings, &server);
+    }
+
+    /// Mounts a location if it is not mounted yet, and goes there.
+    ///
+    /// `landing` is what separates the two ways in: an address the user wrote out is
+    /// honoured to the letter, while picking a server from the menu means the server, and
+    /// the server decides where that starts. See [`remote::Landing`].
+    ///
+    /// On failure the path entry is put back to where the panel actually is. It is the
+    /// entry the address may well have been typed into, and leaving the failed one sitting
+    /// there would have the panel claiming to be somewhere it never reached.
+    pub(super) fn open_location(&self, uri: &str, landing: remote::Landing) {
+        let window = self.root().and_downcast::<gtk::Window>();
+
+        remote::open(
+            uri,
+            window.as_ref(),
+            landing,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |result| match result {
+                    Ok(path) => {
+                        panel.navigate_to(&path);
+                        // The user asked to be taken somewhere, so put them there: focus
+                        // is otherwise left on the menu button they clicked, and the
+                        // arrow keys go nowhere until the list is clicked.
+                        panel.grab_focus();
+                    }
+                    Err(error) => {
+                        if let Some(message) = error.message() {
+                            panel.report_error(&message);
+                        }
+                        let current = panel.current_path();
+                        panel
+                            .imp()
+                            .path_entry
+                            .set_text(&crate::utils::format_path_for_display(&current));
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Asks for an address and connects to it.
+    ///
+    /// Nothing here knows about passwords or host keys: `gtk::MountOperation` puts those
+    /// questions to the user itself, and gvfsd remembers the answers. All this dialog
+    /// collects is where to go.
+    pub(super) fn show_connect_dialog(&self) {
+        let parent = self.root().and_downcast::<gtk::Window>();
+
+        let dialog = gtk::Window::builder()
+            .title(tr!("Connect to a server"))
+            .modal(true)
+            .default_width(420)
+            .resizable(false)
+            .build();
+        if let Some(parent) = parent.as_ref() {
+            dialog.set_transient_for(Some(parent));
+        }
+
+        let main_box = Box::new(Orientation::Vertical, 12);
+        main_box.set_margin_top(20);
+        main_box.set_margin_bottom(20);
+        main_box.set_margin_start(20);
+        main_box.set_margin_end(20);
+
+        let label = Label::new(Some(&tr!("Address of the server:")));
+        label.set_halign(gtk::Align::Start);
+        main_box.append(&label);
+
+        let entry = gtk::Entry::new();
+        entry.set_hexpand(true);
+        entry.set_activates_default(true);
+        // An example rather than an explanation: the shape of the answer is the whole
+        // thing that has to be conveyed, and one line of it says more than a paragraph.
+        entry.set_placeholder_text(Some("sftp://server/folder"));
+        main_box.append(&entry);
+
+        let error_label = Label::new(None);
+        error_label.set_halign(gtk::Align::Start);
+        error_label.set_wrap(true);
+        error_label.set_visible(false);
+        error_label.add_css_class("error");
+        main_box.append(&error_label);
+
+        let button_box = Box::new(Orientation::Horizontal, 6);
+        button_box.set_halign(gtk::Align::End);
+
+        let spinner = gtk::Spinner::new();
+        spinner.set_visible(false);
+
+        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
+        let connect_button = gtk::Button::with_label(&tr!("Connect"));
+        connect_button.add_css_class("suggested-action");
+
+        button_box.append(&spinner);
+        button_box.append(&cancel_button);
+        button_box.append(&connect_button);
+        main_box.append(&button_box);
+
+        dialog.set_child(Some(&main_box));
+
+        cancel_button.connect_clicked(glib::clone!(
+            #[weak]
+            dialog,
+            move |_| dialog.close()
+        ));
+
+        let connect = glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            dialog,
+            #[weak]
+            entry,
+            #[weak]
+            error_label,
+            #[weak]
+            spinner,
+            #[weak]
+            connect_button,
+            move || {
+                let typed = entry.text().trim().to_string();
+                if typed.is_empty() {
+                    return;
+                }
+
+                let uri = match remote::parse_location(&typed) {
+                    remote::Location::Remote(uri) => uri,
+                    // A path, not an address. Going there is still the friendliest
+                    // reading of what was typed, and it costs nothing.
+                    remote::Location::Local(path) => {
+                        panel.navigate_to(&path);
+                        dialog.close();
+                        return;
+                    }
+                };
+
+                // Mounting sftp can take seconds, and until it answers there is nothing
+                // to see but a window that ignores its own button.
+                error_label.set_visible(false);
+                connect_button.set_sensitive(false);
+                entry.set_sensitive(false);
+                spinner.set_visible(true);
+                spinner.start();
+
+                let dialog_window = dialog.clone().upcast::<gtk::Window>();
+                remote::open(
+                    &uri,
+                    Some(&dialog_window),
+                    // An address the user wrote out, so it is taken at its word.
+                    remote::Landing::Exactly,
+                    glib::clone!(
+                        #[weak]
+                        panel,
+                        #[weak]
+                        dialog,
+                        #[weak]
+                        entry,
+                        #[weak]
+                        error_label,
+                        #[weak]
+                        spinner,
+                        #[weak]
+                        connect_button,
+                        move |result| {
+                            spinner.stop();
+                            spinner.set_visible(false);
+                            connect_button.set_sensitive(true);
+                            entry.set_sensitive(true);
+
+                            match result {
+                                Ok(path) => {
+                                    panel.navigate_to(&path);
+                                    dialog.close();
+                                }
+                                // The window stays open on failure: the address is
+                                // usually nearly right, and retyping it from nothing
+                                // would be a poor answer to a typo.
+                                Err(error) => match error.message() {
+                                    Some(message) => {
+                                        error_label.set_text(&message);
+                                        error_label.set_visible(true);
+                                    }
+                                    None => warn!("The user cancelled the connection"),
+                                },
+                            }
+                        }
+                    ),
+                );
+            }
+        );
+
+        connect_button.connect_clicked(glib::clone!(
+            #[strong]
+            connect,
+            move |_| connect()
+        ));
+        entry.connect_activate(move |_| connect());
+
+        dialog.present();
+        entry.grab_focus();
+    }
+}

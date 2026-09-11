@@ -10,6 +10,7 @@ mod copy_manager;
 mod copy_plan;
 mod open_with;
 mod previewer;
+mod remote;
 mod settings;
 mod thread_pool;
 

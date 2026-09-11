@@ -879,3 +879,269 @@ def test_moving_a_file_out_of_an_archive_is_refused(app_with_archive):
 
     assert app.find("label", "Файл из архива можно только скопировать, но не переместить")
     assert not app.exists("top.txt"), "the file was moved out despite the refusal"
+
+
+# --- network locations --------------------------------------------------------
+#
+# A share is mounted with gvfs and walked into through the FUSE path that comes back,
+# exactly as an archive is. The transport here is `localtest://`, a backend that ships
+# with gvfs and serves local files: it needs no server, no credentials and no new
+# dependency, while being a network location in every way this application cares about —
+# a scheme that is not `file`, a mount under $XDG_RUNTIME_DIR/gvfs, and a mount that can
+# be disconnected.
+#
+# Every one of these goes through the **network menu**, and not through the path entry,
+# which also takes an address. That is not a preference: the path entry cannot be driven
+# from outside the process at all. Measured, all three ways — its ``activate`` action
+# returns success and emits nothing, `Atspi.Component.grab_focus` raises, and its extents
+# come back at (0, 0) like every other widget here, so there is nowhere to click either.
+# The menu is a row of buttons precisely so that this side of the feature is reachable.
+
+
+def _localtest_can_be_mounted():
+    """Whether a gvfs share can get a local path here.
+
+    The same two conditions as `_archives_can_be_opened`, and for the same reason: the
+    backend has to exist, and gvfsd-fuse has to be able to own $XDG_RUNTIME_DIR/gvfs.
+    """
+    if not any(
+        os.path.exists(p)
+        for p in ("/usr/libexec/gvfsd-localtest", "/usr/lib/gvfs/gvfsd-localtest")
+    ):
+        return False
+
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    on_our_own_bus = f"unix:path={runtime}/bus" not in os.environ.get(
+        "DBUS_SESSION_BUS_ADDRESS", ""
+    )
+    return not (on_our_own_bus and runtime == f"/run/user/{os.getuid()}")
+
+
+NEEDS_GVFS = pytest.mark.skipif(
+    not _localtest_can_be_mounted(),
+    reason="a gvfs share cannot be mounted here: either the localtest backend is missing, "
+           "or the login session holds $XDG_RUNTIME_DIR/gvfs and this bus is not its own. "
+           "Pass XDG_RUNTIME_DIR=$(mktemp -d) outside dbus-run-session",
+)
+
+# The temporary homes live in /tmp, so a share of /tmp is a share that holds them.
+SHARE = "localtest:///tmp"
+# What `remote::server_of` remembers for any of it: the mount, which is the server.
+SHARE_SERVER = "localtest:///"
+
+
+@pytest.fixture
+def app_on_a_share():
+    """An application that already knows one server, reachable from the network menu."""
+    instance = App(
+        files=["alpha.txt", "beta.txt"],
+        dirs=["subdir"],
+        settings={"recent-servers": f"['{SHARE}']"},
+    )
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def _open_the_share(app, side=0):
+    """Goes to the share through the network menu, and waits until the panel is there."""
+    app.open_network_menu(side)
+    app.click_network_item(SHARE)
+
+    for _ in range(40):
+        time.sleep(0.5)
+        if app.panel_path(side).startswith("localtest://"):
+            return
+    raise AssertionError(
+        f"the panel never reached the share; it says {app.panel_path(side)!r}"
+    )
+
+
+@NEEDS_GVFS
+def test_the_network_menu_opens_a_server(app_on_a_share):
+    """One click on a remembered server mounts it and shows what is on it.
+
+    The share is /tmp, which is where the temporary home of this very test lives — so
+    finding that home in the listing is proof the panel is really reading the share.
+    """
+    app = app_on_a_share
+    _open_the_share(app)
+
+    home = os.path.basename(app.home)
+    for _ in range(20):
+        time.sleep(0.5)
+        if home in app.panel_files(0, timeout=1):
+            return
+    raise AssertionError(f"the share does not show {home}: {app.panel_files(0)[:10]}")
+
+
+@NEEDS_GVFS
+def test_a_share_is_shown_as_its_address(app_on_a_share):
+    """The FUSE mount point says nothing to anyone; the address says where you are."""
+    app = app_on_a_share
+    _open_the_share(app)
+
+    shown = app.panel_path(0)
+    assert shown == SHARE, f"shown as {shown!r}"
+    assert "/gvfs/" not in shown, f"the mount point leaked into the UI: {shown!r}"
+
+
+@NEEDS_GVFS
+def test_a_visited_server_is_remembered_in_the_network_menu(app_on_a_share):
+    """Going to a share puts the server in the menu, whichever way the panel got there.
+
+    The seeded address names a folder on the server; what is remembered is the server
+    itself, so that walking around inside a share does not fill the menu with a dozen
+    near-identical addresses.
+    """
+    app = app_on_a_share
+    assert app.open_network_menu(0) == [SHARE, app.CONNECT_ITEM], "the menu starts seeded"
+
+    _open_the_share(app)
+
+    items = app.open_network_menu(0)
+    assert items[0] == SHARE_SERVER, f"the server was not remembered first: {items}"
+    assert items[-1] == app.CONNECT_ITEM, f"the connect item moved: {items}"
+
+
+@NEEDS_GVFS
+def test_a_mounted_share_is_offered_among_the_volumes(app_on_a_share):
+    """A share the session holds belongs in the dropdown, with a way to disconnect it.
+
+    Everything gvfs mounts lands under /run, which the volume list used to drop wholesale
+    — so a server the user was already connected to was invisible to this application.
+    """
+    app = app_on_a_share
+    _open_the_share(app)
+
+    for _ in range(20):
+        time.sleep(0.5)
+        if app.volume_label(0) == "localtest":
+            return
+    raise AssertionError(
+        f"the dropdown does not name the share: {app.volume_label(0)!r}"
+    )
+
+
+@NEEDS_GVFS
+def test_there_is_no_parent_row_at_the_root_of_a_share():
+    """The top of a share is a top, like the root of the filesystem.
+
+    Without this ".." leads to the gvfs directory, which lists every mount in the session
+    under a raw name and is not anywhere the user has been.
+
+    The root is reached by remembering it rather than by walking up to it: the menu is
+    the one way into a share that a test can drive.
+    """
+    with App(files=["alpha.txt"], settings={"recent-servers": f"['{SHARE_SERVER}']"}) as app:
+        app.open_network_menu(0)
+        app.click_network_item(SHARE_SERVER)
+
+        for _ in range(40):
+            time.sleep(0.5)
+            if app.panel_path(0) == SHARE_SERVER:
+                break
+        else:
+            raise AssertionError(f"never reached the share root: {app.panel_path(0)!r}")
+
+        # The share is the local filesystem, so its root holds what / holds. Only the
+        # rows on screen are in the accessible tree — a `GtkColumnView` realizes no
+        # others — so this waits for one from the top of the list.
+        app.wait_for_file_in_panel("bin", timeout=30)
+        assert ".." not in app.panel_files(0), "the share root offers a way further up"
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
+    """There is no wastebasket on a server, and the confirmation has to say so.
+
+    Deciding by location rather than by trying is what lets the dialog be honest *before*
+    the user agrees to it.
+    """
+    app = app_on_a_share
+    _open_the_share(app)
+
+    home = os.path.basename(app.home)
+    app.wait_for_file_in_panel(home)
+    app.focus_row(home)
+    app.press("Return")
+    app.wait_for_file_in_panel("alpha.txt")
+
+    app.focus_row("alpha.txt")
+    app.select_current_row()
+    app.press("F8")
+    time.sleep(1)
+
+    # An AlertDialog has no window title, so it is searched for from the application root.
+    assert app.find(
+        "label",
+        "Файлы находятся на сервере и будут удалены безвозвратно, минуя корзину.",
+        root=app.app_root(),
+    )
+
+    app.click("Отмена", root=app.app_root())
+    assert app.exists("alpha.txt"), "the file went away despite the cancellation"
+
+
+@NEEDS_GVFS
+def test_unmounting_a_share_takes_the_panel_home():
+    """A panel standing on a share that goes away must not be left sitting on it.
+
+    What this cannot check is the half that needed fixing: the handler asks whether the
+    panel is under the mount, and it used to ask about the mount's *default location*
+    rather than its root. Those are the same path for every backend that can be mounted
+    here — only sftp puts its default location deeper, at the remote home, so only there
+    did a panel at `sftp://host/` or `sftp://host/home` survive the unmount. That case is
+    checked by hand against a real server; this guards the mechanism around it.
+    """
+    with App(files=["alpha.txt"], settings={"recent-servers": f"['{SHARE_SERVER}']"}) as app:
+        app.open_network_menu(0)
+        app.click_network_item(SHARE_SERVER)
+
+        for _ in range(40):
+            time.sleep(0.5)
+            if app.panel_path(0).startswith("localtest://"):
+                break
+        else:
+            raise AssertionError(f"never reached the share: {app.panel_path(0)!r}")
+
+        subprocess.run(["gio", "mount", "-u", SHARE_SERVER], check=False, timeout=30)
+
+        for _ in range(40):
+            time.sleep(0.5)
+            if app.panel_path(0) == app.home:
+                return
+        raise AssertionError(
+            f"the panel stayed on the unmounted share: {app.panel_path(0)!r}"
+        )
+
+
+def test_the_network_menu_offers_connecting_when_nothing_is_remembered(app):
+    """On a fresh profile the menu holds exactly one thing: the way to a server.
+
+    Needs no gvfs: nothing is mounted here. It earns its place by what it caught — the
+    menu button took its accessible name from the items inside it, so a screen reader
+    announced the button as "Подключиться к серверу…", and with servers in the list as
+    all of them run together. The name is pinned in the markup now.
+    """
+    assert app.open_network_menu(0) == ["Подключиться к серверу…"]
+
+    buttons = [
+        button
+        for button in app.find_all("toggle button", root=app.main_window())
+        if button.get_name() == app.NETWORK_BUTTON
+    ]
+    assert len(buttons) == 2, "each panel has a network button, named after itself"
+
+
+@NEEDS_GVFS
+def test_the_connect_dialog_opens_from_the_menu(app_on_a_share):
+    """The last item of the menu is the way to somewhere new."""
+    app = app_on_a_share
+    app.open_network_menu(0)
+    app.click_network_item(app.CONNECT_ITEM)
+
+    dialog = app.wait_for_dialog("Подключение к серверу")
+    app.click("Отмена", root=dialog)

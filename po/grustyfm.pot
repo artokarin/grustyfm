@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-10 13:18+0300\n"
+"POT-Creation-Date: 2026-09-10 22:05+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -216,8 +216,9 @@ msgid "Follow (files), skip (directories)"
 msgstr ""
 
 #: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
-#: src/app/create_rename.rs:167 src/app/delete_ops.rs:37
-#: src/app/replace_dialog.rs:184 src/file_panel/volumes.rs:640
+#: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
+#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:228
+#: src/file_panel/volumes.rs:928
 msgid "Cancel"
 msgstr ""
 
@@ -322,33 +323,45 @@ msgid_plural "Delete {n} items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:36
+#: src/app/delete_ops.rs:40
+msgid ""
+"The files are on a server and will be deleted permanently, without going to "
+"the wastebasket."
+msgstr ""
+
+#: src/app/delete_ops.rs:42
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:37 src/app/shortcuts.rs:55
+#: src/app/delete_ops.rs:50 src/app/shortcuts.rs:55
 msgid "Delete"
 msgstr ""
 
-#: src/app/delete_ops.rs:95
+#: src/app/delete_ops.rs:188
+msgid "{n} item deleted permanently"
+msgid_plural "{n} items deleted permanently"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/delete_ops.rs:191
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:109
+#: src/app/delete_ops.rs:206
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:112
+#: src/app/delete_ops.rs:209
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:119
+#: src/app/delete_ops.rs:216
 msgid "Deletion error"
 msgstr ""
 
@@ -664,39 +677,39 @@ msgstr ""
 msgid "Show this window"
 msgstr ""
 
-#: src/archive.rs:199
+#: src/archive.rs:187
 msgid "A file inside an archive cannot be renamed"
 msgstr ""
 
-#: src/archive.rs:200
+#: src/archive.rs:188
 msgid "A folder cannot be created inside an archive"
 msgstr ""
 
-#: src/archive.rs:201
+#: src/archive.rs:189
 msgid "A file inside an archive cannot be deleted"
 msgstr ""
 
-#: src/archive.rs:202
+#: src/archive.rs:190
 msgid "Files cannot be copied into an archive"
 msgstr ""
 
-#: src/archive.rs:203
+#: src/archive.rs:191
 msgid "Files cannot be moved into an archive"
 msgstr ""
 
-#: src/archive.rs:204
+#: src/archive.rs:192
 msgid "A file cannot be moved out of an archive, only copied"
 msgstr ""
 
-#: src/archive.rs:267
+#: src/archive.rs:255
 msgid "The archive could not be opened"
 msgstr ""
 
-#: src/archive.rs:268
+#: src/archive.rs:256
 msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
-#: src/copy_manager.rs:58 src/copy_manager.rs:90
+#: src/copy_manager.rs:58 src/copy_manager.rs:100
 msgid "Creating {}"
 msgstr ""
 
@@ -704,36 +717,32 @@ msgstr ""
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:82 src/copy_manager.rs:277
-msgid "Setting the permissions of {}"
-msgstr ""
-
-#: src/copy_manager.rs:145
+#: src/copy_manager.rs:155
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:147 src/copy_manager.rs:275 src/copy_plan.rs:130
+#: src/copy_manager.rs:157 src/copy_manager.rs:289 src/copy_plan.rs:130
 #: src/copy_plan.rs:154
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:159
+#: src/copy_manager.rs:169
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:165
+#: src/copy_manager.rs:175
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:206
+#: src/copy_manager.rs:216
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:244 src/copy_manager.rs:250
+#: src/copy_manager.rs:254 src/copy_manager.rs:260
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:311
+#: src/copy_manager.rs:330
 msgid "Replacing the folder {}"
 msgstr ""
 
@@ -793,69 +802,93 @@ msgstr ""
 msgid "Unknown folder"
 msgstr ""
 
+#: src/file_panel/connect.rs:88
+msgid "Connect to server…"
+msgstr ""
+
+#: src/file_panel/connect.rs:188
+msgid "Connect to a server"
+msgstr ""
+
+#: src/file_panel/connect.rs:203
+msgid "Address of the server:"
+msgstr ""
+
+#: src/file_panel/connect.rs:229
+msgid "Connect"
+msgstr ""
+
 #: src/file_panel/file_panel.blp:22
 msgid "Choose a volume to browse"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:37
+#: src/file_panel/file_panel.blp:40 src/file_panel/file_panel.blp:47
+msgid "Network locations"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:74
 msgid "Bookmarks"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:61
+#: src/file_panel/file_panel.blp:98
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:72
+#: src/file_panel/file_panel.blp:109
 msgid "Back"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:78
+#: src/file_panel/file_panel.blp:115
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:98
+#: src/file_panel/file_panel.blp:135
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/file_panel/volumes.rs:421
+#: src/file_panel/volumes.rs:686
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:422 src/progress_dialog.rs:296
+#: src/file_panel/volumes.rs:687 src/progress_dialog.rs:296
 msgid "Error: {}"
 msgstr ""
 
 #. The standard places
-#: src/file_panel/volumes.rs:474
+#: src/file_panel/volumes.rs:732
 msgid "Home folder"
 msgstr ""
 
-#: src/file_panel/volumes.rs:475
+#: src/file_panel/volumes.rs:733
 msgid "Filesystem root"
 msgstr ""
 
-#: src/file_panel/volumes.rs:578
+#: src/file_panel/volumes.rs:861
+msgid "Disconnect"
+msgstr ""
+
+#: src/file_panel/volumes.rs:863
 msgid "Eject"
 msgstr ""
 
-#: src/file_panel/volumes.rs:578
+#: src/file_panel/volumes.rs:865
 msgid "Unmount"
 msgstr ""
 
-#: src/file_panel/volumes.rs:638
+#: src/file_panel/volumes.rs:926
 msgid "The volume \"{}\" is in use by applications"
 msgstr ""
 
-#: src/file_panel/volumes.rs:639
+#: src/file_panel/volumes.rs:927
 msgid "Do you want to disconnect it by force?"
 msgstr ""
 
-#: src/file_panel/volumes.rs:640
+#: src/file_panel/volumes.rs:928
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/main.rs:40
+#: src/main.rs:41
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -928,6 +961,14 @@ msgstr ""
 msgid "Copying..."
 msgstr ""
 
+#: src/remote.rs:281
+msgid "Could not connect: {}"
+msgstr ""
+
+#: src/remote.rs:282
+msgid "Connecting to a server needs the gvfs-fuse package"
+msgstr ""
+
 #. The line break separates the diagnosis from what to do about it; keep it.
 #: src/settings.rs:54
 msgid ""
@@ -943,27 +984,27 @@ msgstr ""
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/utils.rs:160
+#: src/utils.rs:161
 msgctxt "file size unit"
 msgid "B"
 msgstr ""
 
-#: src/utils.rs:161
+#: src/utils.rs:162
 msgctxt "file size unit"
 msgid "kB"
 msgstr ""
 
-#: src/utils.rs:162
+#: src/utils.rs:163
 msgctxt "file size unit"
 msgid "MB"
 msgstr ""
 
-#: src/utils.rs:163
+#: src/utils.rs:164
 msgctxt "file size unit"
 msgid "GB"
 msgstr ""
 
-#: src/utils.rs:164
+#: src/utils.rs:165
 msgctxt "file size unit"
 msgid "TB"
 msgstr ""

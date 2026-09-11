@@ -2,7 +2,8 @@
 //! [`file_panel.blp`](file_panel.blp).
 //!
 //! Split into submodules by responsibility:
-//! [`bookmarks`] — bookmarks, [`directory`] — reading a directory into the model,
+//! [`bookmarks`] — bookmarks, [`connect`] — the network menu and connecting to a server,
+//! [`directory`] — reading a directory into the model,
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
 //! The submodules extend `impl FilePanel` and reach private fields through `imp()`.
@@ -16,6 +17,7 @@ use crate::file_entry::FileEntry;
 use crate::utils;
 
 mod bookmarks;
+mod connect;
 mod directory;
 mod handlers;
 mod history;
@@ -50,6 +52,10 @@ mod imp {
         pub button_factory: TemplateChild<SignalListItemFactory>,
         #[template_child]
         pub list_factory: TemplateChild<SignalListItemFactory>,
+        #[template_child]
+        pub network_button: TemplateChild<MenuButton>,
+        #[template_child]
+        pub network_list: TemplateChild<gtk::Box>,
         #[template_child]
         pub bookmarks_button: TemplateChild<MenuButton>,
         #[template_child]
@@ -91,6 +97,9 @@ mod imp {
         /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
         /// the window, not to the panel.
         pub on_error_callback: RefCell<Option<ErrorCallback>>,
+        /// Handed over by the window in `initialize`: the panel needs them for the list of
+        /// recently visited servers, which both panels share.
+        pub settings: OnceCell<gio::Settings>,
     }
 
     impl FilePanel {
@@ -176,9 +185,13 @@ impl FilePanel {
     /// Sets the initial directory and whether hidden files are shown.
     ///
     /// The panel is built by the main window's template and therefore arrives "empty" —
-    /// this call is what tells it where to look.
-    pub fn initialize(&self, initial_path: PathBuf, show_hidden: bool) {
+    /// this call is what tells it where to look. The settings come along because the list
+    /// of recently visited servers lives in them and is shared by both panels.
+    pub fn initialize(&self, settings: &gio::Settings, initial_path: PathBuf, show_hidden: bool) {
         let imp = self.imp();
+
+        let _ = imp.settings.set(settings.clone());
+        self.connect_network_menu();
 
         imp.show_hidden.set(show_hidden);
         if show_hidden {
@@ -382,6 +395,7 @@ impl FilePanel {
         self.read_directory_into_model(new_path, imp.show_hidden.get());
         self.update_nav_buttons();
         self.sync_volume_selection();
+        self.remember_if_remote(new_path);
     }
 
     /// Navigates home when the volume we are standing on is unmounted.

@@ -1,0 +1,596 @@
+//! Network locations — sftp, smb, dav, ftp and the rest — through gvfs.
+//!
+//! The same trick as [`crate::archive`], and for the same reason: `gvfsd-fuse` exposes a
+//! mounted share as an ordinary POSIX directory under `$XDG_RUNTIME_DIR/gvfs`, so every
+//! `PathBuf` in this application — reading a directory, F3, F5, the MD5 pass — works on a
+//! server with no change at all. Extending a file manager through a gvfs backend is how
+//! GNOME does this; a protocol plugin of our own would buy nothing.
+//!
+//! Authentication is not ours either. `gtk::MountOperation` is GTK's own implementation of
+//! `GMountOperation`: it asks for the password, verifies an unknown host key and offers to
+//! remember the answer, and gvfsd puts what it is told into the keyring. This module hands
+//! one to gio and has no idea what a password is.
+//!
+//! **Decisions parse the mount directory's name; display does not.** Asking gio to map a
+//! FUSE path back to its URI is cheap — 4.4 µs, measured — and it is what `display` uses.
+//! But it answers only for a share that is *really* mounted: for a path that merely looks
+//! like one it hands back `file:///run/…`. So everything that has to hold as a decision —
+//! is this a server, what does ".." do, may F8 use the wastebasket — reads the mount
+//! directory's name instead, which is a plain function a test can drive. The cost is a
+//! dependency on how `gvfsd-fuse` names its mounts, the same bet [`crate::archive`]
+//! already makes.
+
+use gtk::prelude::*;
+use gtk::{gio, glib};
+use std::path::{Component, Path, PathBuf};
+use tr::tr;
+use tracing::{debug, warn};
+
+/// The directory `gvfsd-fuse` mounts itself on, inside the runtime directory.
+const GVFS_DIR: &str = "gvfs";
+
+/// The one gvfs backend that is not a network location: an archive opened as a folder,
+/// which [`crate::archive`] has its own answers for.
+pub(crate) const ARCHIVE_SCHEME: &str = "archive";
+
+/// The GSettings key the remembered servers live under.
+pub(crate) const RECENT_KEY: &str = "recent-servers";
+
+/// How many servers the network menu remembers.
+const RECENT_LIMIT: usize = 10;
+
+/// The directory `gvfsd-fuse` mounts under, or `None` when there is no runtime directory
+/// to look in — in which case nothing is mounted through gvfs at all.
+pub(crate) fn gvfs_root() -> Option<PathBuf> {
+    dirs::runtime_dir().map(|dir| dir.join(GVFS_DIR))
+}
+
+/// The name of the gvfs mount directory a path lies in: `sftp:host=example-server`.
+///
+/// Every backend names its mount `<scheme>:<parameters>`, `localtest:` with no parameters
+/// included, so the colon is what tells a mount directory from an ordinary one.
+fn mount_dir_under<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a str> {
+    let relative = path.strip_prefix(gvfs_root).ok()?;
+
+    let Component::Normal(name) = relative.components().next()? else {
+        return None;
+    };
+    let name = name.to_str()?;
+
+    name.contains(':').then_some(name)
+}
+
+/// The gvfs backend serving a path: `sftp`, `dav`, `archive`, …
+fn scheme_under<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a str> {
+    let (scheme, _parameters) = mount_dir_under(path, gvfs_root)?.split_once(':')?;
+    (!scheme.is_empty()).then_some(scheme)
+}
+
+/// Whether the path lives on a server rather than on this machine.
+///
+/// An archive is mounted through gvfs too and is deliberately not one: it is a local file,
+/// and its own module decides what may be done inside it.
+pub fn is_remote(path: &Path) -> bool {
+    gvfs_root().is_some_and(|root| is_remote_under(path, &root))
+}
+
+fn is_remote_under(path: &Path, gvfs_root: &Path) -> bool {
+    matches!(scheme_under(path, gvfs_root), Some(scheme) if scheme != ARCHIVE_SCHEME)
+}
+
+/// The directory the whole share appears under.
+fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
+    mount_dir_under(path, gvfs_root).map(|dir| gvfs_root.join(dir))
+}
+
+/// The URI of the share a path is on — the server, not the folder within it.
+///
+/// This is what the network menu remembers: one entry per server, so walking around inside
+/// a share does not fill the list with a dozen near-identical addresses.
+pub fn server_of(path: &Path) -> Option<String> {
+    let root = gvfs_root()?;
+    if !is_remote_under(path, &root) {
+        return None;
+    }
+    uri_of(&mount_root_under(path, &root)?)
+}
+
+/// The directory the ".." row should lead to, for any gvfs location.
+///
+/// The dispatcher for all three cases, because "what is above this?" is one question and
+/// the panel should only have to ask it once. Inside an archive the answer belongs to
+/// [`crate::archive`]; at the top of a share there is no answer at all, exactly as at the
+/// root of the filesystem — the way back out is the history or the volumes dropdown.
+pub fn parent_of(path: &Path) -> Option<PathBuf> {
+    match gvfs_root() {
+        Some(root) => parent_of_under(path, &root),
+        None => path.parent().map(Path::to_path_buf),
+    }
+}
+
+fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
+    match scheme_under(path, gvfs_root) {
+        Some(ARCHIVE_SCHEME) => crate::archive::parent_of_under(path, gvfs_root),
+        Some(_) if mount_root_under(path, gvfs_root).as_deref() == Some(path) => None,
+        _ => path.parent().map(Path::to_path_buf),
+    }
+}
+
+/// How a path is shown to the user.
+///
+/// A share is shown as its URI: the FUSE path is `/run/user/1000/gvfs/sftp:host=example-server`
+/// and says nothing to anyone. The URI is unescaped on the way out, so a folder with a
+/// Russian name reads as one — and that costs nothing, because `g_file_new_for_uri`
+/// accepts the unescaped form and resolves it to the same path (measured), so what is
+/// shown can still be typed back in.
+///
+/// Inside an archive the answer is [`crate::archive`]'s: the archive's own path with the
+/// path inside it appended.
+pub fn display(path: &Path) -> String {
+    match gvfs_root() {
+        Some(root) => display_under(path, &root),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
+fn display_under(path: &Path, gvfs_root: &Path) -> String {
+    let plain = || path.to_string_lossy().into_owned();
+
+    match scheme_under(path, gvfs_root) {
+        Some(ARCHIVE_SCHEME) => crate::archive::display_path_under(path, gvfs_root)
+            .to_string_lossy()
+            .into_owned(),
+        Some(_) => match uri_of(path) {
+            Some(uri) => glib::Uri::unescape_string(&uri, None)
+                .map(|unescaped| unescaped.to_string())
+                .unwrap_or(uri),
+            // The share went away between the navigation and this call. The raw path is
+            // ugly but true, and the panel is about to be told the mount is gone anyway.
+            None => plain(),
+        },
+        None => plain(),
+    }
+}
+
+/// The URI gio maps a FUSE path back to, when that path really is on a share.
+///
+/// Cheap — 4.4 µs, measured — but it consults the live mount list, so a `file://` answer
+/// means "not actually mounted" and never "not a share".
+fn uri_of(path: &Path) -> Option<String> {
+    let uri = gio::File::for_path(path).uri().to_string();
+    (!uri.starts_with("file:")).then_some(uri)
+}
+
+/// Whether F8 has to delete outright: there is no wastebasket on a server.
+///
+/// Measured on WebDAV, where `g_file_trash` fails with "operation not supported" while
+/// deleting works. Deciding by location rather than by trying means the confirmation can
+/// say what will happen *before* the user agrees to it.
+pub fn deletes_permanently(path: &Path) -> bool {
+    is_remote(path)
+}
+
+/// What the user typed into the path entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Location {
+    /// A path on this machine, whether typed plainly or as a `file://` URI.
+    Local(PathBuf),
+    /// A location that has to be mounted before it can be walked into.
+    Remote(String),
+}
+
+/// Reads a line typed into the path entry.
+///
+/// Anything without a scheme is a path, which is what it has always been. `file://` is a
+/// path in disguise and is unwrapped into one. Everything else is for gvfs to mount —
+/// including schemes this build has never heard of, because the list of backends belongs
+/// to the machine and not to us.
+pub fn parse_location(text: &str) -> Location {
+    let text = text.trim();
+
+    let Some(scheme) = glib::Uri::peek_scheme(text) else {
+        return Location::Local(PathBuf::from(text));
+    };
+
+    if scheme == "file" {
+        if let Some(path) = gio::File::for_uri(text).path() {
+            return Location::Local(path);
+        }
+    }
+
+    Location::Remote(text.to_owned())
+}
+
+/// What to call a server in the menu: `example-server`, `user@example-server`, `127.0.0.1:8080`.
+///
+/// The host, because that is what the user recognises; the user name when there is one,
+/// since two accounts on one machine are two different places; the port when it is not the
+/// default. A URI too broken to parse is shown as it was written rather than dropped.
+pub fn server_label(uri: &str) -> String {
+    let Ok(parsed) = glib::Uri::parse(uri, glib::UriFlags::NONE) else {
+        return uri.to_owned();
+    };
+    // `localtest:///tmp` parses fine and its host is the empty string, which would make an
+    // empty label — worse than showing the address as it was written.
+    let Some(host) = parsed.host().filter(|host| !host.is_empty()) else {
+        return uri.to_owned();
+    };
+
+    let mut label = String::new();
+    if let Some(user) = parsed.user() {
+        label.push_str(&user);
+        label.push('@');
+    }
+    label.push_str(&host);
+    if parsed.port() > 0 {
+        label.push_str(&format!(":{}", parsed.port()));
+    }
+
+    label
+}
+
+/// The servers the network menu offers, newest first.
+pub fn recent_servers(settings: &gio::Settings) -> Vec<String> {
+    settings
+        .strv(RECENT_KEY)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Puts a server at the top of that list.
+pub fn remember_server(settings: &gio::Settings, uri: &str) {
+    let updated = with_server(recent_servers(settings), uri);
+    let borrowed: Vec<&str> = updated.iter().map(String::as_str).collect();
+
+    if let Err(error) = settings.set_strv(RECENT_KEY, borrowed) {
+        warn!(%error, "The list of servers could not be saved");
+    }
+}
+
+/// The list with this server at the front of it.
+///
+/// A plain function over the list, so the rule — newest first, one entry per server, ten
+/// kept — is a unit test rather than something to be checked by connecting to servers.
+fn with_server(servers: Vec<String>, uri: &str) -> Vec<String> {
+    let mut updated = vec![uri.to_owned()];
+    updated.extend(servers.into_iter().filter(|known| known != uri));
+    updated.truncate(RECENT_LIMIT);
+    updated
+}
+
+/// Why a location could not be opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// The user closed the password or host-key dialog, or gvfs has already explained
+    /// itself to them. There is nothing left to say.
+    Cancelled,
+    /// gvfs refused: no such host, no route, the password was wrong. Its own message is
+    /// carried through, because only it knows which of those happened.
+    Mount(String),
+    /// It mounted, but there is no path to reach it by, because `gvfsd-fuse` is not
+    /// running. Without it a share cannot be shown as a folder at all.
+    NoFusePath,
+}
+
+impl OpenError {
+    /// The explanation to show the user, or `None` when they have already seen one.
+    pub fn message(&self) -> Option<String> {
+        match self {
+            Self::Cancelled => None,
+            Self::Mount(reason) => Some(tr!("Could not connect: {}", reason)),
+            Self::NoFusePath => Some(tr!("Connecting to a server needs the gvfs-fuse package")),
+        }
+    }
+}
+
+/// Where to put the user once the location is mounted.
+///
+/// The two differ only for an address that names the **share itself**, and only on a
+/// backend whose default location is not its root — which in practice means sftp, where
+/// the root is `sftp://host/` and the default location is the remote home. What decides
+/// between them is not the address but where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landing {
+    /// Exactly the directory the address names. An address the user wrote out is a
+    /// request for that place, and answering it with somewhere else — however sensible —
+    /// is not what was asked.
+    Exactly,
+    /// Where the server says to start. Picking a server from a menu or from the volumes
+    /// dropdown is asking for the server, not for its root directory, and the server has
+    /// a better idea than we do of where its files are. This is what `sftp://host/` does
+    /// in Nautilus, and it is what the volumes dropdown has always done here.
+    WhereTheServerStarts,
+}
+
+/// Mounts the location and hands back the directory to show.
+///
+/// `on_done` runs on the main thread. `parent` is the window the authentication dialogs
+/// belong to; without one they come up unparented.
+///
+/// The mount is left in place afterwards, for the life of the session — gvfs mounts
+/// outlive the process that made them, unmounting is asynchronous and would have to race
+/// the shutdown, and leaving them up is what Nautilus does. Reconnecting to the same
+/// server then costs nothing, because gvfs answers `AlreadyMounted` — which is why that is
+/// treated here as success.
+pub fn open<F>(uri: &str, parent: Option<&gtk::Window>, landing: Landing, on_done: F)
+where
+    F: FnOnce(Result<PathBuf, OpenError>) + 'static,
+{
+    debug!(%uri, "Mounting a network location");
+
+    let file = gio::File::for_uri(uri);
+    let operation = gtk::MountOperation::new(parent);
+
+    glib::spawn_future_local(async move {
+        let mounted = file
+            .mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&operation))
+            .await;
+
+        if let Err(error) = mounted {
+            if !error.matches(gio::IOErrorEnum::AlreadyMounted) {
+                // FailedHandled is gio's way of saying the mount operation has already
+                // put the reason in front of the user — a second dialog would only
+                // repeat it. Cancelled is the user closing the password prompt.
+                let handled = error.matches(gio::IOErrorEnum::FailedHandled)
+                    || error.matches(gio::IOErrorEnum::Cancelled);
+
+                warn!(%error, "The location could not be mounted");
+                on_done(Err(if handled {
+                    OpenError::Cancelled
+                } else {
+                    OpenError::Mount(error.message().to_owned())
+                }));
+                return;
+            }
+        }
+
+        // Valid straight away: gvfsd-fuse has the mount registered by the time this
+        // callback runs, so there is nothing to wait for here.
+        match file.path() {
+            Some(path) => on_done(Ok(match landing {
+                Landing::Exactly => path,
+                Landing::WhereTheServerStarts => where_the_server_starts(&file, path),
+            })),
+            None => {
+                warn!("The location is mounted but gvfsd-fuse gives it no path");
+                on_done(Err(OpenError::NoFusePath));
+            }
+        }
+    });
+}
+
+/// The mount's own idea of where to begin, when the address named the share itself.
+///
+/// An address that already names a folder is left alone: the caller asked for a server and
+/// got one, but this is still no place to second-guess a path that was spelled out.
+///
+/// `find_enclosing_mount` is a synchronous D-Bus round trip, which is why nothing else in
+/// this application uses it. Here it runs once per connection, off the back of a mount that
+/// has just finished, and it is the only way to ask a mount where it would rather start.
+fn where_the_server_starts(file: &gio::File, path: PathBuf) -> PathBuf {
+    let Ok(mount) = file.find_enclosing_mount(gio::Cancellable::NONE) else {
+        return path;
+    };
+    if mount.root().path().as_deref() != Some(path.as_path()) {
+        return path;
+    }
+
+    match mount.default_location().path() {
+        Some(default) => {
+            debug!(landing = %default.display(), "The server has a place of its own to start");
+            default
+        }
+        None => path,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stand-in for `$XDG_RUNTIME_DIR/gvfs`. Every function under test takes the root as
+    /// an argument precisely so that no test has to touch the environment — `cargo test`
+    /// runs them in one process, in parallel.
+    const GVFS: &str = "/run/user/1000/gvfs";
+
+    const SFTP_MOUNT: &str = "sftp:host=example-server";
+    const ARCHIVE_MOUNT: &str = "archive:host=file%253A%252F%252F%252Fhome%252Fu%252Fbackup.zip";
+
+    fn under(mount: &str, inner: &str) -> PathBuf {
+        Path::new(GVFS).join(mount).join(inner)
+    }
+
+    // === scheme_under ===
+
+    #[test]
+    fn the_scheme_is_read_off_the_mount_directory() {
+        for (mount, expected) in [
+            (SFTP_MOUNT, "sftp"),
+            ("dav:host=example.com,port=8080,ssl=false", "dav"),
+            ("smb:server=srv,share=pub", "smb"),
+            ("localtest:", "localtest"),
+            (ARCHIVE_MOUNT, "archive"),
+        ] {
+            assert_eq!(
+                scheme_under(&under(mount, "some/where"), Path::new(GVFS)),
+                Some(expected)
+            );
+        }
+    }
+
+    /// Everything outside the gvfs directory, and the directory itself, is local. So is a
+    /// directory that happens to sit there without a colon in its name.
+    #[test]
+    fn an_ordinary_path_has_no_scheme() {
+        for path in ["/home/u/docs", "/", "/run/user/1000", GVFS] {
+            assert_eq!(scheme_under(Path::new(path), Path::new(GVFS)), None);
+        }
+        assert_eq!(
+            scheme_under(&under("not-a-mount", "x"), Path::new(GVFS)),
+            None
+        );
+    }
+
+    // === is_remote_under ===
+
+    #[test]
+    fn a_share_is_remote_and_an_archive_is_not() {
+        assert!(is_remote_under(&under(SFTP_MOUNT, "mnt/storage"), Path::new(GVFS)));
+        assert!(is_remote_under(&under("localtest:", "tmp"), Path::new(GVFS)));
+
+        // Mounted through gvfs, but a local file all the same.
+        assert!(!is_remote_under(&under(ARCHIVE_MOUNT, "inner.txt"), Path::new(GVFS)));
+        assert!(!is_remote_under(Path::new("/home/u/backup.zip"), Path::new(GVFS)));
+    }
+
+    #[test]
+    fn the_root_of_a_share_is_itself_remote() {
+        assert!(is_remote_under(&Path::new(GVFS).join(SFTP_MOUNT), Path::new(GVFS)));
+    }
+
+    // === mount_root_under ===
+
+    #[test]
+    fn the_mount_root_is_the_whole_share() {
+        assert_eq!(
+            mount_root_under(&under(SFTP_MOUNT, "mnt/storage/home"), Path::new(GVFS)),
+            Some(Path::new(GVFS).join(SFTP_MOUNT))
+        );
+        assert_eq!(
+            mount_root_under(Path::new("/home/u"), Path::new(GVFS)),
+            None
+        );
+    }
+
+    // === parent_of_under ===
+
+    /// The point of the whole function: without it ".." at the top of a share leads to the
+    /// gvfs directory, which lists every mount in the session under a raw name.
+    #[test]
+    fn there_is_nowhere_above_the_root_of_a_share() {
+        let root = Path::new(GVFS).join(SFTP_MOUNT);
+        assert_eq!(parent_of_under(&root, Path::new(GVFS)), None);
+    }
+
+    #[test]
+    fn inside_a_share_the_parent_is_the_ordinary_one() {
+        assert_eq!(
+            parent_of_under(&under(SFTP_MOUNT, "mnt/storage"), Path::new(GVFS)),
+            Some(under(SFTP_MOUNT, "mnt"))
+        );
+    }
+
+    /// The archive's own rule still applies, through the dispatch: leaving an archive
+    /// returns to the directory the archive file lives in.
+    #[test]
+    fn leaving_an_archive_still_goes_where_the_archive_lives() {
+        let root = Path::new(GVFS).join(ARCHIVE_MOUNT);
+        assert_eq!(
+            parent_of_under(&root, Path::new(GVFS)),
+            Some(PathBuf::from("/home/u"))
+        );
+    }
+
+    #[test]
+    fn an_ordinary_directory_keeps_its_own_parent() {
+        assert_eq!(
+            parent_of_under(Path::new("/home/u/docs"), Path::new(GVFS)),
+            Some(PathBuf::from("/home/u"))
+        );
+        assert_eq!(parent_of_under(Path::new("/"), Path::new(GVFS)), None);
+    }
+
+    // === parse_location ===
+
+    #[test]
+    fn a_plain_path_is_a_local_one() {
+        assert_eq!(
+            parse_location("/home/u/docs"),
+            Location::Local(PathBuf::from("/home/u/docs"))
+        );
+        assert_eq!(
+            parse_location("  /home/u/docs  "),
+            Location::Local(PathBuf::from("/home/u/docs"))
+        );
+        // Not a URI, however much it looks like one.
+        assert_eq!(
+            parse_location("just some text"),
+            Location::Local(PathBuf::from("just some text"))
+        );
+    }
+
+    #[test]
+    fn a_location_uri_is_remote() {
+        for uri in [
+            "sftp://example-server/mnt/storage",
+            "smb://server/share",
+            "dav://example.com:8080/",
+            "ftp://ftp.example.com/pub",
+        ] {
+            assert_eq!(parse_location(uri), Location::Remote(uri.to_owned()));
+        }
+    }
+
+    /// A `file://` URI names a place on this machine, and is unwrapped into the path it
+    /// is: mounting it would be nonsense.
+    #[test]
+    fn a_file_uri_is_a_local_path() {
+        assert_eq!(
+            parse_location("file:///home/u/docs"),
+            Location::Local(PathBuf::from("/home/u/docs"))
+        );
+    }
+
+    // === server_label ===
+
+    #[test]
+    fn a_server_is_named_by_its_host() {
+        assert_eq!(server_label("sftp://example-server/"), "example-server");
+        assert_eq!(server_label("dav://127.0.0.1:8080/"), "127.0.0.1:8080");
+        assert_eq!(server_label("sftp://user@example-server/"), "user@example-server");
+    }
+
+    /// A URI with no host of its own — `localtest://`, which the GUI tests use — has
+    /// nothing better to be called than what it is.
+    #[test]
+    fn a_server_without_a_host_is_shown_as_written() {
+        assert_eq!(server_label("localtest:///tmp"), "localtest:///tmp");
+        assert_eq!(server_label("nonsense"), "nonsense");
+    }
+
+    // === with_server ===
+
+    fn servers(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_new_server_goes_to_the_front() {
+        assert_eq!(
+            with_server(servers(&["sftp://a/", "sftp://b/"]), "dav://c/"),
+            servers(&["dav://c/", "sftp://a/", "sftp://b/"])
+        );
+    }
+
+    /// Visiting a server again moves it up rather than listing it twice — which is the
+    /// whole reason this is a function and not a `push`.
+    #[test]
+    fn a_known_server_moves_up_instead_of_repeating() {
+        assert_eq!(
+            with_server(servers(&["sftp://a/", "sftp://b/"]), "sftp://b/"),
+            servers(&["sftp://b/", "sftp://a/"])
+        );
+    }
+
+    #[test]
+    fn the_list_stops_at_ten() {
+        let many: Vec<String> = (0..RECENT_LIMIT).map(|i| format!("sftp://h{i}/")).collect();
+        let updated = with_server(many, "dav://new/");
+
+        assert_eq!(updated.len(), RECENT_LIMIT);
+        assert_eq!(updated[0], "dav://new/");
+        // The oldest one fell off the end.
+        assert!(!updated.contains(&format!("sftp://h{}/", RECENT_LIMIT - 1)));
+    }
+}
