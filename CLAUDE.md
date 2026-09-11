@@ -95,7 +95,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 ```bash
 cargo test                                  # unit tests, headless
 
-# GUI tests — full set, ~3.5 min → 47 passed, 1 skipped.
+# GUI tests — full set, ~3.5 min → 49 passed, 1 skipped.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -269,6 +269,11 @@ share that is already mounted there) does.
 - **A `GtkColumnView` realizes only the rows on screen**, so `panel_files()` sees only
   those. Waiting for a name that sorts far down a long listing waits forever; pick one
   from the top.
+- **The tree walks stop at a depth, and a popover's contents are past it.** `find`,
+  `find_all` and `click` default to `SEARCH_DEPTH` (12), which covers the main window;
+  anything inside a popover needs `depth=POPOVER_DEPTH`. This is not theoretical — wrapping
+  each network-menu row in a box to hold its forget button pushed every server one level
+  down, and the menu then read back as empty rather than as an error.
 - **A `GtkMenuButton` with no label takes its accessible name from what its popover
   holds.** The network button came out called "Подключиться к серверу…", and with servers
   remembered, all of them run together — which a screen reader would read out as the
@@ -502,7 +507,11 @@ share that is already mounted there) does.
     own URI, written from the single navigation funnel so it fills in whichever way the
     panel got there. Ten are kept, newest first, in the `recent-servers` GSetting, and both
     panels follow the setting's `changed` signal rather than rebuilding when the menu opens
-    — otherwise the other panel's menu shows yesterday's list until someone opens it.
+    — otherwise the other panel's menu shows yesterday's list until someone opened it.
+    Each row carries a button that forgets that server; nothing else ever prunes the list.
+    That button is why a row is a **box of two buttons** rather than one — a button cannot
+    hold another — and it is named after the server it would drop, because one unnamed "×"
+    per row tells neither a screen reader nor a test which row it belongs to.
   - **Nothing is unmounted**, as with archives. Disconnecting is the volume dropdown's
     existing eject button, which a share reaches for free (`can_unmount` is true, there is
     no volume, and the icon is already `folder-remote-symbolic`); only the wording changes.

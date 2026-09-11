@@ -1118,6 +1118,35 @@ def test_unmounting_a_share_takes_the_panel_home():
         )
 
 
+def test_forgetting_a_server_drops_it_from_the_menu():
+    """The button on a row removes that server and leaves the others alone.
+
+    Needs no gvfs: nothing is mounted, the list is just a setting. Both panels follow it,
+    because they watch the setting rather than rebuilding when their own menu opens.
+    """
+    seeded = "['sftp://alpha/', 'sftp://beta/', 'sftp://gamma/']"
+    with App(files=["x.txt"], settings={"recent-servers": seeded}) as app:
+        assert app.open_network_menu(0) == ["alpha", "beta", "gamma", app.CONNECT_ITEM]
+
+        app.forget_network_server("beta")
+        time.sleep(1)
+
+        # The menu stays open, so the row simply goes
+        assert app.network_menu_items() == ["alpha", "gamma", app.CONNECT_ITEM]
+        assert app.open_network_menu(1) == ["alpha", "gamma", app.CONNECT_ITEM]
+
+
+def test_forgetting_every_server_leaves_the_menu_usable():
+    """The last one out must not take the way to a new server with it."""
+    with App(files=["x.txt"], settings={"recent-servers": "['sftp://only/']"}) as app:
+        assert app.open_network_menu(0) == ["only", app.CONNECT_ITEM]
+
+        app.forget_network_server("only")
+        time.sleep(1)
+
+        assert app.network_menu_items() == [app.CONNECT_ITEM]
+
+
 def test_the_network_menu_offers_connecting_when_nothing_is_remembered(app):
     """On a fresh profile the menu holds exactly one thing: the way to a server.
 

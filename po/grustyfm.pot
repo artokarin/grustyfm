@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-10 22:05+0300\n"
+"POT-Creation-Date: 2026-09-11 19:20+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -217,8 +217,8 @@ msgstr ""
 
 #: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
 #: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
-#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:228
-#: src/file_panel/volumes.rs:928
+#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:276
+#: src/file_panel/volumes.rs:937
 msgid "Cancel"
 msgstr ""
 
@@ -802,19 +802,23 @@ msgstr ""
 msgid "Unknown folder"
 msgstr ""
 
-#: src/file_panel/connect.rs:88
+#: src/file_panel/connect.rs:113
 msgid "Connect to server…"
 msgstr ""
 
-#: src/file_panel/connect.rs:188
+#: src/file_panel/connect.rs:156
+msgid "Forget the server \"{}\""
+msgstr ""
+
+#: src/file_panel/connect.rs:236
 msgid "Connect to a server"
 msgstr ""
 
-#: src/file_panel/connect.rs:203
+#: src/file_panel/connect.rs:251
 msgid "Address of the server:"
 msgstr ""
 
-#: src/file_panel/connect.rs:229
+#: src/file_panel/connect.rs:277
 msgid "Connect"
 msgstr ""
 
@@ -847,44 +851,44 @@ msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/file_panel/volumes.rs:686
+#: src/file_panel/volumes.rs:691
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:687 src/progress_dialog.rs:296
+#: src/file_panel/volumes.rs:692 src/progress_dialog.rs:296
 msgid "Error: {}"
 msgstr ""
 
 #. The standard places
-#: src/file_panel/volumes.rs:732
+#: src/file_panel/volumes.rs:737
 msgid "Home folder"
 msgstr ""
 
-#: src/file_panel/volumes.rs:733
+#: src/file_panel/volumes.rs:738
 msgid "Filesystem root"
 msgstr ""
 
-#: src/file_panel/volumes.rs:861
+#: src/file_panel/volumes.rs:866
 msgid "Disconnect"
 msgstr ""
 
-#: src/file_panel/volumes.rs:863
+#: src/file_panel/volumes.rs:868
 msgid "Eject"
 msgstr ""
 
-#: src/file_panel/volumes.rs:865
+#: src/file_panel/volumes.rs:870
 msgid "Unmount"
 msgstr ""
 
-#: src/file_panel/volumes.rs:926
+#: src/file_panel/volumes.rs:935
 msgid "The volume \"{}\" is in use by applications"
 msgstr ""
 
-#: src/file_panel/volumes.rs:927
+#: src/file_panel/volumes.rs:936
 msgid "Do you want to disconnect it by force?"
 msgstr ""
 
-#: src/file_panel/volumes.rs:928
+#: src/file_panel/volumes.rs:937
 msgid "Disconnect by force"
 msgstr ""
 
@@ -961,11 +965,11 @@ msgstr ""
 msgid "Copying..."
 msgstr ""
 
-#: src/remote.rs:281
+#: src/remote.rs:298
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:282
+#: src/remote.rs:299
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 

@@ -84,6 +84,13 @@ STARTUP_TIMEOUT = 90.0
 ACTION_TIMEOUT = 5.0
 POLL_INTERVAL = 0.1
 
+# How deep the tree walks go. Deep enough for everything in the main window, and cheap
+# because it stops there: the popovers hang off it and are deeper still.
+SEARCH_DEPTH = 12
+# What a popover's own contents need. A menu item is around a dozen nodes down as it is,
+# and a row that holds two widgets — an item and the button that removes it — is one more.
+POPOVER_DEPTH = 20
+
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
     "F1": 0xFFBE, "F2": 0xFFBF, "F3": 0xFFC0, "F4": 0xFFC1,
@@ -499,24 +506,24 @@ class App:
 
     # --- finding widgets ---
 
-    def find(self, role, label=None, root=None, timeout=ACTION_TIMEOUT):
+    def find(self, role, label=None, root=None, timeout=ACTION_TIMEOUT, depth=SEARCH_DEPTH):
         """The first widget with the given role (and, optionally, name)."""
         root = root if root is not None else self.main_window()
         for _ in _deadline(timeout):
-            hit = _search(root, role, label)
+            hit = _search(root, role, label, limit=depth)
             if hit is not None:
                 return hit
         raise Timeout(f"no {role} {label!r} found")
 
-    def find_all(self, role, root=None):
+    def find_all(self, role, root=None, depth=SEARCH_DEPTH):
         root = root if root is not None else self.main_window()
         found = []
-        _collect(root, role, found)
+        _collect(root, role, found, limit=depth)
         return found
 
-    def click(self, label, root=None):
+    def click(self, label, root=None, depth=SEARCH_DEPTH):
         """Clicks a button by its label."""
-        button = self.find("push button", label, root=root)
+        button = self.find("push button", label, root=root, depth=depth)
         if not button.do_action(0):
             raise AssertionError(f"could not click {label!r}")
 
@@ -712,6 +719,7 @@ class App:
 
     NETWORK_BUTTON = "Сетевые ресурсы"
     CONNECT_ITEM = "Подключиться к серверу…"
+    FORGET_ITEM = 'Забыть сервер "{}"'
 
     def open_network_menu(self, side=0):
         """Opens a panel's network menu and hands back the labels of its items.
@@ -742,27 +750,40 @@ class App:
     def network_menu_items(self):
         """The labels of the items in the open network menu, in order.
 
-        Found from the one item that is always there: everything in the menu is a child
-        of the same box. Items are push buttons rather than list rows precisely so this
-        is possible — see connect.rs.
+        Found from the one item that is always there: everything in the menu is a child of
+        the same box. Items are push buttons rather than list rows precisely so this is
+        possible — see connect.rs.
+
+        A server's row is a box of two buttons, the item and the one that forgets it, so
+        what the row *is* is the first button in it. The connect item is a button of its
+        own. That extra level is also why the search goes deeper than the default: a menu
+        item sits about a dozen nodes down before any of this.
         """
         try:
-            connect = self.find("push button", self.CONNECT_ITEM, root=self.app_root(), timeout=1)
+            connect = self.find(
+                "push button", self.CONNECT_ITEM,
+                root=self.app_root(), timeout=1, depth=POPOVER_DEPTH,
+            )
         except Timeout:
             return []
 
-        menu = connect.get_parent()
-        return [
-            child.get_name()
-            for child in (
-                menu.get_child_at_index(i) for i in range(menu.get_child_count())
-            )
-            if child is not None and child.get_role_name() == "push button"
-        ]
+        items = []
+        for child in _children(connect.get_parent()):
+            if child.get_role_name() == "push button":
+                items.append(child.get_name())
+                continue
+            buttons = [c for c in _children(child) if c.get_role_name() == "push button"]
+            if buttons:
+                items.append(buttons[0].get_name())
+        return items
 
     def click_network_item(self, label):
         """Activates an item of the open network menu by its label."""
-        self.click(label, root=self.app_root())
+        self.click(label, root=self.app_root(), depth=POPOVER_DEPTH)
+
+    def forget_network_server(self, label):
+        """Drops a server from the menu, through the button on its row."""
+        self.click(self.FORGET_ITEM.format(label), root=self.app_root(), depth=POPOVER_DEPTH)
 
     def wait_for_file_in_panel(self, name, side=0, timeout=ACTION_TIMEOUT):
         """Waits for the name to show up in the list — a panel refreshes asynchronously."""
@@ -772,22 +793,31 @@ class App:
         raise Timeout(f"{name!r} never appeared in panel {side}")
 
 
-def _search(node, role, label, depth=0):
+def _children(node):
+    """A node's children, skipping the ones AT-SPI hands back as None."""
+    return [
+        child
+        for child in (node.get_child_at_index(i) for i in range(node.get_child_count()))
+        if child is not None
+    ]
+
+
+def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
     if node.get_role_name() == role and (label is None or node.get_name() == label):
         return node
-    if depth >= 12:
+    if depth >= limit:
         return None
     for i in range(node.get_child_count()):
         child = node.get_child_at_index(i)
         if child is None:
             continue
-        hit = _search(child, role, label, depth + 1)
+        hit = _search(child, role, label, depth + 1, limit)
         if hit is not None:
             return hit
     return None
 
 
-def _collect(node, role, out, depth=0, limit=12):
+def _collect(node, role, out, depth=0, limit=SEARCH_DEPTH):
     if node.get_role_name() == role:
         out.append(node)
     if depth >= limit:

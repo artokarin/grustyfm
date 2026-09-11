@@ -240,8 +240,20 @@ pub fn recent_servers(settings: &gio::Settings) -> Vec<String> {
 
 /// Puts a server at the top of that list.
 pub fn remember_server(settings: &gio::Settings, uri: &str) {
-    let updated = with_server(recent_servers(settings), uri);
-    let borrowed: Vec<&str> = updated.iter().map(String::as_str).collect();
+    save_servers(settings, with_server(recent_servers(settings), uri));
+}
+
+/// Drops a server from the list, because the user said to.
+///
+/// Only the menu forgets: nothing prunes the list behind the user's back, and a server
+/// visited again comes straight back to the top.
+pub fn forget_server(settings: &gio::Settings, uri: &str) {
+    debug!(%uri, "Forgetting a server");
+    save_servers(settings, without_server(recent_servers(settings), uri));
+}
+
+fn save_servers(settings: &gio::Settings, servers: Vec<String>) {
+    let borrowed: Vec<&str> = servers.iter().map(String::as_str).collect();
 
     if let Err(error) = settings.set_strv(RECENT_KEY, borrowed) {
         warn!(%error, "The list of servers could not be saved");
@@ -257,6 +269,11 @@ fn with_server(servers: Vec<String>, uri: &str) -> Vec<String> {
     updated.extend(servers.into_iter().filter(|known| known != uri));
     updated.truncate(RECENT_LIMIT);
     updated
+}
+
+/// The list without this server, and with the order of the rest untouched.
+fn without_server(servers: Vec<String>, uri: &str) -> Vec<String> {
+    servers.into_iter().filter(|known| known != uri).collect()
 }
 
 /// Why a location could not be opened.
@@ -581,6 +598,27 @@ mod tests {
             with_server(servers(&["sftp://a/", "sftp://b/"]), "sftp://b/"),
             servers(&["sftp://b/", "sftp://a/"])
         );
+    }
+
+    // === without_server ===
+
+    /// Forgetting one leaves the rest exactly as they were — a list the user has built up
+    /// is not something to reorder behind their back.
+    #[test]
+    fn forgetting_a_server_takes_only_that_one() {
+        assert_eq!(
+            without_server(servers(&["sftp://a/", "dav://b/", "sftp://c/"]), "dav://b/"),
+            servers(&["sftp://a/", "sftp://c/"])
+        );
+    }
+
+    #[test]
+    fn forgetting_something_that_is_not_there_changes_nothing() {
+        assert_eq!(
+            without_server(servers(&["sftp://a/"]), "sftp://gone/"),
+            servers(&["sftp://a/"])
+        );
+        assert!(without_server(Vec::new(), "sftp://a/").is_empty());
     }
 
     #[test]

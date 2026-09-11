@@ -63,9 +63,12 @@ impl FilePanel {
         };
 
         for uri in servers.iter() {
-            let button = Self::menu_button("folder-remote-symbolic", &remote::server_label(uri));
-            button.set_tooltip_text(Some(uri));
-            button.connect_clicked(glib::clone!(
+            let label = remote::server_label(uri);
+
+            let open = Self::menu_button("folder-remote-symbolic", &label);
+            open.set_hexpand(true);
+            open.set_tooltip_text(Some(uri));
+            open.connect_clicked(glib::clone!(
                 #[weak(rename_to = panel)]
                 self,
                 #[strong]
@@ -77,7 +80,27 @@ impl FilePanel {
                     panel.open_location(&uri, remote::Landing::WhereTheServerStarts);
                 }
             ));
-            list.append(&button);
+
+            // The menu stays open: forgetting one address is rarely the only thing the
+            // user came to do, and the row vanishing under the pointer is feedback enough.
+            let forget = Self::forget_button(&label);
+            forget.connect_clicked(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[strong]
+                uri,
+                move |_| {
+                    if let Some(settings) = panel.imp().settings.get() {
+                        remote::forget_server(settings, &uri);
+                    }
+                }
+            ));
+
+            // A button cannot hold another one, so the row is a box of two.
+            let row = Box::new(Orientation::Horizontal, 0);
+            row.append(&open);
+            row.append(&forget);
+            list.append(&row);
         }
 
         if !servers.is_empty() {
@@ -120,6 +143,24 @@ impl FilePanel {
         // The label carries the name a test looks the item up by; without this the
         // button would be named after its whole child tree or not at all.
         button.update_property(&[gtk::accessible::Property::Label(text)]);
+
+        button
+    }
+
+    /// The button that drops a server from the list.
+    ///
+    /// Named after the server it would forget, and not just "×": there is one of these per
+    /// row, and a name that does not say which row it belongs to is no name at all — for a
+    /// screen reader or for a test.
+    fn forget_button(server: &str) -> Button {
+        let name = tr!("Forget the server \"{}\"", server);
+
+        let button = Button::from_icon_name("window-close-symbolic");
+        button.set_has_frame(false);
+        button.add_css_class("flat");
+        button.set_valign(gtk::Align::Center);
+        button.set_tooltip_text(Some(&name));
+        button.update_property(&[gtk::accessible::Property::Label(&name)]);
 
         button
     }

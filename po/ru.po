@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-10 22:05+0300\n"
+"POT-Creation-Date: 2026-09-11 19:20+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -220,8 +220,8 @@ msgstr "Следовать (файлы), пропустить (директор�
 
 #: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
 #: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
-#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:228
-#: src/file_panel/volumes.rs:928
+#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:276
+#: src/file_panel/volumes.rs:937
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -852,19 +852,23 @@ msgstr "Видео"
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
 
-#: src/file_panel/connect.rs:88
+#: src/file_panel/connect.rs:113
 msgid "Connect to server…"
 msgstr "Подключиться к серверу…"
 
-#: src/file_panel/connect.rs:188
+#: src/file_panel/connect.rs:156
+msgid "Forget the server \"{}\""
+msgstr "Забыть сервер \"{}\""
+
+#: src/file_panel/connect.rs:236
 msgid "Connect to a server"
 msgstr "Подключение к серверу"
 
-#: src/file_panel/connect.rs:203
+#: src/file_panel/connect.rs:251
 msgid "Address of the server:"
 msgstr "Адрес сервера:"
 
-#: src/file_panel/connect.rs:229
+#: src/file_panel/connect.rs:277
 msgid "Connect"
 msgstr "Подключиться"
 
@@ -897,44 +901,44 @@ msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
 
-#: src/file_panel/volumes.rs:686
+#: src/file_panel/volumes.rs:691
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:687 src/progress_dialog.rs:296
+#: src/file_panel/volumes.rs:692 src/progress_dialog.rs:296
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
 #. The standard places
-#: src/file_panel/volumes.rs:732
+#: src/file_panel/volumes.rs:737
 msgid "Home folder"
 msgstr "Домашняя папка"
 
-#: src/file_panel/volumes.rs:733
+#: src/file_panel/volumes.rs:738
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:861
+#: src/file_panel/volumes.rs:866
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:863
+#: src/file_panel/volumes.rs:868
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:865
+#: src/file_panel/volumes.rs:870
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:926
+#: src/file_panel/volumes.rs:935
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:927
+#: src/file_panel/volumes.rs:936
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:928
+#: src/file_panel/volumes.rs:937
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
@@ -1012,13 +1016,13 @@ msgstr "Начинается копирование..."
 msgid "Copying..."
 msgstr "Копируется..."
 
-#: src/remote.rs:281
+#: src/remote.rs:298
 msgid "Could not connect: {}"
 msgstr ""
 "Не удалось подключиться: {}Не удалось удалить:\n"
 "{}"
 
-#: src/remote.rs:282
+#: src/remote.rs:299
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 
