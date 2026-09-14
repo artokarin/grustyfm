@@ -11,7 +11,12 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tracing::info;
+
+/// How long a read may take before the panel admits it is working. See
+/// [`FilePanel::show_loading_after_a_moment`].
+const LOADING_HINT_DELAY: Duration = Duration::from_millis(200);
 
 use crate::file_entry::FileEntry;
 use crate::utils;
@@ -72,6 +77,8 @@ mod imp {
         pub column_view: TemplateChild<ColumnView>,
         #[template_child]
         pub name_factory: TemplateChild<SignalListItemFactory>,
+        #[template_child]
+        pub loading_spinner: TemplateChild<gtk::Spinner>,
 
         // --- models ---
         // Created lazily: ListStore and VolumeMonitor have no Default, which
@@ -92,6 +99,10 @@ mod imp {
         /// current one has been overtaken by a later navigation and is discarded:
         /// reads finish in whatever order the disk gives them back.
         pub listing_generation: Cell<u64>,
+        /// The generation of the last read that actually reached the model. Together with
+        /// the one above it answers "is a read still running?", which is what decides
+        /// whether the spinner comes up.
+        pub finished_generation: Cell<u64>,
         pub on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         pub on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
@@ -225,13 +236,63 @@ impl FilePanel {
         let imp = self.imp();
         let generation = imp.listing_generation.get().wrapping_add(1);
         imp.listing_generation.set(generation);
+        self.show_loading_after_a_moment(generation);
 
-        // The panel itself cannot be captured — it is not Send — so the check goes
-        // through a counter shared with it.
-        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
-        refresh_directory_async(imp.store(), path, show_hidden, move || {
-            panel.get_ref().imp().listing_generation.get() == generation
-        });
+        // The panel itself cannot be captured — it is not Send — so both the check and
+        // the completion go through a guard.
+        let for_check = glib::thread_guard::ThreadGuard::new(self.clone());
+        let for_done = glib::thread_guard::ThreadGuard::new(self.clone());
+
+        refresh_directory_async(
+            imp.store(),
+            path,
+            show_hidden,
+            move || for_check.get_ref().imp().listing_generation.get() == generation,
+            move || {
+                let panel = for_done.get_ref();
+                panel.imp().finished_generation.set(generation);
+                panel.set_loading(false);
+            },
+        );
+    }
+
+    /// Says that the panel is working, or that it has stopped.
+    ///
+    /// The list underneath is left alone rather than blanked: what was there is still the
+    /// truth until the new listing arrives, and a panel that empties itself on every step
+    /// flickers its way through a directory tree.
+    fn set_loading(&self, loading: bool) {
+        let spinner = &self.imp().loading_spinner;
+        spinner.set_visible(loading);
+        if loading {
+            spinner.start();
+        } else {
+            spinner.stop();
+        }
+    }
+
+    /// Brings the spinner up if this read is still going when the delay is out.
+    ///
+    /// Delayed on purpose. Almost every read is over in a millisecond — a local directory
+    /// costs one `readdir` — and a spinner that appears for a single frame is worse than
+    /// no spinner at all. What is slow is slow by a lot: a server being mounted, or a
+    /// share with thousands of entries in it.
+    fn show_loading_after_a_moment(&self, generation: u64) {
+        glib::timeout_add_local_once(
+            LOADING_HINT_DELAY,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move || {
+                    let imp = panel.imp();
+                    let running = imp.listing_generation.get() == generation
+                        && imp.finished_generation.get() != generation;
+                    if running {
+                        panel.set_loading(true);
+                    }
+                }
+            ),
+        );
     }
 
     /// Sets whether hidden files are shown (idempotent).

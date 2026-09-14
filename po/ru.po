@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-11 19:20+0300\n"
+"POT-Creation-Date: 2026-09-11 21:08+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -220,7 +220,7 @@ msgstr "Следовать (файлы), пропустить (директор�
 
 #: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
 #: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
-#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:276
+#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:283
 #: src/file_panel/volumes.rs:937
 msgid "Cancel"
 msgstr "Отмена"
@@ -860,15 +860,15 @@ msgstr "Подключиться к серверу…"
 msgid "Forget the server \"{}\""
 msgstr "Забыть сервер \"{}\""
 
-#: src/file_panel/connect.rs:236
+#: src/file_panel/connect.rs:243
 msgid "Connect to a server"
 msgstr "Подключение к серверу"
 
-#: src/file_panel/connect.rs:251
+#: src/file_panel/connect.rs:258
 msgid "Address of the server:"
 msgstr "Адрес сервера:"
 
-#: src/file_panel/connect.rs:277
+#: src/file_panel/connect.rs:284
 msgid "Connect"
 msgstr "Подключиться"
 
@@ -896,10 +896,14 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:135
+#: src/file_panel/file_panel.blp:140
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
+
+#: src/file_panel/file_panel.blp:154
+msgid "Reading the folder"
+msgstr "Чтение папки"
 
 #: src/file_panel/volumes.rs:691
 msgid "Could not mount the volume \"{}\""

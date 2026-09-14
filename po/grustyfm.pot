@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-11 19:20+0300\n"
+"POT-Creation-Date: 2026-09-11 21:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -217,7 +217,7 @@ msgstr ""
 
 #: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
 #: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
-#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:276
+#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:283
 #: src/file_panel/volumes.rs:937
 msgid "Cancel"
 msgstr ""
@@ -810,15 +810,15 @@ msgstr ""
 msgid "Forget the server \"{}\""
 msgstr ""
 
-#: src/file_panel/connect.rs:236
+#: src/file_panel/connect.rs:243
 msgid "Connect to a server"
 msgstr ""
 
-#: src/file_panel/connect.rs:251
+#: src/file_panel/connect.rs:258
 msgid "Address of the server:"
 msgstr ""
 
-#: src/file_panel/connect.rs:277
+#: src/file_panel/connect.rs:284
 msgid "Connect"
 msgstr ""
 
@@ -846,9 +846,13 @@ msgstr ""
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:135
+#: src/file_panel/file_panel.blp:140
 msgctxt "file list column"
 msgid "Name"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:154
+msgid "Reading the folder"
 msgstr ""
 
 #: src/file_panel/volumes.rs:691

@@ -121,21 +121,37 @@ template $GrustyFmFilePanel : Gtk.Box {
     }
   }
 
-  // The file list
-  Gtk.ScrolledWindow {
-    hscrollbar-policy: automatic;
-    vscrollbar-policy: automatic;
+  // The file list, with the "still working" spinner over it. An overlay rather than a
+  // widget in the row above: what is loading is the list, and the old contents are left
+  // in place underneath rather than blanked — see set_loading in mod.rs.
+  Gtk.Overlay {
     vexpand: true;
 
-    Gtk.ColumnView column_view {
-      hexpand: true;
+    Gtk.ScrolledWindow {
+      hscrollbar-policy: automatic;
+      vscrollbar-policy: automatic;
       vexpand: true;
 
-      Gtk.ColumnViewColumn {
-        title: C_("file list column", "Name");
-        expand: true;
-        factory: Gtk.SignalListItemFactory name_factory {};
+      Gtk.ColumnView column_view {
+        hexpand: true;
+        vexpand: true;
+
+        Gtk.ColumnViewColumn {
+          title: C_("file list column", "Name");
+          expand: true;
+          factory: Gtk.SignalListItemFactory name_factory {};
+        }
       }
+    }
+
+    [overlay]
+    Gtk.Spinner loading_spinner {
+      halign: center;
+      valign: center;
+      width-request: 32;
+      height-request: 32;
+      visible: false;
+      tooltip-text: _("Reading the folder");
     }
   }
 }

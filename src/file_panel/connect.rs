@@ -194,6 +194,11 @@ impl FilePanel {
     pub(super) fn open_location(&self, uri: &str, landing: remote::Landing) {
         let window = self.root().and_downcast::<gtk::Window>();
 
+        // Straight away, with no delay behind it: reaching a server is the one thing here
+        // that is known to take seconds, and until it answers there is nothing at all to
+        // look at. The read that follows manages the spinner from then on.
+        self.set_loading(true);
+
         remote::open(
             uri,
             window.as_ref(),
@@ -203,6 +208,7 @@ impl FilePanel {
                 self,
                 move |result| match result {
                     Ok(path) => {
+                        panel.set_loading(false);
                         panel.navigate_to(&path);
                         // The user asked to be taken somewhere, so put them there: focus
                         // is otherwise left on the menu button they clicked, and the
@@ -210,6 +216,7 @@ impl FilePanel {
                         panel.grab_focus();
                     }
                     Err(error) => {
+                        panel.set_loading(false);
                         if let Some(message) = error.message() {
                             panel.report_error(&message);
                         }

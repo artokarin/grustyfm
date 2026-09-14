@@ -268,7 +268,14 @@ share that is already mounted there) does.
   row-index bookkeeping — each button holds the address it opens.
 - **A `GtkColumnView` realizes only the rows on screen**, so `panel_files()` sees only
   those. Waiting for a name that sorts far down a long listing waits forever; pick one
-  from the top.
+  from the top. Reading them is also not free: one `panel_files()` over a list of 10000
+  rows costs a good fraction of a second, which is enough to make a polling loop the
+  slowest thing in a measurement.
+- **A `GtkSpinner` does not appear in the AT-SPI tree at all**, visible or not — during a
+  read the only node that shows up is the scroll bar. So the busy spinner has **no GUI
+  test**; it was verified by recording the screen with `ffmpeg -f x11grab` while a slow
+  read ran and looking at the frames. A single `import -window root` is too slow for this
+  (~0.8 s per shot) and misses windows shorter than that.
 - **The tree walks stop at a depth, and a popover's contents are past it.** `find`,
   `find_all` and `click` default to `SEARCH_DEPTH` (12), which covers the main window;
   anything inside a popover needs `depth=POPOVER_DEPTH`. This is not theoretical — wrapping
@@ -515,6 +522,21 @@ share that is already mounted there) does.
   - **Nothing is unmounted**, as with archives. Disconnecting is the volume dropdown's
     existing eject button, which a share reaches for free (`can_unmount` is true, there is
     no volume, and the icon is already `folder-remote-symbolic`); only the wording changes.
+  - **A share is listed through gvfs, not through the FUSE mount** (`read_remote_entries`
+    in [directory.rs](src/file_panel/directory.rs)), and this is the one place where
+    "a mount is just a path" is the wrong answer. `readdir` over FUSE returns names and no
+    types, so `std::fs` `lstat`s every entry in turn and each of those is a round trip;
+    asking gvfs enumerates the directory in one exchange, because SFTP's own readdir
+    already carries the attributes. Measured on the three directories this was reported
+    for — 2060 entries: **7.4 s → 0.12 s**; 1153: **3.8 s → 0.08 s**; 2359:
+    **10.8 s → 0.71 s**. End to end in the panel, `/bin` went from seven seconds to 0.35.
+    Two things make it safe: **following symlinks costs nothing** (81 ms either way on a
+    directory of 1150 links — the server resolves them in the same batch), so a link to a
+    folder is still a folder as the FUSE path showed it; and a link that does *not* resolve
+    still comes back typed `SYMBOLIC_LINK`, which is what marks it broken. That is read off
+    the type and not off `standard::is-symlink`, because the sftp backend leaves that flag
+    unset when it follows. Local directories keep using `std::fs` — there are no round
+    trips there, and that path is the one the broken-link tests cover.
 - **These D-Bus calls are the one kind of I/O that does not go to the thread pool.**
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
@@ -614,6 +636,20 @@ share that is already mounted there) does.
   no file names; `set_files` fills the rows in when the plan comes back from the worker
   thread, and `get_reporter` must be called after that — the reporter snapshots those
   counters. This is what keeps the tree walk off the main thread.
+- **The panel says when it is working, after a delay** (`set_loading` and
+  `show_loading_after_a_moment` in [mod.rs](src/file_panel/mod.rs)). A `GtkSpinner` sits in
+  a `GtkOverlay` over the file list, so the old contents stay put underneath rather than
+  being blanked — what was there is still true until the new listing arrives, and a panel
+  that empties itself on every step flickers through a directory tree. The delay is the
+  point: nearly every read is over in a millisecond, and a spinner that flashes for one
+  frame is worse than none, so it only comes up if the read is still going after 200 ms.
+  Two details that follow from where the time goes: mounting a server shows it **at once**,
+  with no delay, because that is the case known to take seconds and nothing else is on
+  screen to explain the wait; and the spinner covers the **worker** half only — the model
+  is built on the main thread, which is blocked and cannot repaint, so there is nothing to
+  animate there. A read that is overtaken hides nothing, since the spinner belongs to the
+  newer one; `finished_generation` next to `listing_generation` is what tells "still
+  running" from "done".
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
