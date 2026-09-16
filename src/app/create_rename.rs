@@ -1,30 +1,18 @@
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Window};
+use gtk::ApplicationWindow;
 use std::path::Path;
 use tr::tr;
 use tracing::{info, warn, error};
 use crate::file_panel::FilePanel;
+use crate::ui;
 
 use super::AppWindow;
 
 impl AppWindow {
     pub(crate) fn create_directory(parent_window: &ApplicationWindow, current_dir: &std::path::Path, active_panel: &FilePanel) {
         // The window that asks for the directory name
-        let dialog_window = Window::builder()
-            .transient_for(parent_window)
-            .modal(true)
-            .title(tr!("Create a new folder"))
-            .default_width(400)
-            .default_height(150)
-            .resizable(false)
-            .build();
-
-        // The main container
-        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        let dialog_window = ui::dialog_window(parent_window, &tr!("Create a new folder"), 400, 150);
+        let main_box = ui::content_box();
 
         // Label
         let label = gtk::Label::new(Some(&tr!("Enter a name for the new folder:")));
@@ -38,8 +26,7 @@ impl AppWindow {
         main_box.append(&entry);
 
         // The button container
-        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        button_box.set_halign(gtk::Align::End);
+        let button_box = ui::button_row();
 
         let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
         let create_button = gtk::Button::with_label(&tr!("Create"));
@@ -128,21 +115,9 @@ impl AppWindow {
         let is_directory = file_path.is_dir();
 
         // The rename dialog
-        let dialog_window = Window::builder()
-            .transient_for(parent_window)
-            .modal(true)
-            .title(if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") })
-            .default_width(450)
-            .default_height(150)
-            .resizable(false)
-            .build();
-
-        // The main container
-        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        let title = if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") };
+        let dialog_window = ui::dialog_window(parent_window, &title, 450, 150);
+        let main_box = ui::content_box();
 
         // Label
         let prompt = if is_directory {
@@ -161,8 +136,7 @@ impl AppWindow {
         main_box.append(&entry);
 
         // The button container
-        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        button_box.set_halign(gtk::Align::End);
+        let button_box = ui::button_row();
 
         let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
         let rename_button = gtk::Button::with_label(&tr!("Rename"));

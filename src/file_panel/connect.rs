@@ -249,11 +249,7 @@ impl FilePanel {
             dialog.set_transient_for(Some(parent));
         }
 
-        let main_box = Box::new(Orientation::Vertical, 12);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        let main_box = crate::ui::content_box();
 
         let label = Label::new(Some(&tr!("Address of the server:")));
         label.set_halign(gtk::Align::Start);
@@ -274,8 +270,7 @@ impl FilePanel {
         error_label.add_css_class("error");
         main_box.append(&error_label);
 
-        let button_box = Box::new(Orientation::Horizontal, 6);
-        button_box.set_halign(gtk::Align::End);
+        let button_box = crate::ui::button_row();
 
         let spinner = gtk::Spinner::new();
         spinner.set_visible(false);
@@ -342,17 +337,25 @@ impl FilePanel {
                     // An address the user wrote out, so it is taken at its word.
                     remote::Landing::Exactly,
                     glib::clone!(
-                        #[weak]
+                        // Strong, every one of them, and that is the fix rather than an
+                        // oversight. These used to be `#[weak]`: closing the window while
+                        // the mount was still running made every upgrade fail, and
+                        // `glib::clone!` then skips the body entirely — navigation
+                        // included. The share finished mounting in gvfs, the panel never
+                        // went there, and nobody was told. Nothing owns this closure but
+                        // the one-shot future behind `remote::open`, so a strong capture
+                        // closes no cycle; it is dropped the moment the callback returns.
+                        #[strong]
                         panel,
-                        #[weak]
+                        #[strong]
                         dialog,
-                        #[weak]
+                        #[strong]
                         entry,
-                        #[weak]
+                        #[strong]
                         error_label,
-                        #[weak]
+                        #[strong]
                         spinner,
-                        #[weak]
+                        #[strong]
                         connect_button,
                         move |result| {
                             spinner.stop();
@@ -367,12 +370,15 @@ impl FilePanel {
                                 }
                                 // The window stays open on failure: the address is
                                 // usually nearly right, and retyping it from nothing
-                                // would be a poor answer to a typo.
+                                // would be a poor answer to a typo. Once the user has
+                                // closed it themselves there is nowhere in it to write,
+                                // so the panel says it instead of nobody saying it.
                                 Err(error) => match error.message() {
-                                    Some(message) => {
+                                    Some(message) if dialog.is_visible() => {
                                         error_label.set_text(&message);
                                         error_label.set_visible(true);
                                     }
+                                    Some(message) => panel.report_error(&message),
                                     None => warn!("The user cancelled the connection"),
                                 },
                             }

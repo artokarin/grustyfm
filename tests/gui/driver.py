@@ -341,26 +341,27 @@ class App:
                 self.proc.wait(timeout=5)
         shutil.rmtree(self.home, ignore_errors=True)
 
-    def close_window_gracefully(self, timeout=20):
-        """Closes the window the way the X button does, and returns (exit code, output).
+    def _find_closable_window(self, title=None):
+        """Finds one of our mapped toplevels that accepts WM_DELETE_WINDOW.
 
-        SIGTERM — what :meth:`close` sends — kills the process outright, so GTK never
-        runs dispose and a whole class of teardown bugs stays invisible. This sends the
-        WM_DELETE_WINDOW client message instead, which is what a window manager sends
-        and what makes GTK shut the window down properly.
+        The whole tree, not just the root's children: a window manager reparents the
+        client into a frame. And the window must be mapped — GTK also creates an
+        unmapped group-leader window that carries _NET_WM_PID and WM_PROTOCOLS just
+        like the real one, and silently ignores the close message.
+
+        With `title` given, only the window whose _NET_WM_NAME matches is returned, which
+        is how a dialog is told from the main window behind it. That property is a
+        UTF8_STRING, so it is decoded rather than compared as bytes — every dialog title
+        in this suite is Russian.
         """
-        from Xlib import X, display as xdisplay, protocol
+        from Xlib import X, display as xdisplay
 
         d = xdisplay.Display()
         pid_atom = d.intern_atom("_NET_WM_PID")
         wm_protocols = d.intern_atom("WM_PROTOCOLS")
         wm_delete = d.intern_atom("WM_DELETE_WINDOW")
+        name_atom = d.intern_atom("_NET_WM_NAME")
 
-        # The whole tree, not just the root's children: a window manager reparents the
-        # client into a frame. And the window must be mapped — GTK also creates an
-        # unmapped group-leader window that carries _NET_WM_PID and WM_PROTOCOLS just
-        # like the real one, and silently ignores the close message.
-        target = None
         for _ in _deadline(ACTION_TIMEOUT):
             stack = [d.screen().root]
             while stack:
@@ -374,15 +375,26 @@ class App:
                             and protos is not None
                             and wm_delete in list(protos.value)
                         ):
-                            target = win
-                            break
+                            if title is None:
+                                return d, win, wm_protocols, wm_delete
+                            named = win.get_full_property(name_atom, X.AnyPropertyType)
+                            if named is not None:
+                                value = named.value
+                                if isinstance(value, bytes):
+                                    value = value.decode("utf-8", "replace")
+                                if value == title:
+                                    return d, win, wm_protocols, wm_delete
                     stack.extend(win.query_tree().children)
                 except Exception:
                     continue
-            if target is not None:
-                break
-        else:
+
+        if title is None:
             raise Timeout("no mapped toplevel of ours accepts WM_DELETE_WINDOW")
+        raise Timeout(f"no window of ours titled {title!r} accepts WM_DELETE_WINDOW")
+
+    @staticmethod
+    def _send_delete(d, target, wm_protocols, wm_delete):
+        from Xlib import X, protocol
 
         target.send_event(
             protocol.event.ClientMessage(
@@ -393,6 +405,27 @@ class App:
             event_mask=X.NoEventMask,
         )
         d.flush()
+
+    def close_dialog_gracefully(self, title):
+        """Closes one dialog the way its X button does, and leaves the app running.
+
+        :meth:`close_window_gracefully` cannot be used for this: it waits for the process
+        to exit, so it ends the test. This sends the same WM_DELETE_WINDOW and returns,
+        which is the only way to exercise what the application does when a dialog is
+        dismissed without any of its buttons being pressed — a path that used to abandon
+        a whole copy in silence.
+        """
+        self._send_delete(*self._find_closable_window(title))
+
+    def close_window_gracefully(self, timeout=20):
+        """Closes the window the way the X button does, and returns (exit code, output).
+
+        SIGTERM — what :meth:`close` sends — kills the process outright, so GTK never
+        runs dispose and a whole class of teardown bugs stays invisible. This sends the
+        WM_DELETE_WINDOW client message instead, which is what a window manager sends
+        and what makes GTK shut the window down properly.
+        """
+        self._send_delete(*self._find_closable_window())
 
         try:
             output, _ = self.proc.communicate(timeout=timeout)

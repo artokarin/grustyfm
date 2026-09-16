@@ -396,7 +396,7 @@ impl AppWindow {
                 // its window, and those outcomes end the walk.
                 let dialog = dialog_for_done.get_ref();
                 match &outcome {
-                    MoveOutcome::Moved => dialog.window().close(),
+                    MoveOutcome::Moved => dialog.closer().close(),
                     MoveOutcome::Cancelled => dialog.finish(OperationOutcome::Cancelled),
                     MoveOutcome::SourceLeftBehind { error, .. } => {
                         dialog.finish(OperationOutcome::Failed(error.clone()))

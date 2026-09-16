@@ -102,7 +102,7 @@ impl AppWindow {
             .unwrap_or_default();
 
         let progress_reporter = dialog.get_reporter();
-        let progress_window = glib::thread_guard::ThreadGuard::new(dialog.window());
+        let progress_window = glib::thread_guard::ThreadGuard::new(dialog.closer());
 
         crate::thread_pool::spawn(move || {
             progress_reporter.start_checksum_phase();
@@ -165,11 +165,8 @@ impl AppWindow {
 
         let dialog_window = builder.build();
 
-        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 16);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        let main_box = crate::ui::content_box();
+        main_box.set_spacing(16);
 
         let total_files = checksum_results.len();
         let successful_matches = checksum_results.iter().filter(|r| r.checksums_match).count();
@@ -189,12 +186,7 @@ impl AppWindow {
 
         // What was copied
         if let Some((source_paths, target_dir)) = copy_info {
-            let info_frame = gtk::Frame::new(Some(&tr!("Copy details")));
             let info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            info_box.set_margin_top(12);
-            info_box.set_margin_bottom(12);
-            info_box.set_margin_start(16);
-            info_box.set_margin_end(16);
 
             let target_label = gtk::Label::new(Some(&tr!("Target directory: {}", target_dir.display())));
             target_label.add_css_class("monospace");
@@ -207,8 +199,7 @@ impl AppWindow {
 
             info_box.append(&target_label);
             info_box.append(&source_count_label);
-            info_frame.set_child(Some(&info_box));
-            main_box.append(&info_frame);
+            main_box.append(&crate::ui::framed(&tr!("Copy details"), &info_box));
         }
 
         // The per-file results (shown when something went wrong, or on a detailed view)
@@ -255,12 +246,7 @@ impl AppWindow {
         failed: usize,
         errors: usize,
     ) {
-        let stats_frame = gtk::Frame::new(Some(&tr!("Statistics")));
         let stats_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        stats_box.set_margin_top(12);
-        stats_box.set_margin_bottom(12);
-        stats_box.set_margin_start(16);
-        stats_box.set_margin_end(16);
 
         let stats_labels = [
             (tr!("Files in total: {}", total_files), false),
@@ -292,8 +278,7 @@ impl AppWindow {
             stats_box.append(&label);
         }
 
-        stats_frame.set_child(Some(&stats_box));
-        main_box.append(&stats_frame);
+        main_box.append(&crate::ui::framed(&tr!("Statistics"), &stats_box));
     }
 
     fn build_file_results_list(main_box: &gtk::Box, results: &[ChecksumResult], only_errors: bool) {

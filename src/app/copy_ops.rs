@@ -1,5 +1,5 @@
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Window, Switch};
+use gtk::{ApplicationWindow, Switch};
 use gtk::glib;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -8,6 +8,7 @@ use tracing::{info, debug, error, warn};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::{MultiFileProgressDialog, OperationOutcome};
 use crate::copy_plan::SymlinkMode;
+use crate::ui;
 
 use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
@@ -141,50 +142,27 @@ impl AppWindow {
             tr!("Copy {n} item to:" | "Copy {n} items to:" % count)
         };
 
-        let dialog_window = Window::builder()
-            .transient_for(parent_window)
-            .modal(true)
-            .title(tr!("Copy files"))
-            .default_width(500)
-            .default_height(300)
-            .resizable(false)
-            .build();
-
-        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        let dialog_window = ui::dialog_window(parent_window, &tr!("Copy files"), 500, 300);
+        let main_box = ui::content_box();
 
         let info_label = gtk::Label::new(Some(&prompt));
         info_label.set_halign(gtk::Align::Start);
         main_box.append(&info_label);
 
         // The destination path
-        let path_frame = gtk::Frame::new(Some(&tr!("Destination path")));
         let path_label = gtk::Label::new(Some(&target_dir.display().to_string()));
         path_label.set_halign(gtk::Align::Start);
-        path_label.set_margin_top(8);
-        path_label.set_margin_bottom(8);
-        path_label.set_margin_start(12);
-        path_label.set_margin_end(12);
         path_label.set_wrap(true);
         path_label.add_css_class("monospace");
-        path_frame.set_child(Some(&path_label));
-        main_box.append(&path_frame);
+        main_box.append(&ui::framed(&tr!("Destination path"), &path_label));
 
         // The file list (when there is more than one)
         if count > 1 {
-            let files_frame = gtk::Frame::new(Some(&tr!("Files to copy")));
             let scrolled = gtk::ScrolledWindow::new();
             scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
             scrolled.set_max_content_height(100);
 
             let files_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            files_box.set_margin_top(8);
-            files_box.set_margin_bottom(8);
-            files_box.set_margin_start(12);
-            files_box.set_margin_end(12);
 
             for source_path in source_paths {
                 let file_name = source_path.file_name()
@@ -198,17 +176,11 @@ impl AppWindow {
             }
 
             scrolled.set_child(Some(&files_box));
-            files_frame.set_child(Some(&scrolled));
-            main_box.append(&files_frame);
+            main_box.append(&ui::framed(&tr!("Files to copy"), &scrolled));
         }
 
         // The checksum-verification switch
-        let checksum_frame = gtk::Frame::new(Some(&tr!("Copy options")));
         let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        checksum_box.set_margin_top(8);
-        checksum_box.set_margin_bottom(8);
-        checksum_box.set_margin_start(12);
-        checksum_box.set_margin_end(12);
 
         let checksum_label = gtk::Label::new(Some(&tr!("Verify checksums after copying (MD5):")));
         checksum_label.set_halign(gtk::Align::Start);
@@ -220,16 +192,10 @@ impl AppWindow {
 
         checksum_box.append(&checksum_label);
         checksum_box.append(&checksum_switch);
-        checksum_frame.set_child(Some(&checksum_box));
-        main_box.append(&checksum_frame);
+        main_box.append(&ui::framed(&tr!("Copy options"), &checksum_box));
 
         // How symbolic links are treated
-        let symlink_frame = gtk::Frame::new(Some(&tr!("Symbolic links")));
         let symlink_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        symlink_box.set_margin_top(8);
-        symlink_box.set_margin_bottom(8);
-        symlink_box.set_margin_start(12);
-        symlink_box.set_margin_end(12);
 
         let radio_preserve = gtk::CheckButton::with_label(&tr!("Copy as links"));
         let radio_skip = gtk::CheckButton::with_label(&tr!("Skip"));
@@ -242,12 +208,10 @@ impl AppWindow {
         symlink_box.append(&radio_preserve);
         symlink_box.append(&radio_skip);
         symlink_box.append(&radio_follow);
-        symlink_frame.set_child(Some(&symlink_box));
-        main_box.append(&symlink_frame);
+        main_box.append(&ui::framed(&tr!("Symbolic links"), &symlink_box));
 
         // Buttons
-        let button_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        button_box.set_halign(gtk::Align::End);
+        let button_box = ui::button_row();
 
         let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
         let copy_button = gtk::Button::with_label(&tr!("Copy"));

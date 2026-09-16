@@ -1,8 +1,10 @@
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Box, Orientation, Window};
+use gtk::{ApplicationWindow, Box, Orientation};
 use std::rc::Rc;
 use std::path::Path;
 use tr::tr;
+
+use crate::ui;
 
 use super::AppWindow;
 
@@ -51,21 +53,12 @@ impl AppWindow {
     {
         let target_name = target_path.file_name().unwrap_or_default().to_string_lossy();
 
-        let dialog_window = Window::builder()
-            .transient_for(parent_window)
-            .modal(true)
-            .title(operation.title())
-            .default_width(600)
-            .default_height(350)
-            .resizable(false)
-            .build();
+        let dialog_window = ui::dialog_window(parent_window, &operation.title(), 600, 350);
 
-        // The main container
-        let main_box = Box::new(Orientation::Vertical, 16);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        // The main container. Roomier than the other dialogs: this one asks a question
+        // and shows two objects side by side.
+        let main_box = ui::content_box();
+        main_box.set_spacing(16);
 
         // The heading, with a warning icon
         let header_box = Box::new(Orientation::Horizontal, 12);
@@ -119,12 +112,7 @@ impl AppWindow {
 
         // Details of the files or folders
         let info_frame_title = if is_directory { tr!("Folder details") } else { tr!("File details") };
-        let files_frame = gtk::Frame::new(Some(&info_frame_title));
         let files_box = Box::new(Orientation::Vertical, 12);
-        files_box.set_margin_top(12);
-        files_box.set_margin_bottom(12);
-        files_box.set_margin_start(16);
-        files_box.set_margin_end(16);
 
         // The source object
         let source_box = Box::new(Orientation::Vertical, 4);
@@ -174,12 +162,10 @@ impl AppWindow {
         target_box.append(&target_info_label);
         files_box.append(&target_box);
 
-        files_frame.set_child(Some(&files_box));
-        main_box.append(&files_frame);
+        main_box.append(&ui::framed(&info_frame_title, &files_box));
 
         // Buttons
-        let button_box = Box::new(Orientation::Horizontal, 6);
-        button_box.set_halign(gtk::Align::End);
+        let button_box = ui::button_row();
 
         let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
         let skip_button = gtk::Button::with_label(&tr!("Skip"));
@@ -217,47 +203,41 @@ impl AppWindow {
         dialog_window.set_child(Some(&main_box));
 
         // What the buttons do
-        let dialog_clone = dialog_window.clone();
-        let callback_clone = Rc::new(callback);
+        // Every way out of this window goes through one answer that fires exactly once.
+        //
+        // The window closing is itself an answer — the user shutting the question down
+        // is cancelling it — and without `answer_once` wiring that up would fire a
+        // second time behind whichever button had just been pressed, because every
+        // button answers and then calls `close()`. It also settles a bug that was
+        // already here: `callback` is an `Fn`, so a double click used to be able to
+        // start two operations.
+        //
+        // This is the one dialog where losing the answer loses work. The callback
+        // carries the whole walk: the selection still to be dealt with, every decision
+        // taken so far, and the panels. Closing the window used to drop all of it —
+        // nothing copied, nothing moved, no toast, and not a line in the log.
+        let answer = Rc::new(crate::ui::answer_once(callback));
 
-        // Wire up the "Replace all" button when there is one
-        if let Some(replace_all_btn) = replace_all_button {
-            let callback_for_replace_all = callback_clone.clone();
-            let dialog_for_replace_all = dialog_clone.clone();
-            replace_all_btn.connect_clicked(move |_| {
-                callback_for_replace_all(ReplaceDecision::ReplaceAll);
-                dialog_for_replace_all.close();
+        for (button, decision) in [
+            (Some(cancel_button.clone()), ReplaceDecision::Cancel),
+            (Some(skip_button), ReplaceDecision::Skip),
+            (Some(replace_button), ReplaceDecision::Replace),
+            (merge_button, ReplaceDecision::Merge),
+            (replace_all_button, ReplaceDecision::ReplaceAll),
+        ] {
+            let Some(button) = button else { continue };
+            let answer = Rc::clone(&answer);
+            let dialog = dialog_window.clone();
+            button.connect_clicked(move |_| {
+                answer(decision);
+                dialog.close();
             });
         }
 
-        let callback_for_cancel = callback_clone.clone();
-        let dialog_for_cancel = dialog_clone.clone();
-        cancel_button.connect_clicked(move |_| {
-            callback_for_cancel(ReplaceDecision::Cancel);
-            dialog_for_cancel.close();
-        });
-
-        let callback_for_skip = callback_clone.clone();
-        let dialog_for_skip = dialog_clone.clone();
-        skip_button.connect_clicked(move |_| {
-            callback_for_skip(ReplaceDecision::Skip);
-            dialog_for_skip.close();
-        });
-
-        if let Some(merge_btn) = merge_button {
-            let callback_for_merge = callback_clone.clone();
-            let dialog_for_merge = dialog_clone.clone();
-            merge_btn.connect_clicked(move |_| {
-                callback_for_merge(ReplaceDecision::Merge);
-                dialog_for_merge.close();
-            });
-        }
-
-        let callback_for_replace = callback_clone.clone();
-        let dialog_for_replace = dialog_clone.clone();
-        replace_button.connect_clicked(move |_| {
-            callback_for_replace(ReplaceDecision::Replace);
-            dialog_for_replace.close();
+        let answer_on_close = Rc::clone(&answer);
+        dialog_window.connect_close_request(move |_| {
+            answer_on_close(ReplaceDecision::Cancel);
+            gtk::glib::Propagation::Proceed
         });
 
         dialog_window.present();

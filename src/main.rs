@@ -13,6 +13,7 @@ mod previewer;
 mod remote;
 mod settings;
 mod thread_pool;
+mod ui;
 
 use gtk::prelude::*;
 use gtk::{gio, glib, Application};

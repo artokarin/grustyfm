@@ -1,6 +1,6 @@
 use gtk::prelude::*;
 use gtk::{
-    ApplicationWindow, Window, ScrolledWindow, TextView, AboutDialog, AlertDialog, gio,
+    ApplicationWindow, Window, ScrolledWindow, TextView, AboutDialog, gio,
 };
 use tr::tr;
 use tracing::error;
@@ -65,18 +65,11 @@ impl AppWindow {
         about.present();
     }
 
+    /// Kept as a method so the call sites inside `app` read the way the rest of the
+    /// module does. The dialog itself lives in [`crate::ui`], where `file_panel` can
+    /// reach it too.
     pub(crate) fn show_error_dialog<W: IsA<gtk::Window>>(parent_window: &W, title: &str, message: &str) {
-        let dialog = AlertDialog::builder()
-            .modal(true)
-            .message(title)
-            .detail(message)
-            .buttons(vec![tr!("OK")])
-            .default_button(0)
-            .build();
-
-        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), |_result| {
-            // The dialog closes by itself
-        });
+        crate::ui::error_dialog(parent_window, title, message);
     }
 
     pub(crate) fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &std::path::Path, content: &str) {

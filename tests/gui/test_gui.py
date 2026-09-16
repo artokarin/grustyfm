@@ -682,6 +682,86 @@ def test_folder_conflict_offers_merging(app_with_tree):
     assert app.find("push button", "Заменить", root=conflict) is not None
 
 
+@NEEDS_KEYBOARD
+def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
+    """Shutting the question down with the window's own X button must mean "Отмена".
+
+    Every answer used to arrive through one of the five buttons, so closing the window
+    called nothing at all: the callback carrying the rest of the walk — the remaining
+    selection, every decision taken so far, the panels — was simply dropped. Nothing was
+    copied, nothing was moved, and there was no toast and no line in the log to say so.
+    """
+    app = app_with_tree
+    os.mkdir(app.path("dest", "tree"))
+    marker = app.path("dest", "tree", "untouched.txt")
+    with open(marker, "w") as handle:
+        handle.write("still here")
+
+    dialog = _copy_into_dest(app, "tree")
+    app.click("Копировать", root=dialog)
+
+    app.wait_for_dialog("Конфликт при копировании")
+    app.close_dialog_gracefully("Конфликт при копировании")
+    app.wait_for_dialog_closed("Конфликт при копировании")
+
+    # Long enough that a copy which ignored the cancellation would have finished.
+    time.sleep(2)
+    assert app.proc.poll() is None, "the application died on the close request"
+    assert open(marker).read() == "still here"
+    assert app.window_titles() == [""], "a window was left behind"
+
+
+@NEEDS_KEYBOARD
+def test_closing_the_progress_dialog_cancels_the_copy(app):
+    """The X button on the progress window must mean the same as "Отменить".
+
+    The cancellation flag was set by that button and by nothing else, so closing the
+    window left the copy running invisibly: no progress left to watch, no way to stop it,
+    and a completion callback reporting to a window nobody could see any more. The file
+    the copy was writing still turned up at the destination, complete.
+
+    A file big enough that the copy is certainly still going when the close arrives — the
+    window is only closable at all once the operation has ended, and the whole point is
+    what happens before that. The destination is written aside and renamed into place at
+    the very end (see PendingFile), so a cancelled copy leaves no file there at all: that
+    absence is the assertion, and under the old behaviour it was a complete file.
+    """
+    big = app.path("big.bin")
+    with open(big, "wb") as handle:
+        chunk = b"x" * (1024 * 1024)
+        for _ in range(1024):
+            handle.write(chunk)
+
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+
+    # The file was written after the panel had read the directory, so make it read
+    # again: Ctrl+H re-reads the active panel, and twice over leaves the setting alone.
+    app.press("h", mods=["ctrl"])
+    app.press("h", mods=["ctrl"])
+    app.wait_for_file_in_panel("big.bin")
+
+    app.focus_row("big.bin")
+    app.select_current_row()
+    app.press("F5")
+
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+
+    app.wait_for_dialog("Копирование файлов")
+    app.close_dialog_gracefully("Копирование файлов")
+
+    # Long enough that a copy which ignored the cancellation would have finished.
+    time.sleep(6)
+    assert app.proc.poll() is None, "the application died on the close request"
+    assert not app.exists("subdir", "big.bin"), "the copy carried on after the window was closed"
+    leftovers = [name for name in os.listdir(app.path("subdir")) if name.startswith(".grustyfm-tmp-")]
+    assert leftovers == [], f"a cancelled copy left a temporary file behind: {leftovers}"
+
+
 @pytest.fixture
 def app_with_link_in_the_way():
     """A destination folder whose "alpha.txt" is a broken symbolic link."""

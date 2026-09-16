@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use gtk::{
     ApplicationWindow, Box, Button, Label, Orientation,
-    ProgressBar, Window, ScrolledWindow, Frame
+    ProgressBar, Window, ScrolledWindow
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,6 +22,29 @@ pub enum OperationOutcome {
     Completed,
     Cancelled,
     Failed(String),
+}
+
+/// Closes the progress window on the application's behalf.
+///
+/// The window's own close request is a *cancellation* — that is what makes the X button
+/// mean what the Cancel button means. So the code paths that simply want the window gone
+/// have to say that it is they who are asking, which is what the flag is for. Two of them
+/// exist: a move that succeeded goes straight on to the next file, and the checksum pass
+/// swaps the progress window for its own results window.
+///
+/// A handle rather than a method on the dialog because both callers reach this point from
+/// a worker thread, through a `ThreadGuard`, and the dialog itself is not theirs to hold.
+#[derive(Clone)]
+pub struct ProgressCloser {
+    window: Window,
+    closing: Arc<AtomicBool>,
+}
+
+impl ProgressCloser {
+    pub fn close(&self) {
+        self.closing.store(true, Ordering::Relaxed);
+        self.window.close();
+    }
 }
 
 // The dialog for copying several files, with a progress bar for each
@@ -59,6 +82,9 @@ pub struct MultiFileProgressDialog {
     /// The total size is known, so a zero total means "nothing to copy" rather than
     /// "not counted yet".
     total_known: Arc<AtomicBool>,
+    /// Set by [`ProgressCloser`] so the close request can tell the application asking
+    /// for the window to go from the user asking for the operation to stop.
+    closing: Arc<AtomicBool>,
 }
 
 impl MultiFileProgressDialog {
@@ -73,11 +99,8 @@ impl MultiFileProgressDialog {
             .build();
 
         // The main container
-        let main_box = Box::new(Orientation::Vertical, 16);
-        main_box.set_margin_top(20);
-        main_box.set_margin_bottom(20);
-        main_box.set_margin_start(20);
-        main_box.set_margin_end(20);
+        let main_box = crate::ui::content_box();
+        main_box.set_spacing(16);
 
         // Title. The count is unknown until the tree has been walked, so it starts as
         // the preparation notice and is rewritten by set_files.
@@ -87,12 +110,7 @@ impl MultiFileProgressDialog {
         main_box.append(&title_label);
 
         // The overall progress bar
-        let overall_frame = Frame::new(Some(&tr!("Overall progress")));
         let overall_box = Box::new(Orientation::Vertical, 8);
-        overall_box.set_margin_top(12);
-        overall_box.set_margin_bottom(12);
-        overall_box.set_margin_start(16);
-        overall_box.set_margin_end(16);
 
         let overall_progress_bar = ProgressBar::new();
         overall_progress_bar.set_hexpand(true);
@@ -104,25 +122,18 @@ impl MultiFileProgressDialog {
         overall_status_label.add_css_class("caption");
         overall_box.append(&overall_status_label);
 
-        overall_frame.set_child(Some(&overall_box));
-        main_box.append(&overall_frame);
+        main_box.append(&crate::ui::framed(&tr!("Overall progress"), &overall_box));
 
         // The container for the individual files
-        let files_frame = Frame::new(Some(&tr!("Per-file progress")));
         let scrolled = ScrolledWindow::new();
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scrolled.set_max_content_height(200);
         scrolled.set_vexpand(true);
 
         let files_container = Box::new(Orientation::Vertical, 8);
-        files_container.set_margin_top(12);
-        files_container.set_margin_bottom(12);
-        files_container.set_margin_start(16);
-        files_container.set_margin_end(16);
 
         scrolled.set_child(Some(&files_container));
-        files_frame.set_child(Some(&scrolled));
-        main_box.append(&files_frame);
+        main_box.append(&crate::ui::framed(&tr!("Per-file progress"), &scrolled));
 
         // The cancel button
         let button_box = Box::new(Orientation::Horizontal, 0);
@@ -148,6 +159,7 @@ impl MultiFileProgressDialog {
         let checksum_current_file = Arc::new(Mutex::new(None));
         let outcome = Arc::new(Mutex::new(None));
         let total_known = Arc::new(AtomicBool::new(false));
+        let closing = Arc::new(AtomicBool::new(false));
 
         // What the button does. Once the operation has ended — however it ended — the
         // very same button reads "Close" and closes the window.
@@ -161,6 +173,29 @@ impl MultiFileProgressDialog {
             } else {
                 cancelled_for_button.store(true, Ordering::Relaxed);
             }
+        });
+
+        // Closing the window means exactly what pressing Cancel means, and it has to.
+        // The flag used to be set by the button and by nothing else, so the X left the
+        // copy running invisibly: no progress, no way to stop it, and a `finish()` at the
+        // end against a window nobody could see any more.
+        //
+        // While the operation is still going the window stays up and refuses to close, so
+        // the cancellation is something the user can watch happen: the timer writes
+        // "Cancelled" and turns the button into "Close", which is what finally lets the
+        // window go.
+        let cancelled_on_close = cancelled.clone();
+        let outcome_on_close = outcome.clone();
+        let closing_on_close = closing.clone();
+        window.connect_close_request(move |_| {
+            // The application closing its own window, rather than the user closing it.
+            if closing_on_close.load(Ordering::Relaxed)
+                || outcome_on_close.lock().is_ok_and(|o| o.is_some())
+            {
+                return gtk::glib::Propagation::Proceed;
+            }
+            cancelled_on_close.store(true, Ordering::Relaxed);
+            gtk::glib::Propagation::Stop
         });
 
         Self {
@@ -180,12 +215,19 @@ impl MultiFileProgressDialog {
             checksum_current_file,
             outcome,
             total_known,
+            closing,
         }
     }
 
     /// The dialog's window, so the caller can close it when the work is done.
-    pub fn window(&self) -> Window {
-        self.window.clone()
+    /// A handle that closes this window on the application's behalf.
+    ///
+    /// Not the window itself: closing that directly now reads as the user cancelling.
+    pub fn closer(&self) -> ProgressCloser {
+        ProgressCloser {
+            window: self.window.clone(),
+            closing: self.closing.clone(),
+        }
     }
 
     /// Builds a row per file, once the operation knows what it is going to copy.
