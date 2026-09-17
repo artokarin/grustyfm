@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-11 21:08+0300\n"
+"POT-Creation-Date: 2026-09-17 12:57+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -89,74 +89,78 @@ msgstr "Удалить в корзину (F8)"
 msgid "Checksum verification error: {}"
 msgstr "Ошибка проверки контрольной суммы: {}"
 
-#: src/app/checksum.rs:139
+#: src/app/checksum.rs:157
+msgid "Checksum verification was interrupted"
+msgstr "Проверка контрольных сумм прервана"
+
+#: src/app/checksum.rs:159
 msgid "Checksum verification result"
 msgstr "Результат проверки контрольных сумм"
 
-#: src/app/checksum.rs:184
+#: src/app/checksum.rs:208
 msgid "Verification finished: {n} file copied"
 msgid_plural "Verification finished: {n} files copied"
 msgstr[0] "Проверка завершена: скопирован {n} файл"
 msgstr[1] "Проверка завершена: скопировано {n} файла"
 msgstr[2] "Проверка завершена: скопировано {n} файлов"
 
-#: src/app/checksum.rs:192
-msgid "Copy details"
-msgstr "Информация о копировании"
-
-#: src/app/checksum.rs:199
+#: src/app/checksum.rs:218
 msgid "Target directory: {}"
 msgstr "Целевая директория: {}"
 
-#: src/app/checksum.rs:205
+#: src/app/checksum.rs:224
 msgid "Items copied: {}"
 msgstr "Скопировано элементов: {}"
 
-#: src/app/checksum.rs:258
-msgid "Statistics"
-msgstr "Статистика"
+#: src/app/checksum.rs:229
+msgid "Copy details"
+msgstr "Информация о копировании"
 
-#: src/app/checksum.rs:266
+#: src/app/checksum.rs:279
 msgid "Files in total: {}"
 msgstr "Всего файлов: {}"
 
-#: src/app/checksum.rs:267
+#: src/app/checksum.rs:280
 msgid "Verified successfully: {}"
 msgstr "Успешно проверено: {}"
 
-#: src/app/checksum.rs:270
+#: src/app/checksum.rs:283
 msgid "Verification failures: {}"
 msgstr "Ошибки проверки: {}"
 
-#: src/app/checksum.rs:272
+#: src/app/checksum.rs:285
 msgid "Verification failures: none"
 msgstr "Ошибки проверки: отсутствуют"
 
-#: src/app/checksum.rs:278
+#: src/app/checksum.rs:291
 msgid "Technical errors: {}"
 msgstr "Технические ошибки: {}"
 
-#: src/app/checksum.rs:280
+#: src/app/checksum.rs:293
 msgid "Technical errors: none"
 msgstr "Технические ошибки: отсутствуют"
 
-#: src/app/checksum.rs:300
+#: src/app/checksum.rs:308
+msgid "Statistics"
+msgstr "Статистика"
+
+#: src/app/checksum.rs:312
 msgid "Per-file verification details"
 msgstr "Детали проверки файлов"
 
-#: src/app/checksum.rs:355
+#: src/app/checksum.rs:367
 msgid "✓ The checksums match"
 msgstr "✓ Контрольная сумма совпадает"
 
-#: src/app/checksum.rs:365
+#: src/app/checksum.rs:377
 msgid "Source:"
 msgstr "Исходный:"
 
-#: src/app/checksum.rs:366
+#: src/app/checksum.rs:378
 msgid "Target:"
 msgstr "Целевой: "
 
-#: src/app/checksum.rs:407 src/progress_dialog.rs:302
+#: src/app/checksum.rs:419 src/progress_dialog.rs:309
 msgid "Close"
 msgstr "Закрыть"
 
@@ -175,12 +179,11 @@ msgstr[0] "Копировать {n} элемент в:"
 msgstr[1] "Копировать {n} элемента в:"
 msgstr[2] "Копировать {n} элементов в:"
 
-#: src/app/copy_ops.rs:147
+#: src/app/copy_ops.rs:144
 msgid "Copy files"
 msgstr "Копировать файлы"
 
-#. The destination path
-#: src/app/copy_ops.rs:164
+#: src/app/copy_ops.rs:156
 msgid "Destination path"
 msgstr "Путь назначения"
 
@@ -188,91 +191,88 @@ msgstr "Путь назначения"
 msgid "Files to copy"
 msgstr "Файлы для копирования"
 
-#. The checksum-verification switch
-#: src/app/copy_ops.rs:206
-msgid "Copy options"
-msgstr "Параметры копирования"
-
-#: src/app/copy_ops.rs:213
+#: src/app/copy_ops.rs:184
 msgid "Verify checksums after copying (MD5):"
 msgstr "Проверить контрольные суммы после копирования (MD5):"
 
-#: src/app/copy_ops.rs:219
+#: src/app/copy_ops.rs:190
 msgid "Turn on file integrity checking with MD5"
 msgstr "Включить проверку целостности файлов с помощью MD5"
 
-#. How symbolic links are treated
-#: src/app/copy_ops.rs:227
-msgid "Symbolic links"
-msgstr "Символические ссылки"
+#: src/app/copy_ops.rs:194
+msgid "Copy options"
+msgstr "Параметры копирования"
 
-#: src/app/copy_ops.rs:234
+#: src/app/copy_ops.rs:199
 msgid "Copy as links"
 msgstr "Копировать как ссылки"
 
-#: src/app/copy_ops.rs:235 src/app/replace_dialog.rs:185
+#: src/app/copy_ops.rs:200 src/app/replace_dialog.rs:171
 msgid "Skip"
 msgstr "Пропустить"
 
-#: src/app/copy_ops.rs:236
+#: src/app/copy_ops.rs:201
 msgid "Follow (files), skip (directories)"
 msgstr "Следовать (файлы), пропустить (директории)"
 
-#: src/app/copy_ops.rs:252 src/app/create_rename.rs:44
-#: src/app/create_rename.rs:167 src/app/delete_ops.rs:50
-#: src/app/replace_dialog.rs:184 src/file_panel/connect.rs:283
-#: src/file_panel/volumes.rs:937
+#: src/app/copy_ops.rs:210
+msgid "Symbolic links"
+msgstr "Символические ссылки"
+
+#: src/app/copy_ops.rs:215 src/app/create_rename.rs:31
+#: src/app/create_rename.rs:146 src/app/delete_ops.rs:50
+#: src/app/replace_dialog.rs:170 src/file_panel/connect.rs:278
+#: src/file_panel/volumes.rs:971
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/app/copy_ops.rs:253 src/app/shortcuts.rs:52
+#: src/app/copy_ops.rs:216 src/app/shortcuts.rs:52
 msgid "Copy"
 msgstr "Копировать"
 
-#: src/app/copy_ops.rs:348 src/app/move_ops.rs:169
+#: src/app/copy_ops.rs:311 src/app/create_rename.rs:108 src/app/move_ops.rs:307
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
-msgstr ""
-"Файл или директория не существует:\n"
-"{}"
+msgstr "Файл или директория не существует:\n{}"
 
-#: src/app/copy_ops.rs:349
+#: src/app/copy_ops.rs:312
 msgid "Copy error"
 msgstr "Ошибка копирования"
 
-#: src/app/copy_ops.rs:439
+#: src/app/copy_ops.rs:400
 msgid "Copying files"
 msgstr "Копирование файлов"
 
-#: src/app/create_rename.rs:16 src/app/shortcuts.rs:54
+#: src/app/create_rename.rs:14 src/app/shortcuts.rs:54
 msgid "Create a new folder"
 msgstr "Создать новую папку"
 
 #. Label
-#: src/app/create_rename.rs:30
+#: src/app/create_rename.rs:18
 msgid "Enter a name for the new folder:"
 msgstr "Введите имя новой папки:"
 
-#: src/app/create_rename.rs:36
+#: src/app/create_rename.rs:24
 msgctxt "default name for a newly created folder"
 msgid "New folder"
 msgstr "Новая папка"
 
-#: src/app/create_rename.rs:45
+#: src/app/create_rename.rs:32
 msgid "Create"
 msgstr "Создать"
 
-#: src/app/create_rename.rs:65 src/app/create_rename.rs:72
-#: src/app/create_rename.rs:80
+#: src/app/create_rename.rs:52 src/app/create_rename.rs:59
+#: src/app/create_rename.rs:67 src/app/create_rename.rs:173
+#: src/app/create_rename.rs:190 src/app/create_rename.rs:203
 msgid "Error"
 msgstr "Ошибка"
 
-#: src/app/create_rename.rs:65
+#: src/app/create_rename.rs:52
 msgid "The folder name cannot be empty"
 msgstr "Имя папки не может быть пустым"
 
-#: src/app/create_rename.rs:71
+#: src/app/create_rename.rs:58
 msgid ""
 "Invalid characters in the folder name: {}\n"
 "\n"
@@ -282,11 +282,11 @@ msgstr ""
 "\n"
 "Имя папки не может содержать символы / и \\0"
 
-#: src/app/create_rename.rs:79
+#: src/app/create_rename.rs:66
 msgid "A folder named \"{}\" already exists in this directory"
 msgstr "Папка с именем \"{}\" уже существует в данной директории"
 
-#: src/app/create_rename.rs:92
+#: src/app/create_rename.rs:79
 msgid ""
 "Could not create the folder \"{}\":\n"
 "\n"
@@ -296,29 +296,57 @@ msgstr ""
 "\n"
 "Ошибка: {}"
 
-#: src/app/create_rename.rs:93
+#: src/app/create_rename.rs:80
 msgid "Folder creation error"
 msgstr "Ошибка создания папки"
 
-#: src/app/create_rename.rs:134
+#: src/app/create_rename.rs:107 src/app/create_rename.rs:229
+msgid "Rename error"
+msgstr "Ошибка переименования"
+
+#. The rename dialog
+#: src/app/create_rename.rs:123
 msgid "Rename the file"
 msgstr "Переименовать файл"
 
-#: src/app/create_rename.rs:134
+#. The rename dialog
+#: src/app/create_rename.rs:123
 msgid "Rename the folder"
 msgstr "Переименовать папку"
 
-#: src/app/create_rename.rs:149
+#: src/app/create_rename.rs:129
 msgid "Enter a new name for the folder:"
 msgstr "Введите новое имя для папки:"
 
-#: src/app/create_rename.rs:151
+#: src/app/create_rename.rs:131
 msgid "Enter a new name for the file:"
 msgstr "Введите новое имя для файла:"
 
-#: src/app/create_rename.rs:168 src/app/shortcuts.rs:49
+#: src/app/create_rename.rs:147 src/app/shortcuts.rs:49
 msgid "Rename"
 msgstr "Переименовать"
+
+#: src/app/create_rename.rs:174
+msgid "The name cannot be empty"
+msgstr "Имя не может быть пустым"
+
+#: src/app/create_rename.rs:191
+msgid ""
+"Invalid characters in the name: {}\n"
+"\n"
+"A name cannot contain / or \\0"
+msgstr "Недопустимые символы в имени: {}\n\nИмя не может содержать / или \\0"
+
+#: src/app/create_rename.rs:204
+msgid "A file or folder named \"{}\" already exists in this directory"
+msgstr "Файл или папка с именем \"{}\" уже существует в этой директории"
+
+#: src/app/create_rename.rs:230
+msgid ""
+"Could not rename \"{}\":\n"
+"\n"
+"{}"
+msgstr "Не удалось переименовать \"{}\":\n\n{}"
 
 #: src/app/delete_ops.rs:24
 msgid "Delete the folder \"{}\"?"
@@ -388,13 +416,9 @@ msgstr "Ошибка удаления"
 msgid "A two-pane file manager in the Total Commander style"
 msgstr "Двухпанельный файловый менеджер в стиле Total Commander"
 
-#: src/app/dialogs.rs:73
-msgid "OK"
-msgstr "ОК"
-
 #. Through the same formatter the panel uses, so a file inside an archive is
 #. named by the archive rather than by its gvfs mount point.
-#: src/app/dialogs.rs:87
+#: src/app/dialogs.rs:80
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
@@ -481,15 +505,28 @@ msgstr "Невозможно просмотреть папку"
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/move_ops.rs:171 src/app/move_ops.rs:438
+#: src/app/move_ops.rs:90
+msgid ""
+"\"{}\" in the target folder is a file, and a folder cannot take its place. "
+"Remove the file first, or move the folder under another name."
+msgstr "\"{}\" в папке назначения — это файл, и папка не может занять его место. Сначала удалите файл или переместите папку под другим именем."
+
+#: src/app/move_ops.rs:94
+msgid ""
+"\"{}\" in the target folder is a folder, and a file cannot take its place. "
+"Remove the folder first, or move the file under another name."
+msgstr "\"{}\" в папке назначения — это папка, и файл не может занять её место. Сначала удалите папку или переместите файл под другим именем."
+
+#: src/app/move_ops.rs:309 src/app/move_ops.rs:340 src/app/move_ops.rs:626
+#: src/app/move_ops.rs:635
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
-#: src/app/move_ops.rs:341
+#: src/app/move_ops.rs:524
 msgid "Moving a file"
 msgstr "Перемещение файла"
 
-#: src/app/move_ops.rs:433
+#: src/app/move_ops.rs:621
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -503,19 +540,19 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:464
+#: src/app/move_ops.rs:661
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:466
+#: src/app/move_ops.rs:663
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:469
+#: src/app/move_ops.rs:666
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
@@ -561,23 +598,23 @@ msgid ""
 msgstr ""
 "Установите пакет gnome-sushi, чтобы смотреть файлы не выходя из панели."
 
-#: src/app/replace_dialog.rs:24
+#: src/app/replace_dialog.rs:26
 msgid "Conflict while copying"
 msgstr "Конфликт при копировании"
 
-#: src/app/replace_dialog.rs:25
+#: src/app/replace_dialog.rs:27
 msgid "Conflict while moving"
 msgstr "Конфликт при перемещении"
 
-#: src/app/replace_dialog.rs:97
+#: src/app/replace_dialog.rs:90
 msgid "The folder already exists"
 msgstr "Папка уже существует"
 
-#: src/app/replace_dialog.rs:99
+#: src/app/replace_dialog.rs:92
 msgid "The file already exists"
 msgstr "Файл уже существует"
 
-#: src/app/replace_dialog.rs:111
+#: src/app/replace_dialog.rs:104
 msgid ""
 "A folder named \"{}\" already exists in the target folder.\n"
 "\n"
@@ -587,7 +624,7 @@ msgstr ""
 "\n"
 "Что вы хотите сделать?"
 
-#: src/app/replace_dialog.rs:113
+#: src/app/replace_dialog.rs:106
 msgid ""
 "A file named \"{}\" already exists in the target folder.\n"
 "\n"
@@ -598,40 +635,40 @@ msgstr ""
 "Что вы хотите сделать?"
 
 #. Details of the files or folders
-#: src/app/replace_dialog.rs:121
+#: src/app/replace_dialog.rs:114
 msgid "File details"
 msgstr "Информация о файлах"
 
 #. Details of the files or folders
-#: src/app/replace_dialog.rs:121
+#: src/app/replace_dialog.rs:114
 msgid "Folder details"
 msgstr "Информация о папках"
 
-#: src/app/replace_dialog.rs:131
+#: src/app/replace_dialog.rs:119
 msgid "Source file:"
 msgstr "Исходный файл:"
 
-#: src/app/replace_dialog.rs:131
+#: src/app/replace_dialog.rs:119
 msgid "Source folder:"
 msgstr "Исходная папка:"
 
-#: src/app/replace_dialog.rs:155
+#: src/app/replace_dialog.rs:143
 msgid "Existing file:"
 msgstr "Существующий файл:"
 
-#: src/app/replace_dialog.rs:155
+#: src/app/replace_dialog.rs:143
 msgid "Existing folder:"
 msgstr "Существующая папка:"
 
-#: src/app/replace_dialog.rs:186
+#: src/app/replace_dialog.rs:172
 msgid "Replace"
 msgstr "Заменить"
 
-#: src/app/replace_dialog.rs:195
+#: src/app/replace_dialog.rs:181
 msgid "Merge"
 msgstr "Слить"
 
-#: src/app/replace_dialog.rs:208
+#: src/app/replace_dialog.rs:194
 msgid "Replace all"
 msgstr "Заменить все"
 
@@ -771,8 +808,8 @@ msgstr "Сброс буфера {}"
 msgid "Opening {}"
 msgstr "Открытие {}"
 
-#: src/copy_manager.rs:157 src/copy_manager.rs:289 src/copy_plan.rs:130
-#: src/copy_plan.rs:154
+#: src/copy_manager.rs:157 src/copy_manager.rs:287 src/copy_plan.rs:146
+#: src/copy_plan.rs:170
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
@@ -784,27 +821,31 @@ msgstr "Чтение {}"
 msgid "Writing {}"
 msgstr "Запись {}"
 
-#: src/copy_manager.rs:216
+#: src/copy_manager.rs:211
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:254 src/copy_manager.rs:260
+#: src/copy_manager.rs:252 src/copy_manager.rs:258
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:330
+#: src/copy_manager.rs:328
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_plan.rs:136
+#: src/copy_manager.rs:405
+msgid "Moving {} to {}"
+msgstr "Перемещение {} в {}"
+
+#: src/copy_plan.rs:152
 msgid "Reading the symbolic link {}"
 msgstr "Чтение симлинка {}"
 
-#: src/copy_plan.rs:176
+#: src/copy_plan.rs:192
 msgid "Reading the directory {}"
 msgstr "Чтение директории {}"
 
-#: src/copy_plan.rs:182
+#: src/copy_plan.rs:198
 msgid "An entry in {}"
 msgstr "Элемент в {}"
 
@@ -864,13 +905,17 @@ msgstr "Забыть сервер \"{}\""
 msgid "Connect to a server"
 msgstr "Подключение к серверу"
 
-#: src/file_panel/connect.rs:258
+#: src/file_panel/connect.rs:254
 msgid "Address of the server:"
 msgstr "Адрес сервера:"
 
-#: src/file_panel/connect.rs:284
+#: src/file_panel/connect.rs:279
 msgid "Connect"
 msgstr "Подключиться"
+
+#: src/file_panel/directory.rs:165 src/file_panel/directory.rs:239
+msgid "Could not open the folder: {}"
+msgstr "Не удалось открыть папку: {}"
 
 #: src/file_panel/file_panel.blp:22
 msgid "Choose a volume to browse"
@@ -905,120 +950,104 @@ msgstr "Имя"
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
-#: src/file_panel/volumes.rs:691
+#: src/file_panel/volumes.rs:697
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:692 src/progress_dialog.rs:296
+#: src/file_panel/volumes.rs:698 src/progress_dialog.rs:303
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
+#: src/file_panel/volumes.rs:699 src/ui.rs:42
+msgid "OK"
+msgstr "ОК"
+
 #. The standard places
-#: src/file_panel/volumes.rs:737
+#: src/file_panel/volumes.rs:743
 msgid "Home folder"
 msgstr "Домашняя папка"
 
-#: src/file_panel/volumes.rs:738
+#: src/file_panel/volumes.rs:744
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:866
+#: src/file_panel/volumes.rs:872
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:868
+#: src/file_panel/volumes.rs:874
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:870
+#: src/file_panel/volumes.rs:876
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:935
+#: src/file_panel/volumes.rs:935 src/file_panel/volumes.rs:991
+msgid "Could not disconnect \"{}\": {}"
+msgstr "Не удалось отключить \"{}\": {}"
+
+#: src/file_panel/volumes.rs:969
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:936
+#: src/file_panel/volumes.rs:970
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:937
+#: src/file_panel/volumes.rs:971
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/main.rs:41
+#: src/main.rs:42
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
-#: src/progress_dialog.rs:84 src/progress_dialog.rs:102
-#: src/progress_dialog.rs:311
+#: src/open_with.rs:125
+msgid "No text editor is installed"
+msgstr "Не установлено ни одного текстового редактора"
+
+#: src/progress_dialog.rs:115 src/progress_dialog.rs:318
 msgid "Preparing..."
 msgstr "Подготовка..."
 
-#. The overall progress bar
-#: src/progress_dialog.rs:90
+#: src/progress_dialog.rs:120
 msgid "Overall progress"
 msgstr "Общий прогресс"
 
-#. The container for the individual files
-#: src/progress_dialog.rs:111
-msgid "Per-file progress"
-msgstr "Прогресс по файлам"
+#: src/progress_dialog.rs:143
+msgid "Current file"
+msgstr "Текущий файл"
 
 #. A context of its own: this button interrupts an operation already under way,
 #. which many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:133
+#: src/progress_dialog.rs:151
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr "Отменить"
 
-#: src/progress_dialog.rs:199
-msgid "Copying files ({n} file)"
-msgid_plural "Copying files ({n} files)"
-msgstr[0] "Копирование файлов ({n} файл)"
-msgstr[1] "Копирование файлов ({n} файла)"
-msgstr[2] "Копирование файлов ({n} файлов)"
-
-#: src/progress_dialog.rs:222 src/progress_dialog.rs:394
-msgid "Waiting..."
-msgstr "Ожидание..."
-
-#: src/progress_dialog.rs:288
+#: src/progress_dialog.rs:295
 msgid "Copying finished"
 msgstr "Копирование завершено"
 
-#: src/progress_dialog.rs:292
+#: src/progress_dialog.rs:299
 msgid "Cancelled. Not everything was copied."
 msgstr "Отменено. Скопировано не всё."
 
-#. Checksumming cannot be interrupted, and it is too early to close
-#: src/progress_dialog.rs:322
+#. The button stays live: verification reads every byte of both copies
+#. over again, so on a large operation it takes as long as the copy did
+#. — and it used to be greyed out for the whole of that.
+#: src/progress_dialog.rs:331
 msgid "Verifying checksums..."
 msgstr "Проверка контрольных сумм..."
 
-#: src/progress_dialog.rs:327
+#: src/progress_dialog.rs:335
 msgid "Copied: {} of {}"
 msgstr "Скопировано: {} из {}"
 
-#: src/progress_dialog.rs:365
-msgid "🔍 Verifying the checksum..."
-msgstr "🔍 Проверка контрольной суммы..."
-
-#: src/progress_dialog.rs:369
-msgid "✓ Done"
-msgstr "✓ Завершено"
-
-#: src/progress_dialog.rs:384
-msgid "Copying... {} of {}"
-msgstr "Копирование... {} из {}"
-
-#: src/progress_dialog.rs:386
-msgid "Copying is starting..."
-msgstr "Начинается копирование..."
-
-#: src/progress_dialog.rs:389
-msgid "Copying..."
-msgstr "Копируется..."
+#: src/progress_dialog.rs:372
+msgid "File {} of {}"
+msgstr "Файл {} из {}"
 
 #: src/remote.rs:298
 msgid "Could not connect: {}"
@@ -1071,3 +1100,30 @@ msgstr "ГБ"
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
+
+#~ msgid "Per-file progress"
+#~ msgstr "Прогресс по файлам"
+
+#~ msgid "Copying files ({n} file)"
+#~ msgid_plural "Copying files ({n} files)"
+#~ msgstr[0] "Копирование файлов ({n} файл)"
+#~ msgstr[1] "Копирование файлов ({n} файла)"
+#~ msgstr[2] "Копирование файлов ({n} файлов)"
+
+#~ msgid "Waiting..."
+#~ msgstr "Ожидание..."
+
+#~ msgid "🔍 Verifying the checksum..."
+#~ msgstr "🔍 Проверка контрольной суммы..."
+
+#~ msgid "✓ Done"
+#~ msgstr "✓ Завершено"
+
+#~ msgid "Copying... {} of {}"
+#~ msgstr "Копирование... {} из {}"
+
+#~ msgid "Copying is starting..."
+#~ msgstr "Начинается копирование..."
+
+#~ msgid "Copying..."
+#~ msgstr "Копируется..."

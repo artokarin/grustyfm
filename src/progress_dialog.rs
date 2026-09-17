@@ -1,13 +1,10 @@
 use gtk::prelude::*;
 use gtk::{
     ApplicationWindow, Box, Button, Label, Orientation,
-    ProgressBar, Window, ScrolledWindow
+    ProgressBar, Window
 };
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::collections::HashMap;
 use tr::tr;
 
 /// How an operation ended.
@@ -47,31 +44,36 @@ impl ProgressCloser {
     }
 }
 
-// The dialog for copying several files, with a progress bar for each
+/// The window that shows a copy or a move going on: overall progress, the file in flight,
+/// and how many of them are done.
+///
+/// There used to be a row per file — a label, a bar and a status line — built into a plain
+/// `GtkBox`, which virtualizes nothing, and walked in full by the 100 ms refresh. A copy of
+/// ten thousand files therefore built thirty thousand widgets on the main thread and then
+/// touched all of them ten times a second, freezing the window at exactly the moment the
+/// tree walk had been moved off the main thread to keep it responsive. The list is gone:
+/// the engine copies one file at a time, so one file is what the window shows.
 pub struct MultiFileProgressDialog {
     window: Window,
-    title_label: Label,
-    files_container: Box,
     overall_progress_bar: ProgressBar,
     overall_status_label: Label,
+    /// The file being written — or, during verification, the one being read.
+    current_file_label: Label,
+    current_file_progress_bar: ProgressBar,
+    /// "File 312 of 1240", all that is left of the per-file list.
+    file_counter_label: Label,
     cancel_button: Button,
+
     cancelled: Arc<AtomicBool>,
     total_bytes: Arc<AtomicU64>,
     copied_bytes: Arc<AtomicU64>,
-    /// The per-file widgets and counters.
-    ///
-    /// Filled in by [`Self::set_files`] rather than at construction: the list of files
-    /// is only known once the source tree has been walked, and that walk belongs on a
-    /// worker thread.
-    ///
-    /// `Rc<RefCell<_>>` because the refresh timer has to see rows that appear after it
-    /// started, and a mutex is out of the question — these are GTK widgets, which are
-    /// not `Send`. Both ends live on the main thread; the timer closure is the only
-    /// other holder, and it is dropped when the timer breaks.
-    #[allow(clippy::type_complexity)]
-    file_progress_bars: Rc<RefCell<HashMap<String, (ProgressBar, Label, Arc<AtomicU64>, Arc<AtomicU64>)>>>,
+    /// The current file's name, its size and how much of it has been written. One slot
+    /// rather than a map: the map only ever existed so a widget could be found by name.
     current_file: Arc<Mutex<Option<String>>>,
-    completed_files: Arc<Mutex<std::collections::HashSet<String>>>,
+    current_file_total: Arc<AtomicU64>,
+    current_file_copied: Arc<AtomicU64>,
+    file_count: Arc<AtomicU64>,
+    files_done: Arc<AtomicU64>,
     // The checksum-phase state is kept here rather than created in get_reporter:
     // otherwise every reporter had its own, and what the verifying thread set never
     // reached the dialog at all.
@@ -102,13 +104,6 @@ impl MultiFileProgressDialog {
         let main_box = crate::ui::content_box();
         main_box.set_spacing(16);
 
-        // Title. The count is unknown until the tree has been walked, so it starts as
-        // the preparation notice and is rewritten by set_files.
-        let title_label = Label::new(Some(&tr!("Preparing...")));
-        title_label.add_css_class("heading");
-        title_label.set_halign(gtk::Align::Start);
-        main_box.append(&title_label);
-
         // The overall progress bar
         let overall_box = Box::new(Orientation::Vertical, 8);
 
@@ -124,16 +119,28 @@ impl MultiFileProgressDialog {
 
         main_box.append(&crate::ui::framed(&tr!("Overall progress"), &overall_box));
 
-        // The container for the individual files
-        let scrolled = ScrolledWindow::new();
-        scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        scrolled.set_max_content_height(200);
-        scrolled.set_vexpand(true);
+        // The file in flight. One set of widgets whatever the size of the operation.
+        let current_box = Box::new(Orientation::Vertical, 8);
 
-        let files_container = Box::new(Orientation::Vertical, 8);
+        let current_file_label = Label::new(None);
+        current_file_label.set_halign(gtk::Align::Start);
+        current_file_label.add_css_class("heading");
+        // A path inside a deep tree is longer than the window: the middle is the part
+        // that can go, because the two ends are what identify the file.
+        current_file_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        current_box.append(&current_file_label);
 
-        scrolled.set_child(Some(&files_container));
-        main_box.append(&crate::ui::framed(&tr!("Per-file progress"), &scrolled));
+        let current_file_progress_bar = ProgressBar::new();
+        current_file_progress_bar.set_hexpand(true);
+        current_file_progress_bar.set_show_text(true);
+        current_box.append(&current_file_progress_bar);
+
+        let file_counter_label = Label::new(None);
+        file_counter_label.set_halign(gtk::Align::Start);
+        file_counter_label.add_css_class("caption");
+        current_box.append(&file_counter_label);
+
+        main_box.append(&crate::ui::framed(&tr!("Current file"), &current_box));
 
         // The cancel button
         let button_box = Box::new(Orientation::Horizontal, 0);
@@ -153,7 +160,10 @@ impl MultiFileProgressDialog {
         let total_bytes = Arc::new(AtomicU64::new(0));
         let copied_bytes = Arc::new(AtomicU64::new(0));
         let current_file = Arc::new(Mutex::new(None));
-        let completed_files = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let current_file_total = Arc::new(AtomicU64::new(0));
+        let current_file_copied = Arc::new(AtomicU64::new(0));
+        let file_count = Arc::new(AtomicU64::new(0));
+        let files_done = Arc::new(AtomicU64::new(0));
 
         let checksum_phase = Arc::new(AtomicBool::new(false));
         let checksum_current_file = Arc::new(Mutex::new(None));
@@ -200,17 +210,20 @@ impl MultiFileProgressDialog {
 
         Self {
             window,
-            title_label,
-            files_container,
             overall_progress_bar,
             overall_status_label,
+            current_file_label,
+            current_file_progress_bar,
+            file_counter_label,
             cancel_button,
             cancelled,
             total_bytes,
             copied_bytes,
-            file_progress_bars: Rc::new(RefCell::new(HashMap::new())),
             current_file,
-            completed_files,
+            current_file_total,
+            current_file_copied,
+            file_count,
+            files_done,
             checksum_phase,
             checksum_current_file,
             outcome,
@@ -227,56 +240,6 @@ impl MultiFileProgressDialog {
         ProgressCloser {
             window: self.window.clone(),
             closing: self.closing.clone(),
-        }
-    }
-
-    /// Builds a row per file, once the operation knows what it is going to copy.
-    ///
-    /// Must run on the main thread and before [`Self::get_reporter`]: the reporter takes
-    /// a snapshot of these counters.
-    pub fn set_files(&self, file_names: &[String]) {
-        let mut bars = self.file_progress_bars.borrow_mut();
-
-        self.title_label.set_text(
-            &tr!("Copying files ({n} file)" | "Copying files ({n} files)" % file_names.len()),
-        );
-
-        for file_name in file_names {
-            if bars.contains_key(file_name) {
-                continue;
-            }
-
-            let file_box = Box::new(Orientation::Vertical, 4);
-
-            let file_label = Label::new(Some(file_name));
-            file_label.add_css_class("heading");
-            file_label.set_halign(gtk::Align::Start);
-            file_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-            file_box.append(&file_label);
-
-            let file_progress = ProgressBar::new();
-            file_progress.set_hexpand(true);
-            file_progress.set_show_text(true);
-            file_progress.set_fraction(0.0);
-            file_progress.set_text(Some("0%"));
-            file_box.append(&file_progress);
-
-            let file_status = Label::new(Some(&tr!("Waiting...")));
-            file_status.set_halign(gtk::Align::Start);
-            file_status.add_css_class("caption");
-            file_box.append(&file_status);
-
-            self.files_container.append(&file_box);
-
-            bars.insert(
-                file_name.clone(),
-                (
-                    file_progress,
-                    file_status,
-                    Arc::new(AtomicU64::new(0)),
-                    Arc::new(AtomicU64::new(0)),
-                ),
-            );
         }
     }
 
@@ -299,12 +262,14 @@ impl MultiFileProgressDialog {
         let copied_bytes = self.copied_bytes.clone();
         let cancel_button = self.cancel_button.clone();
         let current_file = self.current_file.clone();
-        let completed_files = self.completed_files.clone();
+        let current_file_label = self.current_file_label.clone();
+        let current_file_progress_bar = self.current_file_progress_bar.clone();
+        let current_file_total = self.current_file_total.clone();
+        let current_file_copied = self.current_file_copied.clone();
+        let file_counter_label = self.file_counter_label.clone();
+        let file_count = self.file_count.clone();
+        let files_done = self.files_done.clone();
         let outcome = self.outcome.clone();
-
-        // Shared with the dialog itself, so rows added by set_files after the timer
-        // started are picked up on the next tick.
-        let file_progress_bars = Rc::clone(&self.file_progress_bars);
 
         let reporter = self.get_reporter();
         let total_known = self.total_known.clone();
@@ -360,9 +325,10 @@ impl MultiFileProgressDialog {
                 overall_progress_bar.set_text(Some(&format!("{}%", percentage)));
 
                 if reporter.is_in_checksum_phase() {
-                    // Checksumming cannot be interrupted, and it is too early to close
+                    // The button stays live: verification reads every byte of both copies
+                    // over again, so on a large operation it takes as long as the copy did
+                    // — and it used to be greyed out for the whole of that.
                     overall_status_label.set_text(&tr!("Verifying checksums..."));
-                    cancel_button.set_sensitive(false);
                 } else {
                     let copied_formatted = crate::utils::format_file_size(copied);
                     let total_formatted = crate::utils::format_file_size(total);
@@ -370,92 +336,62 @@ impl MultiFileProgressDialog {
                 }
             }
 
-            // The current file and the finished ones, as the dialog sees them
-            let current_file = if let Ok(current) = current_file.lock() {
-                current.clone()
+            // One block, whatever the size of the operation. This used to be a walk over
+            // every row of the list: ten thousand files meant ten thousand map entries
+            // and thirty thousand widget calls, ten times a second, on the very thread
+            // that also has to paint.
+            let in_checksum_phase = reporter.is_in_checksum_phase();
+            let shown = if in_checksum_phase {
+                reporter.checksum_current_file.lock().ok().and_then(|f| f.clone())
             } else {
-                None
+                current_file.lock().ok().and_then(|f| f.clone())
             };
+            current_file_label.set_text(shown.as_deref().unwrap_or(""));
 
-            let completed_files = if let Ok(completed) = completed_files.lock() {
-                completed.clone()
-            } else {
-                std::collections::HashSet::new()
-            };
-
-            // The file currently being checksummed
-            let checksum_current_file = if let Ok(current) = reporter.checksum_current_file.lock() {
-                current.clone()
-            } else {
-                None
-            };
-
-            // Update the individual progress bars
-            for (file_name, (progress_bar, status_label, file_copied, file_total)) in
-                file_progress_bars.borrow().iter()
-            {
-                let file_total_bytes = file_total.load(Ordering::Relaxed);
-                let file_copied_bytes = file_copied.load(Ordering::Relaxed);
-
-                let is_completed = completed_files.contains(file_name);
-                let is_current = current_file.as_ref() == Some(file_name);
-                let is_checksum_current = checksum_current_file.as_ref() == Some(file_name);
-
-                if is_checksum_current && reporter.is_in_checksum_phase() {
-                    // The file being checksummed right now
-                    progress_bar.set_visible(false);
-                    status_label.set_text(&tr!("\u{1F50D} Verifying the checksum..."));
-                } else if is_completed {
-                    // Finished file: hide its progress bar
-                    progress_bar.set_visible(false);
-                    status_label.set_text(&tr!("\u{2713} Done"));
-                } else if is_current {
-                    // The file being copied right now: show its progress bar
-                    progress_bar.set_visible(true);
-
-                    if file_total_bytes > 0 {
-                        let fraction = (file_copied_bytes as f64) / (file_total_bytes as f64);
-                        progress_bar.set_fraction(fraction);
-
-                        let percentage = (fraction * 100.0) as u32;
-                        progress_bar.set_text(Some(&format!("{}%", percentage)));
-
-                        if file_copied_bytes > 0 {
-                            let copied_formatted = crate::utils::format_file_size(file_copied_bytes);
-                            let total_formatted = crate::utils::format_file_size(file_total_bytes);
-                            status_label.set_text(&tr!("Copying... {} of {}", copied_formatted, total_formatted));
-                        } else {
-                            status_label.set_text(&tr!("Copying is starting..."));
-                        }
-                    } else {
-                        status_label.set_text(&tr!("Copying..."));
-                    }
+            // Verification has no bytes to count, so the bar belongs to the copy.
+            current_file_progress_bar.set_visible(!in_checksum_phase);
+            if !in_checksum_phase {
+                let file_total = current_file_total.load(Ordering::Relaxed);
+                let file_copied = current_file_copied.load(Ordering::Relaxed);
+                let fraction = if file_total > 0 {
+                    (file_copied as f64) / (file_total as f64)
                 } else {
-                    // Not started yet: hide its progress bar
-                    progress_bar.set_visible(false);
-                    status_label.set_text(&tr!("Waiting..."));
-                }
+                    0.0
+                };
+                current_file_progress_bar.set_fraction(fraction);
+                current_file_progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
+            }
+
+            let count = file_count.load(Ordering::Relaxed);
+            if count > 0 {
+                // The file in flight is the one after those finished, capped so the last
+                // one does not read "File 1241 of 1240". During verification this rests
+                // at "N of N", which is true: every file really has been copied, and the
+                // status line above says what is happening now.
+                let done = files_done.load(Ordering::Relaxed);
+                file_counter_label.set_text(&tr!("File {} of {}", (done + 1).min(count), count));
             }
 
             glib::ControlFlow::Continue
         });
     }
 
+    /// A view of this dialog's counters.
+    ///
+    /// Ten `Arc`s and nothing else, so it may be taken at any moment and as often as
+    /// wanted. It used to snapshot a map of per-file counters, which meant it had to be
+    /// taken *after* the file list had been built — an ordering constraint that shaped
+    /// the whole of `copy_async` and is now gone.
     pub fn get_reporter(&self) -> MultiFileProgressReporter {
         MultiFileProgressReporter {
             cancelled: self.cancelled.clone(),
             total_bytes: self.total_bytes.clone(),
             copied_bytes: self.copied_bytes.clone(),
-            file_progress: self
-                .file_progress_bars
-                .borrow()
-                .iter()
-                .map(|(name, (_, _, copied, total))| {
-                    (name.clone(), (copied.clone(), total.clone()))
-                })
-                .collect(),
             current_file: self.current_file.clone(),
-            completed_files: self.completed_files.clone(),
+            current_file_total: self.current_file_total.clone(),
+            current_file_copied: self.current_file_copied.clone(),
+            file_count: self.file_count.clone(),
+            files_done: self.files_done.clone(),
             checksum_phase: self.checksum_phase.clone(),
             checksum_current_file: self.checksum_current_file.clone(),
             total_known: self.total_known.clone(),
@@ -469,9 +405,13 @@ pub struct MultiFileProgressReporter {
     pub cancelled: Arc<AtomicBool>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
-    pub file_progress: HashMap<String, (Arc<AtomicU64>, Arc<AtomicU64>)>, // (copied, total) per file
-    pub current_file: Arc<Mutex<Option<String>>>, // the file being copied
-    pub completed_files: Arc<Mutex<std::collections::HashSet<String>>>, // the files already done
+    /// The file being copied.
+    pub current_file: Arc<Mutex<Option<String>>>,
+    pub current_file_total: Arc<AtomicU64>,
+    pub current_file_copied: Arc<AtomicU64>,
+    /// How many files the operation holds, and how many are behind it.
+    pub file_count: Arc<AtomicU64>,
+    pub files_done: Arc<AtomicU64>,
     pub checksum_phase: Arc<AtomicBool>, // are we in the checksum phase
     pub checksum_current_file: Arc<Mutex<Option<String>>>, // the file being checksummed
     pub total_known: Arc<AtomicBool>, // the total size has been worked out
@@ -489,9 +429,11 @@ impl MultiFileProgressReporter {
             cancelled: Arc::new(AtomicBool::new(false)),
             total_bytes: Arc::new(AtomicU64::new(0)),
             copied_bytes: Arc::new(AtomicU64::new(0)),
-            file_progress: HashMap::new(),
             current_file: Arc::new(Mutex::new(None)),
-            completed_files: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            current_file_total: Arc::new(AtomicU64::new(0)),
+            current_file_copied: Arc::new(AtomicU64::new(0)),
+            file_count: Arc::new(AtomicU64::new(0)),
+            files_done: Arc::new(AtomicU64::new(0)),
             checksum_phase: Arc::new(AtomicBool::new(false)),
             checksum_current_file: Arc::new(Mutex::new(None)),
             total_known: Arc::new(AtomicBool::new(false)),
@@ -506,21 +448,36 @@ impl MultiFileProgressReporter {
         reporter
     }
 
-    pub fn set_total(&self, total: u64) {
-        self.total_bytes.store(total, Ordering::Relaxed);
+    /// The size of the whole operation and how many files it holds.
+    ///
+    /// Both come from the plan, and both are wanted before the first tick paints, so the
+    /// window says "File 1 of 1240" straight away rather than counting up to it.
+    pub fn set_total(&self, total_bytes: u64, file_count: u64) {
+        self.total_bytes.store(total_bytes, Ordering::Relaxed);
+        self.file_count.store(file_count, Ordering::Relaxed);
         self.total_known.store(true, Ordering::Relaxed);
     }
 
-    pub fn set_file_total(&self, file_name: &str, total: u64) {
-        if let Some((_, file_total)) = self.file_progress.get(file_name) {
-            file_total.store(total, Ordering::Relaxed);
+    /// A file begins.
+    ///
+    /// Its size comes from the plan, which measured it during the one walk. There used to
+    /// be a pass over every item before the loop purely to announce the sizes, into a
+    /// counter per file held in a map.
+    ///
+    /// The size and the counter are published *before* the name, because the timer reads
+    /// all three: the other order would show the new file's name against the previous
+    /// file's size for a frame.
+    pub fn begin_file(&self, display_name: &str, size: u64) {
+        self.current_file_total.store(size, Ordering::Relaxed);
+        self.current_file_copied.store(0, Ordering::Relaxed);
+        if let Ok(mut current) = self.current_file.lock() {
+            *current = Some(display_name.to_string());
         }
     }
 
-    pub fn add_file_copied(&self, file_name: &str, bytes: u64) {
-        if let Some((file_copied, _)) = self.file_progress.get(file_name) {
-            file_copied.fetch_add(bytes, Ordering::Relaxed);
-        }
+    /// Bytes written. No name: there is one file in flight and `begin_file` named it.
+    pub fn add_copied(&self, bytes: u64) {
+        self.current_file_copied.fetch_add(bytes, Ordering::Relaxed);
         self.copied_bytes.fetch_add(bytes, Ordering::Relaxed);
     }
 
@@ -532,24 +489,13 @@ impl MultiFileProgressReporter {
         self.copied_bytes.load(Ordering::Relaxed)
     }
 
-    pub fn set_current_file(&self, file_name: &str) {
-        if let Ok(mut current) = self.current_file.lock() {
-            *current = Some(file_name.to_string());
-        }
-        // Reset this file's progress as its copy begins
-        if let Some((file_copied, _)) = self.file_progress.get(file_name) {
-            file_copied.store(0, Ordering::Relaxed);
-        }
-    }
-
+    /// One file is dealt with, whatever the outcome.
+    ///
+    /// The name and the per-file counter are deliberately left alone: the next
+    /// `begin_file` replaces them, and clearing them here would blank the label for a
+    /// frame between every two files.
     pub fn complete_current_file(&self) {
-        if let Ok(mut current) = self.current_file.lock() {
-            if let Some(file_name) = current.take() {
-                if let Ok(mut completed) = self.completed_files.lock() {
-                    completed.insert(file_name);
-                }
-            }
-        }
+        self.files_done.fetch_add(1, Ordering::Relaxed);
     }
 
     // The checksum-phase methods
@@ -576,5 +522,132 @@ impl MultiFileProgressReporter {
 
     pub fn is_in_checksum_phase(&self) -> bool {
         self.checksum_phase.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Everything here runs on a detached reporter: plain `Arc`s of `std` types, no GTK,
+    /// no window, no filesystem. That is what lets the copy engine be driven from an
+    /// ordinary unit test, and it is why the reporter is worth testing on its own.
+
+    #[test]
+    fn a_new_reporter_knows_nothing_about_the_total() {
+        let reporter = MultiFileProgressReporter::detached();
+
+        assert!(!reporter.total_known.load(Ordering::Relaxed));
+        assert_eq!(reporter.get_copied(), 0);
+        assert_eq!(reporter.file_count.load(Ordering::Relaxed), 0);
+        assert_eq!(reporter.files_done.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn set_total_publishes_the_byte_count_and_the_file_count() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.set_total(4096, 7);
+
+        assert!(reporter.total_known.load(Ordering::Relaxed));
+        assert_eq!(reporter.total_bytes.load(Ordering::Relaxed), 4096);
+        assert_eq!(reporter.file_count.load(Ordering::Relaxed), 7);
+    }
+
+    #[test]
+    fn beginning_a_file_publishes_its_name_and_its_size() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.begin_file("tree/inner.txt", 128);
+
+        assert_eq!(
+            reporter.current_file.lock().unwrap().as_deref(),
+            Some("tree/inner.txt")
+        );
+        assert_eq!(reporter.current_file_total.load(Ordering::Relaxed), 128);
+    }
+
+    /// Without the reset, one file's bytes would show up in the next file's bar.
+    #[test]
+    fn beginning_a_file_resets_the_previous_files_progress() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.begin_file("first", 100);
+        reporter.add_copied(60);
+
+        reporter.begin_file("second", 200);
+
+        assert_eq!(reporter.current_file_copied.load(Ordering::Relaxed), 0);
+        assert_eq!(reporter.current_file_total.load(Ordering::Relaxed), 200);
+        // The operation's own total keeps everything written so far.
+        assert_eq!(reporter.get_copied(), 60);
+    }
+
+    #[test]
+    fn bytes_count_towards_the_current_file_and_the_whole_operation() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.begin_file("a.txt", 300);
+        reporter.add_copied(100);
+        reporter.add_copied(50);
+
+        assert_eq!(reporter.current_file_copied.load(Ordering::Relaxed), 150);
+        assert_eq!(reporter.get_copied(), 150);
+    }
+
+    /// The name is left standing on purpose: the next `begin_file` replaces it, and
+    /// clearing it here would blank the label for a frame between every two files.
+    #[test]
+    fn completing_a_file_advances_the_counter_and_leaves_the_name_alone() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.begin_file("a.txt", 10);
+        reporter.complete_current_file();
+
+        assert_eq!(reporter.files_done.load(Ordering::Relaxed), 1);
+        assert_eq!(reporter.current_file.lock().unwrap().as_deref(), Some("a.txt"));
+    }
+
+    #[test]
+    fn a_cancelled_reporter_reports_cancellation() {
+        assert!(!MultiFileProgressReporter::detached().is_cancelled());
+        assert!(MultiFileProgressReporter::detached_cancelled().is_cancelled());
+    }
+
+    #[test]
+    fn the_checksum_phase_is_off_before_it_starts_and_off_again_after_it_finishes() {
+        let reporter = MultiFileProgressReporter::detached();
+        assert!(!reporter.is_in_checksum_phase());
+
+        reporter.start_checksum_phase();
+        assert!(reporter.is_in_checksum_phase());
+
+        reporter.finish_checksum_phase();
+        assert!(!reporter.is_in_checksum_phase());
+    }
+
+    #[test]
+    fn the_checksummed_file_is_cleared_when_it_is_done() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.set_checksum_current_file("a.txt");
+        assert_eq!(
+            reporter.checksum_current_file.lock().unwrap().as_deref(),
+            Some("a.txt")
+        );
+
+        reporter.complete_checksum_file();
+        assert!(reporter.checksum_current_file.lock().unwrap().is_none());
+    }
+
+    /// What both the refresh timer and the checksum pass rest on: two reporters taken
+    /// from one dialog are two views of one set of counters, not two sets.
+    #[test]
+    fn every_clone_of_a_reporter_sees_the_same_progress() {
+        let reporter = MultiFileProgressReporter::detached();
+        let other = reporter.clone();
+
+        reporter.set_total(1000, 2);
+        reporter.begin_file("a.txt", 400);
+        reporter.add_copied(400);
+        reporter.complete_current_file();
+
+        assert_eq!(other.get_copied(), 400);
+        assert_eq!(other.file_count.load(Ordering::Relaxed), 2);
+        assert_eq!(other.files_done.load(Ordering::Relaxed), 1);
     }
 }

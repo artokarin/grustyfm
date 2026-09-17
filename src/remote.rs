@@ -365,10 +365,24 @@ where
         // Valid straight away: gvfsd-fuse has the mount registered by the time this
         // callback runs, so there is nothing to wait for here.
         match file.path() {
-            Some(path) => on_done(Ok(match landing {
-                Landing::Exactly => path,
-                Landing::WhereTheServerStarts => where_the_server_starts(&file, path),
-            })),
+            Some(path) => {
+                let landed = match landing {
+                    Landing::Exactly => path,
+                    // Off the main loop: the call inside is a synchronous D-Bus round
+                    // trip, and this whole block runs on the main thread, so asking here
+                    // froze the window for as long as the mount took to answer.
+                    // `gio::spawn_blocking` uses Gio's own pool, not the one every file
+                    // operation shares, so nothing queues behind it.
+                    Landing::WhereTheServerStarts => {
+                        let probe = file.clone();
+                        let fallback = path.clone();
+                        gio::spawn_blocking(move || where_the_server_starts(&probe, path))
+                            .await
+                            .unwrap_or(fallback)
+                    }
+                };
+                on_done(Ok(landed))
+            }
             None => {
                 warn!("The location is mounted but gvfsd-fuse gives it no path");
                 on_done(Err(OpenError::NoFusePath));
@@ -383,8 +397,10 @@ where
 /// got one, but this is still no place to second-guess a path that was spelled out.
 ///
 /// `find_enclosing_mount` is a synchronous D-Bus round trip, which is why nothing else in
-/// this application uses it. Here it runs once per connection, off the back of a mount that
-/// has just finished, and it is the only way to ask a mount where it would rather start.
+/// this application uses it and why the caller hands it to `gio::spawn_blocking` rather
+/// than running it on the main loop. It happens once per connection, off the back of a
+/// mount that has just finished, and it is the only way to ask a mount where it would
+/// rather start.
 fn where_the_server_starts(file: &gio::File, path: PathBuf) -> PathBuf {
     let Ok(mount) = file.find_enclosing_mount(gio::Cancellable::NONE) else {
         return path;

@@ -77,11 +77,11 @@ impl AppWindow {
             .symlink_metadata()
             .is_ok_and(|metadata| metadata.is_dir());
 
-        // Merging is only meaningful when there is a directory on both sides, and only
-        // for a copy. Moving a folder onto an existing one goes through `rename`, which
-        // refuses a non-empty destination outright — there is no merge to offer.
+        // Merging is meaningful whenever there is a real directory on both sides. It used
+        // to be offered for a copy only, because a move went through `rename`, which
+        // refuses a non-empty destination outright; a move now falls back to copy+delete
+        // for this one answer, so the button means the same thing in both operations.
         let can_merge = is_directory
-            && matches!(operation, ConflictOperation::Copy)
             && target_path
                 .symlink_metadata()
                 .is_ok_and(|metadata| metadata.is_dir());

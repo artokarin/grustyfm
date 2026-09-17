@@ -110,8 +110,19 @@ impl AppWindow {
         Self::show_content_viewer(parent_window, file_path, &content);
     }
 
-    pub(crate) fn edit_file(file_path: &Path) {
-        crate::open_with::in_editor(file_path);
+    /// Opens the file for editing, and says so when nothing could be started.
+    ///
+    /// A method rather than an associated function: the failure has to reach the user,
+    /// and the toast overlay belongs to the window.
+    pub(crate) fn edit_file(&self, file_path: &Path) {
+        crate::open_with::in_editor(
+            file_path,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |message: String| window.show_toast(&message)
+            ),
+        );
     }
 }
 

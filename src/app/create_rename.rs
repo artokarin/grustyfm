@@ -102,6 +102,11 @@ impl AppWindow {
     pub(crate) fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &FilePanel) {
         if !crate::utils::path_exists(file_path) {
             warn!(path = %file_path.display(), "File/directory does not exist");
+            ui::error_dialog(
+                parent_window,
+                &tr!("Rename error"),
+                &tr!("The file or directory does not exist:\n{}", file_path.display()),
+            );
             return;
         }
 
@@ -158,8 +163,16 @@ impl AppWindow {
         rename_button.connect_clicked(move |_| {
             let new_name = entry_clone.text().trim().to_string();
 
+            // Every one of these used to be a `warn!` and nothing else: the button
+            // simply did not respond, and the window sat there with no explanation. The
+            // folder dialog above has always shown them.
             if new_name.is_empty() {
                 warn!("New name cannot be empty");
+                ui::error_dialog(
+                    &dialog_window_for_rename,
+                    &tr!("Error"),
+                    &tr!("The name cannot be empty"),
+                );
                 return;
             }
 
@@ -172,6 +185,11 @@ impl AppWindow {
             // Reject characters a name may not contain
             if new_name.contains('/') || new_name.contains('\0') {
                 warn!(name = %new_name, "Invalid characters in name");
+                ui::error_dialog(
+                    &dialog_window_for_rename,
+                    &tr!("Error"),
+                    &tr!("Invalid characters in the name: {}\n\nA name cannot contain / or \\0", new_name),
+                );
                 return;
             }
 
@@ -180,6 +198,11 @@ impl AppWindow {
 
             if crate::utils::path_exists(&new_path) {
                 warn!(name = %new_name, "File or directory with this name already exists");
+                ui::error_dialog(
+                    &dialog_window_for_rename,
+                    &tr!("Error"),
+                    &tr!("A file or folder named \"{}\" already exists in this directory", new_name),
+                );
                 return;
             }
 
@@ -200,6 +223,11 @@ impl AppWindow {
                         new = %new_name,
                         error = %err,
                         "Rename failed"
+                    );
+                    ui::error_dialog(
+                        &dialog_window_for_rename,
+                        &tr!("Rename error"),
+                        &tr!("Could not rename \"{}\":\n\n{}", current_name, err),
                     );
                 }
             }

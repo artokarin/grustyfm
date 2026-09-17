@@ -57,7 +57,14 @@ impl FilePanel {
                     Ok(mounted) => panel.navigate_to(&mounted),
                     Err(error) => {
                         panel.report_error(&error.message());
-                        crate::open_with::open_file(&fallback);
+                        crate::open_with::open_file(
+                            &fallback,
+                            glib::clone!(
+                                #[weak]
+                                panel,
+                                move |message: String| panel.report_error(&message)
+                            ),
+                        );
                     }
                 }
             ),
@@ -218,7 +225,16 @@ impl FilePanel {
                 } else if crate::archive::is_archive(&entry.path()) {
                     panel.open_archive(&entry.path());
                 } else {
-                    crate::open_with::open_file(&entry.path());
+                    // Nothing opened it and nothing was said: that used to be an
+                    // `error!` and no more.
+                    crate::open_with::open_file(
+                        &entry.path(),
+                        glib::clone!(
+                            #[weak]
+                            panel,
+                            move |message: String| panel.report_error(&message)
+                        ),
+                    );
                 }
             }
         ));

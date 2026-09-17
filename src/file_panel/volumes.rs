@@ -647,8 +647,13 @@ impl FilePanel {
         let volume_name = volume_name.to_owned();
 
         glib::spawn_future_local(async move {
+            // The same reason as in `eject_or_unmount`: an encrypted volume has a
+            // question to ask, and `None` said there was nobody to ask it of.
+            let operation = gtk::MountOperation::new(
+                panel.root().and_downcast::<gtk::Window>().as_ref(),
+            );
             let result = volume
-                .mount_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>)
+                .mount_future(gio::MountMountFlags::NONE, Some(&operation))
                 .await;
 
             panel
@@ -688,9 +693,10 @@ impl FilePanel {
                     ));
 
                     let dialog = AlertDialog::builder()
+                        .modal(true)
                         .message(tr!("Could not mount the volume \"{}\"", volume_name))
                         .detail(tr!("Error: {}", error))
-                        .buttons(vec!["OK"])
+                        .buttons(vec![tr!("OK")])
                         .default_button(0)
                         .build();
 
@@ -897,9 +903,16 @@ impl FilePanel {
         }
 
         let panel = self.clone();
+        let window = self.root().and_downcast::<gtk::Window>();
 
         glib::spawn_future_local(async move {
-            let result = Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::NONE).await;
+            let result = Self::eject_or_unmount(
+                &mount,
+                can_eject,
+                gio::MountUnmountFlags::NONE,
+                window.as_ref(),
+            )
+            .await;
             match result {
                 Ok(()) => {
                     info!(volume = %volume_name, "Volume ejected/unmounted successfully");
@@ -916,22 +929,43 @@ impl FilePanel {
                         panel.show_force_eject_dialog(&mount, &volume_name, can_eject);
                     } else {
                         error!(volume = %volume_name, error = %error, "Failed to eject/unmount volume");
+                        // This used to go to the log and nowhere else: the user pressed
+                        // eject, nothing happened, and nothing said why.
+                        panel.report_error(&tr!(
+                            "Could not disconnect \"{}\": {}",
+                            volume_name,
+                            error
+                        ));
                     }
                 }
             }
         });
     }
 
-    async fn eject_or_unmount(mount: &gio::Mount, can_eject: bool, flags: gio::MountUnmountFlags) -> Result<(), glib::Error> {
+    /// Detaches the volume, asking the user whatever the backend needs to ask.
+    ///
+    /// `gtk::MountOperation` rather than `None`: it is GTK's own `GMountOperation`, and it
+    /// is what puts a question in front of the user when one has to be asked — a password
+    /// for an encrypted volume, or a confirmation. Passing `None` said there was nobody to
+    /// ask, so such a volume simply could not be detached. [`crate::remote`] has always
+    /// done this correctly; the local path had not.
+    async fn eject_or_unmount(
+        mount: &gio::Mount,
+        can_eject: bool,
+        flags: gio::MountUnmountFlags,
+        window: Option<&gtk::Window>,
+    ) -> Result<(), glib::Error> {
+        let operation = gtk::MountOperation::new(window);
         if can_eject {
-            mount.eject_with_operation_future(flags, None::<&gio::MountOperation>).await
+            mount.eject_with_operation_future(flags, Some(&operation)).await
         } else {
-            mount.unmount_with_operation_future(flags, None::<&gio::MountOperation>).await
+            mount.unmount_with_operation_future(flags, Some(&operation)).await
         }
     }
 
     fn show_force_eject_dialog(&self, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
         let dialog = AlertDialog::builder()
+            .modal(true)
             .message(tr!("The volume \"{}\" is in use by applications", volume_name))
             .detail(tr!("Do you want to disconnect it by force?"))
             .buttons(vec![tr!("Cancel"), tr!("Disconnect by force")])
@@ -942,12 +976,24 @@ impl FilePanel {
         let mount = mount.clone();
         let volume_name = volume_name.to_owned();
         let window = self.root().and_downcast::<gtk::Window>();
+        let window_for_report = window.clone();
+        let panel_for_report = glib::object::WeakRef::new();
+        panel_for_report.set(Some(self));
 
         glib::spawn_future_local(async move {
             if let Ok(1) = dialog.choose_future(window.as_ref()).await {
-                match Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::FORCE).await {
+                match Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::FORCE, window_for_report.as_ref()).await {
                     Ok(()) => info!(volume = %volume_name, "Volume force ejected/unmounted"),
-                    Err(e) => error!(volume = %volume_name, error = %e, "Failed to force eject/unmount volume"),
+                    Err(error) => {
+                        error!(volume = %volume_name, %error, "Failed to force eject/unmount volume");
+                        if let Some(panel) = panel_for_report.upgrade() {
+                            panel.report_error(&tr!(
+                                "Could not disconnect \"{}\": {}",
+                                volume_name,
+                                error
+                            ));
+                        }
+                    }
                 }
             }
         });

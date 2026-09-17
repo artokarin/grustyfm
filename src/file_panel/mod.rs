@@ -95,6 +95,12 @@ mod imp {
         pub(in crate::file_panel) history: RefCell<NavigationHistory>,
         pub(in crate::file_panel) mount_state: RefCell<MountState>,
         pub updating_dropdown: Cell<bool>,
+        /// The read currently in flight, so a newer one can call it off.
+        ///
+        /// The generation counter already throws the stale listing away, but the worker
+        /// had run to the end regardless — and over a server that is a round trip nobody
+        /// is waiting for any more, holding a thread of the shared pool while it lasts.
+        pub listing_cancellable: RefCell<Option<gio::Cancellable>>,
         /// Bumped by every directory read. A read whose generation is no longer the
         /// current one has been overtaken by a later navigation and is discarded:
         /// reads finish in whatever order the disk gives them back.
@@ -228,15 +234,33 @@ impl FilePanel {
     pub fn refresh(&self) {
         let imp = self.imp();
         let path = self.current_path();
-        self.read_directory_into_model(&path, imp.show_hidden.get());
+        // Nowhere to fall back to: this is already where the panel is.
+        self.read_directory_into_model(&path, imp.show_hidden.get(), None);
     }
 
     /// Starts a directory read, discarding it if a later one has been asked for since.
-    fn read_directory_into_model(&self, path: &Path, show_hidden: bool) {
+    ///
+    /// `revert_to` is where the panel stood before, for a read that turns out to fail. A
+    /// navigation used to be gated by `exists()` and `is_dir()` on the main thread, which
+    /// on a hung server mount is precisely the freeze the asynchronous read exists to
+    /// avoid — so the question is put to the read itself, and the answer undoes the move.
+    fn read_directory_into_model(
+        &self,
+        path: &Path,
+        show_hidden: bool,
+        revert_to: Option<PathBuf>,
+    ) {
         let imp = self.imp();
         let generation = imp.listing_generation.get().wrapping_add(1);
         imp.listing_generation.set(generation);
         self.show_loading_after_a_moment(generation);
+
+        // Call off whatever is still being read: its answer is already unwanted, and on a
+        // server it is a thread of the shared pool waiting on a round trip.
+        let cancellable = gio::Cancellable::new();
+        if let Some(previous) = imp.listing_cancellable.replace(Some(cancellable.clone())) {
+            previous.cancel();
+        }
 
         // The panel itself cannot be captured — it is not Send — so both the check and
         // the completion go through a guard.
@@ -247,11 +271,20 @@ impl FilePanel {
             imp.store(),
             path,
             show_hidden,
+            cancellable,
             move || for_check.get_ref().imp().listing_generation.get() == generation,
-            move || {
+            move |error| {
                 let panel = for_done.get_ref();
                 panel.imp().finished_generation.set(generation);
                 panel.set_loading(false);
+                // A directory there was no reading used to come back as an empty one,
+                // which is exactly what an empty directory looks like.
+                if let Some(message) = error {
+                    panel.report_error(&message);
+                    if let Some(previous) = revert_to {
+                        panel.show_where_it_stands(&previous);
+                    }
+                }
             },
         );
     }
@@ -312,7 +345,7 @@ impl FilePanel {
         }
 
         let current_path = imp.current_path.borrow().clone();
-        self.read_directory_into_model(&current_path, show);
+        self.read_directory_into_model(&current_path, show, None);
     }
 
     pub fn toggle_hidden_files(&self) {
@@ -424,11 +457,17 @@ impl FilePanel {
     }
 
     /// Navigates to the given directory and records it in the history.
+    ///
+    /// Nothing is checked here first. `exists()` and `is_dir()` are two `stat` calls, and
+    /// on a share whose server has stopped answering they block the main loop for as long
+    /// as the mount takes to give up — the very freeze the asynchronous read was written
+    /// to avoid. The read decides instead, and puts the panel back if the answer is no.
+    ///
+    /// The history entry is made either way, as a browser's is: a path that would not open
+    /// is still somewhere the user asked to go, and back and forward stay coherent.
     pub fn navigate_to(&self, new_path: &Path) {
-        if new_path.exists() && new_path.is_dir() {
-            self.imp().history.borrow_mut().add(new_path);
-            self.navigate_to_path_no_history(new_path);
-        }
+        self.imp().history.borrow_mut().add(new_path);
+        self.navigate_to_path_no_history(new_path);
     }
 
     /// Navigates back through the history.
@@ -450,13 +489,24 @@ impl FilePanel {
     /// Updates the path, the display and the navigation buttons (no history entry).
     fn navigate_to_path_no_history(&self, new_path: &Path) {
         let imp = self.imp();
-        *imp.current_path.borrow_mut() = new_path.to_path_buf();
+        let previous = imp.current_path.replace(new_path.to_path_buf());
+        self.show_where_it_stands(new_path);
+        self.remember_if_remote(new_path);
+        self.read_directory_into_model(new_path, imp.show_hidden.get(), Some(previous));
+    }
+
+    /// Points everything that names a location at `path`: the entry, the history buttons
+    /// and the volumes dropdown.
+    ///
+    /// Called both when a navigation starts and when one has to be undone, which is why it
+    /// is separate from reading the directory.
+    fn show_where_it_stands(&self, path: &Path) {
+        let imp = self.imp();
+        *imp.current_path.borrow_mut() = path.to_path_buf();
         imp.path_entry
-            .set_text(&utils::format_path_for_display(new_path));
-        self.read_directory_into_model(new_path, imp.show_hidden.get());
+            .set_text(&utils::format_path_for_display(path));
         self.update_nav_buttons();
         self.sync_volume_selection();
-        self.remember_if_remote(new_path);
     }
 
     /// Navigates home when the volume we are standing on is unmounted.

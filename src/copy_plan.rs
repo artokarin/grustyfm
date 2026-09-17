@@ -59,7 +59,23 @@ pub struct CopyPlan {
 }
 
 impl CopyPlan {
-    /// The names shown in the progress dialog, one per file, in copy order.
+    /// How many files the plan holds.
+    ///
+    /// Counted off the items rather than carried as a field: a field would have to be
+    /// kept in step by hand in `add_to_plan`, and this is asked exactly once per
+    /// operation.
+    pub fn file_count(&self) -> u64 {
+        self.items
+            .iter()
+            .filter(|item| matches!(item, CopyItem::File { .. }))
+            .count() as u64
+    }
+
+    /// The display names of the plan's files, in copy order.
+    ///
+    /// Only the tests want these now. The progress dialog used to be handed the whole
+    /// list and built three widgets per entry; it asks for [`Self::file_count`] instead.
+    #[cfg(test)]
     pub fn file_display_names(&self) -> Vec<String> {
         self.items
             .iter()

@@ -332,7 +332,7 @@ impl AppWindow {
         let panel = self.active_panel();
         if let Some(selected_file) = panel.get_selected_file() {
             if selected_file.is_file() {
-                Self::edit_file(&selected_file);
+                self.edit_file(&selected_file);
             } else if selected_file.is_dir() {
                 self.show_toast(&tr!("A folder cannot be edited"));
             }

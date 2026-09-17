@@ -46,6 +46,7 @@ src/
   copy_manager.rs    — carrying a copy plan out, with progress
   progress_dialog.rs — the progress dialog, with an explicit operation outcome
   thread_pool.rs     — the shared pool every file operation runs in
+  ui.rs              — dialog helpers both `app/` and `file_panel/` can reach
   utils.rs           — helper functions (incl. format_file_size, path_exists)
   i18n.rs            — locale setup, finding the message catalogue
 data/                — GSettings schema
@@ -341,11 +342,45 @@ share that is already mounted there) does.
   panels as `$GrustyFmFilePanel`, so `FilePanel::ensure_type()` must run in
   `class_init` before the template is parsed. Handlers capture the widget with
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
-  the object itself owns. `Rc` appears only where something main-thread-only is shared
-  for the length of one operation: the conflict dialog's `Fn` callback across its button
-  handlers ([replace_dialog.rs](src/app/replace_dialog.rs)), the progress dialog between
-  its two completion callbacks, and that dialog's per-file widget map with its own
-  refresh timer. Each dies with the short-lived window it belongs to.
+  the object itself owns. `Rc` appears in one place only: the conflict dialog's `Fn`
+  callback, shared across its five button handlers and its close request
+  ([replace_dialog.rs](src/app/replace_dialog.rs)). It dies with the window it belongs
+  to. The progress dialog used to need two more — one per completion callback, and one
+  for its per-file widget map — and both went with the rework described below.
+- **A dialog whose callback carries an operation must answer when it is closed.** Every
+  hand-built `gtk::Window` in here is dismissed by its buttons *and* by the window
+  manager's X, and GTK reports the second through `connect_close_request`. Where the
+  callback is the only thing that continues the work, losing it loses the work in
+  silence: closing the conflict dialog used to abandon the whole copy — nothing copied,
+  no toast, not a line in the log. The rule is `ui::answer_once` plus a close request
+  that supplies the default answer; the wrapper is what stops the close firing a second
+  answer behind a button that was already pressed.
+
+  Two windows answer differently. The progress dialog treats its X as **Cancel** and
+  holds itself open (`Propagation::Stop`) until the operation admits it stopped, so the
+  cancellation is something the user watches happen — which means the code paths that
+  simply want the window gone have to say so, through `ProgressCloser` rather than
+  `window.close()`. And the connect dialog captures its panel **strongly**: with
+  `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
+  body, navigation included, so the share mounted and the panel never went there.
+- **Nothing blocking goes in the thread pool.** It is sized to `available_parallelism()`
+  and shared by directory reads, copies, moves, deletes and MD5 — so one task that waits
+  without bound starves all of them, silently: no error, just operations that never
+  start. Two used to. Launching a file parked a worker on `child.wait()` for the whole
+  life of the editor ([open_with.rs](src/open_with.rs) now uses
+  `gio::AppInfo::launch_default_for_uri_async` and `gio::Subprocess`, both reaped by
+  GLib); and a listing over gvfs passed `Cancellable::NONE`, so a dead server held a
+  thread for ever (the panel now keeps the read's `Cancellable` and cancels it when a
+  newer read starts, which is also what makes the generation counter honest). Where a
+  synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
+  `gio::spawn_blocking`, which is Gio's own pool and not ours.
+- **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
+  the entries and the panel raises a toast. An unreadable directory used to come back
+  empty, which is exactly what an empty directory looks like. An errored listing is also
+  not applied, so the rows already on screen stay: `navigate_to` no longer gates on
+  `exists()` and `is_dir()` — two `stat` calls that block the main loop on a hung mount,
+  the very freeze the asynchronous read exists to avoid — and instead lets the read
+  answer and puts the panel back where it was if the answer is no.
 - **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
   `clicked => $handle_copy() swapped` and resolved through
   `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by
@@ -620,9 +655,28 @@ share that is already mounted there) does.
 - **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
   copy that follows can still be cancelled, and deleting first would leave neither the
   old folder nor a complete new one. `Drop` puts it back; only success removes it.
-  "Merge" and "Replace" are separate answers in the conflict dialog, and merging is
-  offered for a copy only — moving a folder onto an existing one goes through `rename`,
-  which refuses a non-empty destination outright.
+  "Merge" and "Replace" are separate answers in the conflict dialog, and **both are
+  offered for a move as well as for a copy**. How one move is carried out is a pure
+  function over a snapshot of the disk (`choose_move_mechanism` in
+  [move_ops.rs](src/app/move_ops.rs)), so the whole table is a unit test:
+  - nothing at the destination, or a file over a file, within one volume → `rename`;
+  - **replacing** a folder within one volume → `copy_manager::rename_over`, which
+    displaces the old one first, because `rename` refuses a destination directory that
+    is not empty. That refusal used to surface as "Nothing was moved" and no reason;
+  - **merging**, on any volume, and anything across volumes → the copy engine, then
+    `remove_moved_source`.
+
+  So merging a folder within one volume is **no longer instant**: `rename` can replace a
+  directory but it cannot pour into one. It costs a full read and write, shows a progress
+  dialog where none used to appear, and loses what `rename` kept for free — mtimes and
+  ownership are not carried over, hard links become separate files, sparse files are
+  filled in, and the operation can now fail or be cancelled halfway. Replacing stays
+  instant and keeps all of it. Avoiding this would take a recursive per-entry rename
+  walk, which is a second engine with its own conflict policy, progress and undo.
+
+  Mismatched kinds — a folder onto a file, a file onto a folder — are refused before the
+  question is asked, with a sentence that names a way out. `rename` answers ENOTDIR and
+  EISDIR there, and neither answer in the dialog describes anything that could happen.
 - **A move never rolls back the copy.** If the source cannot be removed after a
   successful copy, the copy stays and the user is told. `remove_dir_all` is not atomic —
   it can empty a directory and still fail to unlink it — so deleting the destination on
@@ -632,10 +686,20 @@ share that is already mounted there) does.
   than inferring it from `copied >= total`. That guess left a cancelled or failed
   operation with a window that never closed and a timer that ran for the life of the
   process. There is one progress dialog for both F5 and F6; the single-file one is gone.
-- **The file list arrives after the dialog does.** `MultiFileProgressDialog::new` takes
-  no file names; `set_files` fills the rows in when the plan comes back from the worker
-  thread, and `get_reporter` must be called after that — the reporter snapshots those
-  counters. This is what keeps the tree walk off the main thread.
+- **The progress dialog holds no file list at all.** It shows overall progress, the file
+  in flight with its own bar, and "File N of M". There used to be a row per file — three
+  widgets — built into a plain `GtkBox`, which virtualizes nothing, and walked in full by
+  the 100 ms refresh: ten thousand files meant thirty thousand widgets built on the main
+  thread and then touched ten times a second, freezing the window at exactly the moment
+  the tree walk had been moved off the main thread to keep it responsive.
+
+  What the worker publishes through the reporter is the byte total, the file count, the
+  current file and its size — all plain `Arc<Atomic*>`. Two consequences worth knowing:
+  `get_reporter()` has **no ordering constraint** any more (it used to snapshot the rows'
+  counters, so it had to be called after they existed), and `copy_async` is therefore two
+  hops rather than three — the middle one existed only to build those rows on the main
+  thread. The tree walk is still off the main thread, because `copy_async` builds the plan
+  on the pool.
 - **The panel says when it is working, after a delay** (`set_loading` and
   `show_loading_after_a_moment` in [mod.rs](src/file_panel/mod.rs)). A `GtkSpinner` sits in
   a `GtkOverlay` over the file list, so the old contents stay put underneath rather than
@@ -720,6 +784,25 @@ string per branch instead of slotting a noun into a frame — `tr!("Delete the f
 - `eject_volume` decided "the volume is busy" by matching a substring of a **localized**
   gio message. It now checks `IOErrorEnum::Busy` and keeps the substring only as a
   fallback.
+
+**Where a user-facing message goes.** Three mechanisms, and the choice is not free:
+
+- a **toast** for what needs no acknowledgement — `AppWindow::show_toast` from `app/`,
+  `FilePanel::report_error` from `file_panel/`, which funnels into the same overlay;
+- **`ui::error_dialog`** for what needs acknowledging or carries detail;
+- **the log alone** only where the user can do nothing and the operation did not stop.
+
+No branch that interrupts what the user asked for may end in `warn!` and nothing else.
+F2 used to do exactly that on every failure — empty name, bad characters, name taken,
+`rename` refused — so the button simply did not respond.
+
+[ui.rs](src/ui.rs) exists because neither of the first two was reachable from a panel:
+`show_toast` is a private method on `AppWindow` and `app` already depends on
+`file_panel`, so reaching back inverts the dependency. That is why `volumes.rs` and
+`connect.rs` grew `AlertDialog`s of their own. It is the first module in the interface
+layer that is not an `impl AppWindow` block, and `mod ui;` in `main.rs` is load-bearing
+twice over: without it the crate does not build, and `po/update.sh` walks the module
+graph from `main.rs`, so a module nothing declares loses its translations in silence.
 
 ## Conventions
 

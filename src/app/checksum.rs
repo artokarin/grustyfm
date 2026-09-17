@@ -80,9 +80,14 @@ impl AppWindow {
     ///
     /// The progress dialog is closed before the results are shown: it is modal, and
     /// while it is up the results window cannot be reached.
+    ///
+    /// Interruptible. The pass reads every byte of both copies, so over a large operation
+    /// it takes as long again as the copy did — and the Cancel button used to be greyed
+    /// out for the whole of it, leaving no way to stop but killing the process.
     pub(crate) fn verify_copied_files(
         plan: &crate::copy_plan::CopyPlan,
         dialog: &crate::progress_dialog::MultiFileProgressDialog,
+        parent_window: &ApplicationWindow,
     ) {
         let pairs: Vec<(PathBuf, PathBuf, String)> = plan
             .items
@@ -101,14 +106,26 @@ impl AppWindow {
             .and_then(|item| item.target().parent().map(Path::to_path_buf))
             .unwrap_or_default();
 
+        let expected = pairs.len();
         let progress_reporter = dialog.get_reporter();
-        let progress_window = glib::thread_guard::ThreadGuard::new(dialog.closer());
+        let ui = glib::thread_guard::ThreadGuard::new((dialog.closer(), parent_window.clone()));
 
         crate::thread_pool::spawn(move || {
             progress_reporter.start_checksum_phase();
 
             let mut checksum_results = Vec::new();
             for (source_path, target_path, display_name) in &pairs {
+                // Between files rather than inside one: a single MD5 pass is one read of
+                // one file, and stopping it halfway would leave a result nobody could
+                // interpret.
+                if progress_reporter.is_cancelled() {
+                    info!(
+                        verified = checksum_results.len(),
+                        total = expected,
+                        "Checksum verification cancelled"
+                    );
+                    break;
+                }
                 progress_reporter.set_checksum_current_file(display_name);
                 checksum_results.push(verify_file_checksum(source_path, target_path));
                 progress_reporter.complete_checksum_file();
@@ -129,14 +146,24 @@ impl AppWindow {
             // must be dropped on the thread that created it, and here we are on a
             // worker thread of the pool.
             glib::idle_add_once(move || {
-                progress_window.get_ref().close();
+                let (closer, parent_window) = ui.into_inner();
+                closer.close();
 
                 if !checksum_results.is_empty() {
                     let sources: Vec<PathBuf> =
                         checksum_results.iter().map(|r| r.source_path.clone()).collect();
+                    // A whole title per case rather than a word swapped into a frame.
+                    let title = if checksum_results.len() < expected {
+                        tr!("Checksum verification was interrupted")
+                    } else {
+                        tr!("Checksum verification result")
+                    };
                     Self::show_checksum_results_dialog_impl(
-                        None,
-                        &tr!("Checksum verification result"),
+                        // The real window, so the results cannot end up behind it. This
+                        // used to be `None` because the progress dialog was still modal
+                        // at the time; it is closed a line above.
+                        Some(&parent_window),
+                        &title,
                         &checksum_results,
                         Some((&sources, &target_dir)),
                     );

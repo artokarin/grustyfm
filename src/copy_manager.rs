@@ -196,12 +196,7 @@ pub fn execute_copy_plan(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
 ) -> FmResult<()> {
-    reporter.set_total(plan.total_bytes);
-    for item in &plan.items {
-        if let CopyItem::File { display_name, size, .. } = item {
-            reporter.set_file_total(display_name, *size);
-        }
-    }
+    reporter.set_total(plan.total_bytes, plan.file_count());
 
     let mut buffer = vec![0u8; BUFFER_SIZE];
 
@@ -218,14 +213,17 @@ pub fn execute_copy_plan(
             CopyItem::Symlink { target, link_target, .. } => {
                 create_symlink(link_target, target)?;
             }
-            CopyItem::File { source, target, display_name, .. } => {
-                reporter.set_current_file(display_name);
+            CopyItem::File { source, target, display_name, size } => {
+                // The size comes straight off the plan, which measured it during the one
+                // walk. It used to be announced by a pass over every item before the
+                // loop, into a counter per file held in a map.
+                reporter.begin_file(display_name, *size);
                 let result = copy_file_buffered(
                     source,
                     target,
                     &mut buffer,
                     || reporter.is_cancelled(),
-                    |bytes| reporter.add_file_copied(display_name, bytes),
+                    |bytes| reporter.add_copied(bytes),
                     || reporter.get_copied(),
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
@@ -373,6 +371,44 @@ impl Drop for DisplacedDirs {
     }
 }
 
+/// Renames `source` onto `target`, first moving aside any directory named in `replace_dirs`.
+///
+/// The same-volume twin of [`copy_async`]'s `replace_dirs`, and it takes the same list for
+/// the same reason. `rename` on its own cannot do this: it refuses a destination directory
+/// that is not empty, which is why "Replace" on a folder used to end as "Nothing was
+/// moved" and no reason at all. So the old directory is moved aside — not deleted — and
+/// thrown away only once the source has really arrived; anything that goes wrong puts it
+/// back, and the source is still where it was.
+///
+/// With an empty `replace_dirs` this is exactly `fs::rename`, which is what an ordinary
+/// move uses, so both paths go through one function.
+///
+/// A free function rather than an exported [`DisplacedDirs`]: that type is only correct if
+/// `commit` is reached on exactly the successful path, and handing that contract to a
+/// module full of continuations and thread guards invites getting it wrong. This hands out
+/// the result instead. Runs on a worker thread — the renames are instant, but the
+/// `remove_dir_all` that finally clears the displaced copy is not.
+///
+/// If the process dies between the displacement and the commit, the old folder survives as
+/// a `.grustyfm-tmp-*` entry beside the destination. That is already true of every F5
+/// replace, and it is the safe direction to fail in.
+pub(crate) fn rename_over(
+    source: &Path,
+    target: &Path,
+    replace_dirs: &[PathBuf],
+) -> FmResult<()> {
+    let displaced = DisplacedDirs::displace(replace_dirs)?;
+
+    // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
+    // old directory back.
+    std::fs::rename(source, target).io_ctx(|| {
+        tr!("Moving {} to {}", source.display(), target.display())
+    })?;
+
+    displaced.commit();
+    Ok(())
+}
+
 // === Running a whole operation off the main thread ===
 
 /// What a copy operation left behind.
@@ -388,28 +424,25 @@ pub struct CopyOutcome {
 
 /// Works out the plan and carries it out, both off the main thread.
 ///
-/// Three hops, because the middle one has to happen on the main thread:
+/// Two hops: a worker walks the source tree and builds the plan — doing that on the main
+/// thread froze the window on a slow disk or a large tree, with no way to cancel — then
+/// the same worker carries it out, and the result comes back through `on_complete` on the
+/// main thread. Non-`Send` state that callback captures (the dialog, the panels) goes
+/// through a `ThreadGuard`.
 ///
-/// 1. a worker walks the tree and builds the plan — this used to run on the main
-///    thread, which froze the window on a slow disk or a large tree, with no way to
-///    cancel;
-/// 2. the main thread is handed the plan through `on_plan_ready`, which tells the
-///    progress dialog what it is about to show and hands back the reporter. The
-///    reporter has to be made *here*, after the dialog has its per-file rows: it takes
-///    a snapshot of their counters, and one taken earlier would be empty;
-/// 3. a worker carries the plan out and the result comes back through `on_complete`.
-///
-/// Both callbacks run on the main thread, so non-`Send` state they capture (the dialog,
-/// the panels) goes through a `ThreadGuard`.
-pub fn copy_async<P, C>(
+/// There used to be a third hop through the main thread in the middle, whose only job was
+/// to build a widget row per file and *then* take the reporter, because the reporter
+/// snapshotted those rows' counters. The dialog no longer holds a row per file, so the
+/// reporter is a handful of `Arc`s that can be taken at any moment and simply handed in
+/// here. It carries the file count to the window the same way it carries the byte total.
+pub fn copy_async<C>(
     sources: Vec<PathBuf>,
     target_dir: PathBuf,
     symlink_mode: crate::copy_plan::SymlinkMode,
     replace_dirs: Vec<PathBuf>,
-    on_plan_ready: P,
+    reporter: MultiFileProgressReporter,
     on_complete: C,
 ) where
-    P: FnOnce(&CopyPlan) -> MultiFileProgressReporter + Send + 'static,
     C: FnOnce(CopyOutcome) + Send + 'static,
 {
     debug!(count = sources.len(), target = %target_dir.display(), ?symlink_mode, "Starting a copy");
@@ -428,23 +461,17 @@ pub fn copy_async<P, C>(
             }
         };
 
+        let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
+            let result = execute_copy_plan(&plan, &reporter);
+            if result.is_ok() {
+                displaced.commit();
+            }
+            // Otherwise Drop puts the old directories back.
+            result
+        });
+
         glib::idle_add_once(move || {
-            let reporter = on_plan_ready(&plan);
-
-            crate::thread_pool::spawn(move || {
-                let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
-                    let result = execute_copy_plan(&plan, &reporter);
-                    if result.is_ok() {
-                        displaced.commit();
-                    }
-                    // Otherwise Drop puts the old directories back.
-                    result
-                });
-
-                glib::idle_add_once(move || {
-                    on_complete(CopyOutcome { plan, result });
-                });
-            });
+            on_complete(CopyOutcome { plan, result });
         });
     });
 }
@@ -901,5 +928,106 @@ mod tests {
             .unwrap_err();
 
         assert!(err.is_cancelled());
+    }
+
+    // === rename_over ===
+
+    /// "Replace" on a folder within one volume. `rename` alone refuses a destination
+    /// directory that is not empty, which is why this used to report "Nothing was moved"
+    /// and give no reason at all.
+    #[test]
+    fn renaming_over_a_folder_leaves_nothing_of_the_old_one() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "source");
+        make_temp_file(&source, "new.txt", b"new");
+
+        let target = make_temp_dir(tmp.path(), "target");
+        make_temp_file(&target, "old.txt", b"old");
+
+        rename_over(&source, &target, std::slice::from_ref(&target)).unwrap();
+
+        assert!(!source.exists(), "the source was left where it was");
+        assert!(target.join("new.txt").exists());
+        assert!(!target.join("old.txt").exists(), "the replaced folder's contents survived");
+    }
+
+    /// The whole reason the old folder is moved aside rather than deleted: if the rename
+    /// does not happen, the user must still have what they had. Forced deterministically
+    /// with a source that does not exist, so the displacement succeeds and the rename
+    /// cannot.
+    #[test]
+    fn a_failed_rename_puts_the_replaced_folder_back() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = make_temp_dir(tmp.path(), "target");
+        make_temp_file(&target, "precious.txt", b"precious");
+
+        let missing = tmp.path().join("no_such_source");
+        rename_over(&missing, &target, std::slice::from_ref(&target)).unwrap_err();
+
+        assert!(target.is_dir(), "the replaced folder was not put back");
+        assert_eq!(
+            std::fs::read_to_string(target.join("precious.txt")).unwrap(),
+            "precious"
+        );
+    }
+
+    #[test]
+    fn renaming_with_nothing_to_replace_is_a_plain_rename() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_file(tmp.path(), "a.txt", b"data");
+        let target = tmp.path().join("b.txt");
+
+        rename_over(&source, &target, &[]).unwrap();
+
+        assert!(!source.exists());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "data");
+    }
+
+    #[test]
+    fn renaming_over_a_folder_leaves_no_temporary_directory_behind() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "source");
+        let target = make_temp_dir(tmp.path(), "target");
+        make_temp_file(&target, "old.txt", b"old");
+
+        rename_over(&source, &target, std::slice::from_ref(&target)).unwrap();
+
+        let leftovers: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".grustyfm-tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "left behind: {leftovers:?}");
+    }
+
+    /// The seam between the engine and the dialog: the calls the loop makes have to line
+    /// up with what the plan measured, or the window counts one thing and the disk does
+    /// another.
+    #[test]
+    fn a_copy_reports_every_file_and_every_byte() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "source");
+        make_temp_file(&source, "a.txt", b"aaaa");
+        make_temp_file(&source, "b.txt", b"bbbbbb");
+        // An empty directory is part of the plan but not a file, so it must not be
+        // counted as one.
+        make_temp_dir(&source, "hollow");
+        let dest = make_temp_dir(tmp.path(), "dest");
+
+        let plan = crate::copy_plan::build_copy_plan(
+            std::slice::from_ref(&source),
+            &dest,
+            SymlinkMode::Preserve,
+        )
+        .unwrap();
+        let reporter = MultiFileProgressReporter::detached();
+
+        execute_copy_plan(&plan, &reporter).unwrap();
+
+        assert_eq!(reporter.file_count.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(reporter.files_done.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(reporter.get_copied(), plan.total_bytes);
+        assert_eq!(plan.total_bytes, 10);
     }
 }

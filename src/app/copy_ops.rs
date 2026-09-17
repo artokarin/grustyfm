@@ -2,7 +2,6 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, Switch};
 use gtk::glib;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use tr::tr;
 use tracing::{info, debug, error, warn};
 use crate::file_panel::FilePanel;
@@ -398,31 +397,25 @@ impl AppWindow {
         symlink_mode: SymlinkMode,
         parent_window: &ApplicationWindow,
     ) {
-        let dialog = Rc::new(MultiFileProgressDialog::new(
-            parent_window,
-            &tr!("Copying files"),
-        ));
+        let dialog = MultiFileProgressDialog::new(parent_window, &tr!("Copying files"));
         dialog.show();
 
-        // Both callbacks below run on the main thread but must be Send to get there.
+        // The completion callback runs on the main thread but must be Send to get there.
         // ThreadGuard is what makes that legal: it is Send for any T and grants access
         // only from the creating thread, which is exactly where idle_add_once delivers.
-        let dialog_for_plan = glib::thread_guard::ThreadGuard::new(Rc::clone(&dialog));
-        let dialog_for_done = glib::thread_guard::ThreadGuard::new(Rc::clone(&dialog));
+        // The reporter needs none of that — it is plain `Arc`s of `std` types.
+        let reporter = dialog.get_reporter();
+        let dialog_for_done = glib::thread_guard::ThreadGuard::new(dialog);
         let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
+        // The window the MD5 results belong to, if they are asked for.
+        let window_guard = glib::thread_guard::ThreadGuard::new(parent_window.clone());
 
         crate::copy_manager::copy_async(
             resolution.source_paths(),
             target_dir.to_path_buf(),
             symlink_mode,
             resolution.directories_to_replace(target_dir),
-            move |plan| {
-                // The rows have to exist before the reporter is taken: it snapshots
-                // their counters.
-                let dialog = dialog_for_plan.get_ref();
-                dialog.set_files(&plan.file_display_names());
-                dialog.get_reporter()
-            },
+            reporter,
             move |outcome| {
                 let dialog = dialog_for_done.get_ref();
 
@@ -434,7 +427,7 @@ impl AppWindow {
                     Ok(()) => {
                         info!(items = outcome.plan.items.len(), "All files copied successfully");
                         if verify_checksums {
-                            Self::verify_copied_files(&outcome.plan, dialog);
+                            Self::verify_copied_files(&outcome.plan, dialog, window_guard.get_ref());
                         } else {
                             dialog.finish(OperationOutcome::Completed);
                         }

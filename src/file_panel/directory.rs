@@ -11,8 +11,9 @@
 
 use gio::prelude::*;
 use gtk::glib;
+use tr::tr;
 use std::path::{Path, PathBuf};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::file_entry::FileEntry;
 use crate::utils;
@@ -31,6 +32,13 @@ pub(super) struct DirectoryListing {
     pub entries: Vec<EntryData>,
     /// The parent, when there is one — the ".." row.
     pub parent: Option<PathBuf>,
+    /// Why the directory could not be read, when it could not.
+    ///
+    /// An empty listing used to be the only answer to a directory there was no reading:
+    /// no permission, or no such path, and the panel showed the same nothing it shows for
+    /// a folder that really is empty. The two have to be distinguishable, so the reason
+    /// travels back with the listing and the panel says it.
+    pub error: Option<String>,
 }
 
 /// Reads the directory on a worker thread and updates the model on the main one.
@@ -44,17 +52,18 @@ pub(super) fn refresh_directory_async<F, G>(
     store: &gio::ListStore,
     path: &Path,
     show_hidden: bool,
+    cancellable: gio::Cancellable,
     is_current: F,
     on_done: G,
 ) where
     F: Fn() -> bool + Send + 'static,
-    G: FnOnce() + Send + 'static,
+    G: FnOnce(Option<String>) + Send + 'static,
 {
     let path = path.to_path_buf();
     let store = glib::thread_guard::ThreadGuard::new(store.clone());
 
     crate::thread_pool::spawn(move || {
-        let listing = read_listing(&path, show_hidden);
+        let listing = read_listing(&path, show_hidden, Some(&cancellable));
 
         glib::idle_add_once(move || {
             // A read that has been overtaken says nothing and reports nothing: the
@@ -62,8 +71,15 @@ pub(super) fn refresh_directory_async<F, G>(
             if !is_current() {
                 return;
             }
-            apply_listing(store.get_ref(), listing);
-            on_done();
+            let error = listing.error.clone();
+            // A listing that failed is not applied: an empty model would wipe the rows
+            // the panel is still rightly showing, and the caller is about to put the
+            // panel back where it was. A directory that is genuinely empty *is* applied,
+            // which is what clears the previous one.
+            if error.is_none() {
+                apply_listing(store.get_ref(), listing);
+            }
+            on_done(error);
         });
     });
 }
@@ -78,7 +94,7 @@ pub(super) fn refresh_directory_blocking(
     path: &Path,
     show_hidden: bool,
 ) {
-    apply_listing(store, read_listing(path, show_hidden));
+    apply_listing(store, read_listing(path, show_hidden, gio::Cancellable::NONE));
 }
 
 /// Turns a listing into list items. Main thread only — these are GObjects.
@@ -108,11 +124,19 @@ fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
 /// The ".." row does not come from `Path::parent` but from [`crate::archive::parent_of`]:
 /// at the top of a mounted archive the real parent is the gvfs mount directory, which
 /// lists every mount in the session and is not where the user came from.
-fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
+fn read_listing(
+    path: &Path,
+    show_hidden: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> DirectoryListing {
     // A share is read through gvfs, everything else through the filesystem. See
     // `read_remote_entries` for what that is worth — on a server, a great deal.
-    let mut entries = if crate::remote::is_remote(path) {
-        read_remote_entries(path, show_hidden)
+    //
+    // The cancellable reaches the remote reader and nowhere else, which is where the
+    // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
+    // round trip that a dead server never answers.
+    let (mut entries, error) = if crate::remote::is_remote(path) {
+        read_remote_entries(path, show_hidden, cancellable)
     } else {
         read_local_entries(path, show_hidden)
     };
@@ -126,18 +150,19 @@ fn read_listing(path: &Path, show_hidden: bool) -> DirectoryListing {
     DirectoryListing {
         entries,
         parent: crate::remote::parent_of(path),
+        error,
     }
 }
 
 /// Reads a directory on this machine.
-fn read_local_entries(path: &Path, show_hidden: bool) -> Vec<EntryData> {
+fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option<String>) {
     let mut entries = Vec::new();
 
     let read_dir = match std::fs::read_dir(path) {
         Ok(read_dir) => read_dir,
         Err(error) => {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
-            return entries;
+            return (entries, Some(tr!("Could not open the folder: {}", error)));
         }
     };
 
@@ -157,7 +182,7 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> Vec<EntryData> {
         }
     }
 
-    entries
+    (entries, None)
 }
 
 /// Everything one enumeration has to bring back, so that no entry needs a query of its
@@ -187,7 +212,11 @@ const REMOTE_ATTRIBUTES: &str = "standard::name,standard::type,standard::is-syml
 /// type rather than the `is-symlink` flag because the sftp backend leaves that flag unset
 /// when it follows. Nothing is dropped: a broken link is listed like everything else,
 /// which is the behaviour a previous fix in `read_entry` was about.
-fn read_remote_entries(path: &Path, show_hidden: bool) -> Vec<EntryData> {
+fn read_remote_entries(
+    path: &Path,
+    show_hidden: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> (Vec<EntryData>, Option<String>) {
     let mut entries = Vec::new();
 
     // `for_path` maps the FUSE path back to its `sftp://` URI, so the enumeration goes
@@ -195,12 +224,19 @@ fn read_remote_entries(path: &Path, show_hidden: bool) -> Vec<EntryData> {
     let enumerator = match gio::File::for_path(path).enumerate_children(
         REMOTE_ATTRIBUTES,
         gio::FileQueryInfoFlags::NONE,
-        gio::Cancellable::NONE,
+        cancellable,
     ) {
         Ok(enumerator) => enumerator,
         Err(error) => {
+            // A read the panel has walked away from is not a failure to report: the
+            // listing is simply no longer wanted, and the thread is what was being
+            // freed. Anything else is worth saying out loud.
+            if error.matches(gio::IOErrorEnum::Cancelled) {
+                debug!(path = %path.display(), "The listing was cancelled");
+                return (entries, None);
+            }
             warn!(path = %path.display(), %error, "Failed to list the directory on the server");
-            return entries;
+            return (entries, Some(tr!("Could not open the folder: {}", error)));
         }
     };
 
@@ -231,7 +267,7 @@ fn read_remote_entries(path: &Path, show_hidden: bool) -> Vec<EntryData> {
         });
     }
 
-    entries
+    (entries, None)
 }
 
 /// Everything about one entry that the list needs.
@@ -278,7 +314,7 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
         std::fs::create_dir(tmp.path().join("zzz")).unwrap();
 
-        let listing = read_listing(tmp.path(), false);
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
         assert_eq!(names(&listing), vec!["zzz", "a.txt"]);
     }
 
@@ -289,7 +325,7 @@ mod tests {
             std::fs::write(tmp.path().join(name), b"x").unwrap();
         }
 
-        let listing = read_listing(tmp.path(), false);
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
         assert_eq!(names(&listing), vec!["A.txt", "b.txt", "c.txt"]);
     }
 
@@ -299,9 +335,9 @@ mod tests {
         std::fs::write(tmp.path().join("visible.txt"), b"x").unwrap();
         std::fs::write(tmp.path().join(".hidden"), b"x").unwrap();
 
-        assert_eq!(names(&read_listing(tmp.path(), false)), vec!["visible.txt"]);
+        assert_eq!(names(&read_listing(tmp.path(), false, gio::Cancellable::NONE)), vec!["visible.txt"]);
         assert_eq!(
-            names(&read_listing(tmp.path(), true)),
+            names(&read_listing(tmp.path(), true, gio::Cancellable::NONE)),
             vec![".hidden", "visible.txt"]
         );
     }
@@ -314,7 +350,7 @@ mod tests {
         std::os::unix::fs::symlink("/nonexistent_target_12345", tmp.path().join("broken"))
             .unwrap();
 
-        let listing = read_listing(tmp.path(), false);
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
         assert_eq!(names(&listing), vec!["broken"]);
         assert!(listing.entries[0].is_broken);
         assert!(listing.entries[0].is_symlink);
@@ -329,7 +365,7 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
         std::os::unix::fs::symlink(tmp.path().join("real"), tmp.path().join("zlink")).unwrap();
 
-        let listing = read_listing(tmp.path(), false);
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
         assert_eq!(names(&listing), vec!["real", "zlink", "a.txt"]);
     }
 
@@ -340,7 +376,7 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"hi").unwrap();
         std::os::unix::fs::symlink("a.txt", tmp.path().join("file.link")).unwrap();
 
-        let listing = read_listing(tmp.path(), false);
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
         let link = listing.entries.iter().find(|e| e.name == "file.link").unwrap();
         assert!(link.is_symlink);
         assert!(!link.is_broken);
@@ -352,7 +388,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(tmp.path().join("a.txt"), b"hi").unwrap();
 
-        let listing = read_listing(tmp.path(), false);
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
         let entry = &listing.entries[0];
         assert_eq!(entry.path, tmp.path().join("a.txt"));
         assert!(!entry.is_dir);
@@ -360,14 +396,48 @@ mod tests {
         assert!(!entry.is_broken);
     }
 
+    /// A directory that cannot be read comes back empty **and says why**. The listing
+    /// used to carry only the emptiness, which is indistinguishable from a folder that
+    /// really has nothing in it — so the panel showed one and said nothing.
     #[test]
-    fn an_unreadable_directory_yields_an_empty_listing_rather_than_failing() {
-        let listing = read_listing(Path::new("/nonexistent_directory_12345"), false);
+    fn an_unreadable_directory_says_why_rather_than_looking_empty() {
+        let listing = read_listing(Path::new("/nonexistent_directory_12345"), false, gio::Cancellable::NONE);
         assert!(listing.entries.is_empty());
+        assert!(listing.error.is_some(), "the reason was dropped");
+    }
+
+    #[test]
+    fn a_readable_directory_carries_no_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
+
+        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        assert!(listing.error.is_none());
+    }
+
+    /// Permission, not absence: the branch a user actually meets when they walk into a
+    /// folder that is not theirs.
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_without_permission_says_why() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let locked = tmp.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("secret.txt"), b"secret").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let listing = read_listing(&locked, false, gio::Cancellable::NONE);
+        // Restore before asserting, so a failure still leaves a removable directory.
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(listing.entries.is_empty());
+        assert!(listing.error.is_some(), "an unreadable folder looked like an empty one");
     }
 
     #[test]
     fn the_root_has_no_parent_row() {
-        assert!(read_listing(Path::new("/"), false).parent.is_none());
+        assert!(read_listing(Path::new("/"), false, gio::Cancellable::NONE).parent.is_none());
     }
 }

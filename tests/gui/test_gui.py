@@ -683,6 +683,44 @@ def test_folder_conflict_offers_merging(app_with_tree):
 
 
 @NEEDS_KEYBOARD
+def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
+    """F6 + "Заменить" on a folder has to take the old one away.
+
+    Within one volume the move went through a bare `fs::rename`, which refuses a
+    destination directory that is not empty — so the answer the user gave was reported
+    back as "Ничего не перемещено" with no reason. The old folder is now moved aside
+    first and thrown away once the source has arrived, which is what F5 has always done.
+
+    "Слить" is offered here too now, and the two must not be the same thing: this asserts
+    that what was in the destination is gone, not merged into.
+    """
+    app = app_with_tree
+    os.mkdir(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "stale.txt"), "w") as handle:
+        handle.write("stale")
+
+    app.press("Tab")
+    app.focus_row("dest")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+    app.focus_row("tree")
+    app.select_current_row()
+    app.press("F6")
+
+    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    # Merging is offered for a move now, and it is a different answer from replacing.
+    assert app.find("push button", "Слить", root=conflict) is not None
+    app.click("Заменить", root=conflict)
+    app.wait_for_dialog_closed("Конфликт при перемещении")
+    time.sleep(2)
+
+    assert not app.exists("tree"), "the source folder is still where it was"
+    assert app.exists("dest", "tree", "inner.txt"), "the moved folder did not arrive"
+    assert not app.exists("dest", "tree", "stale.txt"), "the replaced folder was merged into, not replaced"
+
+
+@NEEDS_KEYBOARD
 def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
     """Shutting the question down with the window's own X button must mean "Отмена".
 

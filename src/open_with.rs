@@ -1,58 +1,143 @@
 //! Opening a file in an external program.
 //!
-//! The editor list used to be duplicated between the panel and the F4 handler; now
-//! there is only one. The difference in behaviour is deliberate: a double click on a
-//! file tries the system application first, while F4 goes straight to an editor.
+//! Nothing here occupies a thread. Both paths hand the work to GLib — an asynchronous
+//! launch for the desktop's own handler, a `GSubprocess` for a named editor — and GLib's
+//! child watch reaps whatever starts.
+//!
+//! That is the whole point of the module as it now stands. It used to run
+//! `Command::spawn` and then park a worker of the shared thread pool on `child.wait()`
+//! for as long as the program lived. The pool is sized to `available_parallelism()` and
+//! is the same one that reads directories, copies, deletes and checksums, so a few files
+//! left open in an editor exhausted it — and from then on every one of those operations
+//! queued up behind the editors, in complete silence.
+//!
+//! The difference in behaviour between the two entry points is deliberate: a double click
+//! on a file asks the desktop what opens it, while F4 goes straight to a text editor.
 
+use gtk::gio;
+use gtk::prelude::*;
+use std::ffi::OsStr;
 use std::path::Path;
-use tracing::{debug, error};
+use tr::tr;
+use tracing::{debug, warn};
 
-/// Editors in priority order, for when there is no system application.
-const EDITORS: [&str; 5] = ["code", "gedit", "nano", "vim", "emacs"];
+/// Graphical editors to try when the desktop names no handler for plain text.
+///
+/// Graphical on purpose, and that is why the list changed. `nano`, `vim` and `emacs`
+/// used to be on it: they start perfectly well with no terminal attached, so launching
+/// one counted as success while the user saw nothing happen at all.
+const EDITORS: [&str; 5] = ["gnome-text-editor", "kate", "gedit", "mousepad", "code"];
 
-/// Starts a command and reaps it on the thread pool so no zombies pile up.
+/// The content type an editor is looked up by.
+const TEXT: &str = "text/plain";
+
+/// Starts `program` on the file.
+///
+/// The `GSubprocess` handle is dropped straight away and the child is still reaped:
+/// GLib's child watch holds a reference of its own until the process exits.
 fn spawn_detached(program: &str, file_path: &Path) -> bool {
-    match std::process::Command::new(program).arg(file_path).spawn() {
-        Ok(mut child) => {
-            crate::thread_pool::spawn(move || {
-                let _ = child.wait();
-            });
+    match gio::Subprocess::newv(
+        &[OsStr::new(program), file_path.as_os_str()],
+        gio::SubprocessFlags::NONE,
+    ) {
+        Ok(_child) => {
+            debug!(program, path = %file_path.display(), "Started an external program");
             true
         }
-        Err(_) => false,
+        Err(error) => {
+            debug!(program, %error, "Could not start the program");
+            false
+        }
     }
 }
 
-/// Opens the file in the default system application.
+/// Launches `app_info` on the file. Synchronous, but it only asks the desktop to start
+/// something — it does not wait for it.
+fn launch(app_info: &gio::AppInfo, file_path: &Path) -> bool {
+    let file = gio::File::for_path(file_path);
+    match app_info.launch(&[file], None::<&gio::AppLaunchContext>) {
+        Ok(()) => {
+            debug!(path = %file_path.display(), app = %app_info.name(), "Opened in an application");
+            true
+        }
+        Err(error) => {
+            debug!(path = %file_path.display(), %error, "The application would not start");
+            false
+        }
+    }
+}
+
+/// Opens the file in whatever the desktop has registered for it, then reports.
 ///
-/// Returns `false` when `xdg-open` could not be started.
-pub fn in_default_app(file_path: &Path) -> bool {
-    if spawn_detached("xdg-open", file_path) {
-        debug!(path = %file_path.display(), "Opening file in system application");
-        return true;
-    }
-    false
+/// `on_done` receives `true` when something was started. It runs on the main thread.
+///
+/// `g_app_info_launch_default_for_uri_async` rather than `xdg-open`: it is asynchronous,
+/// needs no external binary on `PATH`, and actually answers whether it worked instead of
+/// leaving that to a process nobody is watching.
+fn in_default_app<F>(file_path: &Path, on_done: F)
+where
+    F: FnOnce(bool) + 'static,
+{
+    let uri = gio::File::for_path(file_path).uri();
+
+    gio::AppInfo::launch_default_for_uri_async(
+        &uri,
+        None::<&gio::AppLaunchContext>,
+        gio::Cancellable::NONE,
+        move |result| match result {
+            Ok(()) => on_done(true),
+            Err(error) => {
+                debug!(%error, "No default application would open the file");
+                on_done(false)
+            }
+        },
+    );
 }
 
-/// Opens the file in the first available text editor.
-pub fn in_editor(file_path: &Path) {
-    for editor in &EDITORS {
-        if spawn_detached(editor, file_path) {
-            debug!(path = %file_path.display(), editor, "Opening file in editor");
+/// Opens the file in a text editor.
+///
+/// The desktop's own choice for plain text comes first — that is the editor the user has
+/// actually picked — and the built-in list is only the fallback for a machine that names
+/// none.
+///
+/// `on_error` runs on the main thread, and only when nothing could be started.
+pub fn in_editor<F>(file_path: &Path, on_error: F)
+where
+    F: FnOnce(String) + 'static,
+{
+    if let Some(app_info) = gio::AppInfo::default_for_type(TEXT, false) {
+        if launch(&app_info, file_path) {
             return;
         }
     }
 
-    error!(
+    for editor in &EDITORS {
+        if spawn_detached(editor, file_path) {
+            return;
+        }
+    }
+
+    warn!(
         path = %file_path.display(),
         editors = %EDITORS.join(", "),
-        "No suitable editor found, try installing one of the listed editors"
+        "No text editor could be started"
     );
+    on_error(tr!("No text editor is installed"));
 }
 
-/// Opens the file: the system application first, an editor on failure.
-pub fn open_file(file_path: &Path) {
-    if !in_default_app(file_path) {
-        in_editor(file_path);
-    }
+/// Opens the file: the desktop's application first, a text editor if there is none.
+///
+/// The fallback lives in the callback because the answer arrives asynchronously. That is
+/// better than asking first: the question costs a round trip on every double click, and
+/// the answer would still not say whether the application actually starts.
+pub fn open_file<F>(file_path: &Path, on_error: F)
+where
+    F: FnOnce(String) + 'static,
+{
+    let fallback = file_path.to_path_buf();
+    in_default_app(file_path, move |opened| {
+        if !opened {
+            in_editor(&fallback, on_error);
+        }
+    });
 }
