@@ -96,7 +96,9 @@ impl MultiFileProgressDialog {
             .modal(true)
             .title(title)
             .default_width(600)
-            .default_height(500)
+            // No default height: the window takes the height of what it holds. A fixed
+            // 500 px was sized for the per-file list that used to live here, and once
+            // that went it left half the window as empty space under the button.
             .resizable(false)
             .build();
 
@@ -171,8 +173,9 @@ impl MultiFileProgressDialog {
         let total_known = Arc::new(AtomicBool::new(false));
         let closing = Arc::new(AtomicBool::new(false));
 
-        // What the button does. Once the operation has ended — however it ended — the
-        // very same button reads "Close" and closes the window.
+        // What the button does. Once the operation has been cancelled or has failed, the
+        // very same button reads "Close" and closes the window. (A completed one closes
+        // the window itself — see `finish`.)
         let cancelled_for_button = cancelled.clone();
         let outcome_for_button = outcome.clone();
         let window_for_button = window.clone();
@@ -243,10 +246,21 @@ impl MultiFileProgressDialog {
         }
     }
 
-    /// Records how the operation ended. The timer picks this up and settles the window.
+    /// Records how the operation ended.
+    ///
+    /// A completed operation takes the window with it: the panel already shows the
+    /// result, and a "Close" button that has to be pressed after every copy only stands
+    /// between the user and the next keystroke — the window is modal. A move that
+    /// succeeded has always gone this way. A cancelled or failed one stays up, and the
+    /// timer settles it: there is something to read there that is not on screen
+    /// anywhere else.
     pub fn finish(&self, outcome: OperationOutcome) {
+        let completed = matches!(outcome, OperationOutcome::Completed);
         if let Ok(mut slot) = self.outcome.lock() {
             *slot = Some(outcome);
+        }
+        if completed {
+            self.closer().close();
         }
     }
 
@@ -289,12 +303,9 @@ impl MultiFileProgressDialog {
             let ended = outcome.lock().ok().and_then(|o| o.clone());
             if let Some(ended) = ended {
                 match ended {
-                    OperationOutcome::Completed => {
-                        overall_progress_bar.set_fraction(1.0);
-                        overall_progress_bar.set_text(Some("100%"));
-                        overall_status_label.set_text(&tr!("Copying finished"));
-                        overall_status_label.remove_css_class("error");
-                    }
+                    // `finish` has already closed the window, so the check above stops
+                    // the timer before it gets here.
+                    OperationOutcome::Completed => return glib::ControlFlow::Break,
                     OperationOutcome::Cancelled => {
                         overall_status_label.set_text(&tr!("Cancelled. Not everything was copied."));
                         overall_status_label.remove_css_class("error");
@@ -503,7 +514,7 @@ impl MultiFileProgressReporter {
         self.checksum_phase.store(true, Ordering::Relaxed);
     }
 
-    /// Checksumming is over — the dialog goes back to showing "Copying finished".
+    /// Checksumming is over.
     pub fn finish_checksum_phase(&self) {
         self.checksum_phase.store(false, Ordering::Relaxed);
     }

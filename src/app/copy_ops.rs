@@ -238,6 +238,11 @@ impl AppWindow {
             } else {
                 SymlinkMode::Preserve
             };
+            // Closed before the copy starts, not after: the copy may open the progress
+            // window and, for a small file, close it again at once. A modal window shown
+            // under another one that is still up, and closed before it was ever mapped,
+            // leaves Mutter dimming the main window for good (see `replace_dialog.rs`).
+            dialog_window_clone.close();
             Self::check_file_conflicts_and_copy(
                 &source_paths_clone,
                 &target_dir_clone,
@@ -246,7 +251,6 @@ impl AppWindow {
                 symlink_mode,
                 &parent_window_clone,
             );
-            dialog_window_clone.close();
         });
 
         let dialog_window_for_cancel = dialog_window.clone();

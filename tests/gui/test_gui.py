@@ -293,19 +293,32 @@ def _copy_gamma_into_subdir(app):
     return app.wait_for_dialog("Копировать файлы")
 
 
-@NEEDS_KEYBOARD
-def test_copy_progress_dialog_can_be_closed(app):
-    """Once the copy is done, the "Закрыть" button must close the progress window.
+def _wait_for_copy_to_close_itself(app, timeout=30):
+    """The copy lands, and then its progress window is gone.
 
-    The button handler used to only ever set the cancellation flag, so the window,
-    having relabelled itself "Закрыть", had no way of ceasing to exist.
+    In that order: waiting for the window alone passes at once if it has not opened yet.
+    The file is renamed into place before the copy reports completion, so once it is
+    there the window has been told to close.
+    """
+    end = time.monotonic() + timeout
+    while not app.exists("subdir", "gamma.log"):
+        assert time.monotonic() < end, "the copy never arrived"
+        time.sleep(0.1)
+    app.wait_for_dialog_closed("Копирование файлов")
+
+
+@NEEDS_KEYBOARD
+def test_copy_progress_dialog_closes_itself_when_done(app):
+    """A completed copy takes its progress window with it.
+
+    The window is modal, so one that waited for "Закрыть" after every copy stood between
+    the user and the next keystroke.
     """
     dialog = _copy_gamma_into_subdir(app)
     app.click("Копировать", root=dialog)
 
-    progress = app.wait_for_dialog("Копирование файлов")
-    app.click("Закрыть", root=progress)
-    app.wait_for_dialog_closed("Копирование файлов")
+    _wait_for_copy_to_close_itself(app)
+    assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
 
 
 @NEEDS_KEYBOARD
@@ -421,16 +434,15 @@ def test_copy_empty_file_completes(app):
     """An empty file: a size of zero is not "the size is not counted yet".
 
     The dialog used to stay in "Подготовка..." forever, because completion was decided
-    by `copied > 0` and there was nothing to copy; the button stayed "Отменить".
+    by `copied > 0` and there was nothing to copy; the button stayed "Отменить". Now a
+    completed copy closes the window, so one that never closes is that bug.
     """
     os.truncate(app.path("gamma.log"), 0)
 
     dialog = _copy_gamma_into_subdir(app)
     app.click("Копировать", root=dialog)
 
-    progress = app.wait_for_dialog("Копирование файлов")
-    app.click("Закрыть", root=progress)
-    app.wait_for_dialog_closed("Копирование файлов")
+    _wait_for_copy_to_close_itself(app)
 
     assert os.path.getsize(app.path("subdir", "gamma.log")) == 0
 

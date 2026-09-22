@@ -216,7 +216,15 @@ impl AppWindow {
         // carries the whole walk: the selection still to be dealt with, every decision
         // taken so far, and the panels. Closing the window used to drop all of it —
         // nothing copied, nothing moved, no toast, and not a line in the log.
+        //
+        // A button answers only *after* the window is gone. The answer can open the
+        // progress window, and a completed copy closes that again straight away: shown
+        // while this modal window was still up and then closed before the compositor
+        // had mapped it, it left Mutter dimming the main window with nothing on top of
+        // it — the window looked frozen after every "Replace". So the button closes
+        // first, and the close request, told a button is on its way, stays silent.
         let answer = Rc::new(crate::ui::answer_once(callback));
+        let answered_by_button = Rc::new(std::cell::Cell::new(false));
 
         for (button, decision) in [
             (Some(cancel_button.clone()), ReplaceDecision::Cancel),
@@ -227,16 +235,20 @@ impl AppWindow {
         ] {
             let Some(button) = button else { continue };
             let answer = Rc::clone(&answer);
+            let answered_by_button = Rc::clone(&answered_by_button);
             let dialog = dialog_window.clone();
             button.connect_clicked(move |_| {
-                answer(decision);
+                answered_by_button.set(true);
                 dialog.close();
+                answer(decision);
             });
         }
 
         let answer_on_close = Rc::clone(&answer);
         dialog_window.connect_close_request(move |_| {
-            answer_on_close(ReplaceDecision::Cancel);
+            if !answered_by_button.get() {
+                answer_on_close(ReplaceDecision::Cancel);
+            }
             gtk::glib::Propagation::Proceed
         });
 

@@ -356,6 +356,14 @@ share that is already mounted there) does.
   that supplies the default answer; the wrapper is what stops the close firing a second
   answer behind a button that was already pressed.
 
+  **A modal dialog closes before its answer runs.** The answer may open the progress
+  window, and a completed copy closes that at once. Shown while the previous modal was
+  still up and closed before the compositor had mapped it, it left Mutter (GNOME,
+  Wayland) dimming the main window for good with nothing on top — reproduced on a live
+  session, and cured by the order alone. So the conflict dialog's buttons close the window
+  and *then* answer (the close request, told a button is on its way, stays silent), and
+  the copy dialog closes before it starts the copy. Xvfb and openbox do not show this.
+
   Two windows answer differently. The progress dialog treats its X as **Cancel** and
   holds itself open (`Propagation::Stop`) until the operation admits it stopped, so the
   cancellation is something the user watches happen — which means the code paths that
@@ -686,6 +694,10 @@ share that is already mounted there) does.
   than inferring it from `copied >= total`. That guess left a cancelled or failed
   operation with a window that never closed and a timer that ran for the life of the
   process. There is one progress dialog for both F5 and F6; the single-file one is gone.
+  A `Completed` outcome closes the window by itself — the panel already shows the result,
+  and a modal "Close" after every copy only blocked the next keystroke. `Cancelled` and
+  `Failed` keep it up, turning the button into "Close", because what they say is shown
+  nowhere else. The window has no fixed height: it takes the height of its contents.
 - **The progress dialog holds no file list at all.** It shows overall progress, the file
   in flight with its own bar, and "File N of M". There used to be a row per file — three
   widgets — built into a plain `GtkBox`, which virtualizes nothing, and walked in full by
