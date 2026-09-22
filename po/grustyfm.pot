@@ -1005,6 +1005,18 @@ msgstr ""
 msgid "About {} left"
 msgstr ""
 
+#: src/progress_dialog.rs:292 src/progress_dialog.rs:338
+msgid "Pause"
+msgstr ""
+
+#: src/progress_dialog.rs:338
+msgid "Resume"
+msgstr ""
+
+#: src/progress_dialog.rs:515
+msgid "Paused"
+msgstr ""
+
 #: src/progress_dialog.rs:372
 msgid "File {} of {}"
 msgstr ""

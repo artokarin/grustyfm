@@ -1053,6 +1053,18 @@ msgstr "{}/с"
 msgid "About {} left"
 msgstr "Осталось примерно {}"
 
+#: src/progress_dialog.rs:292 src/progress_dialog.rs:338
+msgid "Pause"
+msgstr "Пауза"
+
+#: src/progress_dialog.rs:338
+msgid "Resume"
+msgstr "Продолжить"
+
+#: src/progress_dialog.rs:515
+msgid "Paused"
+msgstr "Приостановлено"
+
 #: src/progress_dialog.rs:372
 msgid "File {} of {}"
 msgstr "Файл {} из {}"

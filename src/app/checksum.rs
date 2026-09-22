@@ -118,7 +118,7 @@ impl AppWindow {
                 // Between files rather than inside one: a single MD5 pass is one read of
                 // one file, and stopping it halfway would leave a result nobody could
                 // interpret.
-                if progress_reporter.is_cancelled() {
+                if progress_reporter.checkpoint() {
                     info!(
                         verified = checksum_results.len(),
                         total = expected,

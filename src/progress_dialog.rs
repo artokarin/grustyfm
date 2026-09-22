@@ -5,7 +5,7 @@ use gtk::{
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tr::tr;
 
@@ -43,6 +43,56 @@ impl ProgressCloser {
     pub fn close(&self) {
         self.closing.store(true, Ordering::Relaxed);
         self.window.close();
+    }
+}
+
+/// How long a paused worker sleeps before it looks at the cancellation flag again.
+///
+/// Cancelling does not go through the gate — it is a plain flag, set from three places —
+/// so a paused worker has to notice it by itself. A tenth of a second is below what a
+/// person pressing Cancel can tell apart from "at once".
+const PAUSE_POLL: Duration = Duration::from_millis(100);
+
+/// Holds a worker still while the user has the operation paused.
+///
+/// The worker is parked on a condition variable rather than spinning, and it parks only
+/// at the points where it already asks whether it has been cancelled: between blocks of a
+/// file, between files, between checksums. So a pause lands within one 1 MB block, and
+/// nothing is ever left half-written by it — the file in flight simply waits, still
+/// written aside, for the rename that ends it.
+///
+/// A paused operation keeps its thread of the shared pool, as a running one does. That
+/// is safe only because the progress window is modal: a second operation cannot be
+/// started while one is paused, so at most one worker is ever held this way.
+#[derive(Default)]
+pub struct PauseGate {
+    paused: Mutex<bool>,
+    resumed: Condvar,
+}
+
+impl PauseGate {
+    pub fn set_paused(&self, paused: bool) {
+        if let Ok(mut state) = self.paused.lock() {
+            *state = paused;
+        }
+        if !paused {
+            self.resumed.notify_all();
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.lock().map(|state| *state).unwrap_or(false)
+    }
+
+    /// Returns once the gate is open, or as soon as `stop` says to give up waiting.
+    fn wait(&self, stop: impl Fn() -> bool) {
+        let Ok(mut state) = self.paused.lock() else { return };
+        while *state && !stop() {
+            state = match self.resumed.wait_timeout(state, PAUSE_POLL) {
+                Ok((state, _)) => state,
+                Err(_) => return,
+            };
+        }
     }
 }
 
@@ -136,8 +186,11 @@ pub struct MultiFileProgressDialog {
     /// "File 312 of 1240", all that is left of the per-file list.
     file_counter_label: Label,
     cancel_button: Button,
+    /// "Pause" and "Resume" in turn. Gone once the operation has ended.
+    pause_button: Button,
 
     cancelled: Arc<AtomicBool>,
+    pause: Arc<PauseGate>,
     total_bytes: Arc<AtomicU64>,
     copied_bytes: Arc<AtomicU64>,
     /// The current file's name, its size and how much of it has been written. One slot
@@ -235,12 +288,18 @@ impl MultiFileProgressDialog {
         let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
         cancel_button.add_css_class("destructive-action");
         cancel_button.set_size_request(120, -1);
+
+        let pause_button = Button::with_label(&tr!("Pause"));
+        pause_button.set_size_request(120, -1);
+        button_box.append(&pause_button);
+        button_box.set_spacing(12);
         button_box.append(&cancel_button);
         main_box.append(&button_box);
 
         window.set_child(Some(&main_box));
 
         let cancelled = Arc::new(AtomicBool::new(false));
+        let pause = Arc::new(PauseGate::default());
         let total_bytes = Arc::new(AtomicU64::new(0));
         let copied_bytes = Arc::new(AtomicU64::new(0));
         let current_file = Arc::new(Mutex::new(None));
@@ -268,6 +327,15 @@ impl MultiFileProgressDialog {
             } else {
                 cancelled_for_button.store(true, Ordering::Relaxed);
             }
+        });
+
+        // The label says what pressing it will do, as a media player's does. The timer
+        // reads the gate and says "Paused" in the window, so the button is all this sets.
+        let pause_for_button = pause.clone();
+        pause_button.connect_clicked(move |button| {
+            let pausing = !pause_for_button.is_paused();
+            pause_for_button.set_paused(pausing);
+            button.set_label(&if pausing { tr!("Resume") } else { tr!("Pause") });
         });
 
         // Closing the window means exactly what pressing Cancel means, and it has to.
@@ -302,7 +370,9 @@ impl MultiFileProgressDialog {
             current_file_progress_bar,
             file_counter_label,
             cancel_button,
+            pause_button,
             cancelled,
+            pause,
             total_bytes,
             copied_bytes,
             current_file,
@@ -359,6 +429,8 @@ impl MultiFileProgressDialog {
         let total_bytes = self.total_bytes.clone();
         let copied_bytes = self.copied_bytes.clone();
         let cancel_button = self.cancel_button.clone();
+        let pause_button = self.pause_button.clone();
+        let pause = self.pause.clone();
         let current_file = self.current_file.clone();
         let current_file_label = self.current_file_label.clone();
         let current_file_progress_bar = self.current_file_progress_bar.clone();
@@ -391,6 +463,7 @@ impl MultiFileProgressDialog {
             if let Some(ended) = ended {
                 // What is left is not being copied any more.
                 rate_label.set_visible(false);
+                pause_button.set_visible(false);
                 match ended {
                     // `finish` has already closed the window, so the check above stops
                     // the timer before it gets here.
@@ -435,6 +508,13 @@ impl MultiFileProgressDialog {
                     let total_formatted = crate::utils::format_file_size(total);
                     overall_status_label.set_text(&tr!("Copied: {} of {}", copied_formatted, total_formatted));
 
+                    if pause.is_paused() {
+                        // Begun afresh on resuming: samples spanning the pause would show a
+                        // speed that falls for three seconds after the copy is back at pace.
+                        rate_meter = RateMeter::default();
+                        rate_label.set_text(&tr!("Paused"));
+                        return glib::ControlFlow::Continue;
+                    }
                     rate_meter.record(started.elapsed(), copied);
                     // Every byte written is not the operation over: the last file still has
                     // to be flushed and renamed into place, which on a network mount is
@@ -498,6 +578,7 @@ impl MultiFileProgressDialog {
     pub fn get_reporter(&self) -> MultiFileProgressReporter {
         MultiFileProgressReporter {
             cancelled: self.cancelled.clone(),
+            pause: self.pause.clone(),
             total_bytes: self.total_bytes.clone(),
             copied_bytes: self.copied_bytes.clone(),
             current_file: self.current_file.clone(),
@@ -516,6 +597,7 @@ impl MultiFileProgressDialog {
 #[derive(Clone)]
 pub struct MultiFileProgressReporter {
     pub cancelled: Arc<AtomicBool>,
+    pub pause: Arc<PauseGate>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
     /// The file being copied.
@@ -540,6 +622,7 @@ impl MultiFileProgressReporter {
     pub fn detached() -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            pause: Arc::new(PauseGate::default()),
             total_bytes: Arc::new(AtomicU64::new(0)),
             copied_bytes: Arc::new(AtomicU64::new(0)),
             current_file: Arc::new(Mutex::new(None)),
@@ -596,6 +679,16 @@ impl MultiFileProgressReporter {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Where a worker stops for a pause, and then asks whether to go on.
+    ///
+    /// Every place that asks `is_cancelled` in a loop asks this instead, so a pause needs
+    /// no stopping points of its own. Returns whether the operation has been cancelled —
+    /// which includes being cancelled while paused, the wait gives up at once for that.
+    pub fn checkpoint(&self) -> bool {
+        self.pause.wait(|| self.is_cancelled());
+        self.is_cancelled()
     }
 
     pub fn get_copied(&self) -> u64 {
@@ -781,6 +874,54 @@ mod tests {
 
         assert_eq!(reporter.files_done.load(Ordering::Relaxed), 1);
         assert_eq!(reporter.current_file.lock().unwrap().as_deref(), Some("a.txt"));
+    }
+
+    #[test]
+    fn a_checkpoint_waits_out_a_pause() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.pause.set_paused(true);
+
+        let worker = {
+            let reporter = reporter.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let cancelled = reporter.checkpoint();
+                (cancelled, started.elapsed())
+            })
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!worker.is_finished(), "the checkpoint let the worker through a pause");
+
+        reporter.pause.set_paused(false);
+        let (cancelled, waited) = worker.join().unwrap();
+        assert!(!cancelled);
+        assert!(waited >= Duration::from_millis(300));
+    }
+
+    /// Cancel is pressed on a paused copy; the worker must not stay parked.
+    #[test]
+    fn cancelling_releases_a_paused_checkpoint() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.pause.set_paused(true);
+
+        let worker = {
+            let reporter = reporter.clone();
+            std::thread::spawn(move || reporter.checkpoint())
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        reporter.cancelled.store(true, Ordering::Relaxed);
+
+        assert!(worker.join().unwrap());
+        // Still paused: the release came from the cancellation, not from a resume.
+        assert!(reporter.pause.is_paused());
+    }
+
+    #[test]
+    fn a_checkpoint_without_a_pause_does_not_wait() {
+        let reporter = MultiFileProgressReporter::detached();
+        let started = Instant::now();
+        assert!(!reporter.checkpoint());
+        assert!(started.elapsed() < PAUSE_POLL);
     }
 
     #[test]

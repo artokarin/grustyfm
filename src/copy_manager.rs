@@ -201,7 +201,7 @@ pub fn execute_copy_plan(
     let mut buffer = vec![0u8; BUFFER_SIZE];
 
     for item in &plan.items {
-        if reporter.is_cancelled() {
+        if reporter.checkpoint() {
             return Err(FmError::Cancelled);
         }
 
@@ -222,7 +222,7 @@ pub fn execute_copy_plan(
                     source,
                     target,
                     &mut buffer,
-                    || reporter.is_cancelled(),
+                    || reporter.checkpoint(),
                     |bytes| reporter.add_copied(bytes),
                     || reporter.get_copied(),
                 );

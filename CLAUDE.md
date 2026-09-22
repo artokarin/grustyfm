@@ -382,6 +382,16 @@ share that is already mounted there) does.
   newer read starts, which is also what makes the generation counter honest). Where a
   synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
   `gio::spawn_blocking`, which is Gio's own pool and not ours.
+
+  **Pause is the one deliberate exception**, and it is bounded. A paused copy parks its
+  worker on a `Condvar` (`PauseGate` in [progress_dialog.rs](src/progress_dialog.rs)) for
+  as long as the user likes — but the progress window is modal, so no second operation can
+  start meanwhile and at most one worker is ever held, exactly as a running copy holds
+  one. The worker parks only at `reporter.checkpoint()`, which every loop that used to ask
+  `is_cancelled` now asks instead (between 1 MB blocks, between files, between checksums);
+  it looks at the cancellation flag every 100 ms while parked, so Cancel and the window's X
+  still stop a paused copy at once. Should the progress window ever stop being modal, this
+  becomes the starvation described above.
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
   empty, which is exactly what an empty directory looks like. An errored listing is also

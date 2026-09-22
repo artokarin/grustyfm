@@ -321,6 +321,47 @@ def test_copy_progress_dialog_closes_itself_when_done(app):
     assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
 
 
+def _bytes_written_aside(app):
+    """What the copy has written so far into its temporary files in subdir."""
+    folder = app.path("subdir")
+    return sum(
+        os.path.getsize(os.path.join(folder, name))
+        for name in os.listdir(folder)
+        if name.startswith(".grustyfm-tmp-")
+    )
+
+
+@NEEDS_KEYBOARD
+def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
+    """"Пауза" really stops the worker, and "Продолжить" lets it finish.
+
+    The source is sparse, so it costs no disk to make and reads as fast as memory; 3 GB
+    is what keeps the copy running long enough for the click to land in the middle of it.
+    Held means held: nothing more reaches the temporary file for a whole second, and the
+    file does not appear under its own name.
+    """
+    size = 3 * 1024 ** 3
+    with open(app.path("gamma.log"), "wb") as f:
+        f.truncate(size)
+
+    dialog = _copy_gamma_into_subdir(app)
+    app.click("Копировать", root=dialog)
+    progress = app.wait_for_dialog("Копирование файлов")
+    app.click("Пауза", root=progress)
+
+    # One block may still be on its way when the click lands.
+    time.sleep(0.5)
+    before = _bytes_written_aside(app)
+    time.sleep(1.0)
+    assert _bytes_written_aside(app) == before, "the copy kept writing while paused"
+    assert not app.exists("subdir", "gamma.log")
+    assert before < size, "the copy was over before the pause landed"
+
+    app.click("Продолжить", root=progress)
+    _wait_for_copy_to_close_itself(app, timeout=90)
+    assert os.path.getsize(app.path("subdir", "gamma.log")) == size
+
+
 @NEEDS_KEYBOARD
 def test_toolbar_buttons_are_wired(app):
     """Every button has to be pressed for real.
