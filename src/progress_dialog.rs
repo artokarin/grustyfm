@@ -3,8 +3,10 @@ use gtk::{
     ApplicationWindow, Box, Button, Label, Orientation,
     ProgressBar, Window
 };
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tr::tr;
 
 /// How an operation ended.
@@ -44,6 +46,75 @@ impl ProgressCloser {
     }
 }
 
+/// How far back the speed looks. Long enough to ride out the stalls of a network mount —
+/// rclone and gvfs accept a burst into their cache and then stop to flush it — and short
+/// enough that a change of pace shows within a few seconds.
+const RATE_WINDOW: Duration = Duration::from_secs(3);
+
+/// Nothing is shown before this much has been watched: a rate over the first tick or two
+/// is mostly noise, and an ETA made from it jumps between seconds and hours.
+const RATE_MIN_SPAN: Duration = Duration::from_secs(1);
+
+/// The transfer speed, over a sliding window of samples of the byte counter.
+///
+/// Not the rate between two ticks: at 100 ms apart that swings with every buffer the
+/// kernel flushes. Not an average since the start either: that never recovers from a slow
+/// beginning, and says nothing when a copy stalls halfway.
+///
+/// Time is passed in as an offset rather than read from the clock, so the whole thing is
+/// a plain function of its samples and the tests need no sleeping.
+#[derive(Default)]
+struct RateMeter {
+    samples: VecDeque<(Duration, u64)>,
+}
+
+impl RateMeter {
+    fn record(&mut self, at: Duration, bytes: u64) {
+        self.samples.push_back((at, bytes));
+        // Keep one sample at or past the window's far edge, so the span never falls short
+        // of the window once there has been enough time to fill it.
+        while self.samples.len() > 2 && at.saturating_sub(self.samples[1].0) >= RATE_WINDOW {
+            self.samples.pop_front();
+        }
+    }
+
+    /// Bytes per second, once there is enough to go on.
+    fn bytes_per_second(&self) -> Option<f64> {
+        let (first_at, first_bytes) = *self.samples.front()?;
+        let (last_at, last_bytes) = *self.samples.back()?;
+        let span = last_at.checked_sub(first_at)?;
+        if span < RATE_MIN_SPAN {
+            return None;
+        }
+        Some(last_bytes.saturating_sub(first_bytes) as f64 / span.as_secs_f64())
+    }
+}
+
+/// Seconds until `remaining` bytes are through at `rate`; `None` while nothing moves.
+fn eta_seconds(remaining: u64, rate: f64) -> Option<u64> {
+    (rate >= 1.0).then(|| (remaining as f64 / rate).ceil() as u64)
+}
+
+/// "4:07", or "1:05:03" once it runs past an hour — the form a clock shows, which needs
+/// no translation.
+fn format_duration(seconds: u64) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{}:{:02}:{:02}", hours, minutes, seconds)
+    } else {
+        format!("{}:{:02}", minutes, seconds)
+    }
+}
+
+/// The speed line: "45.2 MB/s · About 1:23 left", or the speed alone while it is zero.
+fn format_rate_line(rate: f64, remaining: u64) -> String {
+    let speed = tr!("{}/s", crate::utils::format_file_size(rate as u64));
+    match eta_seconds(remaining, rate) {
+        Some(eta) => format!("{} · {}", speed, tr!("About {} left", format_duration(eta))),
+        None => speed,
+    }
+}
+
 /// The window that shows a copy or a move going on: overall progress, the file in flight,
 /// and how many of them are done.
 ///
@@ -57,6 +128,8 @@ pub struct MultiFileProgressDialog {
     window: Window,
     overall_progress_bar: ProgressBar,
     overall_status_label: Label,
+    /// Speed and time left. Empty until there is a rate worth showing.
+    rate_label: Label,
     /// The file being written — or, during verification, the one being read.
     current_file_label: Label,
     current_file_progress_bar: ProgressBar,
@@ -118,6 +191,15 @@ impl MultiFileProgressDialog {
         overall_status_label.set_halign(gtk::Align::Start);
         overall_status_label.add_css_class("caption");
         overall_box.append(&overall_status_label);
+
+        let rate_label = Label::new(None);
+        rate_label.set_halign(gtk::Align::Start);
+        rate_label.add_css_class("caption");
+        rate_label.add_css_class("dim-label");
+        // Figures that change ten times a second: digits of one width keep the line from
+        // jittering sideways.
+        rate_label.add_css_class("numeric");
+        overall_box.append(&rate_label);
 
         main_box.append(&crate::ui::framed(&tr!("Overall progress"), &overall_box));
 
@@ -215,6 +297,7 @@ impl MultiFileProgressDialog {
             window,
             overall_progress_bar,
             overall_status_label,
+            rate_label,
             current_file_label,
             current_file_progress_bar,
             file_counter_label,
@@ -272,6 +355,7 @@ impl MultiFileProgressDialog {
     fn start_progress_updates(&self) {
         let overall_progress_bar = self.overall_progress_bar.clone();
         let overall_status_label = self.overall_status_label.clone();
+        let rate_label = self.rate_label.clone();
         let total_bytes = self.total_bytes.clone();
         let copied_bytes = self.copied_bytes.clone();
         let cancel_button = self.cancel_button.clone();
@@ -289,6 +373,9 @@ impl MultiFileProgressDialog {
         let total_known = self.total_known.clone();
         let window = self.window.clone();
 
+        let started = Instant::now();
+        let mut rate_meter = RateMeter::default();
+
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             // The window is gone — nothing left to update, and the timer would live forever
             if !window.is_visible() {
@@ -302,6 +389,8 @@ impl MultiFileProgressDialog {
             // the timer while the window is still up.
             let ended = outcome.lock().ok().and_then(|o| o.clone());
             if let Some(ended) = ended {
+                // What is left is not being copied any more.
+                rate_label.set_visible(false);
                 match ended {
                     // `finish` has already closed the window, so the check above stops
                     // the timer before it gets here.
@@ -340,10 +429,23 @@ impl MultiFileProgressDialog {
                     // over again, so on a large operation it takes as long as the copy did
                     // — and it used to be greyed out for the whole of that.
                     overall_status_label.set_text(&tr!("Verifying checksums..."));
+                    rate_label.set_visible(false);
                 } else {
                     let copied_formatted = crate::utils::format_file_size(copied);
                     let total_formatted = crate::utils::format_file_size(total);
                     overall_status_label.set_text(&tr!("Copied: {} of {}", copied_formatted, total_formatted));
+
+                    rate_meter.record(started.elapsed(), copied);
+                    // Every byte written is not the operation over: the last file still has
+                    // to be flushed and renamed into place, which on a network mount is
+                    // where the upload happens. "0:00 left" next to a live Cancel button
+                    // would be wrong for exactly as long as that takes, so the line goes.
+                    let remaining = total.saturating_sub(copied);
+                    let line = rate_meter
+                        .bytes_per_second()
+                        .filter(|_| remaining > 0)
+                        .map(|rate| format_rate_line(rate, remaining));
+                    rate_label.set_text(line.as_deref().unwrap_or(""));
                 }
             }
 
@@ -539,6 +641,73 @@ impl MultiFileProgressReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn secs(value: f64) -> Duration {
+        Duration::from_secs_f64(value)
+    }
+
+    #[test]
+    fn the_rate_waits_for_a_second_of_samples() {
+        let mut meter = RateMeter::default();
+        meter.record(secs(0.0), 0);
+        meter.record(secs(0.5), 500);
+        assert_eq!(meter.bytes_per_second(), None);
+
+        meter.record(secs(1.0), 1000);
+        assert_eq!(meter.bytes_per_second(), Some(1000.0));
+    }
+
+    /// A slow start must not drag the figure down for the rest of the copy.
+    #[test]
+    fn the_rate_forgets_what_is_older_than_the_window() {
+        let mut meter = RateMeter::default();
+        // Ten seconds at 100 B/s, then three at 1000 B/s.
+        for tick in 0..=100 {
+            meter.record(secs(tick as f64 / 10.0), tick * 10);
+        }
+        for tick in 1..=30 {
+            meter.record(secs(10.0 + tick as f64 / 10.0), 1000 + tick * 100);
+        }
+        let rate = meter.bytes_per_second().unwrap();
+        assert!((rate - 1000.0).abs() < 1.0, "rate {rate}");
+    }
+
+    /// A network mount stops to flush its cache; the speed has to say so.
+    #[test]
+    fn a_stall_brings_the_rate_down_to_zero() {
+        let mut meter = RateMeter::default();
+        for tick in 0..=20 {
+            meter.record(secs(tick as f64 / 10.0), tick * 100);
+        }
+        for tick in 21..=60 {
+            meter.record(secs(tick as f64 / 10.0), 2000);
+        }
+        assert_eq!(meter.bytes_per_second(), Some(0.0));
+    }
+
+    #[test]
+    fn there_is_no_eta_while_nothing_moves() {
+        assert_eq!(eta_seconds(1000, 0.0), None);
+        assert_eq!(eta_seconds(1000, 100.0), Some(10));
+        // Rounded up: "0:00 left" while bytes remain would be a lie.
+        assert_eq!(eta_seconds(1, 1000.0), Some(1));
+    }
+
+    #[test]
+    fn durations_read_like_a_clock() {
+        assert_eq!(format_duration(0), "0:00");
+        assert_eq!(format_duration(59), "0:59");
+        assert_eq!(format_duration(247), "4:07");
+        assert_eq!(format_duration(3600), "1:00:00");
+        assert_eq!(format_duration(3903), "1:05:03");
+    }
+
+    /// Unit tests see the msgids — see "Measured, not assumed" in CLAUDE.md.
+    #[test]
+    fn the_rate_line_names_the_speed_and_the_time_left() {
+        assert_eq!(format_rate_line(2048.0, 4096), "2.0 kB/s · About 0:02 left");
+        assert_eq!(format_rate_line(0.0, 4096), "0 B/s");
+    }
 
     /// Everything here runs on a detached reporter: plain `Arc`s of `std` types, no GTK,
     /// no window, no filesystem. That is what lets the copy engine be driven from an

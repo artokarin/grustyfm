@@ -997,6 +997,14 @@ msgstr ""
 msgid "Copied: {} of {}"
 msgstr ""
 
+#: src/progress_dialog.rs:111
+msgid "{}/s"
+msgstr ""
+
+#: src/progress_dialog.rs:113
+msgid "About {} left"
+msgstr ""
+
 #: src/progress_dialog.rs:372
 msgid "File {} of {}"
 msgstr ""

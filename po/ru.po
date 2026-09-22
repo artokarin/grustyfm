@@ -1045,6 +1045,14 @@ msgstr "Проверка контрольных сумм..."
 msgid "Copied: {} of {}"
 msgstr "Скопировано: {} из {}"
 
+#: src/progress_dialog.rs:111
+msgid "{}/s"
+msgstr "{}/с"
+
+#: src/progress_dialog.rs:113
+msgid "About {} left"
+msgstr "Осталось примерно {}"
+
 #: src/progress_dialog.rs:372
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
