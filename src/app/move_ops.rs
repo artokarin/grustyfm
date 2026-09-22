@@ -7,6 +7,7 @@ use tracing::{info, debug, warn, error};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
 use crate::copy_plan::SymlinkMode;
+use crate::copy_manager::WriteMode;
 
 use super::AppWindow;
 use super::copy_ops::ExistingDir;
@@ -535,6 +536,8 @@ impl AppWindow {
                     target_dir.to_path_buf(),
                     SymlinkMode::Preserve,
                     replace_dirs(replace_existing_dir),
+                    // Moves have no options dialog yet, so nothing to ask the user with.
+                    WriteMode::Cached,
                     reporter,
                     move |copy_outcome| {
                         let outcome = match copy_outcome.result {

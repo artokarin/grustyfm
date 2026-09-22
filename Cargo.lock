@@ -454,6 +454,7 @@ dependencies = [
  "glib",
  "gtk4",
  "libadwaita",
+ "libc",
  "md5",
  "tempfile",
  "thiserror 2.0.18",

@@ -6,7 +6,19 @@ use tr::tr;
 use tracing::{info, debug, error, warn};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::{MultiFileProgressDialog, OperationOutcome};
+use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
+
+/// What the copy dialog asked for, carried through the conflict questions to the copy.
+///
+/// One value rather than a parameter each: the walk over conflicts passes these along
+/// untouched through four functions, and every new option used to widen all four.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CopyOptions {
+    pub verify_checksums: bool,
+    pub symlink_mode: SymlinkMode,
+    pub write_mode: WriteMode,
+}
 use crate::ui;
 
 use super::AppWindow;
@@ -191,7 +203,40 @@ impl AppWindow {
 
         checksum_box.append(&checksum_label);
         checksum_box.append(&checksum_switch);
-        main_box.append(&ui::framed(&tr!("Copy options"), &checksum_box));
+
+        // Writing past the page cache
+        let direct_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+
+        let direct_label = gtk::Label::new(Some(&tr!("Write directly to the disk, bypassing the cache")));
+        direct_label.set_halign(gtk::Align::Start);
+        direct_label.set_hexpand(true);
+
+        let direct_switch = Switch::new();
+        direct_switch.set_active(false);
+        direct_switch.set_tooltip_text(Some(&tr!(
+            "Slower on a fast disk, but the speed shown is the real one, and there is no long wait at the end of each file"
+        )));
+
+        direct_box.append(&direct_label);
+        direct_box.append(&direct_switch);
+
+        // Greyed out, not hidden: the option is still there next time, and the tooltip
+        // says why it does nothing here. The tooltip is also the switch's accessible name.
+        // On the switch and the label themselves, not on the box that holds them: GTK
+        // greys the children out on screen either way, but AT-SPI reports a widget's own
+        // `sensitive` property, so a screen reader would call the switch usable.
+        if crate::remote::writes_bypass_the_cache_anyway(target_dir) {
+            direct_switch.set_sensitive(false);
+            direct_label.set_sensitive(false);
+            let reason = tr!("Not needed here: this location is written to directly, without the cache");
+            direct_switch.set_tooltip_text(Some(&reason));
+            direct_label.set_tooltip_text(Some(&reason));
+        }
+
+        let options_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        options_box.append(&checksum_box);
+        options_box.append(&direct_box);
+        main_box.append(&ui::framed(&tr!("Copy options"), &options_box));
 
         // How symbolic links are treated
         let symlink_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -227,16 +272,25 @@ impl AppWindow {
         let target_panel_clone = target_panel.clone();
         let dialog_window_clone = dialog_window.clone();
         let checksum_switch_clone = checksum_switch.clone();
+        let direct_switch_clone = direct_switch.clone();
         let parent_window_clone = parent_window.clone();
 
         copy_button.connect_clicked(move |_| {
-            let verify_checksums = checksum_switch_clone.is_active();
             let symlink_mode = if radio_skip.is_active() {
                 SymlinkMode::Skip
             } else if radio_follow.is_active() {
                 SymlinkMode::FollowFiles
             } else {
                 SymlinkMode::Preserve
+            };
+            let options = CopyOptions {
+                verify_checksums: checksum_switch_clone.is_active(),
+                symlink_mode,
+                write_mode: if direct_switch_clone.is_active() {
+                    WriteMode::Direct
+                } else {
+                    WriteMode::Cached
+                },
             };
             // Closed before the copy starts, not after: the copy may open the progress
             // window and, for a small file, close it again at once. A modal window shown
@@ -247,8 +301,7 @@ impl AppWindow {
                 &source_paths_clone,
                 &target_dir_clone,
                 &target_panel_clone,
-                verify_checksums,
-                symlink_mode,
+                options,
                 &parent_window_clone,
             );
         });
@@ -271,16 +324,14 @@ impl AppWindow {
         source_paths: &[PathBuf],
         target_dir: &Path,
         target_panel: &FilePanel,
-        verify_checksums: bool,
-        symlink_mode: SymlinkMode,
+        options: CopyOptions,
         parent_window: &ApplicationWindow,
     ) {
         Self::resolve_copy_conflicts(
             source_paths.to_vec(),
             target_dir.to_path_buf(),
             target_panel.clone(),
-            verify_checksums,
-            symlink_mode,
+            options,
             parent_window.clone(),
             0,
             ConflictResolution::default(),
@@ -295,13 +346,11 @@ impl AppWindow {
     // clone of the whole selection — so the live memory grew with the square of the
     // number of files and the stack with their number. Selecting a large directory and
     // pressing F5 exhausted both before a single byte was copied.
-    #[allow(clippy::too_many_arguments)]
     fn resolve_copy_conflicts(
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
         target_panel: FilePanel,
-        verify_checksums: bool,
-        symlink_mode: SymlinkMode,
+        options: CopyOptions,
         parent_window: ApplicationWindow,
         start_index: usize,
         resolution: ConflictResolution,
@@ -361,8 +410,7 @@ impl AppWindow {
                         source_paths_for_dialog.clone(),
                         target_dir_for_dialog.clone(),
                         target_panel_for_dialog.clone(),
-                        verify_checksums,
-                        symlink_mode,
+                        options,
                         parent_window_for_dialog.clone(),
                         index + 1,
                         resolution,
@@ -382,8 +430,7 @@ impl AppWindow {
             &resolution,
             &target_dir,
             &target_panel,
-            verify_checksums,
-            symlink_mode,
+            options,
             &parent_window,
         );
     }
@@ -397,8 +444,7 @@ impl AppWindow {
         resolution: &ConflictResolution,
         target_dir: &Path,
         target_panel: &FilePanel,
-        verify_checksums: bool,
-        symlink_mode: SymlinkMode,
+        options: CopyOptions,
         parent_window: &ApplicationWindow,
     ) {
         let dialog = MultiFileProgressDialog::new(parent_window, &tr!("Copying files"));
@@ -417,8 +463,9 @@ impl AppWindow {
         crate::copy_manager::copy_async(
             resolution.source_paths(),
             target_dir.to_path_buf(),
-            symlink_mode,
+            options.symlink_mode,
             resolution.directories_to_replace(target_dir),
+            options.write_mode,
             reporter,
             move |outcome| {
                 let dialog = dialog_for_done.get_ref();
@@ -430,7 +477,7 @@ impl AppWindow {
                 match outcome.result {
                     Ok(()) => {
                         info!(items = outcome.plan.items.len(), "All files copied successfully");
-                        if verify_checksums {
+                        if options.verify_checksums {
                             Self::verify_copied_files(&outcome.plan, dialog, window_guard.get_ref());
                         } else {
                             dialog.finish(OperationOutcome::Completed);

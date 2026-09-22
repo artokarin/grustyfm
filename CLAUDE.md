@@ -296,7 +296,9 @@ share that is already mounted there) does.
 - **An `adw::SwitchRow` is a `list item`, and it carries the state itself** — measured on
   the preferences dialog. The row holds two `label` children (title and subtitle) and a
   `check box`, and *both* the row and the check box report `CHECKED`, while `SENSITIVE`
-  is cleared on the **row**, not on the box. An `adw::PreferencesGroup` shows up as a
+  is cleared on the **row**, not on the box. The same holds for any container: `set_sensitive(false)`
+  on a box greys its children on screen, but each child still reports `SENSITIVE` over
+  AT-SPI, since that reflects the widget's own property — set it on the widget itself. An `adw::PreferencesGroup` shows up as a
   `label` with the group's title next to a `list` of the same name. The preferences
   window itself is an ordinary titled `frame`, so `wait_for_dialog` does find it — but
   reaching it needs `org.gtk.Actions.Activate` for `preferences` on
@@ -678,6 +680,34 @@ share that is already mounted there) does.
   USB stick or an rclone mount reached 100% at memory speed and then sat there with nothing
   on screen, which read as a hang. A `write` that blocks mid-copy is the kernel throttling
   once its dirty-page limit is reached — the same wait, paid in instalments.
+- **"Write directly to the disk" in the copy dialog is `O_DIRECT`** (`WriteMode` in
+  [copy_manager.rs](src/copy_manager.rs)), not a periodic `fsync`: the cache is left alone
+  rather than flushed on a timer. Three things it rests on. The buffer is aligned to 4096
+  (`AlignedBuffer`) and every block is read in full (`read_full`), because an unaligned
+  write under `O_DIRECT` is refused with `EINVAL` and a network mount returns short reads
+  mid-file; the last, short block of a file is written after `fcntl` clears `O_DIRECT`.
+  Where `open` refuses `O_DIRECT` (tmpfs before Linux 6.6) the file is opened `O_DSYNC`
+  instead: still no cache build-up, slower (exFAT stick, measured: 44.8 MB/s direct,
+  30.6 MB/s dsync). That fallback is **not** exercised by anything here: ext4, exFAT, a 7.0
+  kernel's tmpfs, rclone and gvfsd-fuse all accept `O_DIRECT`. Moves pass
+  `WriteMode::Cached` until they have an options dialog of their own.
+
+  **On network mounts the switch reaches only as far as the FUSE daemon**, measured on a
+  local-backend `rclone mount` with the user's own flags and on a `localtest://` gvfs mount:
+  - rclone `--vfs-cache-mode=full --write-back-cache`: cached writes pile up in the kernel
+    (hence a long "Writing cached data" at the end); direct writes skip that and run at the
+    speed of rclone's cache directory (2.6 GB/s on the test machine). Either way the copy
+    ends with the data in rclone's local VFS cache, and the upload starts only after
+    close, `--vfs-write-back` (5 s) later. Nothing in a `write`/`fsync` can see it.
+  - gvfsd-fuse: every `write` goes to the backend as it is made (`try_write` per 1 MB in
+    its log) whatever the flags, and `fsync` returns at once. The switch changes nothing,
+    so the copy dialog greys it out for any target under the gvfs directory
+    (`remote::writes_bypass_the_cache_anyway`) — servers, and mtp, afc and gphoto2
+    devices, which go through the same daemon. Other FUSE tools are left alone: whether
+    rclone or its like keeps a cache cannot be told from here. Read in the gvfs 1.54.4
+    sources: `gvfsd-fuse` has no `fsync`/`flush` handler and no write-back cache; sftp,
+    mtp and afc write through per call, gphoto2 buffers the whole file in memory and
+    uploads it when the file is closed or renamed.
 - **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
   copy that follows can still be cancelled, and deleting first would leave neither the
   old folder nor a complete new one. `Drop` puts it back; only success removes it.

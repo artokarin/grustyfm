@@ -199,6 +199,18 @@ msgstr "Проверить контрольные суммы после копи
 msgid "Turn on file integrity checking with MD5"
 msgstr "Включить проверку целостности файлов с помощью MD5"
 
+#: src/app/copy_ops.rs:210
+msgid "Write directly to the disk, bypassing the cache"
+msgstr "Писать напрямую на диск, минуя кэш"
+
+#: src/app/copy_ops.rs:227
+msgid "Not needed here: this location is written to directly, without the cache"
+msgstr "Здесь не нужно: в это место запись и так идёт напрямую, без кэша"
+
+#: src/app/copy_ops.rs:217
+msgid "Slower on a fast disk, but the speed shown is the real one, and there is no long wait at the end of each file"
+msgstr "На быстром диске медленнее, зато скорость показывается настоящая и в конце каждого файла не приходится долго ждать"
+
 #: src/app/copy_ops.rs:194
 msgid "Copy options"
 msgstr "Параметры копирования"

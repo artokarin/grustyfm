@@ -363,6 +363,29 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 
 
 @NEEDS_KEYBOARD
+def test_copying_past_the_cache_produces_the_same_file(app):
+    """The "past the cache" switch reaches the engine, and the copy still comes out whole.
+
+    The size is not a whole number of sectors, so the last block goes through the path
+    that leaves O_DIRECT before writing the tail — an unaligned write under O_DIRECT is
+    refused by the kernel, and the copy would fail rather than come out short.
+    """
+    content = bytes(range(256)) * 20000 + b"tail"
+    with open(app.path("gamma.log"), "wb") as f:
+        f.write(content)
+
+    dialog = _copy_gamma_into_subdir(app)
+    switch = app.find("check box", "На быстром диске медленнее, зато скорость показывается "
+                      "настоящая и в конце каждого файла не приходится долго ждать", root=dialog)
+    switch.do_action(0)
+    app.click("Копировать", root=dialog)
+
+    _wait_for_copy_to_close_itself(app)
+    with open(app.path("subdir", "gamma.log"), "rb") as f:
+        assert f.read() == content
+
+
+@NEEDS_KEYBOARD
 def test_toolbar_buttons_are_wired(app):
     """Every button has to be pressed for real.
 
@@ -1193,6 +1216,42 @@ def test_a_mounted_share_is_offered_among_the_volumes(app_on_a_share):
     raise AssertionError(
         f"the dropdown does not name the share: {app.volume_label(0)!r}"
     )
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_writing_past_the_cache_is_greyed_out_onto_a_share(app_on_a_share):
+    """Onto a gvfs location the "past the cache" switch is there but cannot be turned on.
+
+    gvfsd-fuse already hands every write to its backend as it is made, so the option would
+    do nothing; the tooltip, which is also the switch's name, says so.
+    """
+    app = app_on_a_share
+    _open_the_share(app, side=1)
+
+    # Opening the menu may have moved the focus to the right panel.
+    for _ in range(2):
+        try:
+            app.focus_row("alpha.txt", limit=6)
+            break
+        except AssertionError:
+            app.press("Tab")
+    app.select_current_row()
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    switch = app.find(
+        "check box",
+        "Здесь не нужно: в это место запись и так идёт напрямую, без кэша",
+        root=dialog,
+    )
+    assert not switch.get_state_set().contains(Atspi.StateType.SENSITIVE)
+
+    app.click("Отмена", root=dialog)
 
 
 @NEEDS_GVFS

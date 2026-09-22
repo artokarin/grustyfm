@@ -15,6 +15,75 @@ use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
 
+/// What `O_DIRECT` asks of every write: the buffer's address, the length and the file
+/// offset all multiples of the device's logical block. 4096 covers both block sizes in
+/// use (512 and 4096), and the 1 MB buffer is a multiple of it.
+const DIRECT_ALIGN: usize = 4096;
+
+/// How the copy's data reaches the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WriteMode {
+    /// Through the page cache, as every program writes by default. Fast to start, but the
+    /// speed shown is the speed of memory, and the difference is paid in one long `fsync`
+    /// at the end of each file.
+    #[default]
+    Cached,
+    /// Past the cache (`O_DIRECT`), so what the window shows is what the disk does, and
+    /// the copy leaves the cache as it found it. Where the filesystem refuses `O_DIRECT`
+    /// at `open` (tmpfs before Linux 6.6), each write waits for the disk instead
+    /// (`O_DSYNC`): still honest, slower (measured on an exFAT stick: 44.8 MB/s direct
+    /// against 30.6 MB/s synchronous).
+    ///
+    /// On a FUSE mount "the disk" is whatever the daemon writes to, and the flag reaches
+    /// no further. Measured: rclone and gvfsd-fuse both accept `O_DIRECT`. On rclone with
+    /// `--write-back-cache` it does take the kernel's cache out of the way, but the data
+    /// then lands in rclone's own VFS cache and is uploaded after the file is closed —
+    /// after this copy has reported success. gvfsd-fuse passes every `write` straight to
+    /// its backend with or without the flag, so there it changes nothing.
+    Direct,
+}
+
+/// A buffer whose start is aligned for `O_DIRECT`.
+///
+/// `Vec<u8>` promises an alignment of 1, so the vector is over-allocated by one block
+/// and the aligned window inside it is what gets used.
+struct AlignedBuffer {
+    storage: Vec<u8>,
+    offset: usize,
+    len: usize,
+}
+
+impl AlignedBuffer {
+    fn new(len: usize) -> Self {
+        let storage = vec![0u8; len + DIRECT_ALIGN];
+        let offset = storage.as_ptr().align_offset(DIRECT_ALIGN);
+        Self { storage, offset, len }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.storage[self.offset..self.offset + self.len]
+    }
+}
+
+/// Reads until `buffer` is full or the file ends, and says how much it got.
+///
+/// A plain `read` may return less than asked for anywhere in a file — a network mount
+/// does so routinely — and a short block in the middle would be an unaligned write under
+/// `O_DIRECT`, which the kernel refuses with `EINVAL`. Only the last block of a file is
+/// ever short this way.
+fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match reader.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(filled)
+}
+
 /// Distinguishes the temporary files of concurrent copies within one process.
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -34,6 +103,8 @@ struct PendingFile {
     path: PathBuf,
     file: Option<File>,
     committed: bool,
+    /// Opened with `O_DIRECT`, and still under it: every write must be aligned.
+    direct: bool,
 }
 
 impl PendingFile {
@@ -42,22 +113,56 @@ impl PendingFile {
     /// On Unix it is created 0600 regardless of the source's mode: the real mode is
     /// applied by [`Self::commit`] just before the rename, so the content is never
     /// readable by anyone else, not even for the length of the copy.
-    fn create(target: &Path) -> FmResult<Self> {
+    fn create(target: &Path, mode: WriteMode) -> FmResult<Self> {
         let path = temp_path_beside(target);
 
-        let mut options = OpenOptions::new();
-        options.create_new(true).write(true);
+        let open = |flags: i32| {
+            let mut options = OpenOptions::new();
+            options.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600).custom_flags(flags);
+            }
+            options.open(&path)
+        };
+
+        let (file, direct) = match mode {
+            WriteMode::Cached => (open(0), false),
+            WriteMode::Direct => match open(libc::O_DIRECT) {
+                // Refused at `open`, before anything exists on disk, so the fallback
+                // opens the same name afresh.
+                Err(error) if error.raw_os_error() == Some(libc::EINVAL) => {
+                    debug!(path = %target.display(), "O_DIRECT refused here; writing with O_DSYNC");
+                    (open(libc::O_DSYNC), false)
+                }
+                opened => (opened, true),
+            },
+        };
+        let file = file.io_ctx(|| tr!("Creating {}", target.display()))?;
+
+        Ok(Self { path, file: Some(file), committed: false, direct })
+    }
+
+    /// Writes one block, leaving `O_DIRECT` first if the block is not a whole number of
+    /// sectors. That happens once, for the tail of the file — `read_full` sees to it — and
+    /// the handle stays buffered afterwards, which costs nothing: there is nothing after.
+    fn write_block(&mut self, block: &[u8]) -> std::io::Result<()> {
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+        if self.direct && !block.len().is_multiple_of(DIRECT_ALIGN) {
+            use std::os::unix::io::AsRawFd;
+            let fd = self.writer().as_raw_fd();
+            // SAFETY: plain fcntl calls on a descriptor this struct owns and keeps open.
+            let cleared = unsafe {
+                let flags = libc::fcntl(fd, libc::F_GETFL);
+                flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_DIRECT) == 0
+            };
+            if !cleared {
+                return Err(std::io::Error::last_os_error());
+            }
+            self.direct = false;
         }
-
-        let file = options
-            .open(&path)
-            .io_ctx(|| tr!("Creating {}", target.display()))?;
-
-        Ok(Self { path, file: Some(file), committed: false })
+        self.writer().write_all(block)
     }
 
     fn writer(&mut self) -> &mut File {
@@ -147,6 +252,7 @@ fn temp_path_beside(target: &Path) -> PathBuf {
 /// `is_cancelled` reads the cancellation flag.
 /// `on_bytes_copied` is called after every block is written.
 /// `total_copied` is the running total of bytes copied so far (used for throttling).
+#[allow(clippy::too_many_arguments)]
 fn copy_file_buffered(
     source_path: &Path,
     target_path: &Path,
@@ -155,6 +261,7 @@ fn copy_file_buffered(
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
     on_wait: impl Fn(Option<Wait>),
+    mode: WriteMode,
 ) -> FmResult<()> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
     // paths: both a symbolic link and a hard link produce the same collision.
@@ -169,7 +276,7 @@ fn copy_file_buffered(
 
     // Written aside and renamed into place at the very end, so that a cancellation or
     // an error leaves the previous destination exactly as it was.
-    let mut pending = PendingFile::create(target_path)?;
+    let mut pending = PendingFile::create(target_path, mode)?;
 
     loop {
         if is_cancelled() {
@@ -180,7 +287,7 @@ fn copy_file_buffered(
         // so the window can tell a copy that is slow from one stuck in a single call. The
         // result is only inspected afterwards: an error must not leave the mark behind.
         on_wait(Some(Wait::Reading));
-        let bytes_read = reader.read(buffer);
+        let bytes_read = read_full(&mut reader, buffer);
         on_wait(None);
         let bytes_read = bytes_read
             .io_ctx(|| tr!("Reading {}", source_path.display()))?;
@@ -191,7 +298,7 @@ fn copy_file_buffered(
         // Blocks, rather than returns at once, when the kernel's cache of unwritten pages
         // is full: from then on the copy runs at the pace of the disk, not of memory.
         on_wait(Some(Wait::Writing));
-        let written = pending.writer().write_all(&buffer[..bytes_read]);
+        let written = pending.write_block(&buffer[..bytes_read]);
         on_wait(None);
         written.io_ctx(|| tr!("Writing {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
@@ -221,10 +328,14 @@ fn copy_file_buffered(
 pub fn execute_copy_plan(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
+    mode: WriteMode,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
 
-    let mut buffer = vec![0u8; BUFFER_SIZE];
+    // Aligned whatever the mode: it costs one extra page, and it keeps a single buffer
+    // for both.
+    let mut buffer = AlignedBuffer::new(BUFFER_SIZE);
+    let buffer = buffer.as_mut_slice();
 
     for item in &plan.items {
         if reporter.checkpoint() {
@@ -247,11 +358,12 @@ pub fn execute_copy_plan(
                 let result = copy_file_buffered(
                     source,
                     target,
-                    &mut buffer,
+                    buffer,
                     || reporter.checkpoint(),
                     |bytes| reporter.add_copied(bytes),
                     || reporter.get_copied(),
                     |wait| reporter.set_waiting(wait),
+                    mode,
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
                 // does not leave it spinning.
@@ -467,6 +579,7 @@ pub fn copy_async<C>(
     target_dir: PathBuf,
     symlink_mode: crate::copy_plan::SymlinkMode,
     replace_dirs: Vec<PathBuf>,
+    write_mode: WriteMode,
     reporter: MultiFileProgressReporter,
     on_complete: C,
 ) where
@@ -489,7 +602,7 @@ pub fn copy_async<C>(
         };
 
         let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
-            let result = execute_copy_plan(&plan, &reporter);
+            let result = execute_copy_plan(&plan, &reporter, write_mode);
             if result.is_ok() {
                 displaced.commit();
             }
@@ -535,7 +648,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
@@ -546,7 +659,7 @@ mod tests {
         let src = make_temp_file(tmp.path(), "src.txt", b"important");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap_err();
+        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -560,7 +673,7 @@ mod tests {
         make_symlink(&src, &link);
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap_err();
+        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -574,7 +687,7 @@ mod tests {
         std::fs::hard_link(&src, &twin).unwrap();
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap_err();
+        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -586,7 +699,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
         assert!(err.is_cancelled());
         assert!(!dst.exists(), "a cancelled copy left a half-written destination");
     }
@@ -601,7 +714,7 @@ mod tests {
         let dst = make_temp_file(tmp.path(), "dst.txt", b"precious old content");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
 
         assert!(err.is_cancelled());
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "precious old content");
@@ -615,7 +728,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}).unwrap_err();
+        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
 
         let leftovers: Vec<_> = std::fs::read_dir(tmp.path())
             .unwrap()
@@ -639,7 +752,7 @@ mod tests {
         make_symlink(&outsider, &dst);
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
 
         assert_eq!(std::fs::read_to_string(&outsider).unwrap(), "do not touch me");
         assert!(!dst.is_symlink(), "the link survived instead of being replaced");
@@ -661,7 +774,7 @@ mod tests {
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
             let dst = tmp.path().join(format!("dst{mode:o}"));
 
-            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
+            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
 
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
@@ -684,6 +797,7 @@ mod tests {
             move |bytes| { total_c.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed); },
             || 0,
             |_| {},
+            WriteMode::Cached,
         ).unwrap();
 
         assert_eq!(total.load(std::sync::atomic::Ordering::Relaxed), 5000);
@@ -702,12 +816,62 @@ mod tests {
 
         copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |wait| {
             waits.borrow_mut().push(wait);
-        }).unwrap();
+        }, WriteMode::Cached).unwrap();
 
         let waits = waits.into_inner();
         assert!(waits.chunks(2).all(|pair| pair[0].is_some() && pair[1].is_none()));
         assert_eq!(waits[waits.len() - 2], Some(Wait::Flushing));
         assert!(waits.contains(&Some(Wait::Writing)));
+    }
+
+    /// Sizes that exercise every path of the direct write: nothing, less than one sector,
+    /// whole sectors only, a tail after whole buffers, and a file that is exactly one
+    /// buffer. The temporary directory is on the disk the tests run from (ext4 here), so
+    /// `O_DIRECT` is really used; on a filesystem that refuses it, the same test runs the
+    /// `O_DSYNC` fallback instead, and the content must come out the same either way.
+    #[test]
+    fn a_direct_copy_is_byte_for_byte_the_source() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let mut buffer = AlignedBuffer::new(BUFFER_SIZE);
+        for size in [0, 100, DIRECT_ALIGN * 3, BUFFER_SIZE * 2 + 12345, BUFFER_SIZE] {
+            let content: Vec<u8> = (0..size).map(|i| (i * 7 % 251) as u8).collect();
+            let src = make_temp_file(dir.path(), &format!("src-{size}"), &content);
+            let dst = dir.path().join(format!("dst-{size}"));
+
+            copy_file_buffered(
+                &src, &dst, buffer.as_mut_slice(), || false, |_| {}, || 0, |_| {},
+                WriteMode::Direct,
+            ).unwrap();
+
+            assert_eq!(std::fs::read(&dst).unwrap(), content, "size {size}");
+        }
+    }
+
+    #[test]
+    fn the_aligned_buffer_is_aligned() {
+        let mut buffer = AlignedBuffer::new(BUFFER_SIZE);
+        let slice = buffer.as_mut_slice();
+        assert_eq!(slice.as_ptr() as usize % DIRECT_ALIGN, 0);
+        assert_eq!(slice.len(), BUFFER_SIZE);
+    }
+
+    /// A reader that hands out at most 1000 bytes a call, as a network mount may.
+    #[test]
+    fn read_full_fills_the_buffer_from_short_reads() {
+        struct Trickle(std::io::Cursor<Vec<u8>>);
+        impl Read for Trickle {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = buf.len().min(1000);
+                self.0.read(&mut buf[..n])
+            }
+        }
+        let mut reader = Trickle(std::io::Cursor::new(vec![1u8; 10_000]));
+        let mut buffer = vec![0u8; 4096];
+
+        assert_eq!(read_full(&mut reader, &mut buffer).unwrap(), 4096);
+        assert_eq!(read_full(&mut reader, &mut buffer).unwrap(), 4096);
+        assert_eq!(read_full(&mut reader, &mut buffer).unwrap(), 10_000 - 8192);
+        assert_eq!(read_full(&mut reader, &mut buffer).unwrap(), 0);
     }
 
     #[test]
@@ -717,7 +881,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
     }
 
@@ -730,7 +894,7 @@ mod tests {
         mode: SymlinkMode,
     ) -> FmResult<()> {
         let plan = crate::copy_plan::build_copy_plan(sources, target_dir, mode)?;
-        execute_copy_plan(&plan, &MultiFileProgressReporter::detached())
+        execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
     }
 
     /// Copying an empty folder used to report success and create nothing at all: the
@@ -973,7 +1137,7 @@ mod tests {
         let dst = make_temp_dir(tmp.path(), "dst");
 
         let plan = crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
-        let err = execute_copy_plan(&plan, &MultiFileProgressReporter::detached_cancelled())
+        let err = execute_copy_plan(&plan, &MultiFileProgressReporter::detached_cancelled(), WriteMode::Cached)
             .unwrap_err();
 
         assert!(err.is_cancelled());
@@ -1072,7 +1236,7 @@ mod tests {
         .unwrap();
         let reporter = MultiFileProgressReporter::detached();
 
-        execute_copy_plan(&plan, &reporter).unwrap();
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached).unwrap();
 
         assert_eq!(reporter.file_count.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert_eq!(reporter.files_done.load(std::sync::atomic::Ordering::Relaxed), 2);

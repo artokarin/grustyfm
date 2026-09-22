@@ -470,10 +470,10 @@ class App:
     # --- windows ---
 
     def window_titles(self):
-        return [
-            self._accessible.get_child_at_index(i).get_name()
-            for i in range(self._accessible.get_child_count())
-        ]
+        # Through _children: a window that closes between the count and the lookup comes
+        # back as None — which the progress window, closing itself on completion, does
+        # while wait_for_dialog_closed is polling exactly this.
+        return [window.get_name() for window in _children(self._accessible)]
 
     def main_window(self):
         return self._accessible.get_child_at_index(0)

@@ -161,6 +161,26 @@ fn uri_of(path: &Path) -> Option<String> {
     (!uri.starts_with("file:")).then_some(uri)
 }
 
+/// Whether writing past the page cache would change anything at `path`.
+///
+/// Not on anything gvfs serves — a server (sftp, smb, dav, ftp), a phone (mtp, afc), a
+/// camera (gphoto2). All of them reach this application through one FUSE daemon,
+/// `gvfsd-fuse`, which asks for no kernel write-back cache, has no `fsync` or `flush`
+/// handler, and turns every `write` into `g_output_stream_write_all` plus `flush` on the
+/// backend's stream (gvfs 1.54.4, `client/gvfsfusedaemon.c`; measured on `localtest://`
+/// too). The page cache is out of the picture whatever the flags, so the copy dialog greys
+/// the option out rather than offer a switch that does nothing.
+///
+/// What the *backend* then does is its own affair, and not always synchronous: gphoto2
+/// only `memcpy`s each write into a buffer and uploads the whole file when it is closed
+/// or renamed. No flag of ours reaches that either.
+///
+/// Decided by the gvfs directory and nothing else. Other FUSE tools — rclone and the like
+/// — may or may not keep a cache of their own, and there is no telling which from here.
+pub fn writes_bypass_the_cache_anyway(path: &Path) -> bool {
+    gvfs_root().is_some_and(|root| mount_dir_under(path, &root).is_some())
+}
+
 /// Whether F8 has to delete outright: there is no wastebasket on a server.
 ///
 /// Measured on WebDAV, where `g_file_trash` fails with "operation not supported" while
@@ -463,6 +483,20 @@ mod tests {
             scheme_under(&under("not-a-mount", "x"), Path::new(GVFS)),
             None
         );
+    }
+
+    // === writes_bypass_the_cache_anyway ===
+
+    /// Every gvfs mount counts, the local-looking ones included: an mtp phone goes through
+    /// the same FUSE daemon as a server does.
+    #[test]
+    fn everything_under_gvfs_is_written_through_already() {
+        for mount in [SFTP_MOUNT, "mtp:host=Xiaomi_Redmi_Note_8_abc123", "localtest:", ARCHIVE_MOUNT] {
+            assert!(mount_dir_under(&under(mount, "a/b"), Path::new(GVFS)).is_some(), "{mount}");
+        }
+        for path in ["/home/u/docs", "/media/u/STICK", GVFS] {
+            assert!(mount_dir_under(Path::new(path), Path::new(GVFS)).is_none(), "{path}");
+        }
     }
 
     // === is_remote_under ===
