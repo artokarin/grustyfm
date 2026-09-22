@@ -110,11 +110,10 @@ impl AppWindow {
 
     /// Deletes the files outright, on a worker thread.
     ///
-    /// Recursive, and that is the whole reason this is not `g_file_delete`: gio refuses a
-    /// directory that is not empty ("Directory not empty", measured on WebDAV), so the one
-    /// call would fail on exactly the case a file manager has to handle. `remove_dir_all`
-    /// over the FUSE mount does the walking, which works because a share is an ordinary
-    /// POSIX path.
+    /// Recursive, and that is why this is not one `g_file_delete`: gio refuses a directory
+    /// that is not empty ("Directory not empty", measured on WebDAV), so the one call would
+    /// fail on exactly the case a file manager has to handle. [`crate::gfile::delete_tree`]
+    /// does the walking, through the backend.
     ///
     /// On the pool rather than the main loop because it is a walk of unknown size across a
     /// network: the widgets it reports back to are carried through a `ThreadGuard` and
@@ -135,19 +134,9 @@ impl AppWindow {
             let mut failures = Vec::new();
 
             for file_path in &file_paths {
-                // The link itself, never what it points at: `is_dir` follows a link, and
-                // a link to a directory must be unlinked rather than walked.
-                let is_dir = file_path
-                    .symlink_metadata()
-                    .is_ok_and(|metadata| metadata.is_dir());
-
-                let outcome = if is_dir {
-                    std::fs::remove_dir_all(file_path)
-                } else {
-                    std::fs::remove_file(file_path)
-                };
-
-                match outcome {
+                // Through the backend, recursively, links deleted as links and never
+                // walked — `g_file_delete` itself refuses a directory that is not empty.
+                match crate::gfile::delete_tree(file_path, None) {
                     Ok(()) => info!(path = %file_path.display(), "File deleted permanently"),
                     Err(error) => {
                         error!(path = %file_path.display(), %error, "Failed to delete file");

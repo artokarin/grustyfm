@@ -43,15 +43,16 @@ struct MoveSituation {
     /// Meaningful only when `target_exists`.
     target_is_dir: bool,
     source_is_dir: bool,
-    same_device: bool,
+    /// One `id::filesystem` on both sides, so a native move is possible.
+    same_filesystem: bool,
     existing_dir: ExistingDir,
 }
 
 impl MoveSituation {
     /// Reads the facts off the disk.
     ///
-    /// Every one of them through `symlink_metadata`, because a link is its own kind of
-    /// object: a link to a folder sitting at the destination is a **file** here. `rename`
+    /// Every one of them without following links, because a link is its own kind of
+    /// object: a link to a folder sitting at the destination is a **file** here. A move
     /// swaps it whole, and merging into whatever it points at — possibly far outside the
     /// target folder — is never what was asked for. The conflict dialog describes it the
     /// same way, and for the same reason.
@@ -61,12 +62,13 @@ impl MoveSituation {
         target_dir: &Path,
         existing_dir: ExistingDir,
     ) -> Self {
-        let target_metadata = target.symlink_metadata();
+        use crate::gfile::{self, Kind};
+        let target_info = gfile::query(target, false, None);
         Self {
-            target_exists: target_metadata.is_ok(),
-            target_is_dir: target_metadata.is_ok_and(|m| m.is_dir()),
-            source_is_dir: source.symlink_metadata().is_ok_and(|m| m.is_dir()),
-            same_device: is_same_device(source, target_dir),
+            target_exists: target_info.is_ok(),
+            target_is_dir: target_info.is_ok_and(|info| info.kind == Kind::Dir),
+            source_is_dir: gfile::is_dir(source),
+            same_filesystem: gfile::same_filesystem(source, target_dir),
             existing_dir,
         }
     }
@@ -103,9 +105,9 @@ impl MoveRefusal {
 ///
 /// `replace_existing_dir` is the same idea as `copy_async`'s `replace_dirs`, and it is the
 /// same list on both paths: there is a real directory at the destination and it is to be
-/// taken aside first. It is never set for a file — `DisplacedDirs::commit` clears what it
-/// displaced with `remove_dir_all`, which on a file fails, warns, and leaves a stray
-/// temporary entry beside the destination.
+/// taken aside first. It is never set for a file — `DisplacedDirs` would move the file
+/// aside and delete it for nothing: replacing a file is what the copy and the move do
+/// anyway.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MoveMechanism {
     /// `fs::rename`: instant and atomic, and it replaces a file or a link on its own.
@@ -123,10 +125,10 @@ enum MoveMechanism {
 fn choose_move_mechanism(situation: MoveSituation) -> MoveMechanism {
     match situation {
         // Nothing in the way, so the answer about an existing directory is not consulted.
-        MoveSituation { target_exists: false, same_device: true, .. } => {
+        MoveSituation { target_exists: false, same_filesystem: true, .. } => {
             MoveMechanism::Rename { replace_existing_dir: false }
         }
-        MoveSituation { target_exists: false, same_device: false, .. } => {
+        MoveSituation { target_exists: false, same_filesystem: false, .. } => {
             MoveMechanism::CopyThenDelete { replace_existing_dir: false }
         }
 
@@ -143,18 +145,18 @@ fn choose_move_mechanism(situation: MoveSituation) -> MoveMechanism {
         // A file or a link over a file or a link. `rename` replaces it atomically and the
         // copy engine renames its temporary file over it, so neither needs displacing —
         // `existing_dir` is an answer about directories and is ignored here on purpose.
-        MoveSituation { target_is_dir: false, same_device: true, .. } => {
+        MoveSituation { target_is_dir: false, same_filesystem: true, .. } => {
             MoveMechanism::Rename { replace_existing_dir: false }
         }
-        MoveSituation { target_is_dir: false, same_device: false, .. } => {
+        MoveSituation { target_is_dir: false, same_filesystem: false, .. } => {
             MoveMechanism::CopyThenDelete { replace_existing_dir: false }
         }
 
         // A folder over a folder: the one case the dialog's two answers are about.
-        MoveSituation { existing_dir: ExistingDir::Replace, same_device: true, .. } => {
+        MoveSituation { existing_dir: ExistingDir::Replace, same_filesystem: true, .. } => {
             MoveMechanism::Rename { replace_existing_dir: true }
         }
-        MoveSituation { existing_dir: ExistingDir::Replace, same_device: false, .. } => {
+        MoveSituation { existing_dir: ExistingDir::Replace, same_filesystem: false, .. } => {
             MoveMechanism::CopyThenDelete { replace_existing_dir: true }
         }
         // `rename` cannot merge: it replaces the destination or refuses it. So merging
@@ -162,6 +164,21 @@ fn choose_move_mechanism(situation: MoveSituation) -> MoveMechanism {
         MoveSituation { existing_dir: ExistingDir::Merge, .. } => {
             MoveMechanism::CopyThenDelete { replace_existing_dir: false }
         }
+    }
+}
+
+/// Whether a move the backend refused should be done by copying instead.
+///
+/// `NotSupported` is the backend saying so outright. mtp says it differently: libmtp
+/// answers a move it cannot make with a generic failure ("could not move object"),
+/// measured on a phone, so on a location that is not a local disk a plain failure counts
+/// too. Locally a failed `rename` means something is really wrong, and copying would only
+/// hide it.
+fn falls_back_to_copying(code: Option<gio::IOErrorEnum>, native: bool) -> bool {
+    match code {
+        Some(gio::IOErrorEnum::NotSupported) => true,
+        Some(gio::IOErrorEnum::Failed) => !native,
+        _ => false,
     }
 }
 
@@ -178,19 +195,13 @@ enum SourceRemoval {
 /// Split out of the GTK callback so the awkward case is an ordinary unit test: a source
 /// directory that can be emptied but not unlinked, because its *parent* is read-only.
 ///
-/// The target is never touched here, and that is the whole point. `remove_dir_all` is
+/// The target is never touched here, and that is the whole point. Deleting a tree is
 /// not atomic — it can delete every entry and still fail to unlink the directory
 /// itself — so a failure says nothing about the source tree still being whole. Deleting
 /// the freshly made copy on this path used to destroy the last remaining copy of the
 /// data.
 fn remove_moved_source(source: &Path) -> SourceRemoval {
-    let removed = if source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        std::fs::remove_dir_all(source)
-    } else {
-        std::fs::remove_file(source)
-    };
-
-    match removed {
+    match crate::gfile::delete_tree(source, None) {
         Ok(()) => SourceRemoval::Removed,
         Err(error) => SourceRemoval::Failed(error),
     }
@@ -484,11 +495,40 @@ impl AppWindow {
             MoveMechanism::Rename { replace_existing_dir } => {
                 let source = source_path.to_path_buf();
                 let target = target_path.clone();
+                let target_dir = target_dir.to_path_buf();
                 let replace_dirs = replace_dirs(replace_existing_dir);
+                let window = glib::thread_guard::ThreadGuard::new(parent_window.clone());
 
                 crate::thread_pool::spawn(move || {
                     let result = crate::copy_manager::rename_over(&source, &target, &replace_dirs);
                     glib::idle_add_once(move || {
+                        if let Err(error) = &result {
+                            let code = match error {
+                                crate::errors::FmError::Io { source: io, .. } => {
+                                    crate::gfile::gio_code(io)
+                                }
+                                _ => None,
+                            };
+                            let native = crate::gfile::file(&source).is_native();
+                            if falls_back_to_copying(code, native) {
+                                info!(
+                                    source = %source.display(),
+                                    %error,
+                                    "The backend cannot move this; copying it instead"
+                                );
+                                // rename_over has put back anything it displaced, so the
+                                // copy starts from the state the move found.
+                                Self::move_by_copying(
+                                    window.get_ref(),
+                                    &source,
+                                    &target_dir,
+                                    &target,
+                                    replace_existing_dir,
+                                    finish,
+                                );
+                                return;
+                            }
+                        }
                         let outcome = match result {
                             Ok(()) => {
                                 info!(
@@ -520,81 +560,13 @@ impl AppWindow {
             // The copy goes through the very same plan and executor as F5, so a link is
             // moved as a link, an empty directory survives, and permissions come across.
             MoveMechanism::CopyThenDelete { replace_existing_dir } => {
-                let dialog = crate::progress_dialog::MultiFileProgressDialog::new(
+                Self::move_by_copying(
                     &parent_window,
-                    &tr!("Moving a file"),
-                );
-                dialog.show();
-
-                let reporter = dialog.get_reporter();
-                let dialog_for_done = glib::thread_guard::ThreadGuard::new(dialog);
-                let source_path_clone = source_path.to_path_buf();
-                let target_path_clone = target_path.clone();
-
-                crate::copy_manager::copy_async(
-                    vec![source_path.to_path_buf()],
-                    target_dir.to_path_buf(),
-                    SymlinkMode::Preserve,
-                    replace_dirs(replace_existing_dir),
-                    // Moves have no options dialog yet, so nothing to ask the user with.
-                    WriteMode::Cached,
-                    reporter,
-                    move |copy_outcome| {
-                        let outcome = match copy_outcome.result {
-                            Ok(()) => match remove_moved_source(&source_path_clone) {
-                                SourceRemoval::Removed => {
-                                    info!(
-                                        source = %source_path_clone.display(),
-                                        target = %target_path_clone.display(),
-                                        "Moved across volumes (copy+delete)"
-                                    );
-                                    MoveOutcome::Moved
-                                }
-                                SourceRemoval::Failed(err) => {
-                                    warn!(
-                                        source = %source_path_clone.display(),
-                                        error = %err,
-                                        "Copied but failed to remove the source; keeping the copy"
-                                    );
-                                    MoveOutcome::SourceLeftBehind {
-                                        source: source_path_clone.clone(),
-                                        error: err.to_string(),
-                                    }
-                                }
-                            },
-                            Err(ref error) if error.is_cancelled() => {
-                                debug!("Move cancelled");
-                                MoveOutcome::Cancelled
-                            }
-                            Err(ref error) => {
-                                error!(error = %error, "Move failed");
-                                // The progress dialog below shows the reason itself.
-                                MoveOutcome::Failed(None)
-                            }
-                        };
-
-                        // On success the window goes at once: the walk carries straight on
-                        // to the next file, and a dialog waiting to be dismissed would have
-                        // the next one stack on top of it. Anything the user needs to read
-                        // keeps its window, and those outcomes end the walk.
-                        let dialog = dialog_for_done.get_ref();
-                        match &outcome {
-                            MoveOutcome::Moved => dialog.closer().close(),
-                            MoveOutcome::Cancelled => dialog.finish(OperationOutcome::Cancelled),
-                            MoveOutcome::SourceLeftBehind { error, .. } => {
-                                dialog.finish(OperationOutcome::Failed(error.clone()))
-                            }
-                            MoveOutcome::Failed(_) => {
-                                let message = match copy_outcome.result {
-                                    Err(ref error) => error.to_string(),
-                                    Ok(()) => String::new(),
-                                };
-                                dialog.finish(OperationOutcome::Failed(message))
-                            }
-                        }
-
-                        Self::finish_move(finish, outcome);
-                    },
+                    source_path,
+                    target_dir,
+                    &target_path,
+                    replace_existing_dir,
+                    finish,
                 );
             }
 
@@ -604,6 +576,96 @@ impl AppWindow {
                 Self::finish_move(finish, MoveOutcome::Failed(Some(reason.message(&target_path))));
             }
         }
+    }
+
+    /// Moves one entry by copying it and then removing the source, with a progress window.
+    ///
+    /// What crossing filesystems takes, and merging within one; and where a backend
+    /// refuses a native move ([`falls_back_to_copying`]), what the move turns into.
+    fn move_by_copying(
+        parent_window: &ApplicationWindow,
+        source_path: &Path,
+        target_dir: &Path,
+        target_path: &Path,
+        replace_existing_dir: bool,
+        finish: glib::thread_guard::ThreadGuard<(MoveContinuation, FilePanel, FilePanel)>,
+    ) {
+        let dialog = crate::progress_dialog::MultiFileProgressDialog::new(
+            parent_window,
+            &tr!("Moving a file"),
+        );
+        dialog.show();
+
+        let reporter = dialog.get_reporter();
+        let dialog_for_done = glib::thread_guard::ThreadGuard::new(dialog);
+        let source_path_clone = source_path.to_path_buf();
+        let target_path_clone = target_path.to_path_buf();
+
+        crate::copy_manager::copy_async(
+            vec![source_path.to_path_buf()],
+            target_dir.to_path_buf(),
+            SymlinkMode::Preserve,
+            if replace_existing_dir { vec![target_path.to_path_buf()] } else { Vec::new() },
+            // Moves have no options dialog yet, so nothing to ask the user with.
+            WriteMode::Cached,
+            reporter,
+            move |copy_outcome| {
+                let outcome = match copy_outcome.result {
+                    Ok(()) => match remove_moved_source(&source_path_clone) {
+                        SourceRemoval::Removed => {
+                            info!(
+                                source = %source_path_clone.display(),
+                                target = %target_path_clone.display(),
+                                "Moved across volumes (copy+delete)"
+                            );
+                            MoveOutcome::Moved
+                        }
+                        SourceRemoval::Failed(err) => {
+                            warn!(
+                                source = %source_path_clone.display(),
+                                error = %err,
+                                "Copied but failed to remove the source; keeping the copy"
+                            );
+                            MoveOutcome::SourceLeftBehind {
+                                source: source_path_clone.clone(),
+                                error: err.to_string(),
+                            }
+                        }
+                    },
+                    Err(ref error) if error.is_cancelled() => {
+                        debug!("Move cancelled");
+                        MoveOutcome::Cancelled
+                    }
+                    Err(ref error) => {
+                        error!(error = %error, "Move failed");
+                        // The progress dialog below shows the reason itself.
+                        MoveOutcome::Failed(None)
+                    }
+                };
+
+                // On success the window goes at once: the walk carries straight on
+                // to the next file, and a dialog waiting to be dismissed would have
+                // the next one stack on top of it. Anything the user needs to read
+                // keeps its window, and those outcomes end the walk.
+                let dialog = dialog_for_done.get_ref();
+                match &outcome {
+                    MoveOutcome::Moved => dialog.closer().close(),
+                    MoveOutcome::Cancelled => dialog.finish(OperationOutcome::Cancelled),
+                    MoveOutcome::SourceLeftBehind { error, .. } => {
+                        dialog.finish(OperationOutcome::Failed(error.clone()))
+                    }
+                    MoveOutcome::Failed(_) => {
+                        let message = match copy_outcome.result {
+                            Err(ref error) => error.to_string(),
+                            Ok(()) => String::new(),
+                        };
+                        dialog.finish(OperationOutcome::Failed(message))
+                    }
+                }
+
+                Self::finish_move(finish, outcome);
+            },
+        );
     }
 
     /// Finishes moving one file: refreshes the panels and continues the walk.
@@ -675,60 +737,57 @@ impl AppWindow {
     }
 }
 
-/// Whether source and target sit on the same device (partition).
-///
-/// The source is measured with `symlink_metadata`: `metadata` would resolve a symbolic
-/// link and report the device of whatever it points at. A link into another filesystem
-/// then looked like a cross-device move even inside one directory, and the copy+delete
-/// branch replaced the link with a copy of its target before deleting the original.
-#[cfg(unix)]
-fn is_same_device(src: &Path, dst_parent: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (src.symlink_metadata(), dst_parent.metadata()) {
-        (Ok(s), Ok(d)) => s.dev() == d.dev(),
-        _ => false,
-    }
-}
-
-#[cfg(not(unix))]
-fn is_same_device(_src: &Path, _dst_parent: &Path) -> bool {
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[cfg(unix)]
     #[test]
-    fn same_device_in_tmpdir() {
+    fn same_filesystem_in_tmpdir() {
         let tmp = tempfile::TempDir::new().unwrap();
         let file = tmp.path().join("test.txt");
         std::fs::write(&file, "hello").unwrap();
         let sub = tmp.path().join("sub");
         std::fs::create_dir(&sub).unwrap();
 
-        assert!(is_same_device(&file, &sub));
+        assert!(crate::gfile::same_filesystem(&file, &sub));
     }
 
     #[cfg(unix)]
     #[test]
-    fn same_device_nonexistent_returns_false() {
+    fn same_filesystem_nonexistent_returns_false() {
         let tmp = tempfile::TempDir::new().unwrap();
         let nonexistent = tmp.path().join("no_such_file");
-        assert!(!is_same_device(&nonexistent, tmp.path()));
+        assert!(!crate::gfile::same_filesystem(&nonexistent, tmp.path()));
     }
 
-    /// A broken link has no target to resolve, so `metadata()` used to fail here and
-    /// report "different devices" for a move that is really a plain rename.
+    /// A broken link has no target to resolve, so following it used to fail here and
+    /// report "different filesystems" for a move that is really a plain rename.
     #[cfg(unix)]
     #[test]
-    fn same_device_sees_a_broken_symlink_as_local() {
+    fn same_filesystem_sees_a_broken_symlink_as_local() {
         let tmp = tempfile::TempDir::new().unwrap();
         let link = tmp.path().join("broken.link");
         std::os::unix::fs::symlink("/nonexistent_target_12345", &link).unwrap();
 
-        assert!(is_same_device(&link, tmp.path()));
+        assert!(crate::gfile::same_filesystem(&link, tmp.path()));
+    }
+
+    // === falls_back_to_copying ===
+
+    #[test]
+    fn a_refused_move_is_copied_only_where_copying_can_help() {
+        use gio::IOErrorEnum as E;
+        // Said outright, anywhere.
+        assert!(falls_back_to_copying(Some(E::NotSupported), true));
+        assert!(falls_back_to_copying(Some(E::NotSupported), false));
+        // mtp's way of saying it.
+        assert!(falls_back_to_copying(Some(E::Failed), false));
+        // A local rename that failed, or a failure with a real reason, stays a failure.
+        assert!(!falls_back_to_copying(Some(E::Failed), true));
+        assert!(!falls_back_to_copying(Some(E::PermissionDenied), false));
+        assert!(!falls_back_to_copying(Some(E::Cancelled), false));
+        assert!(!falls_back_to_copying(None, false));
     }
 
     // === choose_move_mechanism ===
@@ -741,18 +800,18 @@ mod tests {
             target_exists: false,
             target_is_dir: false,
             source_is_dir: false,
-            same_device: true,
+            same_filesystem: true,
             existing_dir,
         }
     }
 
     /// A folder meeting a folder, which is the only case the dialog's answers are about.
-    fn folder_over_folder(existing_dir: ExistingDir, same_device: bool) -> MoveSituation {
+    fn folder_over_folder(existing_dir: ExistingDir, same_filesystem: bool) -> MoveSituation {
         MoveSituation {
             target_exists: true,
             target_is_dir: true,
             source_is_dir: true,
-            same_device,
+            same_filesystem,
             existing_dir,
         }
     }
@@ -767,7 +826,7 @@ mod tests {
 
     #[test]
     fn an_absent_destination_across_volumes_is_copied_and_deleted() {
-        let situation = MoveSituation { same_device: false, ..situation(ExistingDir::Merge) };
+        let situation = MoveSituation { same_filesystem: false, ..situation(ExistingDir::Merge) };
         assert_eq!(
             choose_move_mechanism(situation),
             MoveMechanism::CopyThenDelete { replace_existing_dir: false }
@@ -791,7 +850,7 @@ mod tests {
     fn a_file_across_volumes_is_never_displaced_even_under_replace() {
         let situation = MoveSituation {
             target_exists: true,
-            same_device: false,
+            same_filesystem: false,
             ..situation(ExistingDir::Replace)
         };
         assert_eq!(
@@ -892,9 +951,9 @@ mod tests {
 
     #[test]
     fn the_answer_about_a_directory_is_ignored_when_nothing_is_in_the_way() {
-        for same_device in [true, false] {
-            let merge = MoveSituation { same_device, ..situation(ExistingDir::Merge) };
-            let replace = MoveSituation { same_device, ..situation(ExistingDir::Replace) };
+        for same_filesystem in [true, false] {
+            let merge = MoveSituation { same_filesystem, ..situation(ExistingDir::Merge) };
+            let replace = MoveSituation { same_filesystem, ..situation(ExistingDir::Replace) };
             assert_eq!(choose_move_mechanism(merge), choose_move_mechanism(replace));
         }
     }

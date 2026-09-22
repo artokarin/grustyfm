@@ -48,8 +48,17 @@ pub trait IoContext<T> {
 }
 
 impl<T> IoContext<T> for std::io::Result<T> {
+    /// A GIO call whose `Cancellable` was cancelled comes back as an `io::Error` like any
+    /// other; it is recognised here and becomes [`FmError::Cancelled`], so a cancelled copy
+    /// reads as cancelled whichever call it was stopped in.
     fn io_ctx(self, context: impl FnOnce() -> String) -> FmResult<T> {
-        self.map_err(|e| FmError::io(e, context()))
+        self.map_err(|e| {
+            if crate::gfile::is_cancelled(&e) {
+                FmError::Cancelled
+            } else {
+                FmError::io(e, context())
+            }
+        })
     }
 }
 
@@ -70,6 +79,16 @@ mod tests {
     #[test]
     fn is_cancelled_true_for_cancelled() {
         assert!(FmError::Cancelled.is_cancelled());
+    }
+
+    #[test]
+    fn a_cancelled_gio_call_becomes_a_cancellation() {
+        use gio::prelude::*;
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+        let result = crate::gfile::query(std::path::Path::new("/"), false, Some(&cancellable))
+            .io_ctx(|| "ctx".to_string());
+        assert!(result.unwrap_err().is_cancelled());
     }
 
     #[test]

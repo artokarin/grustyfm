@@ -55,7 +55,8 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
 impl AppWindow {
     // A file's MD5 checksum
     pub(crate) fn calculate_md5_checksum(file_path: &Path) -> std::io::Result<String> {
-        let mut file = std::fs::File::open(file_path)?;
+        // Through GIO, so a copy on a phone or a server is read back by its backend.
+        let mut file = crate::gfile::read(file_path, None)?;
         let mut context = Context::new();
         let mut buffer = [0; 8192];
 

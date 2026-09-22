@@ -56,7 +56,7 @@ import zipfile
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi  # noqa: E402
+from gi.repository import Atspi, GLib  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "target", "debug", "grustyfm")
@@ -470,10 +470,22 @@ class App:
     # --- windows ---
 
     def window_titles(self):
-        # Through _children: a window that closes between the count and the lookup comes
-        # back as None — which the progress window, closing itself on completion, does
-        # while wait_for_dialog_closed is polling exactly this.
-        return [window.get_name() for window in _children(self._accessible)]
+        """The titles of the application's open windows.
+
+        A window can close at any point of this — the progress window closes itself on
+        completion, while wait_for_dialog_closed is polling exactly this. Between the
+        count and the lookup it comes back as None (hence _children); between the lookup
+        and get_name its proxy is stale, and AT-SPI raises "The application no longer
+        exists" — about that window, not the application. Either way it is gone, which
+        is what the caller is asking about.
+        """
+        titles = []
+        for window in _children(self._accessible):
+            try:
+                titles.append(window.get_name())
+            except GLib.Error:
+                continue
+        return titles
 
     def main_window(self):
         return self._accessible.get_child_at_index(0)

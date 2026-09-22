@@ -293,6 +293,15 @@ def _copy_gamma_into_subdir(app):
     return app.wait_for_dialog("Копировать файлы")
 
 
+def _wait_for_copy_to_close_itself_as(app, name, timeout=30):
+    """Like _wait_for_copy_to_close_itself, for a file other than gamma.log."""
+    end = time.monotonic() + timeout
+    while not app.exists("subdir", name):
+        assert time.monotonic() < end, "the copy never arrived"
+        time.sleep(0.1)
+    app.wait_for_dialog_closed("Копирование файлов")
+
+
 def _wait_for_copy_to_close_itself(app, timeout=30):
     """The copy lands, and then its progress window is gone.
 
@@ -321,14 +330,14 @@ def test_copy_progress_dialog_closes_itself_when_done(app):
     assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
 
 
-def _bytes_written_aside(app):
-    """What the copy has written so far into its temporary files in subdir."""
-    folder = app.path("subdir")
-    return sum(
-        os.path.getsize(os.path.join(folder, name))
-        for name in os.listdir(folder)
-        if name.startswith(".grustyfm-tmp-")
-    )
+def _bytes_written(app):
+    """How much of gamma.log has reached subdir so far.
+
+    A new file is written under its own name from the first byte (the semantics of
+    g_file_replace), so the copy in progress is the destination itself.
+    """
+    path = app.path("subdir", "gamma.log")
+    return os.path.getsize(path) if os.path.exists(path) else 0
 
 
 @NEEDS_KEYBOARD
@@ -337,8 +346,7 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 
     The source is sparse, so it costs no disk to make and reads as fast as memory; 3 GB
     is what keeps the copy running long enough for the click to land in the middle of it.
-    Held means held: nothing more reaches the temporary file for a whole second, and the
-    file does not appear under its own name.
+    Held means held: nothing more reaches the destination for a whole second.
     """
     size = 3 * 1024 ** 3
     with open(app.path("gamma.log"), "wb") as f:
@@ -351,10 +359,9 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 
     # One block may still be on its way when the click lands.
     time.sleep(0.5)
-    before = _bytes_written_aside(app)
+    before = _bytes_written(app)
     time.sleep(1.0)
-    assert _bytes_written_aside(app) == before, "the copy kept writing while paused"
-    assert not app.exists("subdir", "gamma.log")
+    assert _bytes_written(app) == before, "the copy kept writing while paused"
     assert before < size, "the copy was over before the pause landed"
 
     app.click("Продолжить", root=progress)
@@ -872,8 +879,9 @@ def test_closing_the_progress_dialog_cancels_the_copy(app):
     time.sleep(6)
     assert app.proc.poll() is None, "the application died on the close request"
     assert not app.exists("subdir", "big.bin"), "the copy carried on after the window was closed"
-    leftovers = [name for name in os.listdir(app.path("subdir")) if name.startswith(".grustyfm-tmp-")]
-    assert leftovers == [], f"a cancelled copy left a temporary file behind: {leftovers}"
+    # Whatever the temporary files are called — ours once, GIO's .goutputstream-* now.
+    leftovers = os.listdir(app.path("subdir"))
+    assert leftovers == [], f"a cancelled copy left something behind: {leftovers}"
 
 
 @pytest.fixture
@@ -1313,6 +1321,175 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
 
     app.click("Отмена", root=app.app_root())
     assert app.exists("alpha.txt"), "the file went away despite the cancellation"
+
+
+def _share_subdir_on_the_left(app, then_switch=True):
+    """Left panel: the test's subdir, reached through the share. Right panel active,
+    unless `then_switch` is false.
+
+    The share is /tmp and the test's home lives in it, so what the left panel shows is
+    the very subdir the test can check on disk — while every operation onto it goes
+    through the localtest backend, not through a local path.
+    """
+    _open_the_share(app)
+    home = os.path.basename(app.home)
+    app.wait_for_file_in_panel(home)
+    app.focus_row(home)
+    app.press("Return")
+    app.wait_for_file_in_panel("subdir")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    if then_switch:
+        app.press("Tab")
+
+
+def _wait_until(condition, what, timeout=10):
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, what
+        time.sleep(0.1)
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_creating_a_folder_on_a_share(app_on_a_share):
+    """F7 on a gvfs location: made by the backend, asynchronously."""
+    app = app_on_a_share
+    _share_subdir_on_the_left(app, then_switch=False)
+
+    app.press("F7")
+    dialog = app.wait_for_dialog("Создать новую папку")
+    app.type_into(app.find("text", root=dialog), "с сервера")
+    app.click("Создать", root=dialog)
+
+    _wait_until(lambda: os.path.isdir(app.path("subdir", "с сервера")), "the folder never appeared")
+    app.wait_for_dialog_closed("Создать новую папку")
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_renaming_on_a_share(app_on_a_share):
+    """F2 on a gvfs location is g_file_set_display_name.
+
+    Through FUSE it was a rename(2), which gvfsd-fuse turns into g_file_move — refused by
+    mtp within a folder, and a download plus an upload on gphoto2.
+    """
+    app = app_on_a_share
+    with open(app.path("subdir", "old.txt"), "w") as f:
+        f.write("content")
+    _share_subdir_on_the_left(app, then_switch=False)
+
+    app.focus_row("old.txt")
+    app.select_current_row()
+    app.press("F2")
+    dialog = app.wait_for_dialog("Переименовать файл")
+    app.type_into(app.find("text", root=dialog), "new.txt")
+    app.click("Переименовать", root=dialog)
+
+    _wait_until(lambda: app.exists("subdir", "new.txt"), "the file was never renamed")
+    assert not app.exists("subdir", "old.txt")
+    with open(app.path("subdir", "new.txt")) as f:
+        assert f.read() == "content"
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_deleting_on_a_share_really_deletes(app_on_a_share):
+    """F8 on a gvfs location, confirmed: gone, through the backend."""
+    app = app_on_a_share
+    os.mkdir(app.path("subdir", "doomed"))
+    with open(app.path("subdir", "doomed", "inner.txt"), "w") as f:
+        f.write("x")
+    _share_subdir_on_the_left(app, then_switch=False)
+
+    app.focus_row("doomed")
+    app.select_current_row()
+    app.press("F8")
+    app.click("Удалить", root=app.app_root())
+
+    _wait_until(lambda: not app.exists("subdir", "doomed"), "the folder is still there")
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_copying_onto_a_share_goes_through_its_backend(app_on_a_share):
+    """F5 onto a gvfs location writes through GIO.
+
+    It used to write through the FUSE mount and rename into place at the end, and that
+    rename is g_file_move inside gvfsd-fuse — which mtp refuses, so every copy onto a
+    phone failed with EIO. localtest takes a move happily, so this cannot show that
+    failure; it shows the copy going through the backend and landing whole.
+    """
+    app = app_on_a_share
+    _share_subdir_on_the_left(app)
+
+    # The last row: select_current_row is Shift+Down, which from any other row takes
+    # the next one along too.
+    app.focus_row("beta.txt")
+    app.select_current_row()
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+
+    _wait_for_copy_to_close_itself_as(app, "beta.txt")
+    with open(app.path("subdir", "beta.txt")) as f:
+        assert f.read() == "beta.txt"
+    assert os.listdir(app.path("subdir")) == ["beta.txt"]
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_replacing_a_file_on_a_share(app_on_a_share):
+    """"Заменить" onto a gvfs location: the old content goes, nothing is left beside it."""
+    app = app_on_a_share
+    with open(app.path("subdir", "beta.txt"), "w") as f:
+        f.write("old content")
+    _share_subdir_on_the_left(app)
+
+    app.focus_row("beta.txt")
+    app.select_current_row()
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+    conflict = app.wait_for_dialog("Конфликт при копировании")
+    app.click("Заменить", root=conflict)
+
+    for _ in range(100):
+        with open(app.path("subdir", "beta.txt")) as f:
+            if f.read() == "beta.txt":
+                break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("the file on the share was never replaced")
+    app.wait_for_dialog_closed("Копирование файлов")
+    assert os.listdir(app.path("subdir")) == ["beta.txt"]
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_moving_onto_a_share_and_back(app_on_a_share):
+    """F6 onto a gvfs location and back again.
+
+    A share is a filesystem of its own (`id::filesystem` says `localtest:`), so the move
+    is a copy through the backend followed by removing the source — decided by GIO now,
+    where `st_dev` used to see every gvfs mount as one device with the local disk's FUSE.
+    """
+    app = app_on_a_share
+    _share_subdir_on_the_left(app)
+
+    app.focus_row("beta.txt")
+    app.select_current_row()
+    app.press("F6")
+
+    for _ in range(100):
+        if app.exists("subdir", "beta.txt") and not app.exists("beta.txt"):
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("beta.txt never moved onto the share")
+    with open(app.path("subdir", "beta.txt")) as f:
+        assert f.read() == "beta.txt"
 
 
 @NEEDS_GVFS

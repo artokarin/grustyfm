@@ -116,15 +116,15 @@ impl ConflictResolution {
 
     /// The destination directories that have to be taken away before copying.
     ///
-    /// Only directories: a file at the destination is replaced by the copy itself, in
-    /// one atomic rename.
+    /// Only directories: a file at the destination is replaced by the copy itself —
+    /// `g_file_replace`, which keeps the old one until the new one is complete.
     pub(crate) fn directories_to_replace(&self, target_dir: &Path) -> Vec<PathBuf> {
         self.approved
             .iter()
             .filter(|a| a.existing_dir == ExistingDir::Replace)
             .filter_map(|a| a.path.file_name())
             .map(|name| target_dir.join(name))
-            .filter(|target| target.symlink_metadata().is_ok_and(|m| m.is_dir()))
+            .filter(|target| crate::gfile::is_dir(target))
             .collect()
     }
 

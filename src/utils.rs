@@ -48,26 +48,17 @@ pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'st
 /// link could not be picked as the source of an operation, and the name it occupied
 /// did not count as a conflict, so `fs::rename` silently overwrote it.
 pub fn path_exists(path: &Path) -> bool {
-    path.symlink_metadata().is_ok()
+    crate::gfile::exists(path)
 }
 
 /// Whether both paths name one and the same filesystem object.
 ///
-/// Device and inode are compared rather than paths: the very same directory can be
-/// open in the two panels under different paths through a symbolic link, and a file
-/// can have a hard link — comparing paths misses both cases.
-#[cfg(unix)]
+/// Objects are compared rather than paths: the very same directory can be open in the
+/// two panels under different paths through a symbolic link, and a file can have a hard
+/// link — comparing paths misses both cases. See [`crate::gfile::same_file`] for how
+/// that is decided on a gvfs location, where there is no inode to compare.
 pub fn is_same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (a.metadata(), b.metadata()) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
-        _ => false,
-    }
-}
-
-#[cfg(not(unix))]
-pub fn is_same_file(_a: &Path, _b: &Path) -> bool {
-    false
+    crate::gfile::same_file(a, b)
 }
 
 /// Whether `inner` lies inside `outer` (or is `outer` itself).

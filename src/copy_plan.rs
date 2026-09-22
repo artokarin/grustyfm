@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 
 use crate::errors::{FmError, FmResult, IoContext};
+use crate::gfile::{self, Kind};
 
 /// How symbolic links are treated while copying.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -109,14 +110,18 @@ impl CopyPlan {
 
 /// Works out what copying `sources` into `target_dir` involves.
 ///
-/// Every entry is classified from its own `symlink_metadata`, top-level selections
-/// included. Classifying by `is_dir()`/`is_file()` — which resolve links — was why a
-/// link the user picked directly ignored the chosen [`SymlinkMode`] and was copied as
-/// a plain file holding its target's contents.
+/// Every entry is classified without following links, top-level selections included.
+/// Classifying by `is_dir()`/`is_file()` — which resolve links — was why a link the user
+/// picked directly ignored the chosen [`SymlinkMode`] and was copied as a plain file
+/// holding its target's contents.
+///
+/// Through GIO ([`gfile`]), so a tree on a server or a phone is walked by its backend
+/// rather than `lstat` by `lstat` over FUSE. `cancellable` lets a long walk be stopped.
 pub fn build_copy_plan(
     sources: &[PathBuf],
     target_dir: &Path,
     symlink_mode: SymlinkMode,
+    cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<CopyPlan> {
     let mut plan = CopyPlan::default();
 
@@ -127,7 +132,7 @@ pub fn build_copy_plan(
             .to_string_lossy()
             .to_string();
         let target = target_dir.join(&name);
-        add_to_plan(source, &target, &name, symlink_mode, &mut plan)?;
+        add_to_plan(source, &target, &name, symlink_mode, cancellable, &mut plan)?;
     }
 
     Ok(plan)
@@ -139,17 +144,21 @@ fn add_to_plan(
     target: &Path,
     display_name: &str,
     symlink_mode: SymlinkMode,
+    cancellable: Option<&gio::Cancellable>,
     plan: &mut CopyPlan,
 ) -> FmResult<()> {
-    let metadata = source
-        .symlink_metadata()
+    let info = gfile::query(source, false, cancellable)
         .io_ctx(|| tr!("Metadata of {}", source.display()))?;
 
-    if metadata.is_symlink() {
+    if info.kind == Kind::Symlink {
         match symlink_mode {
             SymlinkMode::Preserve => {
-                let link_target = std::fs::read_link(source)
-                    .io_ctx(|| tr!("Reading the symbolic link {}", source.display()))?;
+                let link_target = info.symlink_target.ok_or_else(|| {
+                    FmError::io(
+                        std::io::Error::other("no target"),
+                        tr!("Reading the symbolic link {}", source.display()),
+                    )
+                })?;
                 plan.items.push(CopyItem::Symlink {
                     source: source.to_path_buf(),
                     target: target.to_path_buf(),
@@ -159,28 +168,36 @@ fn add_to_plan(
             }
             SymlinkMode::Skip => return Ok(()),
             SymlinkMode::FollowFiles => {
-                // A link to a directory is skipped; that is what guards against cycles.
-                if source.is_dir() {
-                    return Ok(());
-                }
-                // A link to a file: fall through and copy what it points at. The size
-                // has to come from the target, so it is read through the link.
-                let target_metadata = source
-                    .metadata()
+                // A link to a file: copy what it points at, so the size is read through
+                // the link. Followed and still a link means it leads nowhere — or round
+                // in a circle — and there is nothing to copy; that is an error, as
+                // reading through it always was.
+                let behind = gfile::query(source, true, cancellable)
                     .io_ctx(|| tr!("Metadata of {}", source.display()))?;
-                plan.total_bytes += target_metadata.len();
+                match behind.kind {
+                    // A link to a directory is skipped; that is what guards against cycles.
+                    Kind::Dir => return Ok(()),
+                    Kind::Symlink => {
+                        return Err(FmError::io(
+                            std::io::Error::from(std::io::ErrorKind::NotFound),
+                            tr!("Metadata of {}", source.display()),
+                        ));
+                    }
+                    Kind::File | Kind::Other => {}
+                }
+                plan.total_bytes += behind.size;
                 plan.items.push(CopyItem::File {
                     source: source.to_path_buf(),
                     target: target.to_path_buf(),
                     display_name: display_name.to_string(),
-                    size: target_metadata.len(),
+                    size: behind.size,
                 });
                 return Ok(());
             }
         }
     }
 
-    if metadata.is_dir() {
+    if info.kind == Kind::Dir {
         // Pushed before its contents, and pushed even when there are none: an empty
         // directory is part of what the user asked to copy.
         plan.items.push(CopyItem::Directory {
@@ -188,17 +205,10 @@ fn add_to_plan(
             target: target.to_path_buf(),
         });
 
-        let entries = std::fs::read_dir(source)
+        // Sorted, so a plan over one tree is always the same list: the progress dialog
+        // shows it, and the tests compare against it.
+        let children = gfile::list_names(source, cancellable)
             .io_ctx(|| tr!("Reading the directory {}", source.display()))?;
-
-        // Read the names first and sort them, so a plan over one tree is always the
-        // same list: the progress dialog shows it, and the tests compare against it.
-        let mut children = Vec::new();
-        for entry in entries {
-            let entry = entry.io_ctx(|| tr!("An entry in {}", source.display()))?;
-            children.push(entry.file_name());
-        }
-        children.sort();
 
         for child in children {
             let child_name = child.to_string_lossy();
@@ -207,6 +217,7 @@ fn add_to_plan(
                 &target.join(&child),
                 &format!("{display_name}/{child_name}"),
                 symlink_mode,
+                cancellable,
                 plan,
             )?;
         }
@@ -214,12 +225,12 @@ fn add_to_plan(
         return Ok(());
     }
 
-    plan.total_bytes += metadata.len();
+    plan.total_bytes += info.size;
     plan.items.push(CopyItem::File {
         source: source.to_path_buf(),
         target: target.to_path_buf(),
         display_name: display_name.to_string(),
-        size: metadata.len(),
+        size: info.size,
     });
 
     Ok(())
@@ -265,7 +276,7 @@ mod tests {
         let src = file(tmp.path(), "a.txt", b"12345");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert_eq!(files_of(&plan), vec!["a.txt"]);
         assert_eq!(plan.total_bytes, 5);
@@ -280,7 +291,7 @@ mod tests {
         let src = dir(tmp.path(), "empty");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert_eq!(dirs_of(&plan), vec!["empty"]);
         assert!(files_of(&plan).is_empty());
@@ -294,7 +305,7 @@ mod tests {
         dir(&src, "hollow");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert_eq!(dirs_of(&plan), vec!["tree", "hollow"]);
         assert_eq!(files_of(&plan), vec!["tree/a.txt"]);
@@ -308,7 +319,7 @@ mod tests {
         file(&sub, "deep.txt", b"x");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         let targets: Vec<_> = plan.items.iter().map(|i| i.target().to_path_buf()).collect();
         for (index, item) in plan.items.iter().enumerate() {
@@ -333,7 +344,7 @@ mod tests {
         std::os::unix::fs::symlink(&target_file, src.join("link.txt")).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         let links: Vec<_> = plan
             .items
@@ -355,7 +366,7 @@ mod tests {
         std::os::unix::fs::symlink(&target_file, &link).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[link], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[link], &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert!(
             matches!(plan.items.as_slice(), [CopyItem::Symlink { .. }]),
@@ -373,7 +384,7 @@ mod tests {
         std::os::unix::fs::symlink(&target_file, &link).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[link], &dst, SymlinkMode::Skip).unwrap();
+        let plan = build_copy_plan(&[link], &dst, SymlinkMode::Skip, None).unwrap();
 
         assert!(plan.is_empty(), "got: {:?}", plan.items);
     }
@@ -390,7 +401,7 @@ mod tests {
         std::os::unix::fs::symlink(&outside_dir, src.join("dir_link")).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::FollowFiles).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::FollowFiles, None).unwrap();
 
         assert_eq!(files_of(&plan), vec!["tree/file_link"]);
         assert_eq!(plan.total_bytes, "content".len() as u64);
@@ -407,7 +418,7 @@ mod tests {
         let dst = dir(tmp.path(), "dst");
 
         for mode in [SymlinkMode::Preserve, SymlinkMode::Skip, SymlinkMode::FollowFiles] {
-            let plan = build_copy_plan(std::slice::from_ref(&src), &dst, mode).unwrap();
+            let plan = build_copy_plan(std::slice::from_ref(&src), &dst, mode, None).unwrap();
             assert_eq!(files_of(&plan), vec!["tree/a.txt"], "mode {mode:?}");
         }
     }
@@ -421,7 +432,7 @@ mod tests {
         file(&sub, "b.txt", &[0u8; 250]);
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert_eq!(plan.total_bytes, 350);
     }
@@ -435,7 +446,7 @@ mod tests {
         let loose = file(tmp.path(), "loose.txt", b"y");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[loose, src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(&[loose, src], &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert_eq!(files_of(&plan), vec!["loose.txt", "tree/sub/deep.txt"]);
     }
@@ -447,7 +458,7 @@ mod tests {
         file(&src, "a.txt", b"a");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve).unwrap();
+        let plan = build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
         let pairs: Vec<_> = plan.file_pairs().collect();
 
         assert_eq!(pairs.len(), 1);

@@ -1,4 +1,5 @@
 use gtk::prelude::*;
+use gio::prelude::CancellableExt;
 use gtk::{
     ApplicationWindow, Box, Button, Label, Orientation,
     ProgressBar, Window
@@ -228,6 +229,10 @@ pub struct MultiFileProgressDialog {
     pause_button: Button,
 
     cancelled: Arc<AtomicBool>,
+    /// Cancelled together with the flag. The flag stops the loop at its next checkpoint;
+    /// this interrupts the GIO call the worker is sitting in — an upload to a camera in
+    /// `close`, a server that stopped answering — which no flag could reach.
+    cancellable: gio::Cancellable,
     pause: Arc<PauseGate>,
     total_bytes: Arc<AtomicU64>,
     copied_bytes: Arc<AtomicU64>,
@@ -338,6 +343,7 @@ impl MultiFileProgressDialog {
         window.set_child(Some(&main_box));
 
         let cancelled = Arc::new(AtomicBool::new(false));
+        let cancellable = gio::Cancellable::new();
         let pause = Arc::new(PauseGate::default());
         let total_bytes = Arc::new(AtomicU64::new(0));
         let copied_bytes = Arc::new(AtomicU64::new(0));
@@ -358,6 +364,7 @@ impl MultiFileProgressDialog {
         // very same button reads "Close" and closes the window. (A completed one closes
         // the window itself — see `finish`.)
         let cancelled_for_button = cancelled.clone();
+        let cancellable_for_button = cancellable.clone();
         let outcome_for_button = outcome.clone();
         let window_for_button = window.clone();
         cancel_button.connect_clicked(move |_| {
@@ -366,6 +373,7 @@ impl MultiFileProgressDialog {
                 window_for_button.close();
             } else {
                 cancelled_for_button.store(true, Ordering::Relaxed);
+                cancellable_for_button.cancel();
             }
         });
 
@@ -388,6 +396,7 @@ impl MultiFileProgressDialog {
         // "Cancelled" and turns the button into "Close", which is what finally lets the
         // window go.
         let cancelled_on_close = cancelled.clone();
+        let cancellable_on_close = cancellable.clone();
         let outcome_on_close = outcome.clone();
         let closing_on_close = closing.clone();
         window.connect_close_request(move |_| {
@@ -398,6 +407,7 @@ impl MultiFileProgressDialog {
                 return gtk::glib::Propagation::Proceed;
             }
             cancelled_on_close.store(true, Ordering::Relaxed);
+            cancellable_on_close.cancel();
             gtk::glib::Propagation::Stop
         });
 
@@ -412,6 +422,7 @@ impl MultiFileProgressDialog {
             cancel_button,
             pause_button,
             cancelled,
+            cancellable,
             pause,
             total_bytes,
             copied_bytes,
@@ -633,6 +644,7 @@ impl MultiFileProgressDialog {
     pub fn get_reporter(&self) -> MultiFileProgressReporter {
         MultiFileProgressReporter {
             cancelled: self.cancelled.clone(),
+            cancellable: self.cancellable.clone(),
             pause: self.pause.clone(),
             total_bytes: self.total_bytes.clone(),
             copied_bytes: self.copied_bytes.clone(),
@@ -653,6 +665,9 @@ impl MultiFileProgressDialog {
 #[derive(Clone)]
 pub struct MultiFileProgressReporter {
     pub cancelled: Arc<AtomicBool>,
+    /// What every GIO call of the operation is given, so a cancellation interrupts the
+    /// call in progress as well as stopping the loop.
+    pub cancellable: gio::Cancellable,
     pub pause: Arc<PauseGate>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
@@ -680,6 +695,7 @@ impl MultiFileProgressReporter {
     pub fn detached() -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            cancellable: gio::Cancellable::new(),
             pause: Arc::new(PauseGate::default()),
             total_bytes: Arc::new(AtomicU64::new(0)),
             copied_bytes: Arc::new(AtomicU64::new(0)),
@@ -700,6 +716,7 @@ impl MultiFileProgressReporter {
     pub fn detached_cancelled() -> Self {
         let reporter = Self::detached();
         reporter.cancelled.store(true, Ordering::Relaxed);
+        reporter.cancellable.cancel();
         reporter
     }
 

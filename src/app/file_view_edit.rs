@@ -150,19 +150,21 @@ enum Capped {
 fn read_capped(file_path: &Path) -> std::io::Result<Capped> {
     use std::io::Read;
 
-    let metadata = file_path.metadata()?;
-    if !metadata.is_file() {
+    // Through GIO like every other file operation, so a file on a server or a phone is
+    // read by its backend. Followed, as opening the file follows a link.
+    let info = crate::gfile::query(file_path, true, None)?;
+    if info.kind != crate::gfile::Kind::File {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "not a regular file",
         ));
     }
-    if metadata.len() > VIEW_LIMIT {
-        return Ok(Capped::TooLarge { size: metadata.len() });
+    if info.size > VIEW_LIMIT {
+        return Ok(Capped::TooLarge { size: info.size });
     }
 
     let mut buffer = Vec::new();
-    std::fs::File::open(file_path)?
+    crate::gfile::read(file_path, None)?
         .take(VIEW_LIMIT + 1)
         .read_to_end(&mut buffer)?;
 

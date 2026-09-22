@@ -1,0 +1,502 @@
+//! Every file operation the application performs on a path, through GIO.
+//!
+//! The paths stay ordinary `Path`s — what a panel shows and what the plan holds — and
+//! `gio::File::for_path` decides where each call goes. For a local path that is a
+//! `GLocalFile`, i.e. plain system calls. For a path under `$XDG_RUNTIME_DIR/gvfs` it is a
+//! `GDaemonFile` (`sftp://…`, `mtp://…`), which talks to the gvfs backend directly rather
+//! than through the FUSE mount the path names. So there is one code path, and no branch
+//! on "local or remote" anywhere above this module.
+//!
+//! Going through FUSE was wrong in ways that are specific to each backend, all measured on
+//! a phone with gvfs 1.54.4:
+//! - **mtp**: FUSE `rename` is `g_file_move`, which libmtp refuses within one folder
+//!   ("could not move object"), so every copy that wrote aside and renamed into place
+//!   failed with EIO. `g_file_set_display_name` renames the same file in 0.08 s.
+//! - **gphoto2**: a FUSE `write` only `memcpy`s into the daemon's memory; the upload
+//!   happened in the `rename`, which then downloaded the file and uploaded it again —
+//!   1.4 s for 20 MB against 0.66 s for `g_file_copy`.
+//! - `gvfsd-fuse` implements neither `fsync` nor `flush`, and a file reaches its backend's
+//!   `close` only on FUSE `RELEASE`, which the kernel sends after `close(2)` has returned.
+//!
+//! Every function here blocks and is meant for the thread pool, except where a caller on
+//! the main thread uses GIO's own `*_future` variant instead.
+
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use gio::prelude::*;
+
+/// What kind of object a path names, without following a link unless asked to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    File,
+    Dir,
+    Symlink,
+    /// A device, a socket, a mountable, a shortcut — nothing a copy can recreate.
+    Other,
+}
+
+/// The facts about one path that the file operations decide on.
+#[derive(Debug, Clone)]
+pub struct Info {
+    pub kind: Kind,
+    pub size: u64,
+    /// Where a link points, as stored in it. `None` for anything that is not a link.
+    pub symlink_target: Option<PathBuf>,
+    /// The Unix mode, where the backend has one: sftp does, WebDAV and mtp do not.
+    pub mode: Option<u32>,
+    /// Which filesystem the object lives on: `l<dev>` locally, the mount (`sftp:host=…`)
+    /// on gvfs. Two objects with the same id can be renamed onto each other.
+    pub fs_id: Option<String>,
+    /// Which object this is: `l<dev>:<ino>` locally. gvfs backends mostly leave it unset.
+    pub file_id: Option<String>,
+}
+
+const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
+                                unix::mode,id::filesystem,id::file";
+
+pub fn file(path: &Path) -> gio::File {
+    gio::File::for_path(path)
+}
+
+/// Converts a GIO error, keeping it inside so its code can still be read.
+///
+/// The kind is what the code above this module looks at (`NotFound`, `AlreadyExists`, …);
+/// the `glib::Error` itself travels as the source, which is how [`is_cancelled`] and
+/// [`gio_code`] recover what GIO actually said.
+pub fn to_io(error: glib::Error) -> io::Error {
+    use gio::IOErrorEnum as E;
+    use io::ErrorKind as K;
+
+    let kind = match error.kind::<E>() {
+        Some(E::NotFound) => K::NotFound,
+        Some(E::Exists) => K::AlreadyExists,
+        Some(E::IsDirectory) => K::IsADirectory,
+        Some(E::NotDirectory) => K::NotADirectory,
+        Some(E::NotEmpty) => K::DirectoryNotEmpty,
+        Some(E::PermissionDenied) => K::PermissionDenied,
+        Some(E::NotSupported) => K::Unsupported,
+        Some(E::NoSpace) => K::StorageFull,
+        Some(E::ReadOnly) => K::ReadOnlyFilesystem,
+        Some(E::TimedOut) => K::TimedOut,
+        Some(E::Busy) => K::ResourceBusy,
+        Some(E::InvalidArgument) | Some(E::InvalidFilename) | Some(E::FilenameTooLong) => {
+            K::InvalidInput
+        }
+        // Not `Interrupted`, whatever the word suggests: that is EINTR, which every read
+        // loop — `read_full` included — retries. A cancellation retried never stops.
+        _ => K::Other,
+    };
+    io::Error::new(kind, error)
+}
+
+/// The GIO error code an `io::Error` from this module carries, if it came from GIO.
+pub fn gio_code(error: &io::Error) -> Option<gio::IOErrorEnum> {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<glib::Error>())
+        .and_then(|inner| inner.kind::<gio::IOErrorEnum>())
+}
+
+/// Whether the error is GIO reporting that its `Cancellable` was cancelled.
+pub fn is_cancelled(error: &io::Error) -> bool {
+    gio_code(error) == Some(gio::IOErrorEnum::Cancelled)
+}
+
+/// What a path names. With `follow == false` a link is reported as a link — the
+/// equivalent of `symlink_metadata`.
+///
+/// Following a link that leads nowhere does not fail: GIO then describes the link itself,
+/// so a caller that followed and still got [`Kind::Symlink`] is looking at a broken link.
+pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) -> io::Result<Info> {
+    let flags = if follow {
+        gio::FileQueryInfoFlags::NONE
+    } else {
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS
+    };
+    let info = file(path)
+        .query_info(QUERY_ATTRIBUTES, flags, cancellable)
+        .map_err(to_io)?;
+
+    let kind = match info.file_type() {
+        gio::FileType::Regular => Kind::File,
+        gio::FileType::Directory => Kind::Dir,
+        gio::FileType::SymbolicLink => Kind::Symlink,
+        _ => Kind::Other,
+    };
+    let string = |name: &str| info.attribute_string(name).map(|value| value.to_string());
+
+    Ok(Info {
+        kind,
+        size: u64::try_from(info.size()).unwrap_or(0),
+        symlink_target: (kind == Kind::Symlink).then(|| info.symlink_target()).flatten(),
+        mode: info
+            .has_attribute("unix::mode")
+            .then(|| info.attribute_uint32("unix::mode")),
+        fs_id: string("id::filesystem"),
+        file_id: string("id::file"),
+    })
+}
+
+/// Whether anything — a broken link included — is at `path`.
+pub fn exists(path: &Path) -> bool {
+    query(path, false, None).is_ok()
+}
+
+/// Whether `path` is a directory itself — a link to one is not.
+pub fn is_dir(path: &Path) -> bool {
+    query(path, false, None).is_ok_and(|info| info.kind == Kind::Dir)
+}
+
+/// Whether both paths lie on one filesystem, so that one can be renamed onto the other.
+///
+/// Decided by `id::filesystem`, which gvfs fills in per mount. `st_dev` could not do this:
+/// every gvfs mount sits inside one FUSE filesystem and shares its device number, so an
+/// sftp share and a phone looked like the same volume.
+///
+/// Links are not followed. Resolving one reported the filesystem of whatever it points at,
+/// so a link into another filesystem looked like a cross-filesystem move even within one
+/// folder, and the copy+delete branch replaced the link with a copy of its target.
+pub fn same_filesystem(a: &Path, b: &Path) -> bool {
+    match (query(a, false, None), query(b, false, None)) {
+        (Ok(a), Ok(b)) => a.fs_id.is_some() && a.fs_id == b.fs_id,
+        _ => false,
+    }
+}
+
+/// Whether both paths name one and the same object, following links as `metadata` does.
+///
+/// Locally `id::file` is the device and inode, which catches a hard link and a path taken
+/// through a symbolic link. gvfs backends mostly leave it unset; there the URIs are
+/// compared, which is all the backend lets anyone see.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    match (query(a, true, None), query(b, true, None)) {
+        (Ok(ia), Ok(ib)) => match (ia.file_id, ib.file_id) {
+            (Some(x), Some(y)) => x == y,
+            _ => file(a).uri() == file(b).uri(),
+        },
+        _ => false,
+    }
+}
+
+/// The names in a directory, sorted, links not followed.
+pub fn list_names(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Vec<OsString>> {
+    let enumerator = file(dir)
+        .enumerate_children(
+            "standard::name",
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            cancellable,
+        )
+        .map_err(to_io)?;
+
+    let mut names = Vec::new();
+    while let Some(info) = enumerator.next_file(cancellable).map_err(to_io)? {
+        names.push(info.name().into_os_string());
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// A file opened for reading, as `std::io::Read`, with the `Cancellable` on every call.
+///
+/// `InputStream::into_read` would do for the reading itself, but it passes no
+/// `Cancellable`, so a read stuck on a dead server could not be interrupted.
+pub struct Reader<'a> {
+    stream: gio::FileInputStream,
+    cancellable: Option<&'a gio::Cancellable>,
+}
+
+impl io::Read for Reader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.stream.read(buffer, self.cancellable).map_err(to_io)
+    }
+}
+
+pub fn read<'a>(path: &Path, cancellable: Option<&'a gio::Cancellable>) -> io::Result<Reader<'a>> {
+    let stream = file(path).read(cancellable).map_err(to_io)?;
+    Ok(Reader { stream, cancellable })
+}
+
+/// Opens `path` for writing its whole content anew.
+///
+/// `REPLACE_DESTINATION` makes a link at `path` be replaced by the file rather than
+/// written through: without it GIO opens whatever the link points at, possibly far
+/// outside the folder being copied into (checked on a local file). `PRIVATE` creates the
+/// file 0600; the source's mode is applied after the content is complete.
+///
+/// A file that already exists is written aside by the backend and put in place on
+/// `close` (locally: `.goutputstream-XXXXXX` and a `rename`). A new one is written under
+/// its own name from the first byte.
+///
+/// **The stream must be closed, never merely dropped, on a failure**: its finalizer
+/// closes it normally, which completes the replacement with whatever was written so far.
+/// Cancel the `Cancellable` and then close — GIO then discards the temporary file and the
+/// old content stays (checked).
+pub fn replace(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<gio::FileOutputStream> {
+    file(path)
+        .replace(
+            None,
+            false,
+            gio::FileCreateFlags::PRIVATE | gio::FileCreateFlags::REPLACE_DESTINATION,
+            cancellable,
+        )
+        .map_err(to_io)
+}
+
+/// Renames within the same folder: `g_file_set_display_name`.
+///
+/// This, and not a move, is what renames a file on every backend. A move within one
+/// folder is refused by mtp outright, and gphoto2 carries it out by downloading the file
+/// and uploading it again under the new name.
+pub fn rename_in_place(
+    path: &Path,
+    new_name: &str,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<PathBuf> {
+    let renamed = file(path)
+        .set_display_name(new_name, cancellable)
+        .map_err(to_io)?;
+    renamed
+        .path()
+        .ok_or_else(|| io::Error::other("the renamed file has no local path"))
+}
+
+/// Renames `path` to `new_path`, which is in the same folder.
+///
+/// Through [`rename_in_place`] whenever the new name can be a display name, which is the
+/// only rename every backend does properly. A name that is not UTF-8 cannot be one; such
+/// names only occur on local disks, where [`move_to`] is a plain `rename(2)`.
+pub fn rename_to(path: &Path, new_path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    match new_path.file_name().and_then(|name| name.to_str()) {
+        Some(name) => rename_in_place(path, name, cancellable).map(drop),
+        None => move_to(path, new_path, cancellable),
+    }
+}
+
+/// Moves `source` onto `target`, replacing a file or a link there, never following one.
+///
+/// `NO_FALLBACK_FOR_MOVE`: where the backend cannot move natively, this fails with
+/// `NotSupported` instead of quietly copying and deleting — the caller has a copy engine
+/// with progress, pause and cancel of its own to fall back to.
+pub fn move_to(source: &Path, target: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    file(source)
+        .move_(
+            &file(target),
+            gio::FileCopyFlags::OVERWRITE
+                | gio::FileCopyFlags::NOFOLLOW_SYMLINKS
+                | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE,
+            cancellable,
+            None,
+        )
+        .map_err(to_io)
+}
+
+pub fn delete(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    file(path).delete(cancellable).map_err(to_io)
+}
+
+/// Deletes `path` and everything under it, `remove_dir_all` style.
+///
+/// A link is deleted as a link and never walked into, wherever it points. `g_file_delete`
+/// refuses a directory that is not empty, so the contents go first.
+pub fn delete_tree(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    if query(path, false, cancellable)?.kind == Kind::Dir {
+        for name in list_names(path, cancellable)? {
+            delete_tree(&path.join(name), cancellable)?;
+        }
+    }
+    delete(path, cancellable)
+}
+
+/// Creates a directory and any missing parents; an existing directory is not an error.
+pub fn make_dir_all(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    match file(path).make_directory_with_parents(cancellable) {
+        Ok(()) => Ok(()),
+        Err(error) if error.matches(gio::IOErrorEnum::Exists) => {
+            if query(path, true, cancellable)?.kind == Kind::Dir {
+                Ok(())
+            } else {
+                Err(to_io(error))
+            }
+        }
+        Err(error) => Err(to_io(error)),
+    }
+}
+
+pub fn make_symlink(
+    path: &Path,
+    link_target: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<()> {
+    file(path)
+        .make_symbolic_link(link_target, cancellable)
+        .map_err(to_io)
+}
+
+/// Sets the permission bits of `path` itself, never of what a link points at.
+pub fn set_mode(path: &Path, mode: u32, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    file(path)
+        .set_attribute_uint32(
+            "unix::mode",
+            mode & 0o7777,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            cancellable,
+        )
+        .map_err(to_io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp() -> tempfile::TempDir {
+        tempfile::TempDir::new().unwrap()
+    }
+
+    #[test]
+    fn a_query_tells_the_kinds_apart() {
+        let dir = tmp();
+        let file_path = dir.path().join("f.txt");
+        std::fs::write(&file_path, b"12345").unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink("f.txt", &link).unwrap();
+
+        let info = query(&file_path, false, None).unwrap();
+        assert_eq!((info.kind, info.size), (Kind::File, 5));
+        assert_eq!(query(&sub, false, None).unwrap().kind, Kind::Dir);
+
+        let link_info = query(&link, false, None).unwrap();
+        assert_eq!(link_info.kind, Kind::Symlink);
+        assert_eq!(link_info.symlink_target.as_deref(), Some(Path::new("f.txt")));
+        assert_eq!(query(&link, true, None).unwrap().kind, Kind::File);
+    }
+
+    /// Followed or not, a link that leads nowhere is still there — and still a link.
+    #[test]
+    fn a_broken_link_is_a_link_either_way() {
+        let dir = tmp();
+        let link = dir.path().join("broken");
+        std::os::unix::fs::symlink("/nowhere/at/all", &link).unwrap();
+
+        assert!(exists(&link));
+        assert_eq!(query(&link, false, None).unwrap().kind, Kind::Symlink);
+        assert_eq!(query(&link, true, None).unwrap().kind, Kind::Symlink);
+    }
+
+    #[test]
+    fn a_missing_path_is_not_found() {
+        let error = query(Path::new("/nowhere/at/all"), false, None).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(gio_code(&error), Some(gio::IOErrorEnum::NotFound));
+        assert!(!exists(Path::new("/nowhere/at/all")));
+    }
+
+    #[test]
+    fn a_cancelled_call_says_so() {
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+        let error = query(Path::new("/"), false, Some(&cancellable)).unwrap_err();
+        assert!(is_cancelled(&error));
+    }
+
+    #[test]
+    fn names_come_back_sorted() {
+        let dir = tmp();
+        for name in ["b", "a", "c"] {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+        }
+        assert_eq!(list_names(dir.path(), None).unwrap(), vec!["a", "b", "c"]);
+    }
+
+    /// A link inside the tree to a folder outside it: the link goes, the folder stays.
+    #[test]
+    fn deleting_a_tree_does_not_follow_links_out_of_it() {
+        let dir = tmp();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), b"keep").unwrap();
+
+        let tree = dir.path().join("tree");
+        std::fs::create_dir_all(tree.join("inner")).unwrap();
+        std::fs::write(tree.join("inner/x.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
+
+        delete_tree(&tree, None).unwrap();
+
+        assert!(!tree.exists());
+        assert!(outside.join("keep.txt").exists());
+    }
+
+    #[test]
+    fn making_a_directory_that_exists_is_not_an_error() {
+        let dir = tmp();
+        let nested = dir.path().join("a/b/c");
+        make_dir_all(&nested, None).unwrap();
+        make_dir_all(&nested, None).unwrap();
+        assert!(nested.is_dir());
+    }
+
+    #[test]
+    fn making_a_directory_over_a_file_is() {
+        let dir = tmp();
+        let path = dir.path().join("f");
+        std::fs::write(&path, b"").unwrap();
+        assert!(make_dir_all(&path, None).is_err());
+    }
+
+    #[test]
+    fn one_filesystem_and_one_file_are_recognised() {
+        let dir = tmp();
+        let a = dir.path().join("a");
+        std::fs::write(&a, b"").unwrap();
+        let hard = dir.path().join("hard");
+        std::fs::hard_link(&a, &hard).unwrap();
+        let other = dir.path().join("other");
+        std::fs::write(&other, b"").unwrap();
+
+        assert!(same_filesystem(&a, dir.path()));
+        assert!(same_file(&a, &hard));
+        assert!(!same_file(&a, &other));
+    }
+
+    #[test]
+    fn a_rename_in_place_keeps_the_folder() {
+        let dir = tmp();
+        let a = dir.path().join("a.txt");
+        std::fs::write(&a, b"content").unwrap();
+
+        let renamed = rename_in_place(&a, "b.txt", None).unwrap();
+
+        assert_eq!(renamed, dir.path().join("b.txt"));
+        assert!(!a.exists());
+        assert_eq!(std::fs::read(&renamed).unwrap(), b"content");
+    }
+
+    #[test]
+    fn a_file_reads_through_to_its_end() {
+        use std::io::Read;
+        let dir = tmp();
+        let path = dir.path().join("f");
+        std::fs::write(&path, b"some content").unwrap();
+
+        let mut content = Vec::new();
+        read(&path, None).unwrap().read_to_end(&mut content).unwrap();
+        assert_eq!(content, b"some content");
+    }
+
+    #[test]
+    fn the_mode_is_set_on_the_path_itself() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp();
+        let path = dir.path().join("f");
+        std::fs::write(&path, b"").unwrap();
+
+        set_mode(&path, 0o100640, None).unwrap();
+
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777, 0o640);
+        assert_eq!(query(&path, false, None).unwrap().mode.map(|m| m & 0o7777), Some(0o640));
+    }
+}

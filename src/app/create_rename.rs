@@ -1,5 +1,5 @@
 use gtk::prelude::*;
-use gtk::ApplicationWindow;
+use gtk::{gio, glib, ApplicationWindow};
 use std::path::Path;
 use tr::tr;
 use tracing::{info, warn, error};
@@ -45,7 +45,7 @@ impl AppWindow {
         // What the "Create" button does
         let entry_clone = entry.clone();
         let dialog_window_for_create = dialog_window.clone();
-        create_button.connect_clicked(move |_| {
+        create_button.connect_clicked(move |button| {
             let folder_name = entry_clone.text().trim().to_string();
 
             if folder_name.is_empty() {
@@ -62,24 +62,35 @@ impl AppWindow {
 
             let new_dir_path = current_dir_clone.join(&folder_name);
 
-            if crate::utils::path_exists(&new_dir_path) {
-                let message = tr!("A folder named \"{}\" already exists in this directory", folder_name);
-                Self::show_error_dialog(&dialog_window_for_create, &tr!("Error"), &message);
-                return;
-            }
-
-            // Create the directory
-            match std::fs::create_dir(&new_dir_path) {
-                Ok(()) => {
-                    info!(path = %new_dir_path.display(), "Directory created");
-                    active_panel_clone.refresh();
-                    dialog_window_for_create.close();
+            // Asynchronous, through the backend: on a server this is a round trip, and
+            // the synchronous call over FUSE held the main loop for all of it. No check
+            // for an existing name first — the answer comes back as `Exists`, with no
+            // window for a race and no extra round trip.
+            button.set_sensitive(false);
+            let button = button.clone();
+            let panel = active_panel_clone.clone();
+            let dialog = dialog_window_for_create.clone();
+            glib::spawn_future_local(async move {
+                let result = crate::gfile::file(&new_dir_path)
+                    .make_directory_future(glib::Priority::DEFAULT)
+                    .await;
+                button.set_sensitive(true);
+                match result {
+                    Ok(()) => {
+                        info!(path = %new_dir_path.display(), "Directory created");
+                        panel.refresh();
+                        dialog.close();
+                    }
+                    Err(err) if err.matches(gio::IOErrorEnum::Exists) => {
+                        let message = tr!("A folder named \"{}\" already exists in this directory", folder_name);
+                        Self::show_error_dialog(&dialog, &tr!("Error"), &message);
+                    }
+                    Err(err) => {
+                        let message = tr!("Could not create the folder \"{}\":\n\n{}", folder_name, err);
+                        Self::show_error_dialog(&dialog, &tr!("Folder creation error"), &message);
+                    }
                 }
-                Err(err) => {
-                    let message = tr!("Could not create the folder \"{}\":\n\n{}", folder_name, err);
-                    Self::show_error_dialog(&dialog_window_for_create, &tr!("Folder creation error"), &message);
-                }
-            }
+            });
         });
 
         // What the "Cancel" button does
@@ -160,7 +171,7 @@ impl AppWindow {
         // What the "Rename" button does
         let entry_clone = entry.clone();
         let dialog_window_for_rename = dialog_window.clone();
-        rename_button.connect_clicked(move |_| {
+        rename_button.connect_clicked(move |button| {
             let new_name = entry_clone.text().trim().to_string();
 
             // Every one of these used to be a `warn!` and nothing else: the button
@@ -193,44 +204,54 @@ impl AppWindow {
                 return;
             }
 
-            let parent_dir = file_path_clone.parent().unwrap_or_else(|| Path::new("/"));
-            let new_path = parent_dir.join(&new_name);
-
-            if crate::utils::path_exists(&new_path) {
-                warn!(name = %new_name, "File or directory with this name already exists");
-                ui::error_dialog(
-                    &dialog_window_for_rename,
-                    &tr!("Error"),
-                    &tr!("A file or folder named \"{}\" already exists in this directory", new_name),
-                );
-                return;
-            }
-
-            // Do the rename
-            match std::fs::rename(&file_path_clone, &new_path) {
-                Ok(()) => {
-                    info!(
-                        old = %file_path_clone.display(),
-                        new = %new_path.display(),
-                        "Renamed"
-                    );
-                    active_panel_clone.refresh();
-                    dialog_window_for_rename.close();
+            // `g_file_set_display_name`, asynchronously. Not a move: on gvfs a rename
+            // through FUSE is `g_file_move`, which mtp refuses within a folder and gphoto2
+            // performs by downloading the file and uploading it again. And not a check for
+            // an existing name first — the answer comes back as `Exists`.
+            button.set_sensitive(false);
+            let button = button.clone();
+            let file_path = file_path_clone.clone();
+            let current_name = current_name.clone();
+            let panel = active_panel_clone.clone();
+            let dialog = dialog_window_for_rename.clone();
+            glib::spawn_future_local(async move {
+                let result = crate::gfile::file(&file_path)
+                    .set_display_name_future(&new_name, glib::Priority::DEFAULT)
+                    .await;
+                button.set_sensitive(true);
+                match result {
+                    Ok(renamed) => {
+                        info!(
+                            old = %file_path.display(),
+                            new = %renamed.uri(),
+                            "Renamed"
+                        );
+                        panel.refresh();
+                        dialog.close();
+                    }
+                    Err(err) if err.matches(gio::IOErrorEnum::Exists) => {
+                        warn!(name = %new_name, "File or directory with this name already exists");
+                        ui::error_dialog(
+                            &dialog,
+                            &tr!("Error"),
+                            &tr!("A file or folder named \"{}\" already exists in this directory", new_name),
+                        );
+                    }
+                    Err(err) => {
+                        error!(
+                            old = %file_path.display(),
+                            new = %new_name,
+                            error = %err,
+                            "Rename failed"
+                        );
+                        ui::error_dialog(
+                            &dialog,
+                            &tr!("Rename error"),
+                            &tr!("Could not rename \"{}\":\n\n{}", current_name, err),
+                        );
+                    }
                 }
-                Err(err) => {
-                    error!(
-                        old = %file_path_clone.display(),
-                        new = %new_name,
-                        error = %err,
-                        "Rename failed"
-                    );
-                    ui::error_dialog(
-                        &dialog_window_for_rename,
-                        &tr!("Rename error"),
-                        &tr!("Could not rename \"{}\":\n\n{}", current_name, err),
-                    );
-                }
-            }
+            });
         });
 
         // What the "Cancel" button does

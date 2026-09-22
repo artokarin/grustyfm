@@ -3,14 +3,16 @@
 //!
 //! What to copy is decided in [`crate::copy_plan`]; this module only does it.
 
+use gio::prelude::*;
 use gtk::glib;
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
+use std::os::unix::io::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, warn};
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::copy_plan::{CopyItem, CopyPlan};
+use crate::gfile;
 use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
@@ -29,10 +31,12 @@ pub enum WriteMode {
     #[default]
     Cached,
     /// Past the cache (`O_DIRECT`), so what the window shows is what the disk does, and
-    /// the copy leaves the cache as it found it. Where the filesystem refuses `O_DIRECT`
-    /// at `open` (tmpfs before Linux 6.6), each write waits for the disk instead
-    /// (`O_DSYNC`): still honest, slower (measured on an exFAT stick: 44.8 MB/s direct
-    /// against 30.6 MB/s synchronous).
+    /// the copy leaves the cache as it found it. Set with `fcntl` on the descriptor under
+    /// the GIO stream, so it applies to local destinations only: a gvfs stream has no
+    /// descriptor, and needs none (see `remote::writes_bypass_the_cache_anyway`). Where the
+    /// filesystem refuses the flag (tmpfs before Linux 6.6) each block is followed by an
+    /// `fdatasync` instead — `O_DSYNC` cannot be turned on through `fcntl`. Still honest,
+    /// slower (measured on an exFAT stick: 44.8 MB/s direct against 30.6 MB/s synchronous).
     ///
     /// On a FUSE mount "the disk" is whatever the daemon writes to, and the flag reaches
     /// no further. Measured: rclone and gvfsd-fuse both accept `O_DIRECT`. On rclone with
@@ -84,162 +88,170 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize
     Ok(filled)
 }
 
-/// Distinguishes the temporary files of concurrent copies within one process.
+/// Distinguishes the temporary names of concurrent operations within one process.
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// A file being written under a temporary name, to be renamed into place at the end.
+/// The file a copy is writing, and what it takes to give it up cleanly.
 ///
-/// Writing straight to the destination was wrong twice over. The handle was opened with
-/// `truncate(true)` before the first byte was read and before the first cancellation
-/// check, so an interrupted or failed copy left the previous version destroyed and the
-/// new one incomplete. And opening by name follows a symbolic link, so replacing a link
-/// in the destination overwrote whatever it pointed at — possibly far outside the
-/// directory the user was copying into — while the link itself stayed.
+/// A `g_file_replace` stream ([`gfile::replace`]), and what that does with a file already
+/// at the destination is the backend's business — and exactly what is wanted here. Locally
+/// the content goes to `.goutputstream-XXXXXX` beside it and replaces the old file only on
+/// `close`, so a copy that is cancelled or fails leaves the previous version as it was, and
+/// a link in the destination is replaced rather than written through. A *new* file is
+/// written under its own name from the first byte, so on every way out other than success
+/// it is deleted here.
 ///
-/// The temporary file is created in the destination's own directory, which keeps the
-/// final `rename` on one filesystem, and `Drop` removes it on every path that does not
-/// reach [`Self::commit`].
-struct PendingFile {
+/// There used to be a temporary file of our own and a `rename` at the end, over the FUSE
+/// path gvfs publishes. That `rename` is `g_file_move` inside gvfsd-fuse, which mtp refuses
+/// within one folder — every copy onto a phone failed with EIO — and which gphoto2 carries
+/// out by downloading the file and uploading it again.
+struct Destination {
+    stream: Option<gio::FileOutputStream>,
     path: PathBuf,
-    file: Option<File>,
-    committed: bool,
-    /// Opened with `O_DIRECT`, and still under it: every write must be aligned.
+    /// Nothing was at `path` before: an abandoned copy is deleted rather than left behind.
+    created: bool,
+    /// The descriptor underneath, where the destination is a local file.
+    fd: Option<RawFd>,
+    /// Still under `O_DIRECT`, so every block must be a whole number of sectors.
     direct: bool,
+    /// `O_DIRECT` was refused here: each block is followed by an `fdatasync` instead.
+    sync_each_block: bool,
+    /// Closed successfully; nothing is left for `Drop` to undo.
+    finished: bool,
 }
 
-impl PendingFile {
-    /// Creates the temporary file next to `target`.
-    ///
-    /// On Unix it is created 0600 regardless of the source's mode: the real mode is
-    /// applied by [`Self::commit`] just before the rename, so the content is never
-    /// readable by anyone else, not even for the length of the copy.
-    fn create(target: &Path, mode: WriteMode) -> FmResult<Self> {
-        let path = temp_path_beside(target);
+impl Destination {
+    fn open(path: &Path, mode: WriteMode, cancellable: Option<&gio::Cancellable>) -> FmResult<Self> {
+        let created = !gfile::exists(path);
+        let stream = gfile::replace(path, cancellable)
+            .io_ctx(|| tr!("Creating {}", path.display()))?;
+        let fd = stream
+            .dynamic_cast_ref::<gio::FileDescriptorBased>()
+            .map(|based| based.as_raw_fd());
 
-        let open = |flags: i32| {
-            let mut options = OpenOptions::new();
-            options.create_new(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600).custom_flags(flags);
-            }
-            options.open(&path)
+        let mut destination = Self {
+            stream: Some(stream),
+            path: path.to_path_buf(),
+            created,
+            fd,
+            direct: false,
+            sync_each_block: false,
+            finished: false,
         };
 
-        let (file, direct) = match mode {
-            WriteMode::Cached => (open(0), false),
-            WriteMode::Direct => match open(libc::O_DIRECT) {
-                // Refused at `open`, before anything exists on disk, so the fallback
-                // opens the same name afresh.
+        if let (WriteMode::Direct, Some(fd)) = (mode, fd) {
+            match set_direct(fd, true) {
+                Ok(()) => destination.direct = true,
                 Err(error) if error.raw_os_error() == Some(libc::EINVAL) => {
-                    debug!(path = %target.display(), "O_DIRECT refused here; writing with O_DSYNC");
-                    (open(libc::O_DSYNC), false)
+                    debug!(path = %path.display(), "O_DIRECT refused here; syncing every block instead");
+                    destination.sync_each_block = true;
                 }
-                opened => (opened, true),
-            },
-        };
-        let file = file.io_ctx(|| tr!("Creating {}", target.display()))?;
+                // `destination` is dropped on the way out, which removes what was created.
+                Err(error) => return Err(FmError::io(error, tr!("Creating {}", path.display()))),
+            }
+        }
 
-        Ok(Self { path, file: Some(file), committed: false, direct })
+        Ok(destination)
     }
 
     /// Writes one block, leaving `O_DIRECT` first if the block is not a whole number of
     /// sectors. That happens once, for the tail of the file — `read_full` sees to it — and
-    /// the handle stays buffered afterwards, which costs nothing: there is nothing after.
-    fn write_block(&mut self, block: &[u8]) -> std::io::Result<()> {
-        #[cfg(unix)]
+    /// the descriptor stays buffered afterwards, which costs nothing: there is nothing after.
+    fn write_block(&mut self, block: &[u8], cancellable: Option<&gio::Cancellable>) -> std::io::Result<()> {
         if self.direct && !block.len().is_multiple_of(DIRECT_ALIGN) {
-            use std::os::unix::io::AsRawFd;
-            let fd = self.writer().as_raw_fd();
-            // SAFETY: plain fcntl calls on a descriptor this struct owns and keeps open.
-            let cleared = unsafe {
-                let flags = libc::fcntl(fd, libc::F_GETFL);
-                flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_DIRECT) == 0
-            };
-            if !cleared {
-                return Err(std::io::Error::last_os_error());
+            if let Some(fd) = self.fd {
+                set_direct(fd, false)?;
             }
             self.direct = false;
         }
-        self.writer().write_all(block)
-    }
 
-    fn writer(&mut self) -> &mut File {
-        self.file.as_mut().expect("the handle is taken only by commit")
-    }
+        let stream = self.stream.as_ref().expect("the stream is taken only by close");
+        match stream.write_all(block, cancellable) {
+            Ok((_, None)) => {}
+            Ok((_, Some(error))) | Err(error) => return Err(gfile::to_io(error)),
+        }
 
-    /// Waits until everything written has reached the disk.
-    ///
-    /// A step of its own, ahead of [`Self::commit`], because it is the one that takes
-    /// time: `write` returns as soon as the kernel has the bytes in its cache, so a file
-    /// of a few gigabytes "finishes" long before it is on a USB stick or behind an rclone
-    /// mount, and this is where the difference is paid. Kept separate so the window can
-    /// say that is what it is waiting for.
-    fn sync(&mut self, target: &Path) -> FmResult<()> {
-        self.writer()
-            .sync_all()
-            .io_ctx(|| tr!("Flushing the buffer of {}", target.display()))
-    }
-
-    /// Applies the source's mode, then moves the file into place. [`Self::sync`] first.
-    ///
-    /// `rename` replaces the destination whatever it is — a file, or a symbolic link,
-    /// which is swapped as a whole rather than followed.
-    fn commit(mut self, target: &Path, source_metadata: &std::fs::Metadata) -> FmResult<()> {
-        let file = self.file.take().expect("commit runs once");
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = source_metadata.permissions().mode();
-            // Not fatal, and deliberately so: the bytes are already written, and a
-            // filesystem that has no permissions to set is not a filesystem that failed.
-            // WebDAV answers `chmod` with "operation not supported" (measured), which used
-            // to abort a copy that had in fact succeeded. Locally, setting the mode of a
-            // file we have just created does not fail.
-            if let Err(error) = file.set_permissions(std::fs::Permissions::from_mode(mode)) {
-                warn!(
-                    path = %target.display(),
-                    %error,
-                    "The permissions could not be applied to the copy"
-                );
+        if let (true, Some(fd)) = (self.sync_each_block, self.fd) {
+            // SAFETY: a descriptor the stream owns and keeps open until close.
+            if unsafe { libc::fdatasync(fd) } != 0 {
+                return Err(std::io::Error::last_os_error());
             }
         }
-        #[cfg(not(unix))]
-        let _ = source_metadata;
+        Ok(())
+    }
 
-        drop(file);
+    /// Waits until everything written has reached the disk, where there is a disk of our
+    /// own to wait for.
+    ///
+    /// A step of its own, ahead of [`Self::close`], because locally it is the one that
+    /// takes time: `write` returns as soon as the kernel has the bytes in its cache, so a
+    /// file of a few gigabytes "finishes" long before it is on a USB stick, and this is
+    /// where the difference is paid. A gvfs stream has no descriptor; its backend decides
+    /// when data is written, and `close` is where it finishes.
+    fn sync(&self) -> std::io::Result<()> {
+        match self.fd {
+            // SAFETY: as in write_block.
+            Some(fd) if unsafe { libc::fsync(fd) } != 0 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        }
+    }
 
-        std::fs::rename(&self.path, target)
-            .io_ctx(|| tr!("Creating {}", target.display()))?;
-
-        // Renamed away: there is nothing left for Drop to clean up.
-        self.committed = true;
+    /// Completes the file. Locally that is the rename of the temporary file over the old
+    /// one; on a camera it is the whole upload (gphoto2 buffers everything until here).
+    fn close(&mut self, cancellable: Option<&gio::Cancellable>) -> std::io::Result<()> {
+        let stream = self.stream.take().expect("close runs once");
+        stream.close(cancellable).map_err(gfile::to_io)?;
+        self.finished = true;
         Ok(())
     }
 }
 
-impl Drop for PendingFile {
+impl Drop for Destination {
+    /// Every way out other than a successful `close`.
+    ///
+    /// The stream is closed with a cancelled `Cancellable` rather than dropped: its
+    /// finalizer would close it *normally*, completing the replacement with whatever had
+    /// been written so far. Closed cancelled, GIO discards the temporary file and the old
+    /// content stays (checked on a local file).
     fn drop(&mut self) {
-        self.file.take();
-        if self.committed {
+        if self.finished {
             return;
         }
-        if let Err(error) = std::fs::remove_file(&self.path) {
-            warn!(
-                path = %self.path.display(),
-                %error,
-                "Failed to remove the temporary file of an abandoned copy"
-            );
+        if let Some(stream) = self.stream.take() {
+            let cancelled = gio::Cancellable::new();
+            cancelled.cancel();
+            let _ = stream.close(Some(&cancelled));
+        }
+        if self.created {
+            if let Err(error) = gfile::delete(&self.path, None) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    warn!(
+                        path = %self.path.display(),
+                        %error,
+                        "Failed to remove the incomplete copy"
+                    );
+                }
+            }
         }
     }
 }
 
+/// Turns `O_DIRECT` on or off on an open descriptor.
+fn set_direct(fd: RawFd, on: bool) -> std::io::Result<()> {
+    // SAFETY: plain fcntl calls on a descriptor the stream owns and keeps open.
+    let done = unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        let flags = if on { flags | libc::O_DIRECT } else { flags & !libc::O_DIRECT };
+        flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags) == 0
+    };
+    if done { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
 /// A name nothing else holds, in the destination's own directory.
 ///
-/// The directory matters: a `rename` from it into the destination never crosses a
-/// filesystem boundary, which is what makes the final step atomic.
+/// Used for what has to be put aside and possibly put back — a directory being replaced,
+/// a link being swapped — so it never leaves the folder: a rename within one folder is the
+/// one rename every backend performs properly ([`gfile::rename_to`]).
 fn temp_path_beside(target: &Path) -> PathBuf {
     let parent = target.parent().unwrap_or(Path::new("."));
     let counter = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -252,6 +264,7 @@ fn temp_path_beside(target: &Path) -> PathBuf {
 /// `is_cancelled` reads the cancellation flag.
 /// `on_bytes_copied` is called after every block is written.
 /// `total_copied` is the running total of bytes copied so far (used for throttling).
+/// `cancellable` goes to every GIO call, so a cancellation interrupts the call in flight.
 #[allow(clippy::too_many_arguments)]
 fn copy_file_buffered(
     source_path: &Path,
@@ -262,6 +275,7 @@ fn copy_file_buffered(
     total_copied: impl Fn() -> u64,
     on_wait: impl Fn(Option<Wait>),
     mode: WriteMode,
+    cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<()> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
     // paths: both a symbolic link and a hard link produce the same collision.
@@ -269,14 +283,14 @@ fn copy_file_buffered(
         return Err(FmError::SameFile(source_path.to_path_buf()));
     }
 
-    let mut reader = File::open(source_path)
-        .io_ctx(|| tr!("Opening {}", source_path.display()))?;
-    let source_metadata = reader.metadata()
+    // Followed, as opening the file follows: a link copied as a file takes the mode of
+    // what it points at.
+    let source_info = gfile::query(source_path, true, cancellable)
         .io_ctx(|| tr!("Metadata of {}", source_path.display()))?;
+    let mut reader = gfile::read(source_path, cancellable)
+        .io_ctx(|| tr!("Opening {}", source_path.display()))?;
 
-    // Written aside and renamed into place at the very end, so that a cancellation or
-    // an error leaves the previous destination exactly as it was.
-    let mut pending = PendingFile::create(target_path, mode)?;
+    let mut destination = Destination::open(target_path, mode, cancellable)?;
 
     loop {
         if is_cancelled() {
@@ -298,7 +312,7 @@ fn copy_file_buffered(
         // Blocks, rather than returns at once, when the kernel's cache of unwritten pages
         // is full: from then on the copy runs at the pace of the disk, not of memory.
         on_wait(Some(Wait::Writing));
-        let written = pending.write_block(&buffer[..bytes_read]);
+        let written = destination.write_block(&buffer[..bytes_read], cancellable);
         on_wait(None);
         written.io_ctx(|| tr!("Writing {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
@@ -310,11 +324,32 @@ fn copy_file_buffered(
     }
 
     on_wait(Some(Wait::Flushing));
-    let synced = pending.sync(target_path);
+    let synced = destination.sync();
     on_wait(None);
-    synced?;
+    synced.io_ctx(|| tr!("Flushing the buffer of {}", target_path.display()))?;
 
-    pending.commit(target_path, &source_metadata)
+    // A wait of the same kind: the camera's upload happens here.
+    on_wait(Some(Wait::Flushing));
+    let closed = destination.close(cancellable);
+    on_wait(None);
+    closed.io_ctx(|| tr!("Writing {}", target_path.display()))?;
+
+    // Not fatal, and deliberately so: the bytes are already written, and a filesystem that
+    // has no permissions to set is not a filesystem that failed. WebDAV answers `chmod`
+    // with "operation not supported" (measured), which used to abort a copy that had in
+    // fact succeeded. Applied after the content is complete, so the file is 0600 until
+    // then, never readable by others before it is whole.
+    if let Some(mode) = source_info.mode {
+        if let Err(error) = gfile::set_mode(target_path, mode, cancellable) {
+            warn!(
+                path = %target_path.display(),
+                %error,
+                "The permissions could not be applied to the copy"
+            );
+        }
+    }
+
+    Ok(())
 }
 
 // === Executing a copy plan ===
@@ -331,6 +366,7 @@ pub fn execute_copy_plan(
     mode: WriteMode,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
+    let cancellable = Some(&reporter.cancellable);
 
     // Aligned whatever the mode: it costs one extra page, and it keeps a single buffer
     // for both.
@@ -344,11 +380,11 @@ pub fn execute_copy_plan(
 
         match item {
             CopyItem::Directory { target, .. } => {
-                std::fs::create_dir_all(target)
+                gfile::make_dir_all(target, cancellable)
                     .io_ctx(|| tr!("Creating the directory {}", target.display()))?;
             }
             CopyItem::Symlink { target, link_target, .. } => {
-                create_symlink(link_target, target)?;
+                create_symlink(link_target, target, cancellable)?;
             }
             CopyItem::File { source, target, display_name, size } => {
                 // The size comes straight off the plan, which measured it during the one
@@ -364,6 +400,7 @@ pub fn execute_copy_plan(
                     || reporter.get_copied(),
                     |wait| reporter.set_waiting(wait),
                     mode,
+                    cancellable,
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
                 // does not leave it spinning.
@@ -373,38 +410,30 @@ pub fn execute_copy_plan(
         }
     }
 
-    apply_directory_modes(plan)?;
+    apply_directory_modes(plan, cancellable)?;
     Ok(())
 }
 
 /// Recreates a symbolic link, replacing whatever occupies the destination.
 ///
-/// `symlink` itself refuses an existing name, so the link is made under a temporary
-/// name and renamed over the destination — which also means an existing link is
-/// swapped as a whole rather than followed.
-fn create_symlink(link_target: &Path, target: &Path) -> FmResult<()> {
-    #[cfg(unix)]
-    {
-        let temp = temp_path_beside(target);
+/// Making a link refuses an existing name, so where something is already there the link
+/// is made under a temporary name and moved over it — which also means an existing link
+/// is swapped as a whole rather than followed. Where the backend has no links at all
+/// (WebDAV, mtp) this fails, and says so.
+fn create_symlink(link_target: &Path, target: &Path, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
+    let context = || tr!("Creating the symbolic link {}", target.display());
 
-        std::os::unix::fs::symlink(link_target, &temp)
-            .io_ctx(|| tr!("Creating the symbolic link {}", target.display()))?;
+    if !gfile::exists(target) {
+        return gfile::make_symlink(target, link_target, cancellable).io_ctx(context);
+    }
 
-        if let Err(error) = std::fs::rename(&temp, target) {
-            let _ = std::fs::remove_file(&temp);
-            return Err(FmError::io(
-                error,
-                tr!("Creating the symbolic link {}", target.display()),
-            ));
-        }
-        Ok(())
+    let temp = temp_path_beside(target);
+    gfile::make_symlink(&temp, link_target, cancellable).io_ctx(context)?;
+    if let Err(error) = gfile::move_to(&temp, target, cancellable) {
+        let _ = gfile::delete(&temp, None);
+        return Err(error).io_ctx(context);
     }
-    #[cfg(not(unix))]
-    {
-        let _ = link_target;
-        warn!(path = %target.display(), "Skipping a link on a non-Unix platform");
-        Ok(())
-    }
+    Ok(())
 }
 
 /// Copies the directory modes over, deepest first.
@@ -412,19 +441,20 @@ fn create_symlink(link_target: &Path, target: &Path) -> FmResult<()> {
 /// Deepest first because a read-only directory cannot be written into: applying the
 /// modes on the way down would lock the copy out of the very directories it is filling.
 ///
-/// A mode that cannot be applied is logged and not an error, for the same reason as in
-/// [`PendingFile::commit`]: the directories are there, and a destination that keeps no
-/// permissions of its own has not failed at anything.
-fn apply_directory_modes(plan: &CopyPlan) -> FmResult<()> {
-    #[cfg(unix)]
+/// A mode that cannot be applied is logged and not an error, for the same reason as for
+/// files in [`copy_file_buffered`]: the directories are there, and a destination that
+/// keeps no permissions of its own has not failed at anything.
+fn apply_directory_modes(plan: &CopyPlan, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
     for item in plan.items.iter().rev() {
         let CopyItem::Directory { source, target } = item else {
             continue;
         };
-        let metadata = source
-            .metadata()
+        let info = gfile::query(source, true, cancellable)
             .io_ctx(|| tr!("Metadata of {}", source.display()))?;
-        if let Err(error) = std::fs::set_permissions(target, metadata.permissions()) {
+        let Some(mode) = info.mode else {
+            continue;
+        };
+        if let Err(error) = gfile::set_mode(target, mode, cancellable) {
             warn!(
                 path = %target.display(),
                 %error,
@@ -432,8 +462,6 @@ fn apply_directory_modes(plan: &CopyPlan) -> FmResult<()> {
             );
         }
     }
-    #[cfg(not(unix))]
-    let _ = plan;
     Ok(())
 }
 
@@ -443,9 +471,10 @@ fn apply_directory_modes(plan: &CopyPlan) -> FmResult<()> {
 ///
 /// "Replace" for a folder cannot simply delete it first. The copy that follows may be
 /// cancelled or fail halfway, and the user would be left with neither the old folder
-/// nor a complete new one — the very thing the temporary-file dance in [`PendingFile`]
-/// exists to prevent. So the old folder is renamed aside, and only once the copy has
-/// succeeded is it thrown away; anything else puts it back.
+/// nor a complete new one — the very thing [`Destination`] prevents for a single file.
+/// So the old folder is renamed aside, and only once the copy has succeeded is it thrown
+/// away; anything else puts it back. Both renames stay within the folder
+/// ([`gfile::rename_to`]), which is what lets this work on a phone too.
 struct DisplacedDirs {
     moved: Vec<(PathBuf, PathBuf)>, // (aside, original)
 }
@@ -458,7 +487,7 @@ impl DisplacedDirs {
 
         for target in targets {
             let aside = temp_path_beside(target);
-            match std::fs::rename(target, &aside) {
+            match gfile::rename_to(target, &aside, None) {
                 Ok(()) => displaced.moved.push((aside, target.clone())),
                 Err(error) => {
                     displaced.restore();
@@ -476,7 +505,7 @@ impl DisplacedDirs {
     /// The copy succeeded: the old directories are no longer needed.
     fn commit(mut self) {
         for (aside, original) in self.moved.drain(..) {
-            if let Err(error) = std::fs::remove_dir_all(&aside) {
+            if let Err(error) = gfile::delete_tree(&aside, None) {
                 warn!(
                     path = %original.display(),
                     %error,
@@ -491,8 +520,8 @@ impl DisplacedDirs {
         for (aside, original) in self.moved.drain(..) {
             // Whatever the interrupted copy managed to create is in the way now, and
             // it is incomplete by definition.
-            let _ = std::fs::remove_dir_all(&original);
-            if let Err(error) = std::fs::rename(&aside, &original) {
+            let _ = gfile::delete_tree(&original, None);
+            if let Err(error) = gfile::rename_to(&aside, &original, None) {
                 warn!(
                     path = %original.display(),
                     %error,
@@ -519,14 +548,14 @@ impl Drop for DisplacedDirs {
 /// thrown away only once the source has really arrived; anything that goes wrong puts it
 /// back, and the source is still where it was.
 ///
-/// With an empty `replace_dirs` this is exactly `fs::rename`, which is what an ordinary
-/// move uses, so both paths go through one function.
+/// With an empty `replace_dirs` this is exactly [`gfile::move_to`], which is what an
+/// ordinary move uses, so both paths go through one function.
 ///
 /// A free function rather than an exported [`DisplacedDirs`]: that type is only correct if
 /// `commit` is reached on exactly the successful path, and handing that contract to a
 /// module full of continuations and thread guards invites getting it wrong. This hands out
 /// the result instead. Runs on a worker thread — the renames are instant, but the
-/// `remove_dir_all` that finally clears the displaced copy is not.
+/// deletion that finally clears the displaced copy is not.
 ///
 /// If the process dies between the displacement and the commit, the old folder survives as
 /// a `.grustyfm-tmp-*` entry beside the destination. That is already true of every F5
@@ -540,7 +569,7 @@ pub(crate) fn rename_over(
 
     // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
     // old directory back.
-    std::fs::rename(source, target).io_ctx(|| {
+    gfile::move_to(source, target, None).io_ctx(|| {
         tr!("Moving {} to {}", source.display(), target.display())
     })?;
 
@@ -588,7 +617,12 @@ pub fn copy_async<C>(
     debug!(count = sources.len(), target = %target_dir.display(), ?symlink_mode, "Starting a copy");
 
     crate::thread_pool::spawn(move || {
-        let plan = match crate::copy_plan::build_copy_plan(&sources, &target_dir, symlink_mode) {
+        let plan = match crate::copy_plan::build_copy_plan(
+            &sources,
+            &target_dir,
+            symlink_mode,
+            Some(&reporter.cancellable),
+        ) {
             Ok(plan) => plan,
             Err(error) => {
                 glib::idle_add_once(move || {
@@ -626,6 +660,30 @@ mod tests {
         p
     }
 
+    /// Every name in a directory, hidden ones included, sorted.
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Copies with a 1 KB buffer and cancels the `Cancellable` once the first block is
+    /// written — the copy is then interrupted inside GIO, halfway through the file, with
+    /// a partial temporary file on disk.
+    fn copy_cancelled_after_one_block(src: &Path, dst: &Path) -> FmError {
+        use gio::prelude::CancellableExt;
+        let cancellable = gio::Cancellable::new();
+        let mut buf = vec![0u8; 1024];
+        copy_file_buffered(
+            src, dst, &mut buf, || false, |_| cancellable.cancel(), || 0, |_| {},
+            WriteMode::Cached, Some(&cancellable),
+        )
+        .unwrap_err()
+    }
+
     fn make_temp_dir(parent: &Path, name: &str) -> PathBuf {
         let p = parent.join(name);
         std::fs::create_dir_all(&p).unwrap();
@@ -648,7 +706,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
@@ -659,7 +717,7 @@ mod tests {
         let src = make_temp_file(tmp.path(), "src.txt", b"important");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
+        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -673,7 +731,7 @@ mod tests {
         make_symlink(&src, &link);
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
+        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -687,7 +745,7 @@ mod tests {
         std::fs::hard_link(&src, &twin).unwrap();
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
+        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -699,7 +757,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
         assert!(err.is_cancelled());
         assert!(!dst.exists(), "a cancelled copy left a half-written destination");
     }
@@ -714,7 +772,7 @@ mod tests {
         let dst = make_temp_file(tmp.path(), "dst.txt", b"precious old content");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
 
         assert!(err.is_cancelled());
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "precious old content");
@@ -728,15 +786,35 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap_err();
+        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
 
-        let leftovers: Vec<_> = std::fs::read_dir(tmp.path())
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|name| name.starts_with(".grustyfm-tmp-"))
-            .collect();
-        assert!(leftovers.is_empty(), "left behind: {leftovers:?}");
+        assert_eq!(entries(tmp.path()), vec!["src.txt"]);
+    }
+
+    /// A new file is written under its own name from the first byte, so a copy stopped
+    /// halfway has to take it away again.
+    #[test]
+    fn a_new_file_cancelled_halfway_is_removed() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.bin", &[7u8; 3000]);
+        let dst = tmp.path().join("dst.bin");
+
+        assert!(copy_cancelled_after_one_block(&src, &dst).is_cancelled());
+        assert_eq!(entries(tmp.path()), vec!["src.bin"]);
+    }
+
+    /// Stopped halfway through replacing a file: the old content stays, and GIO's own
+    /// temporary file goes. Dropping the stream unclosed instead would have let its
+    /// finalizer complete the replacement with the partial content.
+    #[test]
+    fn a_replacement_cancelled_halfway_keeps_the_old_content() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_file(tmp.path(), "src.bin", &[7u8; 3000]);
+        let dst = make_temp_file(tmp.path(), "dst.bin", b"precious old content");
+
+        assert!(copy_cancelled_after_one_block(&src, &dst).is_cancelled());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"precious old content");
+        assert_eq!(entries(tmp.path()), vec!["dst.bin", "src.bin"]);
     }
 
     /// Opening the destination by name follows a symbolic link, so replacing a link in
@@ -752,7 +830,7 @@ mod tests {
         make_symlink(&outsider, &dst);
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
 
         assert_eq!(std::fs::read_to_string(&outsider).unwrap(), "do not touch me");
         assert!(!dst.is_symlink(), "the link survived instead of being replaced");
@@ -774,7 +852,7 @@ mod tests {
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
             let dst = tmp.path().join(format!("dst{mode:o}"));
 
-            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
+            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
 
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
@@ -798,6 +876,7 @@ mod tests {
             || 0,
             |_| {},
             WriteMode::Cached,
+            None,
         ).unwrap();
 
         assert_eq!(total.load(std::sync::atomic::Ordering::Relaxed), 5000);
@@ -816,7 +895,7 @@ mod tests {
 
         copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |wait| {
             waits.borrow_mut().push(wait);
-        }, WriteMode::Cached).unwrap();
+        }, WriteMode::Cached, None).unwrap();
 
         let waits = waits.into_inner();
         assert!(waits.chunks(2).all(|pair| pair[0].is_some() && pair[1].is_none()));
@@ -841,6 +920,7 @@ mod tests {
             copy_file_buffered(
                 &src, &dst, buffer.as_mut_slice(), || false, |_| {}, || 0, |_| {},
                 WriteMode::Direct,
+                None,
             ).unwrap();
 
             assert_eq!(std::fs::read(&dst).unwrap(), content, "size {size}");
@@ -881,7 +961,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
     }
 
@@ -893,7 +973,7 @@ mod tests {
         target_dir: &Path,
         mode: SymlinkMode,
     ) -> FmResult<()> {
-        let plan = crate::copy_plan::build_copy_plan(sources, target_dir, mode)?;
+        let plan = crate::copy_plan::build_copy_plan(sources, target_dir, mode, None)?;
         execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
     }
 
@@ -1136,11 +1216,84 @@ mod tests {
         make_temp_file(&src, "a.txt", b"aaa");
         let dst = make_temp_dir(tmp.path(), "dst");
 
-        let plan = crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve).unwrap();
+        let plan = crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
         let err = execute_copy_plan(&plan, &MultiFileProgressReporter::detached_cancelled(), WriteMode::Cached)
             .unwrap_err();
 
         assert!(err.is_cancelled());
+    }
+
+    /// A run of the real engine against a real gvfs location. Off by default: it needs a
+    /// phone or a server plugged in, and it writes to it.
+    ///
+    /// ```text
+    /// GRUSTYFM_GVFS_DIR="/run/user/1000/gvfs/mtp:host=…/Internal shared storage/Download" \
+    ///   cargo test gvfs_probe -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn gvfs_probe() {
+        use std::time::Instant;
+
+        let Ok(base) = std::env::var("GRUSTYFM_GVFS_DIR") else {
+            panic!("set GRUSTYFM_GVFS_DIR to a writable folder on a gvfs mount");
+        };
+        let remote = Path::new(&base).join("grustyfm-probe");
+        assert!(!gfile::exists(&remote), "{} already exists", remote.display());
+        crate::gfile::make_dir_all(&remote, None).unwrap();
+
+        let local = tempfile::TempDir::new().unwrap();
+        let source = local.path().join("probe.bin");
+        let content: Vec<u8> = (0..8 * 1024 * 1024).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(&source, &content).unwrap();
+
+        let copy = |what: &str| {
+            let plan = crate::copy_plan::build_copy_plan(
+                std::slice::from_ref(&source.to_path_buf()),
+                &remote,
+                SymlinkMode::Preserve,
+                None,
+            )
+            .unwrap();
+            let started = Instant::now();
+            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).unwrap();
+            println!("{what}: {:?}", started.elapsed());
+        };
+
+        copy("copy of 8 MB onto the device");
+        let back = std::fs::read(remote.join("probe.bin")).unwrap();
+        assert_eq!(back.len(), content.len());
+        assert_eq!(back, content, "the copy differs from the source");
+
+        // The same file again, over the one that is now there.
+        copy("replacing it");
+        assert_eq!(std::fs::read(remote.join("probe.bin")).unwrap().len(), content.len());
+
+        // F2.
+        let started = Instant::now();
+        crate::gfile::rename_in_place(&remote.join("probe.bin"), "renamed.bin", None).unwrap();
+        println!("rename: {:?}", started.elapsed());
+        assert!(gfile::exists(&remote.join("renamed.bin")));
+        assert!(!gfile::exists(&remote.join("probe.bin")));
+
+        // F6 within the device: a native move into a subfolder, or the fallback.
+        crate::gfile::make_dir_all(&remote.join("inner"), None).unwrap();
+        let moved_to = remote.join("inner/renamed.bin");
+        let started = Instant::now();
+        match crate::gfile::move_to(&remote.join("renamed.bin"), &moved_to, None) {
+            Ok(()) => println!("native move: {:?}", started.elapsed()),
+            Err(error) => println!(
+                "native move refused after {:?}: {error} (gio code {:?}) — the app falls back to copying",
+                started.elapsed(),
+                crate::gfile::gio_code(&error)
+            ),
+        }
+
+        // F8.
+        let started = Instant::now();
+        crate::gfile::delete_tree(&remote, None).unwrap();
+        println!("recursive delete: {:?}", started.elapsed());
+        assert!(!gfile::exists(&remote));
     }
 
     // === rename_over ===
@@ -1205,13 +1358,7 @@ mod tests {
 
         rename_over(&source, &target, std::slice::from_ref(&target)).unwrap();
 
-        let leftovers: Vec<_> = std::fs::read_dir(tmp.path())
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|name| name.starts_with(".grustyfm-tmp-"))
-            .collect();
-        assert!(leftovers.is_empty(), "left behind: {leftovers:?}");
+        assert_eq!(entries(tmp.path()), vec!["target"]);
     }
 
     /// The seam between the engine and the dialog: the calls the loop makes have to line
@@ -1232,6 +1379,7 @@ mod tests {
             std::slice::from_ref(&source),
             &dest,
             SymlinkMode::Preserve,
+            None,
         )
         .unwrap();
         let reporter = MultiFileProgressReporter::detached();

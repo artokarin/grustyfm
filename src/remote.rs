@@ -33,6 +33,19 @@ const GVFS_DIR: &str = "gvfs";
 /// which [`crate::archive`] has its own answers for.
 pub(crate) const ARCHIVE_SCHEME: &str = "archive";
 
+/// gvfs backends that are a thing plugged into this machine rather than a server: a phone
+/// over MTP or as a camera, an iPhone. They are reached exactly as a share is — mounted by
+/// gvfs, listed through it, deleted from without a wastebasket — so they stay "remote" for
+/// everything the code decides by location. What they are not is a *server*: there is no
+/// address to type, nothing to reconnect to later, and the way to disconnect one is the
+/// eject button in the volumes dropdown. So the network menu does not remember them.
+const DEVICE_SCHEMES: [&str; 3] = ["mtp", "gphoto2", "afc"];
+
+/// Whether a URI names a device rather than a server.
+fn is_device_uri(uri: &str) -> bool {
+    glib::Uri::peek_scheme(uri).is_some_and(|scheme| DEVICE_SCHEMES.contains(&scheme.as_str()))
+}
+
 /// The GSettings key the remembered servers live under.
 pub(crate) const RECENT_KEY: &str = "recent-servers";
 
@@ -92,7 +105,7 @@ pub fn server_of(path: &Path) -> Option<String> {
     if !is_remote_under(path, &root) {
         return None;
     }
-    uri_of(&mount_root_under(path, &root)?)
+    uri_of(&mount_root_under(path, &root)?).filter(|uri| !is_device_uri(uri))
 }
 
 /// The directory the ".." row should lead to, for any gvfs location.
@@ -250,11 +263,16 @@ pub fn server_label(uri: &str) -> String {
 }
 
 /// The servers the network menu offers, newest first.
+///
+/// Devices are filtered out on the way, which is what clears a phone remembered by an
+/// earlier build: the entry stays in the setting until the next server is remembered and
+/// the list is written back without it.
 pub fn recent_servers(settings: &gio::Settings) -> Vec<String> {
     settings
         .strv(RECENT_KEY)
         .iter()
         .map(ToString::to_string)
+        .filter(|uri| !is_device_uri(uri))
         .collect()
 }
 
@@ -497,6 +515,26 @@ mod tests {
         for path in ["/home/u/docs", "/media/u/STICK", GVFS] {
             assert!(mount_dir_under(Path::new(path), Path::new(GVFS)).is_none(), "{path}");
         }
+    }
+
+    // === is_device_uri ===
+
+    /// A phone is mounted by gvfs exactly as a share is, and everything decided by
+    /// location treats it the same — but it is not a server, and the network menu is a
+    /// list of servers.
+    #[test]
+    fn a_device_is_not_a_server() {
+        for uri in [
+            "mtp://Xiaomi_Xiaomi_Mi_MIX_2S_0123abcd/",
+            "gphoto2://%5Busb%3A003%2C019%5D/",
+            "afc://0123456789abcdef/",
+        ] {
+            assert!(is_device_uri(uri), "{uri}");
+        }
+        for uri in ["sftp://example-server/", "smb://server/share", "dav://example.com/", "localtest:///"] {
+            assert!(!is_device_uri(uri), "{uri}");
+        }
+        assert!(!is_device_uri("not a uri at all"));
     }
 
     // === is_remote_under ===

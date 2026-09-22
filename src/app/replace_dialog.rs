@@ -73,18 +73,13 @@ impl AppWindow {
         //
         // Measured without following links: a link is its own kind of object, and
         // describing one as the folder it points at names the wrong thing entirely.
-        let is_directory = source_path
-            .symlink_metadata()
-            .is_ok_and(|metadata| metadata.is_dir());
+        let is_directory = crate::gfile::is_dir(source_path);
 
         // Merging is meaningful whenever there is a real directory on both sides. It used
         // to be offered for a copy only, because a move went through `rename`, which
         // refuses a non-empty destination outright; a move now falls back to copy+delete
         // for this one answer, so the button means the same thing in both operations.
-        let can_merge = is_directory
-            && target_path
-                .symlink_metadata()
-                .is_ok_and(|metadata| metadata.is_dir());
+        let can_merge = is_directory && crate::gfile::is_dir(target_path);
 
         let heading = if is_directory {
             tr!("The folder already exists")

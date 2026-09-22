@@ -42,6 +42,7 @@ src/
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
+  gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
   progress_dialog.rs — the progress dialog, with an explicit operation outcome
@@ -95,6 +96,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 
 ```bash
 cargo test                                  # unit tests, headless
+env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
 # GUI tests — full set, ~3.5 min → 49 passed, 1 skipped.
 # The runtime directory of its own is what the archive tests need; the single test it
@@ -109,6 +111,21 @@ env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
 # GUI tests — quick, ~12 s, on the live session
 pytest tests/gui/ -v
 ```
+
+**A real device is checked with `gvfs_probe`**, an `#[ignore]`d test in
+[copy_manager.rs](src/copy_manager.rs) that runs the engine — plan, copy, replace, rename,
+move, recursive delete — against a folder on whatever is mounted, with timings. Nothing in
+CI can do this, and a phone behaves like no local filesystem:
+
+```bash
+GRUSTYFM_GVFS_DIR="/run/user/1000/gvfs/mtp:host=…/Internal shared storage/Download" \
+  cargo test gvfs_probe -- --ignored --nocapture
+```
+
+It writes a `grustyfm-probe` folder there and removes it at the end. Note that gvfs mounts
+a phone in PTP mode as `mtp:` anyway; to reach the gphoto2 backend, unmount that first and
+mount `gphoto2://[usb:<bus>,<device>]/` in the same breath — the phone drops back to
+charging mode if left alone in between.
 
 GUI tests drive the real application through **AT-SPI** (`tests/gui/driver.py`).
 Each test launches `target/debug/grustyfm` with an isolated temporary `HOME`, so both
@@ -272,6 +289,10 @@ share that is already mounted there) does.
   from the top. Reading them is also not free: one `panel_files()` over a list of 10000
   rows costs a good fraction of a second, which is enough to make a polling loop the
   slowest thing in a measurement.
+- **A window that closes mid-read raises `atspi_error: The application no longer exists`**
+  — about that window, not the application. `App.window_titles` skips both that and the
+  `None` a window can come back as between the child count and the lookup; without it the
+  progress window closing itself made any test polling `wait_for_dialog_closed` flaky.
 - **A `GtkSpinner` does not appear in the AT-SPI tree at all**, visible or not — during a
   read the only node that shows up is the scroll bar. So the busy spinner has **no GUI
   test**; it was verified by recording the screen with `ffmpeg -f x11grab` while a slow
@@ -410,6 +431,11 @@ share that is already mounted there) does.
   build the template (`No function named ...`), so every GUI test catches it. A name
   that matches the *wrong* handler is silent, which is why
   `test_toolbar_buttons_are_wired` clicks the buttons for real.
+- **F7 and F2 are asynchronous** (`make_directory_future`, `set_display_name_future` in
+  [create_rename.rs](src/app/create_rename.rs)), and ask for no existence check first: the
+  backend answers `Exists`, which is both the message and the absence of a race. They used
+  to be `std::fs` calls on the UI thread, which on a server froze the window for a round
+  trip.
 - **Construction order**: `constructed()` only wires signals; anything needing
   `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
   **after** the panels are pointed at a directory — `grab_focus` on an empty list
@@ -464,9 +490,10 @@ share that is already mounted there) does.
     falls back to the built-in viewer.
 - **An archive is opened as a folder by mounting it with gvfs** ([archive.rs](src/archive.rs)).
   Enter on a `.zip` mounts it through the `archive://` backend and the panel walks into
-  the FUSE path that comes back. That path is an ordinary POSIX directory, which is the
-  whole reason this was cheap: every `PathBuf` in the application — reading a directory,
-  F3, F5, the MD5 pass — works inside an archive with no change at all. A plugin system
+  the FUSE path that comes back. That path is what the panel holds, which is the whole
+  reason this was cheap: every operation takes a `PathBuf`, and `gfile` hands the FUSE path
+  to `gio::File::for_path`, which turns it back into the `archive://` file — so reading a
+  directory, F3, F5 and the MD5 pass work inside an archive with no change at all. A plugin system
   would not have helped; a gvfs backend *is* how GNOME extends a file manager. What it
   gives is **read-only**. Measured, not assumed:
   - **The host is escaped twice.** `archive://` + the archive's `file://` URI escaped, and
@@ -509,8 +536,9 @@ share that is already mounted there) does.
     (it logs `FIXME: follow symlinks`), so `SymlinkMode` does not apply in there.
 - **A server is reached the same way an archive is** ([remote.rs](src/remote.rs)): gvfs
   mounts `sftp://`, `smb://`, `dav://`, `ftp://` and the rest, `gvfsd-fuse` shows the
-  result as an ordinary POSIX directory, and every `PathBuf` in the application works on
-  it unchanged. Authentication is not ours: `gtk::MountOperation` is GTK's own
+  result as a POSIX directory, and the panel holds that path. Operations on it do **not**
+  go through FUSE: [gfile.rs](src/gfile.rs) turns the path back into the backend's own file
+  (see "Every file operation goes through GIO" below). Authentication is not ours: `gtk::MountOperation` is GTK's own
   `GMountOperation`, asking for the password, verifying an unknown host key and offering to
   remember the answer, and gvfsd puts what it is told into the keyring. There is no
   password anywhere in this code. Measured, not assumed:
@@ -562,10 +590,16 @@ share that is already mounted there) does.
     data was written** — it is a warning now, and locally a `chmod` of a file we have just
     created does not fail anyway. And F8 cannot use the wastebasket, so `delete_ops.rs`
     decides **by location** and says "deleted permanently" in the confirmation *before* the
-    user agrees. That deletion is recursive on the thread pool (`remove_dir_all`), because
-    `g_file_delete` refuses a directory that is not empty — the one case a file manager has
-    to handle.
-  - **The menu remembers servers, not folders**: one entry per share, keyed by the mount's
+    user agrees. That deletion is recursive on the thread pool (`gfile::delete_tree`),
+    because `g_file_delete` refuses a directory that is not empty — the one case a file
+    manager has to handle.
+  - **The menu remembers servers, not devices, and not folders.** A phone (`mtp`,
+    `gphoto2`, `afc`) is mounted by gvfs exactly as a share is and stays "remote" for
+    everything decided by location — listed through GIO, deleted from without a wastebasket
+    — but it is no server: there is no address to type and nothing to reconnect to. It
+    belongs in the volumes dropdown, which is also where it is ejected. `server_of` returns
+    `None` for one, and `recent_servers` filters them out, which is what clears a phone an
+    earlier build remembered. One entry per share, keyed by the mount's
     own URI, written from the single navigation funnel so it fills in whichever way the
     panel got there. Ten are kept, newest first, in the `recent-servers` GSetting, and both
     panels follow the setting's `changed` signal rather than rebuilding when the menu opens
@@ -661,80 +695,134 @@ share that is already mounted there) does.
   what counts, and the one that drove the copy held *files only*: empty directories and
   links were silently dropped while the operation reported success. Anything that needs
   to know what a copy will do asks the plan.
-- **Every entry is classified with `symlink_metadata`**, top-level selections included.
-  `is_dir()`/`is_file()` resolve the link, which is why a link the user picked directly
-  ignored the chosen `SymlinkMode` and was copied as a plain file.
-- **Files are written aside and renamed into place** (`PendingFile` in
-  [copy_manager.rs](src/copy_manager.rs)). The destination used to be opened with
-  `truncate(true)` before the first byte was read, so a cancelled or failed copy
-  destroyed the previous version; and opening by name follows a link, so replacing a
-  link in the destination overwrote whatever it pointed at. `rename` fixes both, and the
-  source's mode is applied to the temporary file before it — created 0600 — moves into
-  place. Directory modes come last, deepest first: a `0555` directory applied on the way
-  down would refuse its own contents.
+- **Every file operation goes through GIO** ([gfile.rs](src/gfile.rs)): the plan's walk,
+  copying, moving, F2, F7, F8, F3 and the MD5 pass. Paths stay `PathBuf`s, and
+  `gio::File::for_path` decides where each call goes — a `GLocalFile` for a local path, a
+  `GDaemonFile` (`sftp://…`, `mtp://…`) for one under `$XDG_RUNTIME_DIR/gvfs`, which talks to
+  the backend directly. So there is **one** code path and no "local or remote" branch above
+  that module. (Listing a directory is the exception on purpose: gvfs is listed through
+  GIO already, and local listing stays on `std::fs`, see below.)
+
+  Going through the FUSE mount instead was wrong per backend, measured on a phone with gvfs
+  1.54.4 — and read in its sources:
+  - **mtp**: a FUSE `rename` is `g_file_move` in gvfsd-fuse, which libmtp refuses within one
+    folder ("could not move object", EIO), so every copy that wrote aside and renamed into
+    place failed. `g_file_set_display_name` renames the same file in 0.08 s.
+  - **gphoto2**: a FUSE `write` only `memcpy`s into the daemon's memory (the whole file);
+    the upload happened in the `rename`, which then downloaded the file and uploaded it
+    again — 1.4 s for 20 MB against 0.66 s for `g_file_copy`.
+  - gvfsd-fuse implements neither `fsync` nor `flush`, and a file reaches its backend's
+    `close` only on FUSE `RELEASE`, which the kernel sends after `close(2)` has returned.
+  - `st_dev` is one number for every gvfs mount (they share a FUSE filesystem), so a share
+    and a phone looked like one volume. `gfile::same_filesystem` compares `id::filesystem`
+    instead: `l<dev>` locally, the mount (`sftp:host=…`) on gvfs.
+
+  What the engine does on that phone now, 8 MB through `execute_copy_plan` and the rest of
+  `gfile` (`gvfs_probe`, see Testing): **mtp** — copy 2.9 s cold and 0.32 s warm, rename
+  0.06 s, move into a subfolder 0.23 s natively, recursive delete 0.21 s. **gphoto2** —
+  copy 0.48 s, rename 0.32 s (the backend downloads and re-uploads, its own doing), delete
+  0.52 s, and a move into a subfolder answered `NotSupported`, which is exactly what
+  `falls_back_to_copying` is for.
+
+  Rules that follow. **A rename within a folder is `set_display_name`** (`gfile::rename_to`
+  for our own aside names, F2, `DisplacedDirs`), never a move. **A cancellation reaches
+  GIO**: the reporter carries a `gio::Cancellable`, cancelled by Cancel and by the window's
+  X, so a call stuck in a backend is interrupted too; `io_ctx` turns GIO's `Cancelled` into
+  `FmError::Cancelled`. `gfile::to_io` must **not** map it to `ErrorKind::Interrupted` —
+  `read_full` retries that as EINTR, and a cancelled copy then never stopped (it hung a unit
+  test before it could hang the app). Unit tests run with no session bus (`env -u
+  DBUS_SESSION_BUS_ADDRESS cargo test`): GIO needs none for local files.
+- **Every entry is classified without following links**, top-level selections included
+  (`gfile::query(path, false, …)`). `is_dir()`/`is_file()` resolve the link, which is why a
+  link the user picked directly ignored the chosen `SymlinkMode` and was copied as a plain
+  file.
+- **A file is written with `g_file_replace`** (`Destination` in
+  [copy_manager.rs](src/copy_manager.rs), flags `PRIVATE | REPLACE_DESTINATION`). What that
+  does with a file already there is the backend's business and exactly what is wanted:
+  locally the content goes to `.goutputstream-XXXXXX` and replaces the old file only on
+  `close`, so a cancelled or failed copy leaves the previous version as it was; and
+  `REPLACE_DESTINATION` replaces a link rather than writing through it (without it GIO
+  opens what the link points at — checked). A **new** file is written under its own name
+  from the first byte, so `Destination`'s `Drop` deletes it on every way out but success.
+  **The stream must be closed, never dropped, on a failure**: its finalizer would close it
+  normally and complete the replacement with the partial content. `Drop` closes it with an
+  already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
+  `a_replacement_cancelled_halfway_keeps_the_old_content` is the test). The file is 0600
+  until complete; the source's mode is applied after `close`, not fatally. Directory modes
+  come last, deepest first: a `0555` directory applied on the way down would refuse its own
+  contents. There used to be a temporary file of our own and a `rename` into place — the
+  mtp failure above.
 - **The window names the call the copy is stuck in** (`Wait` in
   [progress_dialog.rs](src/progress_dialog.rs)). `copy_file_buffered` announces each
-  `read`, `write` and the `fsync` before a file's rename, and the speed line shows "Writing
-  cached data to the disk... 0:12" once one has blocked for over a second. The `fsync` is
-  why: `write` returns when the bytes are in the page cache, so a multi-gigabyte file on a
-  USB stick or an rclone mount reached 100% at memory speed and then sat there with nothing
-  on screen, which read as a hang. A `write` that blocks mid-copy is the kernel throttling
-  once its dirty-page limit is reached — the same wait, paid in instalments.
+  `read`, `write`, the `fsync` and the `close`, and the speed line shows "Writing cached
+  data to the disk... 0:12" once one has blocked for over a second. The `fsync` is why:
+  `write` returns when the bytes are in the page cache, so a multi-gigabyte file on a USB
+  stick or an rclone mount reached 100% at memory speed and then sat there with nothing on
+  screen, which read as a hang. A `write` that blocks mid-copy is the kernel throttling
+  once its dirty-page limit is reached — the same wait, paid in instalments. `close` is
+  announced the same way because on gphoto2 it is the whole upload.
 - **"Write directly to the disk" in the copy dialog is `O_DIRECT`** (`WriteMode` in
   [copy_manager.rs](src/copy_manager.rs)), not a periodic `fsync`: the cache is left alone
-  rather than flushed on a timer. Three things it rests on. The buffer is aligned to 4096
-  (`AlignedBuffer`) and every block is read in full (`read_full`), because an unaligned
-  write under `O_DIRECT` is refused with `EINVAL` and a network mount returns short reads
-  mid-file; the last, short block of a file is written after `fcntl` clears `O_DIRECT`.
-  Where `open` refuses `O_DIRECT` (tmpfs before Linux 6.6) the file is opened `O_DSYNC`
-  instead: still no cache build-up, slower (exFAT stick, measured: 44.8 MB/s direct,
-  30.6 MB/s dsync). That fallback is **not** exercised by anything here: ext4, exFAT, a 7.0
-  kernel's tmpfs, rclone and gvfsd-fuse all accept `O_DIRECT`. Moves pass
-  `WriteMode::Cached` until they have an options dialog of their own.
+  rather than flushed on a timer. It is set with `fcntl` on the descriptor under the GIO
+  stream (`FileDescriptorBased`), so it applies to **local** destinations only — a gvfs
+  stream has no descriptor. The buffer is aligned to 4096 (`AlignedBuffer`) and every block
+  is read in full (`read_full`), because an unaligned write under `O_DIRECT` is refused with
+  `EINVAL` and a network source returns short reads mid-file; the last, short block of a
+  file is written after `fcntl` clears the flag. Where the filesystem refuses it (tmpfs
+  before Linux 6.6) each block is followed by an `fdatasync` — `O_DSYNC` cannot be turned
+  on through `fcntl`. Slower, still honest (exFAT stick, measured: 44.8 MB/s direct,
+  30.6 MB/s dsync). That fallback is **not** exercised by anything here: ext4, exFAT and a
+  7.0 kernel's tmpfs all accept `O_DIRECT`. Moves pass `WriteMode::Cached` until they have
+  an options dialog of their own.
 
-  **On network mounts the switch reaches only as far as the FUSE daemon**, measured on a
-  local-backend `rclone mount` with the user's own flags and on a `localtest://` gvfs mount:
-  - rclone `--vfs-cache-mode=full --write-back-cache`: cached writes pile up in the kernel
-    (hence a long "Writing cached data" at the end); direct writes skip that and run at the
-    speed of rclone's cache directory (2.6 GB/s on the test machine). Either way the copy
-    ends with the data in rclone's local VFS cache, and the upload starts only after
-    close, `--vfs-write-back` (5 s) later. Nothing in a `write`/`fsync` can see it.
-  - gvfsd-fuse: every `write` goes to the backend as it is made (`try_write` per 1 MB in
-    its log) whatever the flags, and `fsync` returns at once. The switch changes nothing,
-    so the copy dialog greys it out for any target under the gvfs directory
-    (`remote::writes_bypass_the_cache_anyway`) — servers, and mtp, afc and gphoto2
-    devices, which go through the same daemon. Other FUSE tools are left alone: whether
-    rclone or its like keeps a cache cannot be told from here. Read in the gvfs 1.54.4
-    sources: `gvfsd-fuse` has no `fsync`/`flush` handler and no write-back cache; sftp,
-    mtp and afc write through per call, gphoto2 buffers the whole file in memory and
-    uploads it when the file is closed or renamed.
+  **On FUSE tools other than gvfs the switch reaches only as far as the daemon**, measured
+  on a local-backend `rclone mount` with the user's own flags
+  (`--vfs-cache-mode=full --write-back-cache`): cached writes pile up in the kernel (hence a
+  long "Writing cached data" at the end); direct writes skip that and run at the speed of
+  rclone's cache directory (2.6 GB/s on the test machine). Either way the copy ends with the
+  data in rclone's local VFS cache, and the upload starts only after close,
+  `--vfs-write-back` (5 s) later. Nothing in a `write`/`fsync` can see it. For GIO an rclone
+  mount is an ordinary local path.
+
+  **On gvfs the switch is greyed out** (`remote::writes_bypass_the_cache_anyway`) — servers,
+  and mtp, afc and gphoto2 devices: there is no page cache between us and the backend, and
+  no descriptor to set a flag on. What the backend does with the data is its own affair:
+  sftp, mtp and afc write through per call, gphoto2 buffers the whole file and uploads it on
+  `close`.
 - **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
   copy that follows can still be cancelled, and deleting first would leave neither the
-  old folder nor a complete new one. `Drop` puts it back; only success removes it.
+  old folder nor a complete new one. `Drop` puts it back; only success removes it. Both
+  renames stay in the folder (`gfile::rename_to`), which is what makes this work on a phone.
   "Merge" and "Replace" are separate answers in the conflict dialog, and **both are
   offered for a move as well as for a copy**. How one move is carried out is a pure
   function over a snapshot of the disk (`choose_move_mechanism` in
   [move_ops.rs](src/app/move_ops.rs)), so the whole table is a unit test:
-  - nothing at the destination, or a file over a file, within one volume → `rename`;
-  - **replacing** a folder within one volume → `copy_manager::rename_over`, which
-    displaces the old one first, because `rename` refuses a destination directory that
+  - nothing at the destination, or a file over a file, on one filesystem → a native move
+    (`gfile::move_to`, `g_file_move` with `NO_FALLBACK_FOR_MOVE`);
+  - **replacing** a folder on one filesystem → `copy_manager::rename_over`, which
+    displaces the old one first, because a move refuses a destination directory that
     is not empty. That refusal used to surface as "Nothing was moved" and no reason;
-  - **merging**, on any volume, and anything across volumes → the copy engine, then
+  - **merging**, anywhere, and anything across filesystems → the copy engine, then
     `remove_moved_source`.
 
-  So merging a folder within one volume is **no longer instant**: `rename` can replace a
+  A native move the backend refuses falls back to the copy engine
+  (`falls_back_to_copying`): on `NotSupported` anywhere, and on a plain `Failed` off the
+  local disk — that is how libmtp says it cannot move an object. `rename_over` has put back
+  whatever it displaced by then, so the copy starts from the state the move found.
+
+  So merging a folder on one filesystem is **not instant**: a move can replace a
   directory but it cannot pour into one. It costs a full read and write, shows a progress
-  dialog where none used to appear, and loses what `rename` kept for free — mtimes and
-  ownership are not carried over, hard links become separate files, sparse files are
-  filled in, and the operation can now fail or be cancelled halfway. Replacing stays
-  instant and keeps all of it. Avoiding this would take a recursive per-entry rename
-  walk, which is a second engine with its own conflict policy, progress and undo.
+  dialog, and loses what a move keeps for free — mtimes and ownership are not carried
+  over, hard links become separate files, sparse files are filled in, and the operation can
+  fail or be cancelled halfway. Replacing stays instant and keeps all of it. Avoiding this
+  would take a recursive per-entry move walk, which is a second engine with its own
+  conflict policy, progress and undo.
 
   Mismatched kinds — a folder onto a file, a file onto a folder — are refused before the
-  question is asked, with a sentence that names a way out. `rename` answers ENOTDIR and
+  question is asked, with a sentence that names a way out. A move answers ENOTDIR and
   EISDIR there, and neither answer in the dialog describes anything that could happen.
 - **A move never rolls back the copy.** If the source cannot be removed after a
-  successful copy, the copy stays and the user is told. `remove_dir_all` is not atomic —
+  successful copy, the copy stays and the user is told. Deleting a tree is not atomic —
   it can empty a directory and still fail to unlink it — so deleting the destination on
   that path destroyed the last surviving copy of the data. The decision is a free
   function (`remove_moved_source`) precisely so the awkward case is a unit test.
