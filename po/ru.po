@@ -1065,6 +1065,18 @@ msgstr "Продолжить"
 msgid "Paused"
 msgstr "Приостановлено"
 
+#: src/progress_dialog.rs:131
+msgid "Waiting for the source... {}"
+msgstr "Ожидание источника... {}"
+
+#: src/progress_dialog.rs:132
+msgid "Waiting for the disk... {}"
+msgstr "Ожидание диска... {}"
+
+#: src/progress_dialog.rs:133
+msgid "Writing cached data to the disk... {}"
+msgstr "Сброс кэша на диск... {}"
+
 #: src/progress_dialog.rs:372
 msgid "File {} of {}"
 msgstr "Файл {} из {}"

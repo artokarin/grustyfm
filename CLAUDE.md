@@ -670,6 +670,14 @@ share that is already mounted there) does.
   source's mode is applied to the temporary file before it — created 0600 — moves into
   place. Directory modes come last, deepest first: a `0555` directory applied on the way
   down would refuse its own contents.
+- **The window names the call the copy is stuck in** (`Wait` in
+  [progress_dialog.rs](src/progress_dialog.rs)). `copy_file_buffered` announces each
+  `read`, `write` and the `fsync` before a file's rename, and the speed line shows "Writing
+  cached data to the disk... 0:12" once one has blocked for over a second. The `fsync` is
+  why: `write` returns when the bytes are in the page cache, so a multi-gigabyte file on a
+  USB stick or an rclone mount reached 100% at memory speed and then sat there with nothing
+  on screen, which read as a hang. A `write` that blocks mid-copy is the kernel throttling
+  once its dirty-page limit is reached — the same wait, paid in instalments.
 - **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
   copy that follows can still be cancelled, and deleting first would leave neither the
   old folder nor a complete new one. `Drop` puts it back; only success removes it.

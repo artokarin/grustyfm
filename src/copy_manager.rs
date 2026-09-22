@@ -11,7 +11,7 @@ use tr::tr;
 use tracing::{debug, warn};
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::copy_plan::{CopyItem, CopyPlan};
-use crate::progress_dialog::MultiFileProgressReporter;
+use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
 
@@ -64,15 +64,25 @@ impl PendingFile {
         self.file.as_mut().expect("the handle is taken only by commit")
     }
 
-    /// Applies the source's mode, then moves the file into place.
+    /// Waits until everything written has reached the disk.
+    ///
+    /// A step of its own, ahead of [`Self::commit`], because it is the one that takes
+    /// time: `write` returns as soon as the kernel has the bytes in its cache, so a file
+    /// of a few gigabytes "finishes" long before it is on a USB stick or behind an rclone
+    /// mount, and this is where the difference is paid. Kept separate so the window can
+    /// say that is what it is waiting for.
+    fn sync(&mut self, target: &Path) -> FmResult<()> {
+        self.writer()
+            .sync_all()
+            .io_ctx(|| tr!("Flushing the buffer of {}", target.display()))
+    }
+
+    /// Applies the source's mode, then moves the file into place. [`Self::sync`] first.
     ///
     /// `rename` replaces the destination whatever it is — a file, or a symbolic link,
     /// which is swapped as a whole rather than followed.
     fn commit(mut self, target: &Path, source_metadata: &std::fs::Metadata) -> FmResult<()> {
         let file = self.file.take().expect("commit runs once");
-
-        file.sync_all()
-            .io_ctx(|| tr!("Flushing the buffer of {}", target.display()))?;
 
         #[cfg(unix)]
         {
@@ -144,6 +154,7 @@ fn copy_file_buffered(
     is_cancelled: impl Fn() -> bool,
     on_bytes_copied: impl Fn(u64),
     total_copied: impl Fn() -> u64,
+    on_wait: impl Fn(Option<Wait>),
 ) -> FmResult<()> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
     // paths: both a symbolic link and a hard link produce the same collision.
@@ -165,14 +176,24 @@ fn copy_file_buffered(
             return Err(FmError::Cancelled);
         }
 
-        let bytes_read = reader.read(buffer)
+        // Each blocking call is announced before it starts and withdrawn when it returns,
+        // so the window can tell a copy that is slow from one stuck in a single call. The
+        // result is only inspected afterwards: an error must not leave the mark behind.
+        on_wait(Some(Wait::Reading));
+        let bytes_read = reader.read(buffer);
+        on_wait(None);
+        let bytes_read = bytes_read
             .io_ctx(|| tr!("Reading {}", source_path.display()))?;
         if bytes_read == 0 {
             break;
         }
 
-        pending.writer().write_all(&buffer[..bytes_read])
-            .io_ctx(|| tr!("Writing {}", target_path.display()))?;
+        // Blocks, rather than returns at once, when the kernel's cache of unwritten pages
+        // is full: from then on the copy runs at the pace of the disk, not of memory.
+        on_wait(Some(Wait::Writing));
+        let written = pending.writer().write_all(&buffer[..bytes_read]);
+        on_wait(None);
+        written.io_ctx(|| tr!("Writing {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
 
         // A short pause so the system is not hammered
@@ -180,6 +201,11 @@ fn copy_file_buffered(
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
+
+    on_wait(Some(Wait::Flushing));
+    let synced = pending.sync(target_path);
+    on_wait(None);
+    synced?;
 
     pending.commit(target_path, &source_metadata)
 }
@@ -225,6 +251,7 @@ pub fn execute_copy_plan(
                     || reporter.checkpoint(),
                     |bytes| reporter.add_copied(bytes),
                     || reporter.get_copied(),
+                    |wait| reporter.set_waiting(wait),
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
                 // does not leave it spinning.
@@ -508,7 +535,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
@@ -519,7 +546,7 @@ mod tests {
         let src = make_temp_file(tmp.path(), "src.txt", b"important");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0).unwrap_err();
+        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -533,7 +560,7 @@ mod tests {
         make_symlink(&src, &link);
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0).unwrap_err();
+        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -547,7 +574,7 @@ mod tests {
         std::fs::hard_link(&src, &twin).unwrap();
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0).unwrap_err();
+        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -559,7 +586,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}).unwrap_err();
         assert!(err.is_cancelled());
         assert!(!dst.exists(), "a cancelled copy left a half-written destination");
     }
@@ -574,7 +601,7 @@ mod tests {
         let dst = make_temp_file(tmp.path(), "dst.txt", b"precious old content");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}).unwrap_err();
 
         assert!(err.is_cancelled());
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "precious old content");
@@ -588,7 +615,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0).unwrap_err();
+        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}).unwrap_err();
 
         let leftovers: Vec<_> = std::fs::read_dir(tmp.path())
             .unwrap()
@@ -612,7 +639,7 @@ mod tests {
         make_symlink(&outsider, &dst);
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
 
         assert_eq!(std::fs::read_to_string(&outsider).unwrap(), "do not touch me");
         assert!(!dst.is_symlink(), "the link survived instead of being replaced");
@@ -634,7 +661,7 @@ mod tests {
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
             let dst = tmp.path().join(format!("dst{mode:o}"));
 
-            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
+            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
 
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
@@ -656,9 +683,31 @@ mod tests {
             || false,
             move |bytes| { total_c.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed); },
             || 0,
+            |_| {},
         ).unwrap();
 
         assert_eq!(total.load(std::sync::atomic::Ordering::Relaxed), 5000);
+    }
+
+    /// Every wait announced is withdrawn, and the flush is the last thing waited on —
+    /// that is what lets the window name it while the bar already stands at 100%.
+    #[test]
+    fn copy_file_buffered_announces_its_waits_and_ends_on_the_flush() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src.bin");
+        let dst = dir.path().join("dst.bin");
+        std::fs::write(&src, vec![7u8; 3000]).unwrap();
+        let mut buf = vec![0u8; 1024];
+        let waits = std::cell::RefCell::new(Vec::new());
+
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |wait| {
+            waits.borrow_mut().push(wait);
+        }).unwrap();
+
+        let waits = waits.into_inner();
+        assert!(waits.chunks(2).all(|pair| pair[0].is_some() && pair[1].is_none()));
+        assert_eq!(waits[waits.len() - 2], Some(Wait::Flushing));
+        assert!(waits.contains(&Some(Wait::Writing)));
     }
 
     #[test]
@@ -668,7 +717,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
     }
 

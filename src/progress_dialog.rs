@@ -96,6 +96,44 @@ impl PauseGate {
     }
 }
 
+/// A blocking call the copy is sitting in.
+///
+/// The speed alone cannot tell "slow" from "stuck": a copy that waits thirty seconds in
+/// one `fsync` shows the same falling number as one crawling along, and at the end of a
+/// file it shows nothing at all — every byte is "written", the bar reads 100%, and the
+/// window looks hung. So the engine says which call it is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wait {
+    /// Reading the source: a network mount waiting on its server, a disk spinning up.
+    Reading,
+    /// A `write` the kernel is holding back because its cache of unwritten pages is full
+    /// — what "the disk cache ran out" looks like from here.
+    Writing,
+    /// The `fsync` at the end of every file, paying for everything the cache accepted.
+    Flushing,
+}
+
+/// A call shorter than this is just a call. Longer, and the window says what it waits for.
+///
+/// A 1 MB `write` into a free cache takes a fraction of a millisecond, and one throttled
+/// by the kernel sleeps up to 200 ms at a time; a second is past both, so the line appears
+/// only when there is really something to explain.
+const WAIT_SHOWN_AFTER: Duration = Duration::from_secs(1);
+
+/// What the speed line says while the copy sits in one call, with how long it has been
+/// sitting there — the clock running is what tells the user the window is not hung.
+fn wait_line(wait: Wait, waited: Duration) -> Option<String> {
+    if waited < WAIT_SHOWN_AFTER {
+        return None;
+    }
+    let clock = format_duration(waited.as_secs());
+    Some(match wait {
+        Wait::Reading => tr!("Waiting for the source... {}", clock),
+        Wait::Writing => tr!("Waiting for the disk... {}", clock),
+        Wait::Flushing => tr!("Writing cached data to the disk... {}", clock),
+    })
+}
+
 /// How far back the speed looks. Long enough to ride out the stalls of a network mount —
 /// rclone and gvfs accept a burst into their cache and then stop to flush it — and short
 /// enough that a change of pace shows within a few seconds.
@@ -210,6 +248,7 @@ pub struct MultiFileProgressDialog {
     /// The total size is known, so a zero total means "nothing to copy" rather than
     /// "not counted yet".
     total_known: Arc<AtomicBool>,
+    waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
     /// Set by [`ProgressCloser`] so the close request can tell the application asking
     /// for the window to go from the user asking for the operation to stop.
     closing: Arc<AtomicBool>,
@@ -313,6 +352,7 @@ impl MultiFileProgressDialog {
         let outcome = Arc::new(Mutex::new(None));
         let total_known = Arc::new(AtomicBool::new(false));
         let closing = Arc::new(AtomicBool::new(false));
+        let waiting = Arc::new(Mutex::new(None));
 
         // What the button does. Once the operation has been cancelled or has failed, the
         // very same button reads "Close" and closes the window. (A completed one closes
@@ -384,6 +424,7 @@ impl MultiFileProgressDialog {
             checksum_current_file,
             outcome,
             total_known,
+            waiting,
             closing,
         }
     }
@@ -516,15 +557,29 @@ impl MultiFileProgressDialog {
                         return glib::ControlFlow::Continue;
                     }
                     rate_meter.record(started.elapsed(), copied);
+
+                    // A call that has been blocking for a while explains the pause better
+                    // than any speed. It comes first because the flush at the end of a
+                    // file happens with nothing left to count — exactly when the window
+                    // used to look hung at 100%.
+                    let waiting = reporter
+                        .waiting
+                        .lock()
+                        .ok()
+                        .and_then(|slot| *slot)
+                        .and_then(|(wait, since)| wait_line(wait, since.elapsed()));
+
                     // Every byte written is not the operation over: the last file still has
-                    // to be flushed and renamed into place, which on a network mount is
-                    // where the upload happens. "0:00 left" next to a live Cancel button
-                    // would be wrong for exactly as long as that takes, so the line goes.
+                    // to be flushed and renamed into place. "0:00 left" next to a live
+                    // Cancel button would be wrong for as long as that takes, so outside a
+                    // wait the line goes.
                     let remaining = total.saturating_sub(copied);
-                    let line = rate_meter
-                        .bytes_per_second()
-                        .filter(|_| remaining > 0)
-                        .map(|rate| format_rate_line(rate, remaining));
+                    let line = waiting.or_else(|| {
+                        rate_meter
+                            .bytes_per_second()
+                            .filter(|_| remaining > 0)
+                            .map(|rate| format_rate_line(rate, remaining))
+                    });
                     rate_label.set_text(line.as_deref().unwrap_or(""));
                 }
             }
@@ -589,6 +644,7 @@ impl MultiFileProgressDialog {
             checksum_phase: self.checksum_phase.clone(),
             checksum_current_file: self.checksum_current_file.clone(),
             total_known: self.total_known.clone(),
+            waiting: self.waiting.clone(),
         }
     }
 }
@@ -610,6 +666,8 @@ pub struct MultiFileProgressReporter {
     pub checksum_phase: Arc<AtomicBool>, // are we in the checksum phase
     pub checksum_current_file: Arc<Mutex<Option<String>>>, // the file being checksummed
     pub total_known: Arc<AtomicBool>, // the total size has been worked out
+    /// The blocking call in progress and when it began; `None` between calls.
+    pub waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
 }
 
 impl MultiFileProgressReporter {
@@ -633,6 +691,7 @@ impl MultiFileProgressReporter {
             checksum_phase: Arc::new(AtomicBool::new(false)),
             checksum_current_file: Arc::new(Mutex::new(None)),
             total_known: Arc::new(AtomicBool::new(false)),
+            waiting: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -679,6 +738,16 @@ impl MultiFileProgressReporter {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// A blocking call begins (`Some`) or has returned (`None`).
+    ///
+    /// Twice per megabyte copied, so it has to be cheap: one uncontended lock and a clock
+    /// read, against a `read` and a `write` of a whole megabyte each.
+    pub fn set_waiting(&self, wait: Option<Wait>) {
+        if let Ok(mut slot) = self.waiting.lock() {
+            *slot = wait.map(|wait| (wait, Instant::now()));
+        }
     }
 
     /// Where a worker stops for a pause, and then asks whether to go on.
@@ -776,6 +845,38 @@ mod tests {
             meter.record(secs(tick as f64 / 10.0), 2000);
         }
         assert_eq!(meter.bytes_per_second(), Some(0.0));
+    }
+
+    #[test]
+    fn a_short_call_is_not_worth_a_line() {
+        assert_eq!(wait_line(Wait::Flushing, Duration::from_millis(999)), None);
+    }
+
+    /// Unit tests see the msgids.
+    #[test]
+    fn a_long_call_is_named_with_its_clock_running() {
+        assert_eq!(
+            wait_line(Wait::Flushing, Duration::from_secs(12)).as_deref(),
+            Some("Writing cached data to the disk... 0:12")
+        );
+        assert_eq!(
+            wait_line(Wait::Writing, Duration::from_secs(1)).as_deref(),
+            Some("Waiting for the disk... 0:01")
+        );
+        assert_eq!(
+            wait_line(Wait::Reading, Duration::from_secs(75)).as_deref(),
+            Some("Waiting for the source... 1:15")
+        );
+    }
+
+    #[test]
+    fn a_wait_is_recorded_and_cleared() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.set_waiting(Some(Wait::Flushing));
+        assert_eq!(reporter.waiting.lock().unwrap().map(|(wait, _)| wait), Some(Wait::Flushing));
+
+        reporter.set_waiting(None);
+        assert!(reporter.waiting.lock().unwrap().is_none());
     }
 
     #[test]

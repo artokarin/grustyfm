@@ -1017,6 +1017,18 @@ msgstr ""
 msgid "Paused"
 msgstr ""
 
+#: src/progress_dialog.rs:131
+msgid "Waiting for the source... {}"
+msgstr ""
+
+#: src/progress_dialog.rs:132
+msgid "Waiting for the disk... {}"
+msgstr ""
+
+#: src/progress_dialog.rs:133
+msgid "Writing cached data to the disk... {}"
+msgstr ""
+
 #: src/progress_dialog.rs:372
 msgid "File {} of {}"
 msgstr ""
