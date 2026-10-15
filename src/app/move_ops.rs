@@ -74,6 +74,27 @@ impl MoveSituation {
     }
 }
 
+/// What `source` is called once it has been moved into `target_dir`.
+///
+/// A move within one filesystem is the backend's own and keeps the object as it is. On
+/// Google Drive that means the id the path ends in: gvfs recognises it as the object being
+/// moved and leaves its title alone, which is what Nautilus relies on too (measured by
+/// `gvfs_probe` on a real Drive). Anything else goes through the copy engine,
+/// which names what it creates the way the plan does
+/// ([`crate::copy_plan::arrival_name`]) — an id would arrive on the local disk as the
+/// file's name. The filesystem test is the one [`MoveSituation::look_at`] decides the
+/// mechanism by, so the name and the mechanism cannot disagree; it is asked only where
+/// the two names differ, which off Google Drive is nowhere.
+fn moved_name(source: &Path, target_dir: &Path) -> Option<std::ffi::OsString> {
+    let name = source.file_name()?;
+    let arrival = crate::copy_plan::arrival_name(source, None)?;
+    if arrival != name && crate::gfile::same_filesystem(source, target_dir) {
+        Some(name.to_os_string())
+    } else {
+        Some(arrival)
+    }
+}
+
 /// Why a move was not attempted at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MoveRefusal {
@@ -326,7 +347,7 @@ impl AppWindow {
 
         // file_name() is empty only for the root and for paths ending in "..";
         // there is nowhere to move those, so they are skipped
-        let Some(file_name) = source_path.file_name() else {
+        let Some(file_name) = moved_name(&source_path, &target_dir) else {
             warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             continuation(replace_all_mode).resume();
             return;
@@ -465,7 +486,7 @@ impl AppWindow {
         };
 
         // file_name() was already checked by the caller
-        let Some(file_name) = source_path.file_name() else {
+        let Some(file_name) = moved_name(source_path, target_dir) else {
             warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             continuation.resume();
             return;
@@ -611,6 +632,26 @@ impl AppWindow {
             reporter,
             move |copy_outcome| {
                 let outcome = match copy_outcome.result {
+                    // Nothing at all was copied — the selection was one Google document.
+                    // That is a move that did not happen, not a copy left beside its source.
+                    Ok(()) if copy_outcome.plan.items.is_empty()
+                        && !copy_outcome.plan.skipped.is_empty() =>
+                    {
+                        warn!(source = %source_path_clone.display(), "Nothing to move: no contents");
+                        MoveOutcome::Failed(None)
+                    }
+                    // Removing the source would take with it what the copy left out — a
+                    // Google document has no copy anywhere else. So the move stops at the
+                    // copy, and says why.
+                    Ok(()) if !copy_outcome.plan.skipped.is_empty() => {
+                        let reason = copy_outcome.plan.skipped_message().unwrap_or_default();
+                        warn!(
+                            source = %source_path_clone.display(),
+                            skipped = ?copy_outcome.plan.skipped,
+                            "Copied, but not all of it; keeping the source"
+                        );
+                        MoveOutcome::SourceLeftBehind { source: source_path_clone.clone(), error: reason }
+                    }
                     Ok(()) => match remove_moved_source(&source_path_clone) {
                         SourceRemoval::Removed => {
                             info!(
@@ -657,7 +698,7 @@ impl AppWindow {
                     MoveOutcome::Failed(_) => {
                         let message = match copy_outcome.result {
                             Err(ref error) => error.to_string(),
-                            Ok(()) => String::new(),
+                            Ok(()) => copy_outcome.plan.skipped_message().unwrap_or_default(),
                         };
                         dialog.finish(OperationOutcome::Failed(message))
                     }

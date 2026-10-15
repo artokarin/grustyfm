@@ -20,6 +20,8 @@ use crate::utils;
 
 /// One directory entry, in a form that can be sent between threads.
 pub(super) struct EntryData {
+    /// What the row says, which is not always the last component of `path`: see
+    /// `read_remote_entries`.
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
@@ -136,7 +138,12 @@ fn read_listing(
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
     // round trip that a dead server never answers.
     let (mut entries, error) = if crate::remote::is_remote(path) {
-        read_remote_entries(path, show_hidden, cancellable)
+        let (entries, error) = read_remote_entries(path, show_hidden, cancellable);
+        // So that the path entry can name the folders on the way by their titles.
+        if error.is_none() {
+            crate::remote::complete_titles(path, cancellable);
+        }
+        (entries, error)
     } else {
         read_local_entries(path, show_hidden)
     };
@@ -187,7 +194,8 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option
 
 /// Everything one enumeration has to bring back, so that no entry needs a query of its
 /// own — which is the whole point of doing it this way.
-const REMOTE_ATTRIBUTES: &str = "standard::name,standard::type,standard::is-symlink";
+const REMOTE_ATTRIBUTES: &str =
+    "standard::name,standard::display-name,standard::type,standard::is-symlink";
 
 /// Reads a directory on a server, asking gvfs rather than walking the FUSE mount.
 ///
@@ -212,12 +220,20 @@ const REMOTE_ATTRIBUTES: &str = "standard::name,standard::type,standard::is-syml
 /// type rather than the `is-symlink` flag because the sftp backend leaves that flag unset
 /// when it follows. Nothing is dropped: a broken link is listed like everything else,
 /// which is the behaviour a previous fix in `read_entry` was about.
+///
+/// **What is shown is `standard::display-name`, not the name the path is made of.** On
+/// most backends the two are the same string. On Google Drive the name is the object's
+/// id — `1AbC-dEfGhIjKlMnOpQrStUvWxYz01234` — and the display name is the title, "Floor
+/// plan.png"; the panel listed a column of ids. The path keeps the id: it is what
+/// addresses the object, and titles need not be unique within a folder. Whether an entry
+/// is hidden is read off the display name as well, since an id never starts with a dot.
 fn read_remote_entries(
     path: &Path,
     show_hidden: bool,
     cancellable: Option<&gio::Cancellable>,
 ) -> (Vec<EntryData>, Option<String>) {
     let mut entries = Vec::new();
+    let mut titles = Vec::new();
 
     // `for_path` maps the FUSE path back to its `sftp://` URI, so the enumeration goes
     // straight to gvfs. Cheap: 4.4 µs, measured.
@@ -250,8 +266,13 @@ fn read_remote_entries(
         };
 
         let name = info.name();
+        let display_name = info.display_name().to_string();
         let entry_path = path.join(&name);
-        if !show_hidden && utils::is_hidden_file(&entry_path) {
+        // Hidden ones included: the path entry may come to stand in one.
+        if name.to_str() != Some(display_name.as_str()) {
+            titles.push((entry_path.clone(), display_name.clone()));
+        }
+        if !show_hidden && utils::is_hidden_name(&display_name) {
             continue;
         }
 
@@ -259,7 +280,7 @@ fn read_remote_entries(
         let is_broken = file_type == gio::FileType::SymbolicLink;
 
         entries.push(EntryData {
-            name: name.to_string_lossy().to_string(),
+            name: display_name,
             path: entry_path,
             is_dir: file_type == gio::FileType::Directory,
             is_symlink: info.is_symlink() || is_broken,
@@ -267,6 +288,7 @@ fn read_remote_entries(
         });
     }
 
+    crate::remote::learn_titles(titles);
     (entries, None)
 }
 

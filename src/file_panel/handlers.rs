@@ -146,10 +146,12 @@ impl FilePanel {
                 return;
             };
 
+            // By the name shown rather than the path: on Google Drive the path ends in an
+            // id, which has no extension to go by.
             let icon_name = if entry.is_parent() {
                 "go-up-symbolic"
             } else {
-                utils::get_file_icon(&entry.path(), entry.is_dir(), entry.is_broken())
+                utils::get_file_icon(Path::new(&entry.name()), entry.is_dir(), entry.is_broken())
             };
             icon.set_icon_name(Some(icon_name));
             label.set_text(&utils::sanitize_string_for_gtk(&entry.name()));
@@ -179,6 +181,13 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             move |entry| {
+                // What it already says, sent back unchanged: the folder the panel is in.
+                // On Google Drive that text is made of titles, which do not always resolve
+                // as a path (see `remote::display`), and Enter must not lead elsewhere.
+                if entry.text() == utils::format_path_for_display(&panel.current_path()) {
+                    panel.refresh();
+                    return;
+                }
                 match crate::remote::parse_location(&entry.text()) {
                     // To the letter: an address typed out here is a request for that
                     // place, `sftp://host/` included.

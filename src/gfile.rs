@@ -54,7 +54,7 @@ pub struct Info {
 }
 
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
-                                unix::mode,id::filesystem,id::file";
+                                standard::is-volatile,unix::mode,id::filesystem,id::file";
 
 pub fn file(path: &Path) -> gio::File {
     gio::File::for_path(path)
@@ -109,6 +109,15 @@ pub fn is_cancelled(error: &io::Error) -> bool {
 ///
 /// Following a link that leads nowhere does not fail: GIO then describes the link itself,
 /// so a caller that followed and still got [`Kind::Symlink`] is looking at a broken link.
+///
+/// **A volatile link is not a link**, and is followed whatever `follow` says. Google Drive
+/// addresses an object by its id, and a path with a title anywhere in it — which is what
+/// every path a write builds is, `<folder>/<name of the new file>` — is described as a
+/// symbolic link to the id path, with `standard::is-volatile` set. GIO's documentation says
+/// to treat that target as the file's real location. Taken at face value, a folder reached
+/// that way was a link: `delete_tree` deleted it without emptying it and got "directory not
+/// empty", `is_dir` said no to a folder that was there, and "Replace" on one quietly merged.
+/// Measured on a GOA-mounted Drive; no other backend sets the flag.
 pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) -> io::Result<Info> {
     let flags = if follow {
         gio::FileQueryInfoFlags::NONE
@@ -118,6 +127,13 @@ pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) 
     let info = file(path)
         .query_info(QUERY_ATTRIBUTES, flags, cancellable)
         .map_err(to_io)?;
+
+    if !follow
+        && info.file_type() == gio::FileType::SymbolicLink
+        && info.boolean("standard::is-volatile")
+    {
+        return query(path, true, cancellable);
+    }
 
     let kind = match info.file_type() {
         gio::FileType::Regular => Kind::File,
@@ -129,7 +145,13 @@ pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) 
 
     Ok(Info {
         kind,
-        size: u64::try_from(info.size()).unwrap_or(0),
+        // Asked for, and still not always there: a Google Drive document (a shortcut to
+        // docs.google.com) has no size, and `g_file_info_get_size` on it logs a CRITICAL.
+        size: if info.has_attribute("standard::size") {
+            u64::try_from(info.size()).unwrap_or(0)
+        } else {
+            0
+        },
         symlink_target: (kind == Kind::Symlink).then(|| info.symlink_target()).flatten(),
         mode: info
             .has_attribute("unix::mode")
@@ -180,22 +202,67 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// The names in a directory, sorted, links not followed.
-pub fn list_names(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Vec<OsString>> {
+/// One entry of a directory, as a walk over it needs to know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Child {
+    /// The name the path is made of. On Google Drive that is the object's id
+    /// (`1AbC-dEfGhIj…`), not anything the user ever typed.
+    pub name: OsString,
+    pub titles: Titles,
+}
+
+/// What the backend says an entry is called, besides the name its path is made of.
+///
+/// See [`crate::copy_plan::arrival_name`] for which of them a copy goes by.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Titles {
+    /// `standard::copy-name`: what a copy elsewhere should be called.
+    pub copy_name: Option<String>,
+    /// `standard::display-name`: what the user is shown.
+    pub display_name: Option<String>,
+}
+
+const TITLE_ATTRIBUTES: &str = "standard::copy-name,standard::display-name";
+
+/// What is in a directory, sorted by name, links not followed.
+pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Vec<Child>> {
     let enumerator = file(dir)
         .enumerate_children(
-            "standard::name",
+            &format!("standard::name,{TITLE_ATTRIBUTES}"),
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             cancellable,
         )
         .map_err(to_io)?;
 
-    let mut names = Vec::new();
+    let mut children = Vec::new();
     while let Some(info) = enumerator.next_file(cancellable).map_err(to_io)? {
-        names.push(info.name().into_os_string());
+        children.push(Child {
+            name: info.name().into_os_string(),
+            titles: titles_of(&info),
+        });
     }
-    names.sort();
-    Ok(names)
+    children.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(children)
+}
+
+/// The [`Titles`] of one path.
+pub fn titles(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Titles> {
+    let info = file(path)
+        .query_info(
+            TITLE_ATTRIBUTES,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            cancellable,
+        )
+        .map_err(to_io)?;
+    Ok(titles_of(&info))
+}
+
+fn titles_of(info: &gio::FileInfo) -> Titles {
+    let string = |name: &str| info.attribute_string(name).map(|value| value.to_string());
+    Titles {
+        copy_name: string("standard::copy-name"),
+        display_name: string("standard::display-name"),
+    }
 }
 
 /// A file opened for reading, as `std::io::Read`, with the `Cancellable` on every call.
@@ -302,8 +369,8 @@ pub fn delete(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result
 /// refuses a directory that is not empty, so the contents go first.
 pub fn delete_tree(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
     if query(path, false, cancellable)?.kind == Kind::Dir {
-        for name in list_names(path, cancellable)? {
-            delete_tree(&path.join(name), cancellable)?;
+        for child in list_children(path, cancellable)? {
+            delete_tree(&path.join(child.name), cancellable)?;
         }
     }
     delete(path, cancellable)
@@ -408,7 +475,12 @@ mod tests {
         for name in ["b", "a", "c"] {
             std::fs::write(dir.path().join(name), b"").unwrap();
         }
-        assert_eq!(list_names(dir.path(), None).unwrap(), vec!["a", "b", "c"]);
+        let names: Vec<_> = list_children(dir.path(), None)
+            .unwrap()
+            .into_iter()
+            .map(|child| child.name)
+            .collect();
+        assert_eq!(names, vec!["a", "b", "c"]);
     }
 
     /// A link inside the tree to a folder outside it: the link goes, the folder stays.

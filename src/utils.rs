@@ -6,8 +6,12 @@ use tr::tr;
 pub fn is_hidden_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .map(|name| name.starts_with('.'))
-        .unwrap_or(false)
+        .is_some_and(is_hidden_name)
+}
+
+/// Whether a file of this name is hidden, by the Unix convention.
+pub fn is_hidden_name(name: &str) -> bool {
+    name.starts_with('.')
 }
 
 /// Picks the icon for a file according to its type.

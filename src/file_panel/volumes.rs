@@ -790,7 +790,19 @@ impl FilePanel {
     /// Anything else is a place worth offering. gvfs reports no pseudo-backends among its
     /// mounts — no trash, recent, burn or network — measured on a machine where all of
     /// them are installed.
+    ///
+    /// **A shadowed mount is the same place as another entry.** An account in GNOME Online
+    /// Accounts (Google Drive) is a volume, and once gvfs has mounted it, the volume monitor
+    /// gives that volume a shadow mount standing for the real one and marks the real one
+    /// shadowed — GIO's word for "do not show this". The dedup on the default location below
+    /// does not catch it: the shadow's is the share's root, the real mount's is "My Drive"
+    /// (`google-drive://…/0AC4…`). So the account was listed twice. Measured: by the time
+    /// `mount-added` announces the shadow, the real mount already reports shadowed, so the
+    /// rebuild that signal triggers sees one entry.
     fn is_system_mount(mount: &gio::Mount) -> bool {
+        if mount.is_shadowed() {
+            return true;
+        }
         let root = mount.root();
 
         match root.uri_scheme().as_deref() {

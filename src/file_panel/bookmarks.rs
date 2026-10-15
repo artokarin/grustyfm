@@ -108,7 +108,28 @@ impl FilePanel {
                     let label = Label::new(Some(&name));
                     label.set_halign(gtk::Align::Start);
                     label.set_hexpand(true);
-                    
+
+                    // On Google Drive the last component is an id, and the bookmarks file
+                    // (Nautilus writes it too) holds no name unless the user gave one. The
+                    // title is asked for without waiting: the menu is built on the main
+                    // thread, and a share that does not answer must not hold it up.
+                    if custom_name.is_none() && crate::remote::is_remote(&path) {
+                        let label = label.clone();
+                        let file = gio::File::for_path(&path);
+                        gtk::glib::spawn_future_local(async move {
+                            if let Ok(info) = file
+                                .query_info_future(
+                                    "standard::display-name",
+                                    gio::FileQueryInfoFlags::NONE,
+                                    gtk::glib::Priority::DEFAULT,
+                                )
+                                .await
+                            {
+                                label.set_text(&info.display_name());
+                            }
+                        });
+                    }
+
                     row_box.append(&icon);
                     row_box.append(&label);
                     row.set_child(Some(&row_box));

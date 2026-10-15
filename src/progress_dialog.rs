@@ -999,10 +999,13 @@ mod tests {
         let reporter = MultiFileProgressReporter::detached();
         reporter.pause.set_paused(true);
 
+        // Taken before the thread starts, not inside it: the pause is lifted 300 ms after
+        // *this* moment, and a clock started later by the thread's own start-up latency
+        // came in under 300 ms about one run in eight.
+        let started = Instant::now();
         let worker = {
             let reporter = reporter.clone();
             std::thread::spawn(move || {
-                let started = Instant::now();
                 let cancelled = reporter.checkpoint();
                 (cancelled, started.elapsed())
             })

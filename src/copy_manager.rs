@@ -1226,6 +1226,12 @@ mod tests {
     /// A run of the real engine against a real gvfs location. Off by default: it needs a
     /// phone or a server plugged in, and it writes to it.
     ///
+    /// Paths are built the way the application builds them: a write goes to
+    /// `<folder>/<name>`, and what was found there is addressed by the name its listing
+    /// gave — which on Google Drive is an id, not the title. So the folders it copies back
+    /// and moves are picked out of a listing by title ([`child_titled`]), as a user picks
+    /// them out of the panel.
+    ///
     /// ```text
     /// GRUSTYFM_GVFS_DIR="/run/user/1000/gvfs/mtp:host=…/Internal shared storage/Download" \
     ///   cargo test gvfs_probe -- --ignored --nocapture
@@ -1276,12 +1282,18 @@ mod tests {
         assert!(gfile::exists(&remote.join("renamed.bin")));
         assert!(!gfile::exists(&remote.join("probe.bin")));
 
-        // F6 within the device: a native move into a subfolder, or the fallback.
+        // F6 within the device: a native move into a subfolder, or the fallback. Under the
+        // name the listing gives, as `move_ops::moved_name` does: on Drive that is the id,
+        // and the title has to survive it.
         crate::gfile::make_dir_all(&remote.join("inner"), None).unwrap();
-        let moved_to = remote.join("inner/renamed.bin");
+        let inner = child_titled(&remote, "inner");
+        let file = child_titled(&remote, "renamed.bin");
         let started = Instant::now();
-        match crate::gfile::move_to(&remote.join("renamed.bin"), &moved_to, None) {
-            Ok(()) => println!("native move: {:?}", started.elapsed()),
+        match crate::gfile::move_to(&file, &inner.join(file.file_name().unwrap()), None) {
+            Ok(()) => {
+                println!("native move: {:?}", started.elapsed());
+                child_titled(&inner, "renamed.bin");
+            }
             Err(error) => println!(
                 "native move refused after {:?}: {error} (gio code {:?}) — the app falls back to copying",
                 started.elapsed(),
@@ -1289,11 +1301,108 @@ mod tests {
             ),
         }
 
+        // F5 of a folder there: a file, a subfolder, an empty folder.
+        let tree = local.path().join("tree");
+        std::fs::create_dir_all(tree.join("sub")).unwrap();
+        std::fs::create_dir_all(tree.join("empty")).unwrap();
+        std::fs::write(tree.join("a.txt"), b"aaa").unwrap();
+        std::fs::write(tree.join("sub/b.txt"), b"bbb").unwrap();
+        let copy_tree = || {
+            let plan = crate::copy_plan::build_copy_plan(
+                std::slice::from_ref(&tree),
+                &remote,
+                SymlinkMode::Preserve,
+                None,
+            )
+            .unwrap();
+            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).unwrap();
+        };
+        let started = Instant::now();
+        copy_tree();
+        println!("copy of a folder tree onto the device: {:?}", started.elapsed());
+
+        // "Replace" on that folder, the way `copy_async` does it: the old one aside, the
+        // copy, then the old one gone. One "tree" must be left, and nothing beside it.
+        let started = Instant::now();
+        let displaced = DisplacedDirs::displace(&[remote.join("tree")]).unwrap();
+        copy_tree();
+        displaced.commit();
+        println!("replacing the folder: {:?}", started.elapsed());
+        child_titled(&remote, "tree");
+        let titles: Vec<String> = gfile::list_children(&remote, None)
+            .unwrap()
+            .into_iter()
+            .map(|child| title_of(&child))
+            .collect();
+        // renamed.bin is still here where the backend refused the move above.
+        assert_eq!(titles.iter().filter(|title| *title == "tree").count(), 1, "{titles:?}");
+        assert!(
+            titles.iter().all(|title| ["inner", "tree", "renamed.bin"].contains(&title.as_str())),
+            "replacing the folder left something behind: {titles:?}"
+        );
+
+        // F5 back: from the folder as listed, to this machine. What arrives has to carry the
+        // names the user saw, not the ids the paths are made of.
+        let back = local.path().join("back");
+        std::fs::create_dir(&back).unwrap();
+        let started = Instant::now();
+        let plan = crate::copy_plan::build_copy_plan(
+            &[child_titled(&remote, "tree")],
+            &back,
+            SymlinkMode::Preserve,
+            None,
+        )
+        .unwrap();
+        execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).unwrap();
+        println!("copy of the folder tree back: {:?}", started.elapsed());
+        assert_eq!(std::fs::read(back.join("tree/a.txt")).unwrap(), b"aaa");
+        assert_eq!(std::fs::read(back.join("tree/sub/b.txt")).unwrap(), b"bbb");
+        assert!(back.join("tree/empty").is_dir());
+
         // F8.
         let started = Instant::now();
         crate::gfile::delete_tree(&remote, None).unwrap();
         println!("recursive delete: {:?}", started.elapsed());
         assert!(!gfile::exists(&remote));
+    }
+
+    /// What a listing calls an entry: its title where the backend has one.
+    fn title_of(child: &gfile::Child) -> String {
+        child
+            .titles
+            .display_name
+            .clone()
+            .unwrap_or_else(|| child.name.to_string_lossy().into_owned())
+    }
+
+    /// Asks `look` until it answers, for up to 20 s.
+    ///
+    /// Google Drive lists what it has been told about only eventually: gvfs keeps its own
+    /// cache of a folder, and once that expires — a minute into this probe — the folder is
+    /// fetched again from Google, which can leave out something created seconds before.
+    /// Measured: the replaced "tree" was missing from the listing right after the
+    /// replacement and back a few seconds later, contents intact.
+    fn eventually<T>(what: &str, look: impl Fn() -> Option<T>) -> T {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(found) = look() {
+                return found;
+            }
+            assert!(started.elapsed() < std::time::Duration::from_secs(20), "never saw {what}");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+
+    /// The path of the entry in `dir` that the listing shows as `title`, made of the name
+    /// the listing gives — the id, on Google Drive.
+    fn child_titled(dir: &Path, title: &str) -> PathBuf {
+        eventually(&format!("\"{title}\" in {}", dir.display()), || {
+            gfile::list_children(dir, None)
+                .unwrap()
+                .into_iter()
+                .find(|child| title_of(child) == title)
+                .map(|child| dir.join(&child.name))
+        })
     }
 
     // === rename_over ===

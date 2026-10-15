@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use tr::tr;
 
+use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::utils;
 
@@ -375,8 +376,10 @@ impl AppWindow {
     #[template_callback]
     fn handle_copy(&self) {
         let (active, target) = self.panels();
-        let selected_files = active.get_selected_files();
-        if !selected_files.is_empty() {
+        let selected = active.get_selected_entries();
+        if !selected.is_empty() {
+            let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
+            let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
             let target_path = target.current_path();
             if !self.transfer_allowed(&selected_files, &target_path, false) {
                 return;
@@ -384,6 +387,7 @@ impl AppWindow {
             Self::show_copy_dialog_multiple(
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_files,
+                &selected_names,
                 &target_path,
                 &target,
             );
@@ -406,13 +410,15 @@ impl AppWindow {
     #[template_callback]
     fn handle_rename(&self) {
         let panel = self.active_panel();
-        if let Some(selected_file) = panel.get_selected_file() {
+        if let Some(selected) = panel.get_selected_entries().into_iter().next() {
+            let selected_file = selected.path();
             if !self.write_allowed(&selected_file, crate::archive::WriteBlock::Rename) {
                 return;
             }
             Self::rename_file(
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_file,
+                &selected.name(),
                 &panel,
             );
         }
@@ -435,8 +441,9 @@ impl AppWindow {
     #[template_callback]
     fn handle_delete(&self) {
         let panel = self.active_panel();
-        let selected_files = panel.get_selected_files();
-        if !selected_files.is_empty() {
+        let selected = panel.get_selected_entries();
+        if !selected.is_empty() {
+            let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
             // One archived file is enough: the deletion would be attempted for it and
             // refused, after the others were already gone.
             if selected_files.iter().any(|path| crate::archive::is_inside(path)) {
@@ -446,6 +453,7 @@ impl AppWindow {
             Self::delete_files_multiple(
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_files,
+                &selected[0].name(),
                 &panel,
                 &self.imp().toast_overlay,
             );

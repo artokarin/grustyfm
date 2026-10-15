@@ -122,10 +122,25 @@ GRUSTYFM_GVFS_DIR="/run/user/1000/gvfs/mtp:host=…/Internal shared storage/Down
   cargo test gvfs_probe -- --ignored --nocapture
 ```
 
-It writes a `grustyfm-probe` folder there and removes it at the end. Note that gvfs mounts
+It writes a `grustyfm-probe` folder there and removes it at the end. It also copies a folder
+tree there and back, replaces that folder, and addresses what it finds by the name the
+listing gives — on Google Drive the id, as the panel does. Run against Drive with
+`GRUSTYFM_GVFS_DIR="/run/user/1000/gvfs/google-drive:host=gmail.com,user=…/<My Drive's id>"`;
+it takes about a minute there, every call being a round trip to Google. Note that gvfs mounts
 a phone in PTP mode as `mtp:` anyway; to reach the gphoto2 backend, unmount that first and
 mount `gphoto2://[usb:<bus>,<device>]/` in the same breath — the phone drops back to
 charging mode if left alone in between.
+
+**A GNOME Online Accounts drive can be checked without the account** — for Nextcloud, at
+least. Put an `owncloud` account in a throwaway `accounts.conf`, serve a folder with
+`rclone serve webdav <dir> --addr 127.0.0.1:18081 --baseurl /remote.php/webdav`, and mount
+the `dav://…/remote.php/webdav` URI GOA reports: the GOA volume then gets its shadow mount
+exactly as a real one does, and `gvfs_probe` runs against it. `HOME`, the `XDG_*` dirs and
+`XDG_RUNTIME_DIR` have to be set **before** `dbus-run-session` — goa-daemon is D-Bus
+activated and takes the bus daemon's environment, so set inside the session it reads the
+real accounts — and `GSETTINGS_BACKEND=memory`. In that session the daemons' stderr is the
+terminal: the `GFileInfo created without standard::size` CRITICALs seen there come from
+`gvfsd-dav` itself, not from us. Google and Microsoft 365 need a real account.
 
 GUI tests drive the real application through **AT-SPI** (`tests/gui/driver.py`).
 Each test launches `target/debug/grustyfm` with an isolated temporary `HOME`, so both
@@ -559,6 +574,15 @@ share that is already mounted there) does.
     user was **already connected to was invisible to this application**. Archives are still
     dropped, now because they are archives. gvfs reports no pseudo-backends among its mounts
     (no trash, recent, burn or network), checked on a machine where all are installed.
+    A **shadowed** mount is dropped too: a GNOME Online Accounts drive is a volume, and once
+    mounted the monitor hands it a shadow mount and marks the real one shadowed. Their
+    default locations differ (the share's root against "My Drive"), so the dedup on them
+    listed the account twice. By `mount-added` for the shadow the real one already reports
+    shadowed — measured — so the rebuild that signal triggers is right. Every GOA account
+    with Files on becomes such a volume (gvfs `monitor/goa`), so this holds for all three
+    providers GOA 3.50 has: Google and Microsoft 365 set a default location of their own
+    ("My Drive", "My Files") and were duplicated; Nextcloud's equals its root, so the old
+    dedup caught it — measured with a stand-in account, see Testing.
   - **A mount has two interesting places, and they are not the same on a server.** For sftp
     `root` is `sftp://example-server/` and `default_location` is the remote home,
     `/mnt/storage/home/user`; for every other backend here they are one path, which
@@ -608,6 +632,55 @@ share that is already mounted there) does.
     That button is why a row is a **box of two buttons** rather than one — a button cannot
     hold another — and it is named after the server it would drop, because one unnamed "×"
     per row tells neither a screen reader nor a test which row it belongs to.
+  - **On Google Drive a file has three names, and a path's last component is none the user
+    knows.** `standard::name` — what paths are made of — is the object's id
+    (`1AbC-dEfGhIj…`); `standard::display-name` is the title; `standard::copy-name` is what
+    a copy elsewhere should be called (`<title>.<ext>`, or `<title> - <id>.<ext>` where the
+    title is not unique — always so under "Shared with me"). Measured on a GOA-mounted
+    Drive. The path keeps the id: titles need not be unique in a folder. So:
+    - **the panel shows the display name** (`read_remote_entries`), and the icon goes by it
+      too — an id has no extension. Dialogs that name a selected file (F2, F5, F8) take the
+      name from the row, `FilePanel::get_selected_entries`: there is no reading it back
+      without a round trip on the main thread. F2 in particular: offered the id, the user
+      would write it into the title;
+    - **a copy is named by `copy_plan::arrival_name`** — the copy name where the backend
+      gives one; else the display name, but only for a name that is valid UTF-8 (Drive's
+      two top folders have no copy name; a non-UTF-8 name's display name is
+      "bad\u{FFFD}.txt (invalid encoding)"); else the name. No branch on the backend:
+      locally GIO's copy name is the name itself. The conflict check uses the same
+      function, or it would look for the conflict under another name;
+    - **a native move keeps the id** (`move_ops::moved_name`): gvfs sees the source's own
+      id as the destination's last component and leaves the title alone — measured by
+      `gvfs_probe`, which moves by the listed name and then looks the title up in the
+      target. Anything that goes through the engine — a copy within Drive included — is
+      named by the copy name, because gvfs makes the last component of a new file's path
+      its title;
+    - **a path with a title in it is a "volatile" symbolic link.** A write builds
+      `<folder>/<name>`, so every path the engine writes to is one, and gvfs describes it
+      as a link to the id path with `standard::is-volatile` set. GIO says to treat the
+      target as the real location, and `gfile::query` follows such a link whatever it was
+      asked. Before that, `delete_tree` deleted a folder without emptying it ("directory
+      not empty"), `is_dir` denied a folder that was there, and "Replace" on a folder
+      merged — the app escaped most of it only because the panel's own paths are all ids;
+    - **a Google document is left out of a copy** ("Docs", "Sheets" and the rest are
+      `G_FILE_TYPE_SHORTCUT` to docs.google.com with no size; reading one fails with "not a
+      regular file"). `CopyPlan::skipped` holds everything of `Kind::Other` — a FIFO, which
+      used to hang the copy on `open`, included — by title, and F5 ends with a toast naming
+      it. A move that skipped anything keeps its source: removing it would delete the
+      document, which exists nowhere else;
+    - **the path entry shows titles** (`remote::learn_titles`): every listing records the
+      entries whose title differs from their name, which on sftp is none, and a jump
+      straight into a Drive folder asks for the missing ancestors on the worker thread
+      (`complete_titles`). The text is refreshed when the read finishes, unless the user
+      has typed into the entry since. It does not always go back in — Drive resolves a
+      title in a path under "My Drive" but not under "Shared with me" — so Enter on the
+      unchanged text refreshes instead of parsing it. Bookmarks without a name of their own
+      ask for the title asynchronously;
+    - **Drive lists only eventually.** gvfs caches a folder, and when that expires (about a
+      minute) it fetches it again from Google, which can leave out what was created seconds
+      before: in `gvfs_probe` the replaced folder was missing from one listing and back in
+      the next, contents intact. A panel refresh at that moment shows the same gap. The
+      probe polls (`eventually`) rather than trusting one listing.
   - **Nothing is unmounted**, as with archives. Disconnecting is the volume dropdown's
     existing eject button, which a share reaches for free (`can_unmount` is true, there is
     no volume, and the icon is already `folder-remote-symbolic`); only the wording changes.

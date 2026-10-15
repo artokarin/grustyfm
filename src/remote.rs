@@ -22,7 +22,9 @@
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use tr::tr;
 use tracing::{debug, warn};
 
@@ -137,6 +139,11 @@ fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
 /// accepts the unescaped form and resolves it to the same path (measured), so what is
 /// shown can still be typed back in.
 ///
+/// On Google Drive the folders are shown by their titles, where they are known — see
+/// [`learn_titles`]. That form does not always go back in: Drive resolves a title in a
+/// path under "My Drive" but not under "Shared with me" (measured), the same trade an
+/// archive's display path already makes.
+///
 /// Inside an archive the answer is [`crate::archive`]'s: the archive's own path with the
 /// path inside it appended.
 pub fn display(path: &Path) -> String {
@@ -153,16 +160,140 @@ fn display_under(path: &Path, gvfs_root: &Path) -> String {
         Some(ARCHIVE_SCHEME) => crate::archive::display_path_under(path, gvfs_root)
             .to_string_lossy()
             .into_owned(),
-        Some(_) => match uri_of(path) {
-            Some(uri) => glib::Uri::unescape_string(&uri, None)
-                .map(|unescaped| unescaped.to_string())
-                .unwrap_or(uri),
-            // The share went away between the navigation and this call. The raw path is
-            // ugly but true, and the panel is about to be told the mount is gone anyway.
-            None => plain(),
+        Some(_) => match titled_display_under(path, gvfs_root) {
+            Some(titled) => titled,
+            None => match uri_of(path) {
+                Some(uri) => unescaped(uri),
+                // The share went away between the navigation and this call. The raw path
+                // is ugly but true, and the panel is about to be told the mount is gone.
+                None => plain(),
+            },
         },
         None => plain(),
     }
+}
+
+fn unescaped(uri: String) -> String {
+    glib::Uri::unescape_string(&uri, None)
+        .map(|unescaped| unescaped.to_string())
+        .unwrap_or(uri)
+}
+
+// === Titles: where a name in a path is not what the user knows the thing by ===
+
+/// What gvfs has said entries are called, where that is not the name their path is made of.
+///
+/// That is Google Drive: a path there is a chain of ids —
+/// `google-drive://…/GVfsSharedWithMe/1XyZaBcDeF012gHiJkLmNoPqRsTuVwXyZ` — and what the
+/// user knows are titles. They come for free with every listing (`standard::display-name`
+/// is in the enumeration) and are kept for the life of the process: an id path never
+/// starts naming something else, and a title that changes is learnt again the next time
+/// its folder is listed. Only names that differ are kept, so an sftp share costs nothing.
+#[derive(Default)]
+struct TitleBook {
+    by_path: HashMap<PathBuf, String>,
+    /// Mount directories on which a name and its title have been seen to differ: the only
+    /// ones where an unknown ancestor of the current path is worth a question.
+    titled_mounts: HashSet<PathBuf>,
+}
+
+static TITLES: LazyLock<Mutex<TitleBook>> = LazyLock::new(Mutex::default);
+
+fn title_book() -> std::sync::MutexGuard<'static, TitleBook> {
+    // Nothing panics while holding it; and a poisoned book is still a good book.
+    TITLES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Notes the titles a listing brought back: `(path, title)` for every entry whose title
+/// is not its name. Called on the worker thread that did the listing.
+pub fn learn_titles(entries: Vec<(PathBuf, String)>) {
+    let Some(gvfs_root) = gvfs_root() else { return };
+    title_book().learn(entries, &gvfs_root);
+}
+
+/// Asks for the titles of `path` and the folders above it, as far as the mount's top, that
+/// are not known yet — on a mount where titles are a thing at all.
+///
+/// Only a jump straight into a folder needs this: walking there from the list has already
+/// taught every title on the way. One `query_info` per folder, once. Meant for the worker
+/// thread that reads the directory, so the path entry has the titles by the time it is
+/// filled in.
+pub fn complete_titles(path: &Path, cancellable: Option<&gio::Cancellable>) {
+    let Some(gvfs_root) = gvfs_root() else { return };
+    let Some(mount) = mount_root_under(path, &gvfs_root) else { return };
+
+    let missing: Vec<PathBuf> = {
+        let book = title_book();
+        if !book.titled_mounts.contains(&mount) {
+            return;
+        }
+        path.ancestors()
+            .take_while(|ancestor| *ancestor != mount)
+            .filter(|ancestor| !book.by_path.contains_key(*ancestor))
+            .map(Path::to_path_buf)
+            .collect()
+    };
+
+    for folder in missing {
+        // Not held across the round trip: the other panel may be listing meanwhile.
+        match crate::gfile::titles(&folder, cancellable) {
+            // Kept even when it is the name itself, so the question is not asked again.
+            Ok(titles) => {
+                if let Some(title) = titles.display_name {
+                    title_book().by_path.insert(folder, title);
+                }
+            }
+            Err(error) => {
+                debug!(path = %folder.display(), %error, "No title for a folder on the way");
+                return;
+            }
+        }
+    }
+}
+
+impl TitleBook {
+    fn learn(&mut self, entries: Vec<(PathBuf, String)>, gvfs_root: &Path) {
+        for (path, title) in entries {
+            if let Some(mount) = mount_root_under(&path, gvfs_root) {
+                self.titled_mounts.insert(mount);
+            }
+            self.by_path.insert(path, title);
+        }
+    }
+
+    /// The components of `path` below `mount`, each by its title where one is known.
+    /// `None` when not one of them has a title: then there is nothing to put in place.
+    fn titled_components(&self, path: &Path, mount: &Path) -> Option<Vec<String>> {
+        let relative = path.strip_prefix(mount).ok()?;
+        let mut current = mount.to_path_buf();
+        let mut any = false;
+        let parts = relative
+            .components()
+            .map(|component| {
+                current.push(component);
+                match self.by_path.get(&current) {
+                    Some(title) => {
+                        any = true;
+                        title.clone()
+                    }
+                    None => component.as_os_str().to_string_lossy().into_owned(),
+                }
+            })
+            .collect();
+        any.then_some(parts)
+    }
+}
+
+/// The share's URI with the titles put in place of the names, if there are any to put.
+fn titled_display_under(path: &Path, gvfs_root: &Path) -> Option<String> {
+    let mount = mount_root_under(path, gvfs_root)?;
+    let parts = title_book().titled_components(path, &mount)?;
+    let root = unescaped(uri_of(&mount)?);
+    Some(join_display(&root, &parts))
+}
+
+fn join_display(root_uri: &str, parts: &[String]) -> String {
+    format!("{}/{}", root_uri.trim_end_matches('/'), parts.join("/"))
 }
 
 /// The URI gio maps a FUSE path back to, when that path really is on a share.
@@ -470,6 +601,70 @@ mod tests {
 
     fn under(mount: &str, inner: &str) -> PathBuf {
         Path::new(GVFS).join(mount).join(inner)
+    }
+
+    // === titles ===
+
+    const DRIVE_MOUNT: &str = "google-drive:host=example.com,user=someone";
+
+    fn book_with(titles: &[(&str, &str)]) -> TitleBook {
+        let mut book = TitleBook::default();
+        book.learn(
+            titles
+                .iter()
+                .map(|(inner, title)| (under(DRIVE_MOUNT, inner), title.to_string()))
+                .collect(),
+            Path::new(GVFS),
+        );
+        book
+    }
+
+    /// The path of ids reads as the path of titles the user walked down.
+    #[test]
+    fn a_path_of_ids_is_shown_by_its_titles() {
+        let book = book_with(&[
+            ("GVfsSharedWithMe", "Shared with me"),
+            ("GVfsSharedWithMe/1XyZaBcDeF01", "Official Tool"),
+        ]);
+        let mount = Path::new(GVFS).join(DRIVE_MOUNT);
+
+        let parts = book
+            .titled_components(&under(DRIVE_MOUNT, "GVfsSharedWithMe/1XyZaBcDeF01"), &mount)
+            .unwrap();
+        assert_eq!(parts, vec!["Shared with me", "Official Tool"]);
+        assert_eq!(
+            join_display("google-drive://someone@example.com/", &parts),
+            "google-drive://someone@example.com/Shared with me/Official Tool"
+        );
+    }
+
+    /// A folder not learnt yet keeps its name rather than disappearing from the path.
+    #[test]
+    fn an_unknown_folder_keeps_its_name() {
+        let book = book_with(&[("GVfsSharedWithMe", "Shared with me")]);
+        let mount = Path::new(GVFS).join(DRIVE_MOUNT);
+
+        assert_eq!(
+            book.titled_components(&under(DRIVE_MOUNT, "GVfsSharedWithMe/1XyZaBcDeF01"), &mount),
+            Some(vec!["Shared with me".to_string(), "1XyZaBcDeF01".to_string()])
+        );
+    }
+
+    /// Nothing known means nothing to change: the URI is shown exactly as before, which is
+    /// what keeps every sftp share as it was.
+    #[test]
+    fn with_no_titles_there_is_nothing_to_put_in_place() {
+        let book = book_with(&[]);
+        let mount = Path::new(GVFS).join(SFTP_MOUNT);
+        assert_eq!(book.titled_components(&under(SFTP_MOUNT, "mnt/storage"), &mount), None);
+        assert!(book.titled_mounts.is_empty());
+    }
+
+    /// Learning a title marks its mount as one where ancestors are worth asking about.
+    #[test]
+    fn a_title_marks_its_mount() {
+        let book = book_with(&[("GVfsSharedWithMe", "Shared with me")]);
+        assert!(book.titled_mounts.contains(&Path::new(GVFS).join(DRIVE_MOUNT)));
     }
 
     // === scheme_under ===

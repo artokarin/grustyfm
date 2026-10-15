@@ -10,6 +10,7 @@
 //! copied": the progress dialog lists it, the executor follows it, and the checksum
 //! pass verifies exactly the files it names.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use tr::tr;
 
@@ -57,9 +58,37 @@ impl CopyItem {
 pub struct CopyPlan {
     pub items: Vec<CopyItem>,
     pub total_bytes: u64,
+    /// What was found and is not copied, by display name: anything with no contents of
+    /// its own. See [`gfile::Kind::Other`].
+    ///
+    /// On Google Drive that is every Google document — "Docs", "Sheets" and the rest are
+    /// shortcuts to docs.google.com, and reading one fails with "not a regular file". They
+    /// used to go into the plan as files, so a copy that met one failed halfway. Locally it
+    /// is a FIFO, a socket or a device, and a FIFO was worse: opening it for reading waits
+    /// for a writer, and the copy hung for good.
+    ///
+    /// Skipping is not silent — [`Self::skipped_message`] — and a move that skipped
+    /// anything keeps its source, which would otherwise take these with it.
+    pub skipped: Vec<String>,
 }
 
 impl CopyPlan {
+    /// What to tell the user about [`Self::skipped`], when there is anything.
+    pub fn skipped_message(&self) -> Option<String> {
+        match self.skipped.as_slice() {
+            [] => None,
+            [name] => Some(tr!(
+                "\"{}\" was not copied: it is an online document or a special file, with no contents to copy",
+                name
+            )),
+            names => Some(tr!(
+                "{n} item was not copied: online documents and special files have no contents to copy"
+                    | "{n} items were not copied: online documents and special files have no contents to copy"
+                    % names.len()
+            )),
+        }
+    }
+
     /// How many files the plan holds.
     ///
     /// Counted off the items rather than carried as a field: a field would have to be
@@ -126,23 +155,88 @@ pub fn build_copy_plan(
     let mut plan = CopyPlan::default();
 
     for source in sources {
-        let name = source
-            .file_name()
-            .ok_or_else(|| FmError::NoFileName(source.clone()))?
-            .to_string_lossy()
-            .to_string();
+        let file_name = source.file_name().ok_or_else(|| FmError::NoFileName(source.clone()))?;
+        let titles = gfile::titles(source, cancellable).unwrap_or_default();
+        let name = name_for_copy(file_name, &titles);
         let target = target_dir.join(&name);
-        add_to_plan(source, &target, &name, symlink_mode, cancellable, &mut plan)?;
+        let display_name = name.to_string_lossy();
+        let title = title_shown(&name, &titles);
+        add_to_plan(source, &target, &display_name, &title, symlink_mode, cancellable, &mut plan)?;
     }
 
     Ok(plan)
 }
 
+/// What the copy of `source` is called once it has arrived.
+///
+/// Its own name, unless the backend says otherwise through `standard::copy-name`. That is
+/// Google Drive: there the name a path is made of is the object's id, and a copy named
+/// after the path arrived as `1B-cDeFgHiJkLmNoPqRsTuVwXyZ012345` — no extension, nothing
+/// to say what it was. The copy name is the title, with the id worked in where the title
+/// alone would not be unique (`Floor plan - 1AbC….png` under "Shared with me"); it is also
+/// what Nautilus names such a copy.
+///
+/// Where there is no copy name, the display name stands in — but only for a name that is
+/// valid UTF-8. Drive gives no copy name for its two top folders, "My Drive" and "Shared
+/// with me", whose names are `0AC4…` and `GVfsSharedWithMe`. A name that is not UTF-8 gets
+/// no copy name from GIO either, and its display name is a different string altogether —
+/// "bad\u{FFFD}.txt (invalid encoding)" — so there the bytes are kept as they are.
+///
+/// Nothing branches on the backend: locally GIO gives the name itself as the copy name. A
+/// copy *within* Drive wants the title too: the engine creates each file by path, gvfs
+/// makes the last component of a new file's path its title, and an id would become one.
+/// Only a native move keeps the id, see `move_ops`.
+///
+/// One `query_info` on a server, which the callers on the main thread already pay several
+/// times over for the same file. A query that fails leaves the name as it is; the walk
+/// that follows asks about the same file and reports the failure properly.
+pub fn arrival_name(source: &Path, cancellable: Option<&gio::Cancellable>) -> Option<OsString> {
+    let name = source.file_name()?;
+    let titles = gfile::titles(source, cancellable).unwrap_or_default();
+    Some(name_for_copy(name, &titles))
+}
+
+/// What the user knows an entry by: its display name, where that is the name of
+/// something — the name the copy gets otherwise. A copy name may carry an id the user
+/// never saw (`team_report - 1QwErTy…`); the display name is the title alone.
+fn title_shown(arrival: &OsStr, titles: &gfile::Titles) -> String {
+    match (arrival.to_str(), titles.display_name.as_deref()) {
+        (Some(_), Some(title)) => title.to_string(),
+        _ => arrival.to_string_lossy().into_owned(),
+    }
+}
+
+/// The path within the selection of something left out, its last part by title.
+fn skipped_label(display_name: &str, title: &str) -> String {
+    match display_name.rsplit_once('/') {
+        Some((parent, _)) => format!("{parent}/{title}"),
+        None => title.to_string(),
+    }
+}
+
+/// The title a copy goes by where there is a usable one, the name otherwise.
+///
+/// A title may hold a `/`, which in a path would name a folder that is not there.
+fn name_for_copy(name: &OsStr, titles: &gfile::Titles) -> OsString {
+    let title = titles
+        .copy_name
+        .as_deref()
+        .or_else(|| name.to_str().and(titles.display_name.as_deref()));
+    match title {
+        Some(title) if !matches!(title, "" | "." | "..") => OsString::from(title.replace('/', "_")),
+        _ => name.to_os_string(),
+    }
+}
+
 /// Adds one entry, and everything below it, to the plan.
+///
+/// `display_name` is the entry's path within the selection, by the names the copies get;
+/// `title` is the entry's own name as the user knows it, for when it is left out.
 fn add_to_plan(
     source: &Path,
     target: &Path,
     display_name: &str,
+    title: &str,
     symlink_mode: SymlinkMode,
     cancellable: Option<&gio::Cancellable>,
     plan: &mut CopyPlan,
@@ -183,7 +277,11 @@ fn add_to_plan(
                             tr!("Metadata of {}", source.display()),
                         ));
                     }
-                    Kind::File | Kind::Other => {}
+                    Kind::Other => {
+                        plan.skipped.push(skipped_label(display_name, title));
+                        return Ok(());
+                    }
+                    Kind::File => {}
                 }
                 plan.total_bytes += behind.size;
                 plan.items.push(CopyItem::File {
@@ -207,21 +305,27 @@ fn add_to_plan(
 
         // Sorted, so a plan over one tree is always the same list: the progress dialog
         // shows it, and the tests compare against it.
-        let children = gfile::list_names(source, cancellable)
+        let children = gfile::list_children(source, cancellable)
             .io_ctx(|| tr!("Reading the directory {}", source.display()))?;
 
         for child in children {
-            let child_name = child.to_string_lossy();
+            let arrival = name_for_copy(&child.name, &child.titles);
             add_to_plan(
-                &source.join(&child),
-                &target.join(&child),
-                &format!("{display_name}/{child_name}"),
+                &source.join(&child.name),
+                &target.join(&arrival),
+                &format!("{display_name}/{}", arrival.to_string_lossy()),
+                &title_shown(&arrival, &child.titles),
                 symlink_mode,
                 cancellable,
                 plan,
             )?;
         }
 
+        return Ok(());
+    }
+
+    if info.kind == Kind::Other {
+        plan.skipped.push(skipped_label(display_name, title));
         return Ok(());
     }
 
@@ -464,5 +568,118 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].0, src.join("a.txt"));
         assert_eq!(pairs[0].1, dst.join("tree/a.txt"));
+    }
+
+    /// Something with no contents of its own is left out and named, not copied as an
+    /// empty file or read until the copy fails — or, for a FIFO, until forever. A socket
+    /// stands in for all of them, a Google document included: std can make one, and GIO
+    /// calls it what it calls the others.
+    #[test]
+    fn what_has_no_contents_is_left_out_and_named() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = dir(tmp.path(), "tree");
+        file(&src, "a.txt", b"a");
+        let _socket = std::os::unix::net::UnixListener::bind(src.join("socket")).unwrap();
+        let dst = dir(tmp.path(), "dst");
+
+        let plan = build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
+
+        assert_eq!(files_of(&plan), vec!["tree/a.txt"]);
+        assert_eq!(plan.skipped, vec!["tree/socket"]);
+        assert!(plan.skipped_message().unwrap().contains("tree/socket"));
+    }
+
+    #[test]
+    fn a_plan_that_left_nothing_out_says_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = file(tmp.path(), "a.txt", b"a");
+        let dst = dir(tmp.path(), "dst");
+
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        assert!(plan.skipped.is_empty());
+        assert_eq!(plan.skipped_message(), None);
+    }
+
+    fn titles(copy_name: Option<&str>, display_name: Option<&str>) -> gfile::Titles {
+        gfile::Titles {
+            copy_name: copy_name.map(str::to_string),
+            display_name: display_name.map(str::to_string),
+        }
+    }
+
+    /// Google Drive: the path ends in the id, and the copy is named after the title the
+    /// backend gives as `standard::copy-name`.
+    #[test]
+    fn a_copy_takes_the_copy_name_the_backend_gives() {
+        let id = OsStr::new("1AbC-dEfGhIjKlMnOpQrStUvWxYz01234");
+        assert_eq!(
+            name_for_copy(
+                id,
+                &titles(Some("Floor plan - 1AbC-dEfGhIjKlMnOpQrStUvWxYz01234.png"), Some("Floor plan.png"))
+            ),
+            "Floor plan - 1AbC-dEfGhIjKlMnOpQrStUvWxYz01234.png"
+        );
+        assert_eq!(name_for_copy(id, &titles(None, None)), id);
+    }
+
+    /// Drive's two top folders have a display name and no copy name.
+    #[test]
+    fn without_a_copy_name_the_display_name_stands_in() {
+        assert_eq!(
+            name_for_copy(OsStr::new("GVfsSharedWithMe"), &titles(None, Some("Shared with me"))),
+            "Shared with me"
+        );
+    }
+
+    /// The display name of a name that is not UTF-8 is not a name at all.
+    #[test]
+    fn a_name_that_is_not_utf8_keeps_its_bytes_whatever_the_display_name() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let name = OsStr::from_bytes(b"bad\xff.txt");
+        assert_eq!(
+            name_for_copy(name, &titles(None, Some("bad\u{FFFD}.txt (invalid encoding)"))),
+            name
+        );
+    }
+
+    /// A title is free text. Joined to a path as it stands, a slash in it would name a
+    /// folder that does not exist, and the two dots would climb out of the target.
+    #[test]
+    fn a_copy_name_that_is_no_file_name_is_not_used_as_one() {
+        let id = OsStr::new("0BaBcDeFgHiJkLmNoPqRsTuVwXyZ");
+        assert_eq!(
+            name_for_copy(id, &titles(Some("2024/03 report.pdf"), None)),
+            "2024_03 report.pdf"
+        );
+        for unusable in ["", ".", ".."] {
+            assert_eq!(name_for_copy(id, &titles(Some(unusable), None)), id);
+        }
+    }
+
+    /// Locally the copy name is the name itself, so nothing changes for a local file —
+    /// which is why the rule needs no branch on where the file lives.
+    #[test]
+    fn a_local_file_arrives_under_its_own_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = file(tmp.path(), "notes.txt", b"x");
+        assert_eq!(arrival_name(&src, None).unwrap(), "notes.txt");
+    }
+
+    /// GIO gives no copy name for a name that is not valid UTF-8, and its display name
+    /// would be "bad\u{FFFD}.txt (invalid encoding)". The bytes have to survive as they are.
+    #[test]
+    fn a_name_in_a_broken_encoding_arrives_byte_for_byte() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let name = OsStr::from_bytes(b"bad\xff.txt");
+        let src = tmp.path().join(name);
+        std::fs::write(&src, b"x").unwrap();
+        let dst = dir(tmp.path(), "dst");
+
+        assert_eq!(arrival_name(&src, None).unwrap(), name);
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        assert_eq!(plan.file_pairs().next().unwrap().1, dst.join(name));
     }
 }

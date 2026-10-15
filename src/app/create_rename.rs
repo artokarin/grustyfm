@@ -110,7 +110,16 @@ impl AppWindow {
         entry.select_region(0, -1);
     }
 
-    pub(crate) fn rename_file(parent_window: &ApplicationWindow, file_path: &Path, active_panel: &FilePanel) {
+    /// `current_name` is the name the panel shows, which is what the entry starts with and
+    /// what `g_file_set_display_name` replaces. Not the path's last component: on Google
+    /// Drive that is the object's id, and offering it for editing would have the user
+    /// write an id into the title.
+    pub(crate) fn rename_file(
+        parent_window: &ApplicationWindow,
+        file_path: &Path,
+        current_name: &str,
+        active_panel: &FilePanel,
+    ) {
         if !crate::utils::path_exists(file_path) {
             warn!(path = %file_path.display(), "File/directory does not exist");
             ui::error_dialog(
@@ -121,10 +130,7 @@ impl AppWindow {
             return;
         }
 
-        let current_name = file_path.file_name()
-            .unwrap_or_else(|| std::ffi::OsStr::new(""))
-            .to_string_lossy()
-            .to_string();
+        let current_name = current_name.to_string();
 
         // A title and a prompt per kind, not a noun slotted into a sentence: the
         // noun would have to change shape with the verb in most languages.

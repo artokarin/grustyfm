@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-17 12:57+0300\n"
+"POT-Creation-Date: 2026-10-15 12:56+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -88,168 +88,171 @@ msgstr ""
 msgid "Checksum verification error: {}"
 msgstr ""
 
-#: src/app/checksum.rs:157
+#: src/app/checksum.rs:158
 msgid "Checksum verification was interrupted"
 msgstr ""
 
-#: src/app/checksum.rs:159
+#: src/app/checksum.rs:160
 msgid "Checksum verification result"
 msgstr ""
 
-#: src/app/checksum.rs:208
+#: src/app/checksum.rs:209
 msgid "Verification finished: {n} file copied"
 msgid_plural "Verification finished: {n} files copied"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum.rs:218
+#: src/app/checksum.rs:219
 msgid "Target directory: {}"
 msgstr ""
 
-#: src/app/checksum.rs:224
+#: src/app/checksum.rs:225
 msgid "Items copied: {}"
 msgstr ""
 
-#: src/app/checksum.rs:229
+#: src/app/checksum.rs:230
 msgid "Copy details"
 msgstr ""
 
-#: src/app/checksum.rs:279
+#: src/app/checksum.rs:280
 msgid "Files in total: {}"
 msgstr ""
 
-#: src/app/checksum.rs:280
+#: src/app/checksum.rs:281
 msgid "Verified successfully: {}"
 msgstr ""
 
-#: src/app/checksum.rs:283
+#: src/app/checksum.rs:284
 msgid "Verification failures: {}"
 msgstr ""
 
-#: src/app/checksum.rs:285
+#: src/app/checksum.rs:286
 msgid "Verification failures: none"
 msgstr ""
 
-#: src/app/checksum.rs:291
+#: src/app/checksum.rs:292
 msgid "Technical errors: {}"
 msgstr ""
 
-#: src/app/checksum.rs:293
+#: src/app/checksum.rs:294
 msgid "Technical errors: none"
 msgstr ""
 
-#: src/app/checksum.rs:308
+#: src/app/checksum.rs:309
 msgid "Statistics"
 msgstr ""
 
-#: src/app/checksum.rs:312
+#: src/app/checksum.rs:313
 msgid "Per-file verification details"
 msgstr ""
 
-#: src/app/checksum.rs:367
+#: src/app/checksum.rs:368
 msgid "✓ The checksums match"
 msgstr ""
 
-#: src/app/checksum.rs:377
+#: src/app/checksum.rs:378
 msgid "Source:"
 msgstr ""
 
-#: src/app/checksum.rs:378
+#: src/app/checksum.rs:379
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:419 src/progress_dialog.rs:309
+#: src/app/checksum.rs:420 src/progress_dialog.rs:534
 msgid "Close"
 msgstr ""
 
-#: src/app/copy_ops.rs:136
+#: src/app/copy_ops.rs:153
 msgid "Copy the folder \"{}\" to:"
 msgstr ""
 
-#: src/app/copy_ops.rs:138
+#: src/app/copy_ops.rs:155
 msgid "Copy the file \"{}\" to:"
 msgstr ""
 
-#: src/app/copy_ops.rs:141
+#: src/app/copy_ops.rs:158
 msgid "Copy {n} item to:"
 msgid_plural "Copy {n} items to:"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:144
+#: src/app/copy_ops.rs:161
 msgid "Copy files"
 msgstr ""
 
-#: src/app/copy_ops.rs:156
+#: src/app/copy_ops.rs:173
 msgid "Destination path"
 msgstr ""
 
-#: src/app/copy_ops.rs:178
+#: src/app/copy_ops.rs:191
 msgid "Files to copy"
 msgstr ""
 
-#: src/app/copy_ops.rs:184
+#: src/app/copy_ops.rs:197
 msgid "Verify checksums after copying (MD5):"
 msgstr ""
 
-#: src/app/copy_ops.rs:190
+#: src/app/copy_ops.rs:203
 msgid "Turn on file integrity checking with MD5"
 msgstr ""
 
-#: src/app/copy_ops.rs:210
+#: src/app/copy_ops.rs:211
 msgid "Write directly to the disk, bypassing the cache"
 msgstr ""
 
-#: src/app/copy_ops.rs:227
-msgid "Not needed here: this location is written to directly, without the cache"
+#: src/app/copy_ops.rs:218
+msgid ""
+"Slower on a fast disk, but the speed shown is the real one, and there is no "
+"long wait at the end of each file"
 msgstr ""
 
-#: src/app/copy_ops.rs:217
-msgid "Slower on a fast disk, but the speed shown is the real one, and there is no long wait at the end of each file"
+#: src/app/copy_ops.rs:232
+msgid ""
+"Not needed here: this location is written to directly, without the cache"
 msgstr ""
 
-#: src/app/copy_ops.rs:194
+#: src/app/copy_ops.rs:240
 msgid "Copy options"
 msgstr ""
 
-#: src/app/copy_ops.rs:199
+#: src/app/copy_ops.rs:245
 msgid "Copy as links"
 msgstr ""
 
-#: src/app/copy_ops.rs:200 src/app/replace_dialog.rs:171
+#: src/app/copy_ops.rs:246 src/app/replace_dialog.rs:166
 msgid "Skip"
 msgstr ""
 
-#: src/app/copy_ops.rs:201
+#: src/app/copy_ops.rs:247
 msgid "Follow (files), skip (directories)"
 msgstr ""
 
-#: src/app/copy_ops.rs:210
+#: src/app/copy_ops.rs:256
 msgid "Symbolic links"
 msgstr ""
 
-#: src/app/copy_ops.rs:215 src/app/create_rename.rs:31
-#: src/app/create_rename.rs:146 src/app/delete_ops.rs:50
-#: src/app/replace_dialog.rs:170 src/file_panel/connect.rs:278
+#: src/app/copy_ops.rs:261 src/app/create_rename.rs:31
+#: src/app/create_rename.rs:163 src/app/delete_ops.rs:54
+#: src/app/replace_dialog.rs:165 src/file_panel/connect.rs:278
 #: src/file_panel/volumes.rs:971
 msgid "Cancel"
 msgstr ""
 
-#: src/app/copy_ops.rs:216 src/app/shortcuts.rs:52
+#: src/app/copy_ops.rs:262 src/app/shortcuts.rs:52
 msgid "Copy"
 msgstr ""
 
-#: src/app/copy_ops.rs:311 src/app/create_rename.rs:108 src/app/move_ops.rs:307
+#: src/app/copy_ops.rs:365 src/app/create_rename.rs:128 src/app/move_ops.rs:340
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:312
+#: src/app/copy_ops.rs:366
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:400
+#: src/app/copy_ops.rs:452
 msgid "Copying files"
 msgstr ""
 
@@ -272,8 +275,8 @@ msgid "Create"
 msgstr ""
 
 #: src/app/create_rename.rs:52 src/app/create_rename.rs:59
-#: src/app/create_rename.rs:67 src/app/create_rename.rs:173
-#: src/app/create_rename.rs:190 src/app/create_rename.rs:203
+#: src/app/create_rename.rs:86 src/app/create_rename.rs:190
+#: src/app/create_rename.rs:207 src/app/create_rename.rs:242
 msgid "Error"
 msgstr ""
 
@@ -288,122 +291,122 @@ msgid ""
 "A folder name cannot contain / or \\0"
 msgstr ""
 
-#: src/app/create_rename.rs:66
+#: src/app/create_rename.rs:85
 msgid "A folder named \"{}\" already exists in this directory"
 msgstr ""
 
-#: src/app/create_rename.rs:79
+#: src/app/create_rename.rs:89
 msgid ""
 "Could not create the folder \"{}\":\n"
 "\n"
 "{}"
 msgstr ""
 
-#: src/app/create_rename.rs:80
+#: src/app/create_rename.rs:90
 msgid "Folder creation error"
 msgstr ""
 
-#: src/app/create_rename.rs:107 src/app/create_rename.rs:229
+#: src/app/create_rename.rs:127 src/app/create_rename.rs:255
 msgid "Rename error"
 msgstr ""
 
 #. The rename dialog
-#: src/app/create_rename.rs:123
+#: src/app/create_rename.rs:140
 msgid "Rename the file"
 msgstr ""
 
 #. The rename dialog
-#: src/app/create_rename.rs:123
+#: src/app/create_rename.rs:140
 msgid "Rename the folder"
 msgstr ""
 
-#: src/app/create_rename.rs:129
+#: src/app/create_rename.rs:146
 msgid "Enter a new name for the folder:"
 msgstr ""
 
-#: src/app/create_rename.rs:131
+#: src/app/create_rename.rs:148
 msgid "Enter a new name for the file:"
 msgstr ""
 
-#: src/app/create_rename.rs:147 src/app/shortcuts.rs:49
+#: src/app/create_rename.rs:164 src/app/shortcuts.rs:49
 msgid "Rename"
 msgstr ""
 
-#: src/app/create_rename.rs:174
+#: src/app/create_rename.rs:191
 msgid "The name cannot be empty"
 msgstr ""
 
-#: src/app/create_rename.rs:191
+#: src/app/create_rename.rs:208
 msgid ""
 "Invalid characters in the name: {}\n"
 "\n"
 "A name cannot contain / or \\0"
 msgstr ""
 
-#: src/app/create_rename.rs:204
+#: src/app/create_rename.rs:243
 msgid "A file or folder named \"{}\" already exists in this directory"
 msgstr ""
 
-#: src/app/create_rename.rs:230
+#: src/app/create_rename.rs:256
 msgid ""
 "Could not rename \"{}\":\n"
 "\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:24
+#: src/app/delete_ops.rs:28
 msgid "Delete the folder \"{}\"?"
 msgstr ""
 
-#: src/app/delete_ops.rs:26
+#: src/app/delete_ops.rs:30
 msgid "Delete the file \"{}\"?"
 msgstr ""
 
-#: src/app/delete_ops.rs:29
+#: src/app/delete_ops.rs:33
 msgid "Delete {n} item?"
 msgid_plural "Delete {n} items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:40
+#: src/app/delete_ops.rs:44
 msgid ""
 "The files are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:42
+#: src/app/delete_ops.rs:46
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:50 src/app/shortcuts.rs:55
+#: src/app/delete_ops.rs:54 src/app/shortcuts.rs:55
 msgid "Delete"
 msgstr ""
 
-#: src/app/delete_ops.rs:188
+#: src/app/delete_ops.rs:181
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:191
+#: src/app/delete_ops.rs:184
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:206
+#: src/app/delete_ops.rs:199
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:209
+#: src/app/delete_ops.rs:202
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:216
+#: src/app/delete_ops.rs:209
 msgid "Deletion error"
 msgstr ""
 
@@ -475,36 +478,36 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:325
+#: src/app/mod.rs:326
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:337
+#: src/app/mod.rs:338
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/move_ops.rs:90
+#: src/app/move_ops.rs:114
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:94
+#: src/app/move_ops.rs:118
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:309 src/app/move_ops.rs:340 src/app/move_ops.rs:626
-#: src/app/move_ops.rs:635
+#: src/app/move_ops.rs:342 src/app/move_ops.rs:373 src/app/move_ops.rs:732
+#: src/app/move_ops.rs:741
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:524
+#: src/app/move_ops.rs:616
 msgid "Moving a file"
 msgstr ""
 
-#: src/app/move_ops.rs:621
+#: src/app/move_ops.rs:727
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -513,18 +516,18 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:661
+#: src/app/move_ops.rs:767
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:663
+#: src/app/move_ops.rs:769
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:666
+#: src/app/move_ops.rs:772
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -576,22 +579,22 @@ msgstr ""
 msgid "Conflict while moving"
 msgstr ""
 
-#: src/app/replace_dialog.rs:90
+#: src/app/replace_dialog.rs:85
 msgid "The folder already exists"
 msgstr ""
 
-#: src/app/replace_dialog.rs:92
+#: src/app/replace_dialog.rs:87
 msgid "The file already exists"
 msgstr ""
 
-#: src/app/replace_dialog.rs:104
+#: src/app/replace_dialog.rs:99
 msgid ""
 "A folder named \"{}\" already exists in the target folder.\n"
 "\n"
 "What do you want to do?"
 msgstr ""
 
-#: src/app/replace_dialog.rs:106
+#: src/app/replace_dialog.rs:101
 msgid ""
 "A file named \"{}\" already exists in the target folder.\n"
 "\n"
@@ -599,40 +602,40 @@ msgid ""
 msgstr ""
 
 #. Details of the files or folders
-#: src/app/replace_dialog.rs:114
+#: src/app/replace_dialog.rs:109
 msgid "File details"
 msgstr ""
 
 #. Details of the files or folders
-#: src/app/replace_dialog.rs:114
+#: src/app/replace_dialog.rs:109
 msgid "Folder details"
 msgstr ""
 
-#: src/app/replace_dialog.rs:119
+#: src/app/replace_dialog.rs:114
 msgid "Source file:"
 msgstr ""
 
-#: src/app/replace_dialog.rs:119
+#: src/app/replace_dialog.rs:114
 msgid "Source folder:"
 msgstr ""
 
-#: src/app/replace_dialog.rs:143
+#: src/app/replace_dialog.rs:138
 msgid "Existing file:"
 msgstr ""
 
-#: src/app/replace_dialog.rs:143
+#: src/app/replace_dialog.rs:138
 msgid "Existing folder:"
 msgstr ""
 
-#: src/app/replace_dialog.rs:172
+#: src/app/replace_dialog.rs:167
 msgid "Replace"
 msgstr ""
 
-#: src/app/replace_dialog.rs:181
+#: src/app/replace_dialog.rs:176
 msgid "Merge"
 msgstr ""
 
-#: src/app/replace_dialog.rs:194
+#: src/app/replace_dialog.rs:189
 msgid "Replace all"
 msgstr ""
 
@@ -760,57 +763,70 @@ msgstr ""
 msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
-#: src/copy_manager.rs:58 src/copy_manager.rs:100
+#. `destination` is dropped on the way out, which removes what was created.
+#: src/copy_manager.rs:127 src/copy_manager.rs:150
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:75
-msgid "Flushing the buffer of {}"
-msgstr ""
-
-#: src/copy_manager.rs:155
-msgid "Opening {}"
-msgstr ""
-
-#: src/copy_manager.rs:157 src/copy_manager.rs:287 src/copy_plan.rs:146
-#: src/copy_plan.rs:170
+#: src/copy_manager.rs:289 src/copy_manager.rs:453 src/copy_plan.rs:245
+#: src/copy_plan.rs:270 src/copy_plan.rs:277
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:169
+#: src/copy_manager.rs:291
+msgid "Opening {}"
+msgstr ""
+
+#: src/copy_manager.rs:307
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:175
+#: src/copy_manager.rs:317 src/copy_manager.rs:335
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:211
+#: src/copy_manager.rs:329
+msgid "Flushing the buffer of {}"
+msgstr ""
+
+#: src/copy_manager.rs:384
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:252 src/copy_manager.rs:258
+#: src/copy_manager.rs:424
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:328
+#: src/copy_manager.rs:496
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:405
+#: src/copy_manager.rs:573
 msgid "Moving {} to {}"
 msgstr ""
 
-#: src/copy_plan.rs:152
+#: src/copy_plan.rs:81
+msgid ""
+"\"{}\" was not copied: it is an online document or a special file, with no "
+"contents to copy"
+msgstr ""
+
+#: src/copy_plan.rs:85
+msgid ""
+"{n} item was not copied: online documents and special files have no contents "
+"to copy"
+msgid_plural ""
+"{n} items were not copied: online documents and special files have no "
+"contents to copy"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/copy_plan.rs:253
 msgid "Reading the symbolic link {}"
 msgstr ""
 
-#: src/copy_plan.rs:192
+#: src/copy_plan.rs:309
 msgid "Reading the directory {}"
-msgstr ""
-
-#: src/copy_plan.rs:198
-msgid "An entry in {}"
 msgstr ""
 
 #. The operation was cancelled by the user.
@@ -877,7 +893,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:165 src/file_panel/directory.rs:239
+#: src/file_panel/directory.rs:172 src/file_panel/directory.rs:255
 msgid "Could not open the folder: {}"
 msgstr ""
 
@@ -918,7 +934,7 @@ msgstr ""
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:698 src/progress_dialog.rs:303
+#: src/file_panel/volumes.rs:698 src/progress_dialog.rs:528
 msgid "Error: {}"
 msgstr ""
 
@@ -963,7 +979,7 @@ msgstr ""
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/main.rs:42
+#: src/main.rs:43
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -971,85 +987,81 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/progress_dialog.rs:115 src/progress_dialog.rs:318
+#: src/progress_dialog.rs:132
+msgid "Waiting for the source... {}"
+msgstr ""
+
+#: src/progress_dialog.rs:133
+msgid "Waiting for the disk... {}"
+msgstr ""
+
+#: src/progress_dialog.rs:134
+msgid "Writing cached data to the disk... {}"
+msgstr ""
+
+#: src/progress_dialog.rs:200
+msgid "{}/s"
+msgstr ""
+
+#: src/progress_dialog.rs:202
+msgid "About {} left"
+msgstr ""
+
+#: src/progress_dialog.rs:287 src/progress_dialog.rs:543
 msgid "Preparing..."
 msgstr ""
 
-#: src/progress_dialog.rs:120
+#: src/progress_dialog.rs:301
 msgid "Overall progress"
 msgstr ""
 
-#: src/progress_dialog.rs:143
+#: src/progress_dialog.rs:324
 msgid "Current file"
 msgstr ""
 
 #. A context of its own: this button interrupts an operation already under way,
 #. which many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:151
+#: src/progress_dialog.rs:332
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:295
-msgid "Copying finished"
+#: src/progress_dialog.rs:336 src/progress_dialog.rs:386
+msgid "Pause"
 msgstr ""
 
-#: src/progress_dialog.rs:299
+#: src/progress_dialog.rs:386
+msgid "Resume"
+msgstr ""
+
+#: src/progress_dialog.rs:524
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
 #. The button stays live: verification reads every byte of both copies
 #. over again, so on a large operation it takes as long as the copy did
 #. — and it used to be greyed out for the whole of that.
-#: src/progress_dialog.rs:331
+#: src/progress_dialog.rs:556
 msgid "Verifying checksums..."
 msgstr ""
 
-#: src/progress_dialog.rs:335
+#: src/progress_dialog.rs:561
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:111
-msgid "{}/s"
-msgstr ""
-
-#: src/progress_dialog.rs:113
-msgid "About {} left"
-msgstr ""
-
-#: src/progress_dialog.rs:292 src/progress_dialog.rs:338
-msgid "Pause"
-msgstr ""
-
-#: src/progress_dialog.rs:338
-msgid "Resume"
-msgstr ""
-
-#: src/progress_dialog.rs:515
+#: src/progress_dialog.rs:567
 msgid "Paused"
 msgstr ""
 
-#: src/progress_dialog.rs:131
-msgid "Waiting for the source... {}"
-msgstr ""
-
-#: src/progress_dialog.rs:132
-msgid "Waiting for the disk... {}"
-msgstr ""
-
-#: src/progress_dialog.rs:133
-msgid "Writing cached data to the disk... {}"
-msgstr ""
-
-#: src/progress_dialog.rs:372
+#: src/progress_dialog.rs:631
 msgid "File {} of {}"
 msgstr ""
 
-#: src/remote.rs:298
+#: src/remote.rs:467
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:299
+#: src/remote.rs:468
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 
@@ -1060,35 +1072,35 @@ msgid ""
 "Install the application: sudo make install"
 msgstr ""
 
-#: src/utils.rs:98
+#: src/utils.rs:93
 msgid "The source and the target are the same folder"
 msgstr ""
 
-#: src/utils.rs:99
+#: src/utils.rs:94
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/utils.rs:161
+#: src/utils.rs:156
 msgctxt "file size unit"
 msgid "B"
 msgstr ""
 
-#: src/utils.rs:162
+#: src/utils.rs:157
 msgctxt "file size unit"
 msgid "kB"
 msgstr ""
 
-#: src/utils.rs:163
+#: src/utils.rs:158
 msgctxt "file size unit"
 msgid "MB"
 msgstr ""
 
-#: src/utils.rs:164
+#: src/utils.rs:159
 msgctxt "file size unit"
 msgid "GB"
 msgstr ""
 
-#: src/utils.rs:165
+#: src/utils.rs:160
 msgctxt "file size unit"
 msgid "TB"
 msgstr ""

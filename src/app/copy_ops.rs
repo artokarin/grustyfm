@@ -122,7 +122,7 @@ impl ConflictResolution {
         self.approved
             .iter()
             .filter(|a| a.existing_dir == ExistingDir::Replace)
-            .filter_map(|a| a.path.file_name())
+            .filter_map(|a| crate::copy_plan::arrival_name(&a.path, None))
             .map(|name| target_dir.join(name))
             .filter(|target| crate::gfile::is_dir(target))
             .collect()
@@ -135,15 +135,20 @@ impl ConflictResolution {
 }
 
 impl AppWindow {
-    pub(crate) fn show_copy_dialog_multiple(parent_window: &ApplicationWindow, source_paths: &[PathBuf], target_dir: &Path, target_panel: &FilePanel) {
+    /// `source_names` are what the source panel shows for `source_paths`, in the same
+    /// order — on Google Drive titles, where the paths end in ids.
+    pub(crate) fn show_copy_dialog_multiple(
+        parent_window: &ApplicationWindow,
+        source_paths: &[PathBuf],
+        source_names: &[String],
+        target_dir: &Path,
+        target_panel: &FilePanel,
+    ) {
         // The whole prompt per case. Assembling it from "copy" + a noun + "to" left
         // the noun in a shape the translator could not choose.
         let count = source_paths.len();
         let prompt = if count == 1 {
-            let file_name = source_paths[0].file_name()
-                .unwrap_or_else(|| std::ffi::OsStr::new(""))
-                .to_string_lossy()
-                .to_string();
+            let file_name = &source_names[0];
             if source_paths[0].is_dir() {
                 tr!("Copy the folder \"{}\" to:", file_name)
             } else {
@@ -161,7 +166,7 @@ impl AppWindow {
         main_box.append(&info_label);
 
         // The destination path
-        let path_label = gtk::Label::new(Some(&target_dir.display().to_string()));
+        let path_label = gtk::Label::new(Some(&crate::utils::format_path_for_display(target_dir)));
         path_label.set_halign(gtk::Align::Start);
         path_label.set_wrap(true);
         path_label.add_css_class("monospace");
@@ -175,12 +180,8 @@ impl AppWindow {
 
             let files_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
 
-            for source_path in source_paths {
-                let file_name = source_path.file_name()
-                    .unwrap_or_else(|| std::ffi::OsStr::new(""))
-                    .to_string_lossy()
-                    .to_string();
-                let file_label = gtk::Label::new(Some(&file_name));
+            for file_name in source_names {
+                let file_label = gtk::Label::new(Some(file_name));
                 file_label.set_halign(gtk::Align::Start);
                 file_label.add_css_class("monospace");
                 files_box.append(&file_label);
@@ -367,8 +368,9 @@ impl AppWindow {
             }
 
             // file_name() is empty only for the root and for paths ending in "..";
-            // there is nowhere to copy those, so they are skipped
-            let Some(file_name) = source_path.file_name() else {
+            // there is nowhere to copy those, so they are skipped. The name is the one the
+            // plan will give the copy, or the conflict would be looked for under another.
+            let Some(file_name) = crate::copy_plan::arrival_name(&source_path, None) else {
                 warn!(path = %source_path.display(), "Skipping: could not work out the file name");
                 continue;
             };
@@ -473,6 +475,15 @@ impl AppWindow {
                 // Refresh the panel whatever the outcome: after a cancellation or an
                 // error some of the files may already be on disk
                 panel_guard.get_ref().refresh();
+
+                // Said whatever the outcome: a copy that failed later on had still left
+                // these out, and the window that reports the failure does not list them.
+                if let Some(message) = outcome.plan.skipped_message() {
+                    info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
+                    if let Some(window) = window_guard.get_ref().downcast_ref::<AppWindow>() {
+                        window.show_toast(&message);
+                    }
+                }
 
                 match outcome.result {
                     Ok(()) => {

@@ -266,6 +266,8 @@ impl FilePanel {
         // the completion go through a guard.
         let for_check = glib::thread_guard::ThreadGuard::new(self.clone());
         let for_done = glib::thread_guard::ThreadGuard::new(self.clone());
+        // What the entry says now, to tell later whether the user has typed into it since.
+        let shown = imp.path_entry.text().to_string();
 
         refresh_directory_async(
             imp.store(),
@@ -283,6 +285,15 @@ impl FilePanel {
                     panel.report_error(&message);
                     if let Some(previous) = revert_to {
                         panel.show_where_it_stands(&previous);
+                    }
+                } else {
+                    // The read has taught the titles of the folders on the way, where they
+                    // are not their names (Google Drive). Left alone if the user has typed
+                    // into the entry meanwhile.
+                    let entry = &panel.imp().path_entry;
+                    let titled = utils::format_path_for_display(&panel.current_path());
+                    if entry.text() == shown && shown != titled {
+                        entry.set_text(&titled);
                     }
                 }
             },
@@ -363,25 +374,25 @@ impl FilePanel {
     /// navigation and after every operation, and broken links are a legitimate target
     /// for deletion and copying.
     pub fn get_selected_files(&self) -> Vec<PathBuf> {
+        self.get_selected_entries().iter().map(FileEntry::path).collect()
+    }
+
+    /// The selected rows themselves, for whoever has to name them as the panel does.
+    ///
+    /// A path's last component is not always what the row says: on Google Drive it is the
+    /// object's id and the row shows the title. A dialog that asks "Delete the file …?"
+    /// has to use the row's name, and only the panel has it — reading it back from the
+    /// backend would be a round trip on the main thread.
+    pub fn get_selected_entries(&self) -> Vec<FileEntry> {
         let imp = self.imp();
-        let mut selected_files = Vec::new();
         let selection = imp.selection_model().selection();
         let store = imp.store();
 
-        for i in 0..store.n_items() {
-            if !selection.contains(i) {
-                continue;
-            }
-            let Some(entry) = store.item(i).and_downcast::<FileEntry>() else {
-                continue;
-            };
-            if entry.is_parent() {
-                continue;
-            }
-            selected_files.push(entry.path());
-        }
-
-        selected_files
+        (0..store.n_items())
+            .filter(|&i| selection.contains(i))
+            .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
+            .filter(|entry| !entry.is_parent())
+            .collect()
     }
 
     pub fn set_on_activate_callback<F>(&self, callback: F)

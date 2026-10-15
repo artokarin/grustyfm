@@ -9,9 +9,13 @@ use crate::file_panel::FilePanel;
 use super::AppWindow;
 
 impl AppWindow {
+    /// `first_name` is what the panel calls the first of `file_paths` — the one the
+    /// question names when it is alone. Not its path's last component: on Google Drive
+    /// that is an id, and the user is asked about a file they cannot recognise.
     pub(crate) fn delete_files_multiple(
         parent_window: &ApplicationWindow,
         file_paths: &[PathBuf],
+        first_name: &str,
         source_panel: &FilePanel,
         toast_overlay: &ToastOverlay,
     ) {
@@ -19,7 +23,7 @@ impl AppWindow {
         // the translator cannot inflect.
         let count = file_paths.len();
         let question = if count == 1 {
-            let file_name = file_paths[0].file_name().unwrap_or_default().to_string_lossy();
+            let file_name = first_name;
             if file_paths[0].is_dir() {
                 tr!("Delete the folder \"{}\"?", file_name)
             } else {
