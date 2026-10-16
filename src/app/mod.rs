@@ -169,10 +169,15 @@ impl AppWindow {
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_controller, key, _code, state| {
+            move |controller, key, _code, _state| {
+                let chord = |wanted, modifiers| crate::ui::is_chord(controller, wanted, modifiers);
+                let ctrl = gdk::ModifierType::CONTROL_MASK;
+                let alt = gdk::ModifierType::ALT_MASK;
                 match key {
-                    gdk::Key::h if state.contains(gdk::ModifierType::CONTROL_MASK) => {
-                        window.toggle_hidden_files()
+                    _ if chord(gdk::Key::h, ctrl) => window.toggle_hidden_files(),
+                    // As in a browser and in Nautilus: both are there in muscle memory.
+                    _ if chord(gdk::Key::l, ctrl) || chord(gdk::Key::d, alt) => {
+                        window.active_panel().focus_address(None)
                     }
                     gdk::Key::F2 => window.handle_rename(),
                     gdk::Key::F3 => window.handle_view(),

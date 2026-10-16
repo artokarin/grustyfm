@@ -79,6 +79,21 @@ impl AppWindow {
                     tr!("Forward in history"),
                     tr!("Go to the next folder in the navigation history"),
                 ),
+                (
+                    "<Control>l <Alt>d",
+                    tr!("Go to a location"),
+                    tr!("Type a path or a server address into the path entry"),
+                ),
+                (
+                    "slash asciitilde",
+                    tr!("Start a path"),
+                    tr!("Typed in the file list, starts a path in the path entry"),
+                ),
+                (
+                    "Escape",
+                    tr!("Leave the path entry"),
+                    tr!("Show where the panel is again and return to the file list"),
+                ),
             ],
         ));
 

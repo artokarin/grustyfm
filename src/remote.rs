@@ -140,9 +140,10 @@ pub(crate) fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> 
 /// shown can still be typed back in.
 ///
 /// On Google Drive the folders are shown by their titles, where they are known — see
-/// [`learn_titles`]. That form does not always go back in: Drive resolves a title in a
-/// path under "My Drive" but not under "Shared with me" (measured), the same trade an
-/// archive's display path already makes.
+/// [`learn_titles`]. Drive itself does not always take that form back: it resolves a title
+/// in a path under "My Drive" but not under "Shared with me" (measured). The path entry
+/// does, for the places on the way, which it reads against their real paths
+/// ([`crate::location`]).
 ///
 /// Inside an archive the answer is [`crate::archive`]'s: the archive's own path with the
 /// path inside it appended.

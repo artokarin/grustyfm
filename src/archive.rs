@@ -123,8 +123,9 @@ fn enclosing_archive_under(path: &Path, gvfs_root: &Path) -> Option<ArchiveLocat
 /// percent escapes and tells the user nothing. What they asked for was a folder, so that
 /// is what they are shown: the archive's own path with the path inside it appended.
 ///
-/// Such a path cannot be typed back in, and does not have to be. The path entry already
-/// resets itself to the current directory when what was typed does not resolve.
+/// Such a path is not a path, and still goes back into the path entry: an edit of it is
+/// read against the places the panel stands in ([`crate::location`]), and one typed afresh
+/// mounts the archive it runs into.
 pub fn display_path(path: &Path) -> Cow<'_, Path> {
     match crate::remote::gvfs_root() {
         Some(root) => display_path_under(path, &root),

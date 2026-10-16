@@ -119,6 +119,53 @@ impl FilePanel {
 
         // The mark is about the attempt that failed, and the text has moved on from it.
         imp.path_entry.connect_changed(|entry| entry.remove_css_class("error"));
+
+        // Capture, so the entry's own text widget does not see the key first.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _code, _modifiers| {
+                if key == gtk::gdk::Key::Escape {
+                    panel.leave_address();
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        imp.path_entry.add_controller(keys);
+    }
+
+    /// Puts the cursor in the path entry: Ctrl+L, Alt+D, or a path begun in the file list
+    /// with `initial`.
+    pub fn focus_address(&self, initial: Option<char>) {
+        let entry = &self.imp().path_entry;
+        match initial {
+            Some(start) => {
+                entry.grab_focus_without_selecting();
+                entry.set_text(&start.to_string());
+                entry.set_position(-1);
+            }
+            None => {
+                entry.grab_focus();
+                entry.select_region(0, -1);
+            }
+        }
+    }
+
+    /// Never mind: the entry says where the panel stands again, and the list has the keys.
+    ///
+    /// A typed path still on its way — a server being mounted — is dropped too: its answer
+    /// would otherwise move the panel after the user had said not to.
+    fn leave_address(&self) {
+        self.next_address_generation();
+        let entry = &self.imp().path_entry;
+        entry.set_text(&utils::format_path_for_display(&self.current_path()));
+        entry.remove_css_class("error");
+        self.grab_focus();
     }
 
     /// Reads a line typed into the path entry, or into the connect dialog, against where

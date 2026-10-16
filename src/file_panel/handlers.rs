@@ -238,7 +238,7 @@ impl FilePanel {
             }
         ));
 
-        // Alt+arrows navigate the history
+        // Alt+arrows navigate the history, and a path can be started from the list
         let key_controller = EventControllerKey::new();
         key_controller.connect_key_pressed(glib::clone!(
             #[weak(rename_to = panel)]
@@ -246,6 +246,14 @@ impl FilePanel {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _code, modifier| {
+                // A path begins with one of these, so typing it in the list starts one —
+                // as in Nautilus.
+                if !modifier.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
+                    if let Some(start @ ('/' | '~')) = key.to_unicode() {
+                        panel.focus_address(Some(start));
+                        return glib::Propagation::Stop;
+                    }
+                }
                 if modifier.contains(ModifierType::ALT_MASK) && key == Key::Left {
                     panel.navigate_back();
                     return glib::Propagation::Stop;

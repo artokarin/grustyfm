@@ -1092,12 +1092,9 @@ def test_moving_a_file_out_of_an_archive_is_refused(app_with_archive):
 # a scheme that is not `file`, a mount under $XDG_RUNTIME_DIR/gvfs, and a mount that can
 # be disconnected.
 #
-# Every one of these goes through the **network menu**, and not through the path entry,
-# which also takes an address. That is not a preference: the path entry cannot be driven
-# from outside the process at all. Measured, all three ways — its ``activate`` action
-# returns success and emits nothing, `Atspi.Component.grab_focus` raises, and its extents
-# come back at (0, 0) like every other widget here, so there is nowhere to click either.
-# The menu is a row of buttons precisely so that this side of the feature is reachable.
+# Most of these go through the **network menu**, which is a row of buttons so that it can
+# be driven from here. The path entry, which also takes an address, can be reached too —
+# through Ctrl+L, see `App.go_to` — and has tests of its own at the end of this file.
 
 
 def _localtest_can_be_mounted():
@@ -1581,3 +1578,114 @@ def test_the_connect_dialog_opens_from_the_menu(app_on_a_share):
 
     dialog = app.wait_for_dialog("Подключение к серверу")
     app.click("Отмена", root=dialog)
+
+
+# --- the path entry ------------------------------------------------------------
+#
+# Reached through Ctrl+L: nothing over AT-SPI gives the entry the keyboard, but once it
+# has it, text set over AT-SPI and an Enter sent through XTEST do what typing would.
+
+
+def _wait_for_path(app, expected, side=0):
+    for _ in range(20):
+        if app.panel_path(side) == expected:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"the panel says {app.panel_path(side)!r}, not {expected!r}")
+
+
+@NEEDS_KEYBOARD
+def test_a_relative_path_is_read_against_the_panel(app):
+    """Not against the directory the process was started in, which is what it used to be."""
+    app.go_to("subdir")
+    _wait_for_path(app, os.path.join(app.home, "subdir"))
+
+
+@NEEDS_KEYBOARD
+def test_dot_dot_and_tilde_in_the_path_entry(app):
+    app.go_to("subdir")
+    _wait_for_path(app, os.path.join(app.home, "subdir"))
+
+    app.go_to("..")
+    _wait_for_path(app, app.home)
+
+    # The trailing slash goes, so this is the same place and the same history entry.
+    app.go_to("~/subdir/")
+    _wait_for_path(app, os.path.join(app.home, "subdir"))
+
+
+@NEEDS_KEYBOARD
+def test_a_typed_path_to_a_file_shows_it_in_its_folder(app):
+    """A file is not opened: the panel goes to its folder and puts the cursor on it."""
+    app.go_to("subdir")
+    _wait_for_path(app, os.path.join(app.home, "subdir"))
+
+    app.go_to(os.path.join(app.home, "gamma.log"))
+    _wait_for_path(app, app.home)
+    for _ in range(20):
+        if app.focused_row() == "gamma.log":
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"the cursor is on {app.focused_row()!r}")
+
+
+@NEEDS_KEYBOARD
+def test_a_typed_path_that_leads_nowhere_stays_and_says_so(app):
+    """The text is left to be corrected, and a toast says why; Escape puts back the folder.
+
+    It used to be put back at once and in silence, so a typo looked like the entry
+    ignoring Enter.
+    """
+    app.go_to("nope")
+    assert app.find("label", "Не найдено: " + os.path.join(app.home, "nope")) is not None
+    assert app.panel_path(0) == "nope"
+
+    app.press("Escape")
+    _wait_for_path(app, app.home)
+
+
+@NEEDS_KEYBOARD
+def test_a_slash_in_the_list_starts_a_path(app):
+    app.press("slash")
+    _wait_for_path(app, "/")
+
+    app.press("Escape")
+    _wait_for_path(app, app.home)
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_a_typed_path_through_an_archive_opens_it(app_with_archive):
+    """`backup.zip/sub` is how the entry shows that folder, so it has to lead there too."""
+    app = app_with_archive
+    app.go_to(os.path.join(app.home, "backup.zip", "sub"))
+
+    for _ in range(30):
+        time.sleep(0.5)
+        if "inner.txt" in app.panel_files(0, timeout=0.5):
+            break
+    else:
+        raise AssertionError(f"never reached the folder in the archive: {app.panel_files(0)}")
+    assert app.panel_path(0) == os.path.join(app.home, "backup.zip", "sub")
+
+
+@NEEDS_KEYBOARD
+@NEEDS_GVFS
+def test_an_address_typed_into_the_path_entry_is_mounted(app_on_a_share):
+    app = app_on_a_share
+    app.go_to(SHARE)
+    for _ in range(40):
+        time.sleep(0.5)
+        if app.panel_path(0) == SHARE:
+            break
+    else:
+        raise AssertionError(f"the panel never reached the share: {app.panel_path(0)!r}")
+
+    # What the entry shows is an address, not a path; edited, it still leads somewhere.
+    inside = f"{SHARE}/{os.path.basename(app.home)}/subdir"
+    app.go_to(inside)
+    for _ in range(20):
+        time.sleep(0.5)
+        if app.panel_path(0) == inside:
+            return
+    raise AssertionError(f"the panel says {app.panel_path(0)!r}, not {inside!r}")

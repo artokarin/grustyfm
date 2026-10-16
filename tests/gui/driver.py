@@ -98,7 +98,8 @@ KEY = {
     "Tab": 0xFF09, "Return": 0xFF0D, "Escape": 0xFF1B,
     "Up": 0xFF52, "Down": 0xFF54, "Left": 0xFF51, "Right": 0xFF53,
     "space": 0x0020, "Insert": 0xFF63, "Delete": 0xFFFF,
-    "a": 0x0061, "h": 0x0068,
+    "a": 0x0061, "d": 0x0064, "h": 0x0068, "l": 0x006C,
+    "slash": 0x002F, "asciitilde": 0x007E,
     # "?" is a shifted key on the usual layouts, so it goes with mods=["ctrl", "shift"]
     "question": 0x003F,
 }
@@ -753,12 +754,25 @@ class App:
         entry = self.path_entry(side)
         return Atspi.Text.get_text(entry, 0, Atspi.Text.get_character_count(entry))
 
-    # There is deliberately no way to *use* the path entry here. It takes an address as
-    # well as a path, and that side of it cannot be driven from outside the process:
-    # its ``activate`` action reports success and emits nothing, `Component.grab_focus`
-    # raises, and its extents come back at (0, 0) — as every widget's do in this build —
-    # so there is nowhere to click either. Reading it is all that works, which is why
-    # the network menu is a row of buttons.
+    def go_to(self, text):
+        """Types a line into the active panel's path entry and presses Enter.
+
+        Ctrl+L is what gets the entry the keyboard; nothing over AT-SPI can — its
+        ``activate`` action reports success and emits nothing, `Component.grab_focus`
+        raises, and its extents come back at (0, 0), so there is nowhere to click either.
+        Setting the text *does* work over AT-SPI, and once the entry has the focus an Enter
+        sent through XTEST activates it. Needs the keyboard, so NEEDS_KEYBOARD.
+        """
+        self.press("l", mods=["ctrl"])
+        self.type_into(self.path_entry(self._active_side()), text)
+        self.press("Return")
+
+    def _active_side(self):
+        """Which panel's entry Ctrl+L has just focused: the one holding the focus now."""
+        for side in (0, 1):
+            if self.path_entry(side).get_state_set().contains(Atspi.StateType.FOCUSED):
+                return side
+        raise AssertionError("Ctrl+L focused neither path entry")
 
     # --- the network menu ---
 

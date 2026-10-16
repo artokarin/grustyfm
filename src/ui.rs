@@ -118,6 +118,23 @@ pub fn answer_once<T: 'static>(callback: impl Fn(T) + 'static) -> impl Fn(T) {
     }
 }
 
+/// Whether the key being handled is `key` with exactly `modifiers` held, on any layout.
+///
+/// Comparing the keyval a controller hands over is not enough for a chord: it is the keyval
+/// of the layout in use, so with a Russian one active Ctrl+L arrives as Ctrl+Д and matches
+/// nothing. `gdk_key_event_matches` checks the physical key against every layout, which is
+/// how GTK's own shortcuts work wherever the user has switched to.
+pub fn is_chord(
+    controller: &gtk::EventControllerKey,
+    key: gtk::gdk::Key,
+    modifiers: gtk::gdk::ModifierType,
+) -> bool {
+    controller
+        .current_event()
+        .and_then(|event| event.downcast::<gtk::gdk::KeyEvent>().ok())
+        .is_some_and(|event| event.matches(key, modifiers) == gtk::gdk::KeyMatch::Exact)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

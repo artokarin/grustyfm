@@ -100,7 +100,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~3.5 min → 49 passed, 1 skipped.
+# GUI tests — full set, ~6 min → 69 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -290,12 +290,13 @@ share that is already mounted there) does.
   so they are told apart by name (their tooltip) and never by index. Being a *toggle*, an
   already-open menu closes if the button is activated again: `open_network_menu` checks
   `CHECKED` first.
-- **The path entry cannot be driven through AT-SPI at all** — measured all three ways. Its
-  `activate` action reports success and emits nothing (a local path typed into it does not
-  navigate), `Atspi.Component.grab_focus` raises `atspi_error`, and its extents come back
-  at (0, 0), so there is nowhere to click either. *Reading* it works, and that is what
-  `panel_path()` is for. This is why the network tests go through the menu even though the
-  entry also takes an address, and why the entry's URI handling is verified by hand.
+- **The path entry is driven through Ctrl+L, not through AT-SPI** (`App.go_to`). Over
+  AT-SPI alone it cannot be — measured all three ways: its `activate` action reports
+  success and emits nothing, `Atspi.Component.grab_focus` raises `atspi_error`, and its
+  extents come back at (0, 0), so there is nowhere to click either. But Ctrl+L sent through
+  XTEST gives it the keyboard, `set_text_contents` then works as it does in any dialog,
+  and an XTEST Enter activates it. So it needs `NEEDS_KEYBOARD`. *Reading* it is
+  `panel_path()`. Shift+Tab does **not** get there — tried first, and Enter went elsewhere.
 - **A `GtkListBoxRow` carries no accessible action and no extents either** (0, 0, like
   everything else here). That is why the network menu is a box of flat **buttons**
   ([connect.rs](src/file_panel/connect.rs)) and not a `GtkListBox` like the bookmarks: a
@@ -539,9 +540,11 @@ share that is already mounted there) does.
     [directory.rs](src/file_panel/directory.rs)): the real parent is the gvfs mount
     directory, which lists every mount in the session and is not where the user came from.
   - **Paths are shown as folders**, through `utils::format_path_for_display` — the gvfs
-    mount point is a line of percent escapes that says nothing. Such a path cannot be typed
-    back into the path entry, which is harmless: the entry already resets itself when what
-    was typed does not resolve.
+    mount point is a line of percent escapes that says nothing. Such a path goes back in all
+    the same: an edit of it is read against the places on the way (see "What is typed into
+    the path entry" below), and one typed afresh mounts the archive it runs through
+    (`archive_on_the_way` in [address.rs](src/file_panel/address.rs)) — which is how a path
+    copied out of the entry leads back.
   - **Writes are refused up front** with a message per case (`archive::WriteBlock`), rather
     than left to fail as "unsupported operation" halfway through. F6 *out of* an archive is
     refused too and names copying instead: the copy would succeed and the removal of the
@@ -568,7 +571,7 @@ share that is already mounted there) does.
     them are plain functions with unit tests.
   - **The URI is shown unescaped**, so a folder with a Russian name reads as one, and that
     costs nothing: `g_file_new_for_uri` accepts the unescaped form and resolves it to the
-    same path. What is shown can still be typed back in — unlike an archive's display path.
+    same path. What is shown can still be typed back in.
   - **The scheme tells a server from everything else.** `mount.root().uri_scheme()` gives
     `file`, `archive`, `sftp`, `dav`, `localtest`, and `is_system_mount`
     ([volumes.rs](src/file_panel/volumes.rs)) now decides on that instead of on the path.
@@ -674,10 +677,11 @@ share that is already mounted there) does.
       entries whose title differs from their name, which on sftp is none, and a jump
       straight into a Drive folder asks for the missing ancestors on the worker thread
       (`complete_titles`). The text is refreshed when the read finishes, unless the user
-      has typed into the entry since. It does not always go back in — Drive resolves a
-      title in a path under "My Drive" but not under "Shared with me" — so Enter on the
-      unchanged text refreshes instead of parsing it. Bookmarks without a name of their own
-      ask for the title asynchronously;
+      has typed into the entry since. Drive itself does not always take it back — it
+      resolves a title in a path under "My Drive" but not under "Shared with me" — so the
+      panel does it: the text is read against the places on the way, whose real paths it
+      knows (`location::Context::known`). Bookmarks without a name of their own ask for the
+      title asynchronously;
     - **Drive lists only eventually.** gvfs caches a folder, and when that expires (about a
       minute) it fetches it again from Google, which can leave out what was created seconds
       before: in `gvfs_probe` the replaced folder was missing from one listing and back in
@@ -705,11 +709,41 @@ share that is already mounted there) does.
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
-- **Two key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F8, `Ctrl+H` and `Tab`; the panel's
-  ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history. The
-  window's `match` ends in `Propagation::Proceed`, which is what lets the panel's
-  keys through it. A new hotkey goes into whichever owns the state it acts on.
+- **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
+  `Capture`, so it runs first) takes F2–F8, `Ctrl+H`, `Ctrl+L`/`Alt+D` and `Tab`; the
+  panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history
+  and `/` or `~` typed in the list, which start a path; the path entry's
+  ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape. The
+  window's `match` ends in `Propagation::Proceed`, which is what lets the others' keys
+  through it. A new hotkey goes into whichever owns the state it acts on.
+
+  **A chord is matched with `ui::is_chord`, not by its keyval.** The keyval a controller
+  hands over belongs to the layout in use, so with a Russian one active Ctrl+L arrives as
+  Ctrl+Д and `gdk::Key::l` matches nothing. `gdk_key_event_matches` checks the physical key
+  against every layout, as GTK's own shortcuts do. F-keys and Tab are the same on every
+  layout and need none of this.
+- **What is typed into the path entry is read by one pure function**
+  ([location.rs](src/location.rs), `interpret`), against a `Context` the panel fills in:
+  where it stands, home, the URI schemes gvfs serves, and the *known places* — the folder
+  it is in and every one above it, each with the text the entry would show for it. That
+  last is what makes the entry's own text a valid input: a share is shown as its address,
+  a folder inside an archive as `/home/u/backup.zip/inner`, a Drive folder by its title,
+  and none of those is a path. Relative paths are relative to the panel (they used to be
+  relative to the process, and went into the history so); `..` asks `remote::parent_of`,
+  so it stops at the top of a share and leaves an archive for its folder, as the ".." row
+  does; `~`, quotes and shell escapes from a pasted path, `[user@]host:/path` as sftp and
+  `\\server\share` as smb. A scheme counts only if gvfs serves it or `://` follows —
+  otherwise `example-server:/mnt` was an address with the scheme "example-server".
+
+  **Where it leads is asked off the main thread** (`settle` in
+  [address.rs](src/file_panel/address.rs), in `gio::spawn_blocking`): a folder is walked
+  into, a file is shown in its folder with the cursor on it (`pending_focus`, picked up
+  when the listing lands), and a path that runs into an archive mounts it and goes on. Each
+  typed navigation and every navigation at all bumps `address_generation`, so an answer
+  that took its time does not pull the panel away from where the user has gone since. **A
+  path that leads nowhere stays in the entry**, marked with the `error` style class, and a
+  toast says why; Escape puts back where the panel stands. It used to be reset at once and
+  in silence, so a typo looked like Enter being ignored.
 - **The volumes dropdown is driven by its popup list's activation, not by its
   selection** ([volumes.rs](src/file_panel/volumes.rs)). A pick that lands on the row
   already selected changes no selection and emits no `notify::selected-item`, so picking
@@ -1046,4 +1080,5 @@ Two exceptions a grep for Cyrillic will turn up, both deliberate:
   they need a display.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
   F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history,
+  Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+?=the shortcuts window (GTK's own action, see below)

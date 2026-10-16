@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 21:32+0300\n"
+"POT-Creation-Date: 2026-10-16 21:43+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/app_window.blp:12 src/app/shortcuts.rs:89 src/app/shortcuts.rs:98
+#: src/app/app_window.blp:12 src/app/shortcuts.rs:104 src/app/shortcuts.rs:113
 msgid "Keyboard Shortcuts"
 msgstr ""
 
@@ -478,11 +478,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:326
+#: src/app/mod.rs:331
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:338
+#: src/app/mod.rs:343
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -723,43 +723,67 @@ msgstr ""
 msgid "Go to the next folder in the navigation history"
 msgstr ""
 
-#: src/app/shortcuts.rs:86
-msgid "General"
+#: src/app/shortcuts.rs:84
+msgid "Go to a location"
+msgstr ""
+
+#: src/app/shortcuts.rs:85
+msgid "Type a path or a server address into the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:89
+msgid "Start a path"
 msgstr ""
 
 #: src/app/shortcuts.rs:90
+msgid "Typed in the file list, starts a path in the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:94
+msgid "Leave the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:95
+msgid "Show where the panel is again and return to the file list"
+msgstr ""
+
+#: src/app/shortcuts.rs:101
+msgid "General"
+msgstr ""
+
+#: src/app/shortcuts.rs:105
 msgid "Show this window"
 msgstr ""
 
-#: src/archive.rs:187
+#: src/archive.rs:188
 msgid "A file inside an archive cannot be renamed"
 msgstr ""
 
-#: src/archive.rs:188
+#: src/archive.rs:189
 msgid "A folder cannot be created inside an archive"
 msgstr ""
 
-#: src/archive.rs:189
+#: src/archive.rs:190
 msgid "A file inside an archive cannot be deleted"
 msgstr ""
 
-#: src/archive.rs:190
+#: src/archive.rs:191
 msgid "Files cannot be copied into an archive"
 msgstr ""
 
-#: src/archive.rs:191
+#: src/archive.rs:192
 msgid "Files cannot be moved into an archive"
 msgstr ""
 
-#: src/archive.rs:192
+#: src/archive.rs:193
 msgid "A file cannot be moved out of an archive, only copied"
 msgstr ""
 
-#: src/archive.rs:255
+#: src/archive.rs:256
 msgid "The archive could not be opened"
 msgstr ""
 
-#: src/archive.rs:256
+#: src/archive.rs:257
 msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
@@ -844,8 +868,8 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:229
-#: src/file_panel/address.rs:248 src/file_panel/address.rs:279
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:276
+#: src/file_panel/address.rs:295 src/file_panel/address.rs:326
 msgid "Not found: {}"
 msgstr ""
 
@@ -1062,11 +1086,11 @@ msgstr ""
 msgid "File {} of {}"
 msgstr ""
 
-#: src/remote.rs:436
+#: src/remote.rs:437
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:437
+#: src/remote.rs:438
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 
