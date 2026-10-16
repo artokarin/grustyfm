@@ -23,6 +23,7 @@ use crate::utils;
 
 mod address;
 mod bookmarks;
+mod completion;
 mod connect;
 mod directory;
 mod handlers;
@@ -128,6 +129,14 @@ mod imp {
         /// The back or forward menu, while it is up — parented to its button by hand, so
         /// it has to be taken off by hand before the panel goes.
         pub history_popover: RefCell<Option<gtk::Popover>>,
+        /// The bookmarks as the menu holds them, `(name, path)`: the path entry offers
+        /// them by name.
+        pub bookmarks: RefCell<Vec<(String, PathBuf)>>,
+        pub(in crate::file_panel) completion: RefCell<super::completion::Completion>,
+        pub(in crate::file_panel) completion_widgets: OnceCell<super::completion::Widgets>,
+        /// Set while the panel itself puts text into the path entry, so that nothing is
+        /// completed for text the user did not type.
+        pub address_quiet: Cell<bool>,
     }
 
     impl FilePanel {
@@ -175,6 +184,7 @@ mod imp {
             if let Some(popover) = self.history_popover.take() {
                 popover.unparent();
             }
+            self.obj().drop_completion();
             // Otherwise GTK complains about template children left attached
             self.dispose_template();
         }
@@ -212,6 +222,7 @@ impl FilePanel {
         self.connect_factories();
         self.connect_handlers();
         self.connect_address();
+        self.setup_completion();
     }
 
     /// Sets the initial directory and whether hidden files are shown.
@@ -233,8 +244,7 @@ impl FilePanel {
 
         *imp.current_path.borrow_mut() = initial_path.clone();
         *imp.history.borrow_mut() = NavigationHistory::new(initial_path.clone());
-        imp.path_entry
-            .set_text(&utils::format_path_for_display(&initial_path));
+        self.set_address_text(&utils::format_path_for_display(&initial_path));
         self.sync_volume_selection();
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
@@ -312,7 +322,7 @@ impl FilePanel {
                     let entry = &panel.imp().path_entry;
                     let titled = utils::format_path_for_display(&panel.current_path());
                     if entry.text() == shown && shown != titled {
-                        entry.set_text(&titled);
+                        panel.set_address_text(&titled);
                     }
                 }
             },
@@ -556,8 +566,7 @@ impl FilePanel {
     fn show_where_it_stands(&self, path: &Path) {
         let imp = self.imp();
         *imp.current_path.borrow_mut() = path.to_path_buf();
-        imp.path_entry
-            .set_text(&utils::format_path_for_display(path));
+        self.set_address_text(&utils::format_path_for_display(path));
         imp.path_entry.remove_css_class("error");
         self.update_nav_buttons();
         self.sync_volume_selection();

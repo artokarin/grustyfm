@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 21:47+0300\n"
+"POT-Creation-Date: 2026-10-16 22:06+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -522,11 +522,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:331
+#: src/app/mod.rs:338
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:343
+#: src/app/mod.rs:350
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -939,37 +939,37 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:276
-#: src/file_panel/address.rs:295 src/file_panel/address.rs:326
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:282
+#: src/file_panel/address.rs:301 src/file_panel/address.rs:332
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
-#: src/file_panel/bookmarks.rs:22
+#: src/file_panel/bookmarks.rs:24
 msgctxt "user folder"
 msgid "Documents"
 msgstr "Документы"
 
-#: src/file_panel/bookmarks.rs:23
+#: src/file_panel/bookmarks.rs:25
 msgctxt "user folder"
 msgid "Downloads"
 msgstr "Загрузки"
 
-#: src/file_panel/bookmarks.rs:24
+#: src/file_panel/bookmarks.rs:26
 msgctxt "user folder"
 msgid "Music"
 msgstr "Музыка"
 
-#: src/file_panel/bookmarks.rs:25
+#: src/file_panel/bookmarks.rs:27
 msgctxt "user folder"
 msgid "Pictures"
 msgstr "Изображения"
 
-#: src/file_panel/bookmarks.rs:26
+#: src/file_panel/bookmarks.rs:28
 msgctxt "user folder"
 msgid "Videos"
 msgstr "Видео"
 
-#: src/file_panel/bookmarks.rs:105
+#: src/file_panel/bookmarks.rs:107
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
 

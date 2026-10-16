@@ -35,6 +35,7 @@ src/
     directory.rs     — reads a directory into the list model (off the main thread)
     volumes.rs       — VolumeItem model, row rendering, mount/eject
     address.rs       — the path entry: reading what was typed, going there
+    completion.rs    — completing what is typed into the path entry
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -100,7 +101,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~6 min → 69 passed.
+# GUI tests — full set, ~6 min → 73 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -225,7 +226,10 @@ everything the application printed; `test_closing_the_window_is_clean` uses it t
 that GTK stayed quiet. Note that the window has to be found by walking the whole X tree:
 a window manager reparents the client into a frame, and GTK's unmapped group-leader
 window carries `_NET_WM_PID` and `WM_PROTOCOLS` exactly like the real toplevel while
-ignoring the close message.
+ignoring the close message. So does a **popover**, which on X11 is a window of its own —
+mapped, override-redirect, and found before the main window: with the completion's list
+up, the close went to the list and nothing closed. Override-redirect windows are skipped,
+as a window manager would never send them the message.
 
 **The locale is pinned, not inherited.** Tests look widgets up by their visible label,
 so `App` starts the application in `ru_RU.UTF-8` and the labels above are Russian. That
@@ -720,9 +724,12 @@ share that is already mounted there) does.
   `Capture`, so it runs first) takes F2–F8, `Ctrl+H`, `Ctrl+L`/`Alt+D` and `Tab`; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history
   and `/` or `~` typed in the list, which start a path; the path entry's
-  ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape. The
-  window's `match` ends in `Propagation::Proceed`, which is what lets the others' keys
-  through it. A new hotkey goes into whichever owns the state it acts on.
+  ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
+  Tab, the arrows and Enter for the completion's list. The window's `match` ends in
+  `Propagation::Proceed`, which is what lets the others' keys through it — and **Tab is
+  let through while either path entry has the keyboard**: it completes there, and never
+  switches panels from the middle of a path. A new hotkey goes into whichever owns the
+  state it acts on.
 
   **A chord is matched with `ui::is_chord`, not by its keyval.** The keyval a controller
   hands over belongs to the layout in use, so with a Russian one active Ctrl+L arrives as
@@ -751,6 +758,26 @@ share that is already mounted there) does.
   path that leads nowhere stays in the entry**, marked with the `error` style class, and a
   toast says why; Escape puts back where the panel stands. It used to be reset at once and
   in silence, so a typo looked like Enter being ignored.
+
+  **Completion** ([completion.rs](src/file_panel/completion.rs)) splits the text at its
+  last slash and reads the folder part through the same `interpret`, so it completes
+  whatever Enter would go to — relative, `~`, an address on a mounted share. The folder is
+  listed once, with `enumerate_children_future` (Gio's own pool locally, D-Bus on gvfs, so
+  nothing of ours is held), and each keystroke within it only filters; a newer folder
+  aborts the read's `JoinHandle`, which drops the GIO futures and cancels them. **An
+  address that is not mounted is never listed** — mounting is what Enter does, not what a
+  letter does. The list is a `Popover` parented to the entry by hand (unparented in the
+  panel's `dispose`) with **`autohide` off and `can-focus` off**: an autohiding popover
+  grabs the keyboard, and the keyboard has to stay with the entry the whole time, as it did
+  with `GtkEntryCompletion`, which 4.10 deprecated. Tab extends the name as far as every
+  candidate agrees, takes the only one, or else walks the rows; Enter takes the row picked,
+  and only with none picked goes anywhere; Escape closes the list before it leaves the
+  entry. The listing also marks the text `error` while it is typed, when the folder is not
+  there or no name in it starts with what follows — and *only* then: a share that is not
+  mounted says nothing about the text. Text the panel puts in itself goes through
+  `set_address_text`, which completes nothing. What completion inserts is remembered with
+  its real path (`completion_picks`), which joins the known places: on Drive the inserted
+  text is titles. The rows need `navigation-sidebar`, or a picked one looks like the rest.
 - **The volumes dropdown is driven by its popup list's activation, not by its
   selection** ([volumes.rs](src/file_panel/volumes.rs)). A pick that lands on the row
   already selected changes no selection and emits no `notify::selected-item`, so picking

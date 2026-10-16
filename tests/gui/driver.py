@@ -348,7 +348,11 @@ class App:
         The whole tree, not just the root's children: a window manager reparents the
         client into a frame. And the window must be mapped — GTK also creates an
         unmapped group-leader window that carries _NET_WM_PID and WM_PROTOCOLS just
-        like the real one, and silently ignores the close message.
+        like the real one, and silently ignores the close message. Nor may it be
+        override-redirect: a popover is a window of its own on X11, mapped and carrying
+        the same two properties, and it sits before the main window in the tree — with
+        the path entry's completion list up, the close went to the list and nothing
+        closed. No window manager sends WM_DELETE_WINDOW to a window it does not manage.
 
         With `title` given, only the window whose _NET_WM_NAME matches is returned, which
         is how a dialog is told from the main window behind it. That property is a
@@ -371,8 +375,10 @@ class App:
                     prop = win.get_full_property(pid_atom, X.AnyPropertyType)
                     if prop and prop.value[0] == self.proc.pid:
                         protos = win.get_full_property(wm_protocols, X.AnyPropertyType)
+                        attributes = win.get_attributes()
                         if (
-                            win.get_attributes().map_state == X.IsViewable
+                            attributes.map_state == X.IsViewable
+                            and not attributes.override_redirect
                             and protos is not None
                             and wm_delete in list(protos.value)
                         ):

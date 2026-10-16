@@ -658,10 +658,17 @@ def test_closing_the_window_is_clean():
         app.close()
 
     assert code == 0, f"the application exited with {code}:\n{output}"
+    ours = _complaints(output)
+    assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
 
-    # Only the application's own diagnostics count. A test session brings up portals
-    # and an accessibility bus that grumble for reasons of their own.
-    ours = [
+
+def _complaints(output):
+    """The lines of the application's output in which GTK or GLib complains.
+
+    Only the application's own diagnostics count. A test session brings up portals and an
+    accessibility bus that grumble for reasons of their own.
+    """
+    return [
         line
         for line in output.splitlines()
         if ("CRITICAL" in line or "assertion" in line or "WARNING **" in line)
@@ -669,6 +676,24 @@ def test_closing_the_window_is_clean():
         and "dbind-WARNING" not in line
         and "libEGL" not in line
     ]
+
+
+@NEEDS_KEYBOARD
+def test_closing_the_window_with_the_completion_up_is_clean():
+    """The completion's list is a popover parented to the path entry by hand, and taken
+    off it by hand in the panel's dispose. Closing the window while it is up is the case
+    that would show it if that were missed."""
+    app = App(files=["alpha.txt"], dirs=["subdir"])
+    try:
+        app.press("l", mods=["ctrl"])
+        app.type_into(app.path_entry(0), "su")
+        time.sleep(1)
+        code, output = app.close_window_gracefully()
+    finally:
+        app.close()
+
+    assert code == 0, f"the application exited with {code}:\n{output}"
+    ours = _complaints(output)
     assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
 
 
@@ -1649,8 +1674,46 @@ def test_a_slash_in_the_list_starts_a_path(app):
     app.press("slash")
     _wait_for_path(app, "/")
 
+    # The first closes the completion's list of what is in "/", the second the entry.
+    app.press("Escape")
     app.press("Escape")
     _wait_for_path(app, app.home)
+
+
+@NEEDS_KEYBOARD
+def test_tab_completes_a_name_and_keeps_the_panel(app):
+    """Tab belongs to the entry while a path is typed: it completes, and the panel stays."""
+    app.press("l", mods=["ctrl"])
+    app.type_into(app.path_entry(0), "sub")
+    app.press("Tab")
+    _wait_for_path(app, "subdir/")
+
+    app.press("Return")
+    _wait_for_path(app, os.path.join(app.home, "subdir"))
+
+
+@NEEDS_KEYBOARD
+def test_tab_walks_the_names_when_they_disagree():
+    """Tab goes as far as the names agree; then it picks them in turn, and Enter takes one."""
+    with App(files=["report-1.txt", "report-2.txt"]) as app:
+        app.press("l", mods=["ctrl"])
+        app.type_into(app.path_entry(0), "rep")
+        app.press("Tab")
+        _wait_for_path(app, "report-")
+
+        # No further to go: the first press picks the first row, the second the next.
+        app.press("Tab")
+        app.press("Tab")
+        app.press("Return")
+        _wait_for_path(app, "report-2.txt")
+
+        # A file: the panel shows it in its folder, with the cursor on it.
+        app.press("Return")
+        for _ in range(20):
+            if app.focused_row() == "report-2.txt":
+                return
+            time.sleep(0.25)
+        raise AssertionError(f"the cursor is on {app.focused_row()!r}")
 
 
 @NEEDS_KEYBOARD
@@ -1667,6 +1730,20 @@ def test_a_typed_path_through_an_archive_opens_it(app_with_archive):
     else:
         raise AssertionError(f"never reached the folder in the archive: {app.panel_files(0)}")
     assert app.panel_path(0) == os.path.join(app.home, "backup.zip", "sub")
+
+
+@NEEDS_KEYBOARD
+@NEEDS_GVFS
+def test_completion_reads_a_share_through_its_address(app_on_a_share):
+    """The address the entry shows is completed as it would be gone to: on the mount."""
+    app = app_on_a_share
+    _open_the_share(app)
+
+    home = f"{SHARE}/{os.path.basename(app.home)}"
+    app.press("l", mods=["ctrl"])
+    app.type_into(app.path_entry(0), f"{home}/sub")
+    app.press("Tab")
+    _wait_for_path(app, f"{home}/subdir/")
 
 
 @NEEDS_KEYBOARD

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 21:47+0300\n"
+"POT-Creation-Date: 2026-10-16 22:06+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -478,11 +478,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:331
+#: src/app/mod.rs:338
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:343
+#: src/app/mod.rs:350
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -868,37 +868,37 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:276
-#: src/file_panel/address.rs:295 src/file_panel/address.rs:326
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:282
+#: src/file_panel/address.rs:301 src/file_panel/address.rs:332
 msgid "Not found: {}"
-msgstr ""
-
-#: src/file_panel/bookmarks.rs:22
-msgctxt "user folder"
-msgid "Documents"
-msgstr ""
-
-#: src/file_panel/bookmarks.rs:23
-msgctxt "user folder"
-msgid "Downloads"
 msgstr ""
 
 #: src/file_panel/bookmarks.rs:24
 msgctxt "user folder"
-msgid "Music"
+msgid "Documents"
 msgstr ""
 
 #: src/file_panel/bookmarks.rs:25
 msgctxt "user folder"
-msgid "Pictures"
+msgid "Downloads"
 msgstr ""
 
 #: src/file_panel/bookmarks.rs:26
 msgctxt "user folder"
+msgid "Music"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:27
+msgctxt "user folder"
+msgid "Pictures"
+msgstr ""
+
+#: src/file_panel/bookmarks.rs:28
+msgctxt "user folder"
 msgid "Videos"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:105
+#: src/file_panel/bookmarks.rs:107
 msgid "Unknown folder"
 msgstr ""
 

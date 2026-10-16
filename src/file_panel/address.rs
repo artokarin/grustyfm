@@ -128,7 +128,11 @@ impl FilePanel {
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, key, _code, _modifiers| {
+            move |_, key, _code, modifiers| {
+                // The completion's popup first: Escape closes it before it leaves the entry.
+                if panel.completion_key(key, modifiers) == glib::Propagation::Stop {
+                    return glib::Propagation::Stop;
+                }
                 if key == gtk::gdk::Key::Escape {
                     panel.leave_address();
                     return glib::Propagation::Stop;
@@ -162,9 +166,8 @@ impl FilePanel {
     /// would otherwise move the panel after the user had said not to.
     fn leave_address(&self) {
         self.next_address_generation();
-        let entry = &self.imp().path_entry;
-        entry.set_text(&utils::format_path_for_display(&self.current_path()));
-        entry.remove_css_class("error");
+        self.set_address_text(&utils::format_path_for_display(&self.current_path()));
+        self.imp().path_entry.remove_css_class("error");
         self.grab_focus();
     }
 
@@ -194,16 +197,19 @@ impl FilePanel {
     }
 
     /// The places whose text in the entry is known to lead somewhere: the folder the panel
-    /// is in and every one above it, each as the entry would show it.
+    /// is in and every one above it, each as the entry would show it — and whatever
+    /// completion has put into the entry on the way somewhere else.
     ///
     /// Cheap enough to build on every keystroke: mapping a gvfs path back to its address is
     /// 4.4 µs (see [`crate::remote::display`]), and a path is a dozen components deep.
     fn known_places(&self) -> Vec<(String, PathBuf)> {
         let current = self.current_path();
-        current
+        let mut known: Vec<(String, PathBuf)> = current
             .ancestors()
             .map(|place| (utils::format_path_for_display(place), place.to_path_buf()))
-            .collect()
+            .collect();
+        known.extend(self.completion_picks());
+        known
     }
 
     /// Goes where a typed line leads.

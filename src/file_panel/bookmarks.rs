@@ -10,7 +10,9 @@ use tracing::debug;
 use super::FilePanel;
 
 impl FilePanel {
-    pub(super) fn load_bookmarks_into_list(bookmarks_list: &ListBox) -> Vec<PathBuf> {
+    /// Fills the menu in and hands back what it holds, `(name, path)` in row order: the
+    /// rows say which one was picked by index, and the path entry offers them by name.
+    pub(super) fn load_bookmarks_into_list(bookmarks_list: &ListBox) -> Vec<(String, PathBuf)> {
         let mut bookmark_paths = Vec::new();
         let mut existing_paths = std::collections::HashSet::new();
         
@@ -45,13 +47,13 @@ impl FilePanel {
                     let label = Label::new(Some(name.as_str()));
                     label.set_halign(gtk::Align::Start);
                     label.set_hexpand(true);
-                    
+
                     row_box.append(&icon);
                     row_box.append(&label);
                     row.set_child(Some(&row_box));
                     
                     bookmarks_list.append(&row);
-                    bookmark_paths.push(dir.clone());
+                    bookmark_paths.push((name, dir.clone()));
                 }
             }
         }
@@ -135,7 +137,7 @@ impl FilePanel {
                     row.set_child(Some(&row_box));
                     
                     bookmarks_list.append(&row);
-                    bookmark_paths.push(path.clone());
+                    bookmark_paths.push((name, path.clone()));
                 }
             }
         }

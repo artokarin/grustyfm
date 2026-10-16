@@ -334,11 +334,12 @@ impl FilePanel {
 
         // Bookmarks: the MenuButton opens its popover itself, only navigation is left
         let bookmarks_data = Self::load_bookmarks_into_list(&imp.bookmarks_list);
+        imp.bookmarks.replace(bookmarks_data.clone());
         imp.bookmarks_list.connect_row_activated(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             move |_, row| {
-                if let Some(path) = bookmarks_data.get(row.index() as usize) {
+                if let Some((_, path)) = bookmarks_data.get(row.index() as usize) {
                     if path.exists() && path.is_dir() {
                         panel.navigate_to(path);
                         panel.imp().bookmarks_button.popdown();
