@@ -34,6 +34,7 @@ src/
     mod.rs           — FilePanel GObject subclass, public API, state
     directory.rs     — reads a directory into the list model (off the main thread)
     volumes.rs       — VolumeItem model, row rendering, mount/eject
+    address.rs       — the path entry: reading what was typed, going there
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -42,6 +43,7 @@ src/
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
+  location.rs        — what a line typed into the path entry means (a pure function)
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress

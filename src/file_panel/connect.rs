@@ -19,6 +19,7 @@ use std::path::Path;
 use tr::tr;
 use tracing::warn;
 
+use crate::location::Target;
 use crate::remote;
 
 use super::FilePanel;
@@ -311,11 +312,14 @@ impl FilePanel {
                     return;
                 }
 
-                let uri = match remote::parse_location(&typed) {
-                    remote::Location::Remote(uri) => uri,
+                let (uri, landing) = match panel.interpret_typed(&typed) {
+                    None => return,
+                    // An address written out is taken at its word, `sftp://host/`
+                    // included; only `host:` alone asks for the server as such.
+                    Some(Target::Remote { uri, landing }) => (uri, landing),
                     // A path, not an address. Going there is still the friendliest
                     // reading of what was typed, and it costs nothing.
-                    remote::Location::Local(path) => {
+                    Some(Target::Local(path)) => {
                         panel.navigate_to(&path);
                         dialog.close();
                         return;
@@ -334,8 +338,7 @@ impl FilePanel {
                 remote::open(
                     &uri,
                     Some(&dialog_window),
-                    // An address the user wrote out, so it is taken at its word.
-                    remote::Landing::Exactly,
+                    landing,
                     glib::clone!(
                         // Strong, every one of them, and that is the fix rather than an
                         // oversight. These used to be `#[weak]`: closing the window while

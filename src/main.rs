@@ -5,6 +5,7 @@ mod file_panel;
 mod file_entry;
 mod gfile;
 mod i18n;
+mod location;
 mod utils;
 mod progress_dialog;
 mod copy_manager;

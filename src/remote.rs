@@ -123,7 +123,7 @@ pub fn parent_of(path: &Path) -> Option<PathBuf> {
     }
 }
 
-fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
+pub(crate) fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
     match scheme_under(path, gvfs_root) {
         Some(ARCHIVE_SCHEME) => crate::archive::parent_of_under(path, gvfs_root),
         Some(_) if mount_root_under(path, gvfs_root).as_deref() == Some(path) => None,
@@ -332,37 +332,6 @@ pub fn writes_bypass_the_cache_anyway(path: &Path) -> bool {
 /// say what will happen *before* the user agrees to it.
 pub fn deletes_permanently(path: &Path) -> bool {
     is_remote(path)
-}
-
-/// What the user typed into the path entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Location {
-    /// A path on this machine, whether typed plainly or as a `file://` URI.
-    Local(PathBuf),
-    /// A location that has to be mounted before it can be walked into.
-    Remote(String),
-}
-
-/// Reads a line typed into the path entry.
-///
-/// Anything without a scheme is a path, which is what it has always been. `file://` is a
-/// path in disguise and is unwrapped into one. Everything else is for gvfs to mount —
-/// including schemes this build has never heard of, because the list of backends belongs
-/// to the machine and not to us.
-pub fn parse_location(text: &str) -> Location {
-    let text = text.trim();
-
-    let Some(scheme) = glib::Uri::peek_scheme(text) else {
-        return Location::Local(PathBuf::from(text));
-    };
-
-    if scheme == "file" {
-        if let Some(path) = gio::File::for_uri(text).path() {
-            return Location::Local(path);
-        }
-    }
-
-    Location::Remote(text.to_owned())
 }
 
 /// What to call a server in the menu: `example-server`, `user@example-server`, `127.0.0.1:8080`.
@@ -799,47 +768,6 @@ mod tests {
             Some(PathBuf::from("/home/u"))
         );
         assert_eq!(parent_of_under(Path::new("/"), Path::new(GVFS)), None);
-    }
-
-    // === parse_location ===
-
-    #[test]
-    fn a_plain_path_is_a_local_one() {
-        assert_eq!(
-            parse_location("/home/u/docs"),
-            Location::Local(PathBuf::from("/home/u/docs"))
-        );
-        assert_eq!(
-            parse_location("  /home/u/docs  "),
-            Location::Local(PathBuf::from("/home/u/docs"))
-        );
-        // Not a URI, however much it looks like one.
-        assert_eq!(
-            parse_location("just some text"),
-            Location::Local(PathBuf::from("just some text"))
-        );
-    }
-
-    #[test]
-    fn a_location_uri_is_remote() {
-        for uri in [
-            "sftp://example-server/mnt/storage",
-            "smb://server/share",
-            "dav://example.com:8080/",
-            "ftp://ftp.example.com/pub",
-        ] {
-            assert_eq!(parse_location(uri), Location::Remote(uri.to_owned()));
-        }
-    }
-
-    /// A `file://` URI names a place on this machine, and is unwrapped into the path it
-    /// is: mounting it would be nonsense.
-    #[test]
-    fn a_file_uri_is_a_local_path() {
-        assert_eq!(
-            parse_location("file:///home/u/docs"),
-            Location::Local(PathBuf::from("/home/u/docs"))
-        );
     }
 
     // === server_label ===

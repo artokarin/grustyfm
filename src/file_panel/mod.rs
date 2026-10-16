@@ -2,7 +2,7 @@
 //! [`file_panel.blp`](file_panel.blp).
 //!
 //! Split into submodules by responsibility:
-//! [`bookmarks`] — bookmarks, [`connect`] — the network menu and connecting to a server,
+//! [`address`] — the path entry, [`bookmarks`] — bookmarks, [`connect`] — the network menu and connecting to a server,
 //! [`directory`] — reading a directory into the model,
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
@@ -21,6 +21,7 @@ const LOADING_HINT_DELAY: Duration = Duration::from_millis(200);
 use crate::file_entry::FileEntry;
 use crate::utils;
 
+mod address;
 mod bookmarks;
 mod connect;
 mod directory;

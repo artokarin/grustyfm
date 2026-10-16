@@ -188,13 +188,14 @@ impl FilePanel {
                     panel.refresh();
                     return;
                 }
-                match crate::remote::parse_location(&entry.text()) {
+                match panel.interpret_typed(&entry.text()) {
+                    None => {}
                     // To the letter: an address typed out here is a request for that
                     // place, `sftp://host/` included.
-                    crate::remote::Location::Remote(uri) => {
-                        panel.open_location(&uri, crate::remote::Landing::Exactly)
+                    Some(crate::location::Target::Remote { uri, landing }) => {
+                        panel.open_location(&uri, landing)
                     }
-                    crate::remote::Location::Local(new_path) => {
+                    Some(crate::location::Target::Local(new_path)) => {
                         if new_path.exists() && new_path.is_dir() {
                             panel.navigate_to(&new_path);
                         } else {
