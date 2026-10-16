@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 12:56+0300\n"
+"POT-Creation-Date: 2026-10-16 21:32+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -238,8 +238,8 @@ msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:261 src/app/create_rename.rs:31
 #: src/app/create_rename.rs:163 src/app/delete_ops.rs:54
-#: src/app/replace_dialog.rs:165 src/file_panel/connect.rs:278
-#: src/file_panel/volumes.rs:971
+#: src/app/replace_dialog.rs:165 src/file_panel/connect.rs:274
+#: src/file_panel/volumes.rs:983
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -872,8 +872,8 @@ msgid ""
 "\"{}\" was not copied: it is an online document or a special file, with no "
 "contents to copy"
 msgstr ""
-"\"{}\" не скопирован: это онлайн-документ или специальный файл, копировать в нём "
-"нечего"
+"\"{}\" не скопирован: это онлайн-документ или специальный файл, копировать в "
+"нём нечего"
 
 #: src/copy_plan.rs:85
 msgid ""
@@ -889,8 +889,8 @@ msgstr[1] ""
 "Не скопировано {n} элемента: в онлайн-документах и специальных файлах нечего "
 "копировать"
 msgstr[2] ""
-"Не скопировано {n} элементов: в онлайн-документах и специальных файлах нечего "
-"копировать"
+"Не скопировано {n} элементов: в онлайн-документах и специальных файлах "
+"нечего копировать"
 
 #: src/copy_plan.rs:253
 msgid "Reading the symbolic link {}"
@@ -914,6 +914,11 @@ msgstr "Не удалось получить имя из пути: {}"
 #: src/errors.rs:24
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
+
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:229
+#: src/file_panel/address.rs:248 src/file_panel/address.rs:279
+msgid "Not found: {}"
+msgstr "Не найдено: {}"
 
 #: src/file_panel/bookmarks.rs:22
 msgctxt "user folder"
@@ -944,23 +949,23 @@ msgstr "Видео"
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
 
-#: src/file_panel/connect.rs:113
+#: src/file_panel/connect.rs:114
 msgid "Connect to server…"
 msgstr "Подключиться к серверу…"
 
-#: src/file_panel/connect.rs:156
+#: src/file_panel/connect.rs:157
 msgid "Forget the server \"{}\""
 msgstr "Забыть сервер \"{}\""
 
-#: src/file_panel/connect.rs:243
+#: src/file_panel/connect.rs:239
 msgid "Connect to a server"
 msgstr "Подключение к серверу"
 
-#: src/file_panel/connect.rs:254
+#: src/file_panel/connect.rs:250
 msgid "Address of the server:"
 msgstr "Адрес сервера:"
 
-#: src/file_panel/connect.rs:279
+#: src/file_panel/connect.rs:275
 msgid "Connect"
 msgstr "Подключиться"
 
@@ -1022,35 +1027,35 @@ msgstr "Домашняя папка"
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:872
+#: src/file_panel/volumes.rs:884
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:874
+#: src/file_panel/volumes.rs:886
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:876
+#: src/file_panel/volumes.rs:888
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:935 src/file_panel/volumes.rs:991
+#: src/file_panel/volumes.rs:947 src/file_panel/volumes.rs:1003
 msgid "Could not disconnect \"{}\": {}"
 msgstr "Не удалось отключить \"{}\": {}"
 
-#: src/file_panel/volumes.rs:969
+#: src/file_panel/volumes.rs:981
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:970
+#: src/file_panel/volumes.rs:982
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:971
+#: src/file_panel/volumes.rs:983
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/main.rs:43
+#: src/main.rs:44
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
@@ -1128,13 +1133,13 @@ msgstr "Приостановлено"
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
-#: src/remote.rs:467
+#: src/remote.rs:436
 msgid "Could not connect: {}"
 msgstr ""
 "Не удалось подключиться: {}Не удалось удалить:\n"
 "{}"
 
-#: src/remote.rs:468
+#: src/remote.rs:437
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 

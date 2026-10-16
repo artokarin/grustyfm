@@ -189,9 +189,9 @@ impl FilePanel {
     /// honoured to the letter, while picking a server from the menu means the server, and
     /// the server decides where that starts. See [`remote::Landing`].
     ///
-    /// On failure the path entry is put back to where the panel actually is. It is the
-    /// entry the address may well have been typed into, and leaving the failed one sitting
-    /// there would have the panel claiming to be somewhere it never reached.
+    /// For a server picked from the menu. An address typed into the path entry goes
+    /// through `mount_typed` in [`super::address`], because it may name a file and because
+    /// a failure there leaves the text in place to be corrected.
     pub(super) fn open_location(&self, uri: &str, landing: remote::Landing) {
         let window = self.root().and_downcast::<gtk::Window>();
 
@@ -221,11 +221,6 @@ impl FilePanel {
                         if let Some(message) = error.message() {
                             panel.report_error(&message);
                         }
-                        let current = panel.current_path();
-                        panel
-                            .imp()
-                            .path_entry
-                            .set_text(&crate::utils::format_path_for_display(&current));
                     }
                 }
             ),

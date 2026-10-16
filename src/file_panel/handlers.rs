@@ -174,39 +174,6 @@ impl FilePanel {
             move |_| panel.navigate_forward()
         ));
 
-        // The path entry takes an address as readily as a path: "sftp://server/folder"
-        // mounts and walks in, which is the second way to reach a server besides the
-        // network menu. A `file://` URI is unwrapped into the path it names.
-        imp.path_entry.connect_activate(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |entry| {
-                // What it already says, sent back unchanged: the folder the panel is in.
-                // On Google Drive that text is made of titles, which do not always resolve
-                // as a path (see `remote::display`), and Enter must not lead elsewhere.
-                if entry.text() == utils::format_path_for_display(&panel.current_path()) {
-                    panel.refresh();
-                    return;
-                }
-                match panel.interpret_typed(&entry.text()) {
-                    None => {}
-                    // To the letter: an address typed out here is a request for that
-                    // place, `sftp://host/` included.
-                    Some(crate::location::Target::Remote { uri, landing }) => {
-                        panel.open_location(&uri, landing)
-                    }
-                    Some(crate::location::Target::Local(new_path)) => {
-                        if new_path.exists() && new_path.is_dir() {
-                            panel.navigate_to(&new_path);
-                        } else {
-                            entry
-                                .set_text(&utils::format_path_for_display(&panel.current_path()));
-                        }
-                    }
-                }
-            }
-        ));
-
         imp.hidden_button.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,

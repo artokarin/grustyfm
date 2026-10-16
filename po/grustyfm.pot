@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 12:56+0300\n"
+"POT-Creation-Date: 2026-10-16 21:32+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -233,8 +233,8 @@ msgstr ""
 
 #: src/app/copy_ops.rs:261 src/app/create_rename.rs:31
 #: src/app/create_rename.rs:163 src/app/delete_ops.rs:54
-#: src/app/replace_dialog.rs:165 src/file_panel/connect.rs:278
-#: src/file_panel/volumes.rs:971
+#: src/app/replace_dialog.rs:165 src/file_panel/connect.rs:274
+#: src/file_panel/volumes.rs:983
 msgid "Cancel"
 msgstr ""
 
@@ -844,6 +844,11 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:229
+#: src/file_panel/address.rs:248 src/file_panel/address.rs:279
+msgid "Not found: {}"
+msgstr ""
+
 #: src/file_panel/bookmarks.rs:22
 msgctxt "user folder"
 msgid "Documents"
@@ -873,23 +878,23 @@ msgstr ""
 msgid "Unknown folder"
 msgstr ""
 
-#: src/file_panel/connect.rs:113
+#: src/file_panel/connect.rs:114
 msgid "Connect to server…"
 msgstr ""
 
-#: src/file_panel/connect.rs:156
+#: src/file_panel/connect.rs:157
 msgid "Forget the server \"{}\""
 msgstr ""
 
-#: src/file_panel/connect.rs:243
+#: src/file_panel/connect.rs:239
 msgid "Connect to a server"
 msgstr ""
 
-#: src/file_panel/connect.rs:254
+#: src/file_panel/connect.rs:250
 msgid "Address of the server:"
 msgstr ""
 
-#: src/file_panel/connect.rs:279
+#: src/file_panel/connect.rs:275
 msgid "Connect"
 msgstr ""
 
@@ -951,35 +956,35 @@ msgstr ""
 msgid "Filesystem root"
 msgstr ""
 
-#: src/file_panel/volumes.rs:872
+#: src/file_panel/volumes.rs:884
 msgid "Disconnect"
 msgstr ""
 
-#: src/file_panel/volumes.rs:874
+#: src/file_panel/volumes.rs:886
 msgid "Eject"
 msgstr ""
 
-#: src/file_panel/volumes.rs:876
+#: src/file_panel/volumes.rs:888
 msgid "Unmount"
 msgstr ""
 
-#: src/file_panel/volumes.rs:935 src/file_panel/volumes.rs:991
+#: src/file_panel/volumes.rs:947 src/file_panel/volumes.rs:1003
 msgid "Could not disconnect \"{}\": {}"
 msgstr ""
 
-#: src/file_panel/volumes.rs:969
+#: src/file_panel/volumes.rs:981
 msgid "The volume \"{}\" is in use by applications"
 msgstr ""
 
-#: src/file_panel/volumes.rs:970
+#: src/file_panel/volumes.rs:982
 msgid "Do you want to disconnect it by force?"
 msgstr ""
 
-#: src/file_panel/volumes.rs:971
+#: src/file_panel/volumes.rs:983
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/main.rs:43
+#: src/main.rs:44
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -1057,11 +1062,11 @@ msgstr ""
 msgid "File {} of {}"
 msgstr ""
 
-#: src/remote.rs:467
+#: src/remote.rs:436
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:468
+#: src/remote.rs:437
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 

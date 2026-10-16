@@ -1,21 +1,132 @@
 //! The path entry: reading what was typed into it, and going there.
+//!
+//! Going there is asynchronous all the way. What a typed path names is asked off the main
+//! thread — a `stat` on a share whose server has stopped answering blocks for as long as the
+//! mount takes to give up, and `navigate_to` stopped gating on `exists()` for that reason
+//! long ago — and the answer decides what the panel does: walk into a folder, show a file
+//! in the folder it is in, or open the archive the path goes through.
+//!
+//! A path that leads nowhere leaves the text where it is, marked, and says why in a toast:
+//! the text is usually nearly right, and the way to fix a typo is not to type it all again.
+//! Escape puts back where the panel stands.
 
-use gtk::gio;
+use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use std::path::PathBuf;
+use gtk::{gio, glib};
+use std::path::{Path, PathBuf};
+use tr::tr;
 
+use crate::gfile::{self, Kind};
 use crate::location::{self, Target};
+use crate::remote::{self, Landing};
 use crate::utils;
 
 use super::FilePanel;
 
+/// How many archives a typed path may go through, one inside the other. A guard rather
+/// than a limit anyone will meet: each step mounts the next archive and asks again, and a
+/// mount that somehow led back to itself must not go round for ever.
+const MAX_NESTED_ARCHIVES: u32 = 8;
+
+/// What a typed path turned out to name.
+#[derive(Debug)]
+enum Found {
+    Dir(PathBuf),
+    /// Anything that is not a folder. It is shown, not opened: the panel goes to the folder
+    /// it is in and puts the cursor on it — which is what a path out of a log or a terminal
+    /// is usually wanted for.
+    File(PathBuf),
+    /// The path goes through an archive: `archive` is a file, and `rest` is the part of the
+    /// path that lies inside it.
+    InArchive { archive: PathBuf, rest: PathBuf },
+    /// Why there is nothing to go to.
+    Missing(String),
+}
+
+/// Asks what `path` is. Blocking: run it off the main thread.
+fn what_is_at(path: &Path) -> Found {
+    let error = match gfile::query(path, true, None) {
+        Ok(info) if info.kind == Kind::Dir => return Found::Dir(path.to_path_buf()),
+        // A link that leads nowhere is still something to show the user.
+        Ok(_) => return Found::File(path.to_path_buf()),
+        Err(error) => error,
+    };
+
+    // "Not a directory" means a component on the way is a file — perhaps an archive the
+    // path goes on into. That is how an archive's contents are shown in the entry too,
+    // `/home/u/backup.zip/inner`, so a path copied from there leads back.
+    if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory) {
+        if let Some(found) = archive_on_the_way(path) {
+            return found;
+        }
+    }
+
+    match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Found::Missing(
+            tr!("Not found: {}", utils::format_path_for_display(path)),
+        ),
+        // GIO's own message names the path and the reason.
+        _ => Found::Missing(error.to_string()),
+    }
+}
+
+/// The archive `path` runs through, if the file it runs into is one.
+fn archive_on_the_way(path: &Path) -> Option<Found> {
+    for ancestor in path.ancestors().skip(1) {
+        match gfile::query(ancestor, true, None) {
+            Ok(info) if info.kind == Kind::File && crate::archive::is_archive(ancestor) => {
+                return Some(Found::InArchive {
+                    archive: ancestor.to_path_buf(),
+                    rest: path.strip_prefix(ancestor).ok()?.to_path_buf(),
+                });
+            }
+            // A folder, or a file that is no archive: the path is simply wrong.
+            Ok(_) => return None,
+            // Further up, then.
+            Err(_) => {}
+        }
+    }
+    None
+}
+
 impl FilePanel {
+    /// Wires the path entry up.
+    pub(super) fn connect_address(&self) {
+        let imp = self.imp();
+
+        // The path entry takes an address as readily as a path: "sftp://server/folder"
+        // mounts and walks in, which is the second way to reach a server besides the
+        // network menu.
+        imp.path_entry.connect_activate(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |entry| {
+                let Some(target) = panel.interpret_typed(&entry.text()) else {
+                    return;
+                };
+                // Where the panel already is: Enter on it reads it again. Decided on the
+                // place rather than the text, so `/a/` and `/a` are the same — and on
+                // Google Drive the text is made of titles, which do not always resolve as
+                // a path, but which the known places map back all the same.
+                if target == Target::Local(panel.current_path()) {
+                    panel.refresh();
+                    panel.grab_focus();
+                    return;
+                }
+                panel.go_to(target);
+            }
+        ));
+
+        // The mark is about the attempt that failed, and the text has moved on from it.
+        imp.path_entry.connect_changed(|entry| entry.remove_css_class("error"));
+    }
+
     /// Reads a line typed into the path entry, or into the connect dialog, against where
     /// this panel stands. See [`location::interpret`].
     pub(super) fn interpret_typed(&self, text: &str) -> Option<Target> {
         let current = self.current_path();
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let gvfs_root = crate::remote::gvfs_root();
+        let gvfs_root = remote::gvfs_root();
         let schemes: Vec<String> = gio::Vfs::default()
             .supported_uri_schemes()
             .into_iter()
@@ -46,5 +157,139 @@ impl FilePanel {
             .ancestors()
             .map(|place| (utils::format_path_for_display(place), place.to_path_buf()))
             .collect()
+    }
+
+    /// Goes where a typed line leads.
+    fn go_to(&self, target: Target) {
+        let generation = self.next_address_generation();
+        match target {
+            Target::Local(path) => self.settle(path, generation, 0),
+            Target::Remote { uri, landing } => self.mount_typed(&uri, landing, generation),
+        }
+    }
+
+    /// Starts a new typed navigation, which makes every earlier one stale.
+    ///
+    /// Any navigation does the same (`navigate_to_path_no_history`): a path that took its
+    /// time to answer must not pull the panel away from wherever the user has gone since.
+    fn next_address_generation(&self) -> u64 {
+        let imp = self.imp();
+        let generation = imp.address_generation.get().wrapping_add(1);
+        imp.address_generation.set(generation);
+        generation
+    }
+
+    fn is_current_address(&self, generation: u64) -> bool {
+        self.imp().address_generation.get() == generation
+    }
+
+    /// Mounts a typed address, then goes where it leads — which may be a file.
+    ///
+    /// The network menu has [`FilePanel::open_location`] for this. A typed address differs
+    /// in what happens either side of the mount: it may name a file rather than a folder,
+    /// and a failure leaves the text where it is rather than nothing at all.
+    fn mount_typed(&self, uri: &str, landing: Landing, generation: u64) {
+        let window = self.root().and_downcast::<gtk::Window>();
+        // At once, as for the menu: until the server answers, nothing else is on screen to
+        // explain the wait.
+        self.set_loading(true);
+
+        remote::open(
+            uri,
+            window.as_ref(),
+            landing,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |result| {
+                    panel.set_loading(false);
+                    if !panel.is_current_address(generation) {
+                        return;
+                    }
+                    match result {
+                        Ok(path) => panel.settle(path, generation, 0),
+                        Err(error) => panel.address_failed(error.message().as_deref()),
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Finds out what `path` is, off the main thread, and goes there accordingly.
+    fn settle(&self, path: PathBuf, generation: u64, archives: u32) {
+        // Gio's own pool rather than ours, as in `remote::where_the_server_starts`: a hung
+        // mount holds one of its threads, and nothing of ours queues behind it.
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            async move {
+                let probe = path.clone();
+                let found = gio::spawn_blocking(move || what_is_at(&probe))
+                    .await
+                    .unwrap_or_else(|_| Found::Missing(tr!("Not found: {}", path.display())));
+
+                if !panel.is_current_address(generation) {
+                    return;
+                }
+                panel.arrive(found, generation, archives);
+            }
+        ));
+    }
+
+    fn arrive(&self, found: Found, generation: u64, archives: u32) {
+        match found {
+            Found::Dir(dir) => {
+                self.navigate_to(&dir);
+                self.grab_focus();
+            }
+            Found::File(file) => {
+                let Some(parent) = remote::parent_of(&file) else {
+                    return self.address_failed(Some(&tr!(
+                        "Not found: {}",
+                        utils::format_path_for_display(&file)
+                    )));
+                };
+                self.navigate_to(&parent);
+                // After the navigation, which clears it; the read it started is still
+                // running, and picks it up when it lands.
+                *self.imp().pending_focus.borrow_mut() = Some(file);
+                self.grab_focus();
+            }
+            Found::InArchive { archive, rest } if archives < MAX_NESTED_ARCHIVES => {
+                crate::archive::open(
+                    &archive,
+                    glib::clone!(
+                        #[weak(rename_to = panel)]
+                        self,
+                        move |result| {
+                            if !panel.is_current_address(generation) {
+                                return;
+                            }
+                            match result {
+                                Ok(mounted) => {
+                                    panel.settle(mounted.join(rest), generation, archives + 1)
+                                }
+                                Err(error) => panel.address_failed(Some(&error.message())),
+                            }
+                        }
+                    ),
+                );
+            }
+            Found::InArchive { archive, .. } => self.address_failed(Some(&tr!(
+                "Not found: {}",
+                utils::format_path_for_display(&archive)
+            ))),
+            Found::Missing(message) => self.address_failed(Some(&message)),
+        }
+    }
+
+    /// Says that a typed line led nowhere, and leaves it in place to be corrected.
+    ///
+    /// `None` when the user has already been told — a password dialog they closed.
+    fn address_failed(&self, message: Option<&str>) {
+        if let Some(message) = message {
+            self.report_error(message);
+        }
+        self.imp().path_entry.add_css_class("error");
     }
 }

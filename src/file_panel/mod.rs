@@ -110,6 +110,13 @@ mod imp {
         /// the one above it answers "is a read still running?", which is what decides
         /// whether the spinner comes up.
         pub finished_generation: Cell<u64>,
+        /// Bumped by every navigation, and by every line typed into the path entry. What a
+        /// typed path names is found out asynchronously, and an answer that arrives after
+        /// the user has gone somewhere else is dropped rather than obeyed.
+        pub address_generation: Cell<u64>,
+        /// The row to put the cursor on once the listing in flight lands: a file whose
+        /// path was typed, shown in the folder it is in.
+        pub pending_focus: RefCell<Option<PathBuf>>,
         pub on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         pub on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
@@ -198,6 +205,7 @@ impl FilePanel {
 
         self.connect_factories();
         self.connect_handlers();
+        self.connect_address();
     }
 
     /// Sets the initial directory and whether hidden files are shown.
@@ -282,12 +290,16 @@ impl FilePanel {
                 panel.set_loading(false);
                 // A directory there was no reading used to come back as an empty one,
                 // which is exactly what an empty directory looks like.
+                let pending_focus = panel.imp().pending_focus.take();
                 if let Some(message) = error {
                     panel.report_error(&message);
                     if let Some(previous) = revert_to {
                         panel.show_where_it_stands(&previous);
                     }
                 } else {
+                    if let Some(target) = pending_focus {
+                        panel.focus_row_of(&target);
+                    }
                     // The read has taught the titles of the folders on the way, where they
                     // are not their names (Google Drive). Left alone if the user has typed
                     // into the entry meanwhile.
@@ -461,6 +473,26 @@ impl FilePanel {
         }
     }
 
+    /// Puts the cursor on the row of `path`, and selects it, if the listing has one.
+    fn focus_row_of(&self, path: &Path) {
+        let imp = self.imp();
+        let store = imp.store();
+        let position = (0..store.n_items()).find(|&i| {
+            store
+                .item(i)
+                .and_downcast::<FileEntry>()
+                .is_some_and(|entry| !entry.is_parent() && entry.path() == path)
+        });
+        if let Some(position) = position {
+            imp.column_view.scroll_to(
+                position,
+                None,
+                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+                None,
+            );
+        }
+    }
+
     fn update_nav_buttons(&self) {
         let imp = self.imp();
         let history = imp.history.borrow();
@@ -501,6 +533,9 @@ impl FilePanel {
     /// Updates the path, the display and the navigation buttons (no history entry).
     fn navigate_to_path_no_history(&self, new_path: &Path) {
         let imp = self.imp();
+        // Whatever a typed path was still waiting for is no longer wanted.
+        imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
+        imp.pending_focus.take();
         let previous = imp.current_path.replace(new_path.to_path_buf());
         self.show_where_it_stands(new_path);
         self.remember_if_remote(new_path);
@@ -517,6 +552,7 @@ impl FilePanel {
         *imp.current_path.borrow_mut() = path.to_path_buf();
         imp.path_entry
             .set_text(&utils::format_path_for_display(path));
+        imp.path_entry.remove_css_class("error");
         self.update_nav_buttons();
         self.sync_volume_selection();
     }
