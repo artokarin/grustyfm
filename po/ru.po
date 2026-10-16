@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 21:43+0300\n"
+"POT-Creation-Date: 2026-10-16 21:47+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1013,20 +1013,20 @@ msgstr "Закладки"
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr "Показать/скрыть скрытые файлы (Ctrl+H)"
 
-#: src/file_panel/file_panel.blp:109
+#: src/file_panel/file_panel.blp:112 src/file_panel/file_panel.blp:116
 msgid "Back"
 msgstr "Назад"
 
-#: src/file_panel/file_panel.blp:115
+#: src/file_panel/file_panel.blp:122 src/file_panel/file_panel.blp:126
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:140
+#: src/file_panel/file_panel.blp:151
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
 
-#: src/file_panel/file_panel.blp:154
+#: src/file_panel/file_panel.blp:165
 msgid "Reading the folder"
 msgstr "Чтение папки"
 

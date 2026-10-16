@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 21:43+0300\n"
+"POT-Creation-Date: 2026-10-16 21:47+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -942,20 +942,20 @@ msgstr ""
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:109
+#: src/file_panel/file_panel.blp:112 src/file_panel/file_panel.blp:116
 msgid "Back"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:115
+#: src/file_panel/file_panel.blp:122 src/file_panel/file_panel.blp:126
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:140
+#: src/file_panel/file_panel.blp:151
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:154
+#: src/file_panel/file_panel.blp:165
 msgid "Reading the folder"
 msgstr ""
 

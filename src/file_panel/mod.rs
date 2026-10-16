@@ -125,6 +125,9 @@ mod imp {
         /// Handed over by the window in `initialize`: the panel needs them for the list of
         /// recently visited servers, which both panels share.
         pub settings: OnceCell<gio::Settings>,
+        /// The back or forward menu, while it is up — parented to its button by hand, so
+        /// it has to be taken off by hand before the panel goes.
+        pub history_popover: RefCell<Option<gtk::Popover>>,
     }
 
     impl FilePanel {
@@ -169,6 +172,9 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let Some(popover) = self.history_popover.take() {
+                popover.unparent();
+            }
             // Otherwise GTK complains about template children left attached
             self.dispose_template();
         }

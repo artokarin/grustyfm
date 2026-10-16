@@ -15,6 +15,10 @@ use tracing::warn;
 use crate::file_entry::FileEntry;
 use crate::utils;
 
+/// How many places a history menu offers. A hundred are kept, and a menu of a hundred is
+/// no menu; browsers stop at about this many too.
+const HISTORY_MENU_LENGTH: usize = 15;
+
 use super::volumes::{VolumeItem, VolumeRowWidgets};
 use super::FilePanel;
 
@@ -69,6 +73,110 @@ impl FilePanel {
                 }
             ),
         );
+    }
+
+    /// A right click or a long press on back or forward lists where that button leads, as
+    /// in a browser and in Nautilus.
+    fn connect_history_menus(&self) {
+        let imp = self.imp();
+        for (button, forward) in [
+            (imp.back_button.get(), false),
+            (imp.forward_button.get(), true),
+        ] {
+            let click = GestureClick::new();
+            click.set_button(gtk::gdk::BUTTON_SECONDARY);
+            click.connect_pressed(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[weak]
+                button,
+                move |gesture, _n_press, _x, _y| {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    panel.show_history_menu(&button, forward);
+                }
+            ));
+            button.add_controller(click);
+
+            let long_press = gtk::GestureLongPress::new();
+            long_press.connect_pressed(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[weak]
+                button,
+                move |gesture, _x, _y| {
+                    // Claimed, so that letting go does not also go back a step: the
+                    // button's own click would otherwise fire on the release.
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    panel.show_history_menu(&button, forward);
+                }
+            ));
+            button.add_controller(long_press);
+        }
+    }
+
+    /// The places back or forward from here, as a menu under `button`.
+    ///
+    /// A box of flat buttons, like the network menu and for its reason: a button has a
+    /// name and a `click` action over AT-SPI, a list row has neither.
+    fn show_history_menu(&self, button: &gtk::Button, forward: bool) {
+        let imp = self.imp();
+        if let Some(previous) = imp.history_popover.take() {
+            previous.unparent();
+        }
+
+        let places: Vec<std::path::PathBuf> = {
+            let history = imp.history.borrow();
+            let places: std::boxed::Box<dyn Iterator<Item = &Path>> = if forward {
+                std::boxed::Box::new(history.forward_entries())
+            } else {
+                std::boxed::Box::new(history.back_entries())
+            };
+            places.take(HISTORY_MENU_LENGTH).map(Path::to_path_buf).collect()
+        };
+        if places.is_empty() {
+            return;
+        }
+
+        let list = Box::new(gtk::Orientation::Vertical, 0);
+        let popover = gtk::Popover::builder().child(&list).build();
+
+        for (index, place) in places.iter().enumerate() {
+            let steps = index as isize + 1;
+            let offset = if forward { steps } else { -steps };
+
+            let label = Label::builder()
+                .label(utils::format_path_for_display(place))
+                .xalign(0.0)
+                // The end of a path is the part that tells two places apart.
+                .ellipsize(gtk::pango::EllipsizeMode::Start)
+                .max_width_chars(60)
+                .build();
+            let item = gtk::Button::builder().child(&label).build();
+            item.add_css_class("flat");
+            item.connect_clicked(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[weak]
+                popover,
+                move |_| {
+                    popover.popdown();
+                    let target = panel.imp().history.borrow_mut().jump(offset);
+                    if let Some(path) = target {
+                        panel.navigate_to_path_no_history(&path);
+                    }
+                }
+            ));
+            list.append(&item);
+        }
+
+        popover.set_parent(button);
+        popover.connect_closed(|popover| {
+            // Not from inside the signal: the item that closed it is still being clicked.
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        imp.history_popover.replace(Some(popover.clone()));
+        popover.popup();
     }
 
     /// Filling in list rows: the factories are declared in the markup, while the row
@@ -173,6 +281,7 @@ impl FilePanel {
             self,
             move |_| panel.navigate_forward()
         ));
+        self.connect_history_menus();
 
         imp.hidden_button.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]

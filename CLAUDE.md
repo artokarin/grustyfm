@@ -328,6 +328,13 @@ share that is already mounted there) does.
   inside it. Fixed by pinning the name in the markup (`accessibility { label: … }`);
   `test_the_network_menu_offers_connecting_when_nothing_is_remembered` is what caught it,
   and the bookmarks button escapes only because list rows contribute no label.
+  **A plain `GtkButton` does the same** once a popover is parented to it: the back button
+  came out named after every place in its history menu. Pinned the same way.
+- **The history menus are checked by hand**, because they open on a right click and the
+  buttons have no extents over AT-SPI. The way that works: `import -window root` under
+  Xvfb with a fixed screen (`xvfb-run -s "-screen 0 1280x800x24"`), read the back button's
+  position off the picture, send a button-3 press and release there through XTEST, then
+  find the places as `push button`s from `app_root()` at `POPOVER_DEPTH` and click one.
 - **A `GtkSwitch` appears as role `check box`, named by its *tooltip*** — it has no
   label of its own. The MD5 toggle in the copy dialog is found as
   `find("check box", "Включить проверку целостности файлов с помощью MD5")`.

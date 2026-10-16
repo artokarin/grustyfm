@@ -62,6 +62,26 @@ impl NavigationHistory {
         }
     }
 
+    /// The places behind the current one, nearest first: what the back button's menu
+    /// offers. The first is one step back, the second two, and so on.
+    pub(super) fn back_entries(&self) -> impl Iterator<Item = &Path> {
+        self.entries[..self.current_index].iter().rev().map(PathBuf::as_path)
+    }
+
+    /// The places ahead of the current one, nearest first.
+    pub(super) fn forward_entries(&self) -> impl Iterator<Item = &Path> {
+        self.entries[self.current_index + 1..].iter().map(PathBuf::as_path)
+    }
+
+    /// Moves `offset` steps through the history — back when negative — as that many
+    /// presses of back or forward would. `None`, and no move, past either end.
+    pub(super) fn jump(&mut self, offset: isize) -> Option<PathBuf> {
+        let index = self.current_index.checked_add_signed(offset)?;
+        let path = self.entries.get(index)?.clone();
+        self.current_index = index;
+        Some(path)
+    }
+
     pub(super) fn can_go_back(&self) -> bool {
         self.current_index > 0
     }
@@ -147,6 +167,41 @@ mod tests {
         assert_eq!(h.forward(), Some(PathBuf::from("/2")));
         assert_eq!(h.forward(), Some(PathBuf::from("/3")));
         assert_eq!(h.forward(), None);
+    }
+
+    fn history_of(paths: &[&str]) -> NavigationHistory {
+        let mut h = NavigationHistory::new(PathBuf::from(paths[0]));
+        for path in &paths[1..] {
+            h.add(Path::new(path));
+        }
+        h
+    }
+
+    #[test]
+    fn nav_entries_either_side_nearest_first() {
+        let mut h = history_of(&["/1", "/2", "/3", "/4"]);
+        h.back(); // -> /3
+        assert_eq!(h.back_entries().collect::<Vec<_>>(), [Path::new("/2"), Path::new("/1")]);
+        assert_eq!(h.forward_entries().collect::<Vec<_>>(), [Path::new("/4")]);
+    }
+
+    #[test]
+    fn nav_jump_is_that_many_steps() {
+        let mut h = history_of(&["/1", "/2", "/3", "/4"]);
+        assert_eq!(h.jump(-2), Some(PathBuf::from("/2")));
+        assert_eq!(h.back_entries().collect::<Vec<_>>(), [Path::new("/1")]);
+        assert_eq!(h.jump(2), Some(PathBuf::from("/4")));
+        assert!(!h.can_go_forward());
+    }
+
+    /// Past either end nothing moves: the menus offer only what is there, but a stale menu
+    /// must not leave the index pointing outside the list.
+    #[test]
+    fn nav_jump_past_the_ends_goes_nowhere() {
+        let mut h = history_of(&["/1", "/2"]);
+        assert_eq!(h.jump(-5), None);
+        assert_eq!(h.jump(1), None);
+        assert_eq!(h.back(), Some(PathBuf::from("/1")));
     }
 
     #[test]
