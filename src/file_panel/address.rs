@@ -146,6 +146,7 @@ impl FilePanel {
     /// Puts the cursor in the path entry: Ctrl+L, Alt+D, or a path begun in the file list
     /// with `initial`.
     pub fn focus_address(&self, initial: Option<char>) {
+        self.show_entry_page();
         let entry = &self.imp().path_entry;
         match initial {
             Some(start) => {
@@ -169,6 +170,7 @@ impl FilePanel {
         self.set_address_text(&utils::format_path_for_display(&self.current_path()));
         self.imp().path_entry.remove_css_class("error");
         self.grab_focus();
+        self.show_crumbs_page();
     }
 
     /// Reads a line typed into the path entry, or into the connect dialog, against where

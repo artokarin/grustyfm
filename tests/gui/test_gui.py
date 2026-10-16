@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from driver import App, C_LOCALE, gvfs_dir, keyboard_supported
+from driver import App, C_LOCALE, POPOVER_DEPTH, gvfs_dir, keyboard_supported
 
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
@@ -1766,3 +1766,34 @@ def test_an_address_typed_into_the_path_entry_is_mounted(app_on_a_share):
         if app.panel_path(0) == inside:
             return
     raise AssertionError(f"the panel says {app.panel_path(0)!r}, not {inside!r}")
+
+
+# --- breadcrumbs ---------------------------------------------------------------
+
+
+def _wait_for_files(app, expected, side=0):
+    for _ in range(20):
+        if app.panel_files(side, timeout=1) == expected:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"the panel shows {app.panel_files(side)}, not {expected}")
+
+
+@NEEDS_KEYBOARD
+def test_breadcrumbs_lead_up_and_keep_the_way_back_down():
+    """Each folder on the path is a button; going up keeps the ones below on the row.
+
+    The buttons sit deeper than SEARCH_DEPTH reaches — a stack, a scrolled window and its
+    viewport stand between them and the panel.
+    """
+    with App(dirs=["top/middle"], settings={"path-breadcrumbs": "true"}) as app:
+        # Typing still works: Ctrl+L brings the entry to the front, and Enter puts the
+        # buttons back.
+        app.go_to(os.path.join(app.home, "top", "middle"))
+        _wait_for_files(app, [".."])
+
+        app.click("top", depth=POPOVER_DEPTH)
+        _wait_for_files(app, ["..", "middle"])
+
+        app.click("middle", depth=POPOVER_DEPTH)
+        _wait_for_files(app, [".."])

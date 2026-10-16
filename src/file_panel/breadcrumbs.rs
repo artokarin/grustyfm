@@ -1,0 +1,353 @@
+//! The path as a row of buttons, one per folder — breadcrumbs.
+//!
+//! Optional, and off unless asked for (`path-breadcrumbs`): the text path is what a
+//! two-panel file manager has always shown. The two share a `GtkStack`, and the entry is
+//! never far — Ctrl+L, Alt+D, `/` or `~` typed in the list, or a click beside the buttons
+//! bring it to the front, and leaving it puts the buttons back.
+//!
+//! Each button is an ordinary `GtkButton` with a label, so it has a name and a `click`
+//! action over AT-SPI — which the entry, for its part, does not (see the driver). The
+//! places come from [`remote::crumbs`], which reads a share, an archive and a Drive folder
+//! the way the entry shows them.
+
+use glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::{gdk, glib};
+use std::path::{Path, PathBuf};
+use tr::tr;
+
+use crate::remote;
+use crate::utils;
+
+use super::FilePanel;
+
+/// The GSettings key that turns the buttons on.
+pub const BREADCRUMBS_KEY: &str = "path-breadcrumbs";
+
+const ENTRY_PAGE: &str = "entry";
+const CRUMBS_PAGE: &str = "crumbs";
+
+impl FilePanel {
+    /// Wires the buttons up. From `initialize`, because the setting does not exist before.
+    pub(super) fn connect_breadcrumbs(&self) {
+        let imp = self.imp();
+
+        if let Some(settings) = imp.settings.get() {
+            settings.connect_changed(
+                Some(BREADCRUMBS_KEY),
+                glib::clone!(
+                    #[weak(rename_to = panel)]
+                    self,
+                    move |_, _| panel.apply_breadcrumbs_setting()
+                ),
+            );
+        }
+
+        // A click beside the buttons is a click into the path, as in Nautilus. A click on
+        // a button reaches here too, and is left to the button.
+        let click = gtk::GestureClick::new();
+        click.connect_released(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |gesture, _n_press, x, y| {
+                let Some(row) = gesture.widget() else { return };
+                let on_a_button = row
+                    .pick(x, y, gtk::PickFlags::DEFAULT)
+                    .is_some_and(|hit| {
+                        hit.is::<gtk::Button>()
+                            || hit.ancestor(gtk::Button::static_type()).is_some()
+                    });
+                if !on_a_button {
+                    panel.focus_address(None);
+                }
+            }
+        ));
+        imp.crumbs_scroller.add_controller(click);
+
+        // Back to the buttons once the entry is left for somewhere else in the window — but
+        // not when the window itself is left: what was typed is still wanted on return.
+        // Asked once the focus has settled, which it has not while the signal runs.
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_leave(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    panel,
+                    move || {
+                        let active = panel
+                            .root()
+                            .and_downcast::<gtk::Window>()
+                            .is_some_and(|window| window.is_active());
+                        if active && !panel.address_has_focus() {
+                            panel.show_crumbs_page();
+                        }
+                    }
+                ));
+            }
+        ));
+        imp.path_entry.add_controller(focus);
+
+        // A panel made narrower can hide the button it stands at.
+        imp.crumbs_scroller.hadjustment().connect_changed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| panel.queue_scroll_to_current_crumb()
+        ));
+
+        self.apply_breadcrumbs_setting();
+    }
+
+    fn breadcrumbs_on(&self) -> bool {
+        self.imp()
+            .settings
+            .get()
+            .is_some_and(|settings| settings.boolean(BREADCRUMBS_KEY))
+    }
+
+    fn apply_breadcrumbs_setting(&self) {
+        if self.breadcrumbs_on() {
+            self.rebuild_crumbs();
+            if !self.address_has_focus() {
+                self.show_crumbs_page();
+            }
+        } else {
+            self.imp().address_stack.set_visible_child_name(ENTRY_PAGE);
+        }
+    }
+
+    /// The entry in front, to type into.
+    pub(super) fn show_entry_page(&self) {
+        self.imp().address_stack.set_visible_child_name(ENTRY_PAGE);
+    }
+
+    /// The buttons in front again, if they are what the user asked for.
+    pub(super) fn show_crumbs_page(&self) {
+        if self.breadcrumbs_on() {
+            self.imp().address_stack.set_visible_child_name(CRUMBS_PAGE);
+        }
+    }
+
+    /// Builds the buttons for where the panel stands.
+    ///
+    /// Going up to a place already on the row keeps the places below it, as Nautilus does:
+    /// the way back down is then one click, and the button the panel stands at is told
+    /// from the rest by not being flat.
+    pub(super) fn rebuild_crumbs(&self) {
+        if !self.breadcrumbs_on() {
+            return;
+        }
+        let imp = self.imp();
+        let fresh = remote::crumbs(&self.current_path());
+        let current = fresh.len().saturating_sub(1);
+
+        let row = {
+            let shown = imp.crumbs.borrow();
+            let on_the_way = shown.len() > fresh.len()
+                && shown.iter().zip(&fresh).all(|(old, new)| old.path == new.path);
+            if on_the_way {
+                // The fresh labels, which may have learnt a title, and the old tail.
+                let mut row = fresh.clone();
+                row.extend_from_slice(&shown[fresh.len()..]);
+                row
+            } else {
+                fresh
+            }
+        };
+
+        // A menu still parented to a button about to go would be finalized with it.
+        if let Some(popover) = imp.crumb_popover.take() {
+            popover.unparent();
+        }
+        let container = &imp.crumbs_box;
+        while let Some(child) = container.first_child() {
+            container.remove(&child);
+        }
+
+        for (index, crumb) in row.iter().enumerate() {
+            // `/` is its own separator; anything else is followed by one.
+            if index > 0 && !row[index - 1].label.ends_with('/') {
+                let separator = gtk::Label::new(Some("/"));
+                separator.add_css_class("dim-label");
+                container.append(&separator);
+            }
+            container.append(&self.crumb_button(crumb, index == current));
+        }
+
+        imp.crumbs.replace(row);
+        imp.current_crumb.set(current);
+        self.queue_scroll_to_current_crumb();
+    }
+
+    fn crumb_button(&self, crumb: &remote::Crumb, current: bool) -> gtk::Button {
+        let button = gtk::Button::with_label(&crumb.label);
+        if !current {
+            button.add_css_class("flat");
+        }
+        button.set_tooltip_text(Some(&utils::format_path_for_display(&crumb.path)));
+
+        let path = crumb.path.clone();
+        button.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[strong]
+            path,
+            move |_| {
+                if path == panel.current_path() {
+                    panel.refresh();
+                } else {
+                    panel.navigate_to(&path);
+                }
+            }
+        ));
+
+        // The middle button opens it in the other panel, as a middle click opens a link in
+        // a new tab; the right one offers that and copying the path.
+        let other = gtk::GestureClick::new();
+        other.set_button(gdk::BUTTON_MIDDLE);
+        other.connect_released(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[strong]
+            path,
+            move |_, _, _, _| panel.open_in_other_panel(&path)
+        ));
+        button.add_controller(other);
+
+        let menu = gtk::GestureClick::new();
+        menu.set_button(gdk::BUTTON_SECONDARY);
+        menu.connect_pressed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            button,
+            #[strong]
+            path,
+            move |gesture, _, _, _| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                panel.show_crumb_menu(&button, path.clone());
+            }
+        ));
+        button.add_controller(menu);
+
+        button
+    }
+
+    /// What a right click on a breadcrumb offers. Flat buttons, like the other menus here,
+    /// for what a button has over AT-SPI and a list row does not.
+    fn show_crumb_menu(&self, button: &gtk::Button, path: PathBuf) {
+        let imp = self.imp();
+        if let Some(previous) = imp.crumb_popover.take() {
+            previous.unparent();
+        }
+
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let popover = gtk::Popover::builder().child(&list).build();
+
+        let open = gtk::Button::with_label(&tr!("Open in the other panel"));
+        open.add_css_class("flat");
+        open.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            popover,
+            #[strong]
+            path,
+            move |_| {
+                popover.popdown();
+                panel.open_in_other_panel(&path);
+            }
+        ));
+        list.append(&open);
+
+        let copy = gtk::Button::with_label(&tr!("Copy the path"));
+        copy.add_css_class("flat");
+        copy.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            popover,
+            #[strong]
+            path,
+            move |_| {
+                popover.popdown();
+                panel
+                    .clipboard()
+                    .set_text(&utils::format_path_for_display(&path));
+            }
+        ));
+        list.append(&copy);
+
+        popover.set_parent(button);
+        popover.connect_closed(|popover| {
+            // Not from inside the signal: the item that closed it is still being clicked.
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        imp.crumb_popover.replace(Some(popover.clone()));
+        popover.popup();
+    }
+
+    fn open_in_other_panel(&self, path: &Path) {
+        if let Some(callback) = self.imp().on_open_in_other_panel_callback.borrow().as_ref() {
+            callback(path);
+        }
+    }
+
+    /// Scrolls the row, once it has been laid out, so that the button the panel stands at
+    /// is in view — the end of the path, usually, which is the part that tells one place
+    /// from another.
+    ///
+    /// Not at once, and not from the adjustment's `changed` either: that is emitted while
+    /// the viewport is being allocated, before the buttons inside it are, so their bounds
+    /// are still the old ones — or none, for buttons just built. Measured: the row stayed
+    /// put and the last folder was cut off. A tick callback runs at the start of each frame
+    /// and waits for one in which the button has a width.
+    fn queue_scroll_to_current_crumb(&self) {
+        let imp = self.imp();
+        if imp.crumb_scroll_queued.replace(true) {
+            return;
+        }
+        let frames_left = std::cell::Cell::new(10);
+        imp.crumbs_box.add_tick_callback(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |_, _| {
+                frames_left.set(frames_left.get() - 1);
+                if panel.scroll_to_current_crumb() || frames_left.get() == 0 {
+                    panel.imp().crumb_scroll_queued.set(false);
+                    glib::ControlFlow::Break
+                } else {
+                    glib::ControlFlow::Continue
+                }
+            }
+        ));
+    }
+
+    /// Does the scrolling, if the button has been laid out; `false` if not yet.
+    fn scroll_to_current_crumb(&self) -> bool {
+        let imp = self.imp();
+        let mut buttons = std::iter::successors(imp.crumbs_box.first_child(), |child| {
+            child.next_sibling()
+        })
+        .filter(|child| child.is::<gtk::Button>());
+        let Some(button) = buttons.nth(imp.current_crumb.get()) else { return true };
+        if button.width() == 0 {
+            return false;
+        }
+        let Some(bounds) = button.compute_bounds(&*imp.crumbs_box) else { return false };
+
+        let adjustment = imp.crumbs_scroller.hadjustment();
+        let left = f64::from(bounds.x());
+        let right = f64::from(bounds.x() + bounds.width());
+        if right > adjustment.value() + adjustment.page_size() {
+            adjustment.set_value(right - adjustment.page_size());
+        } else if left < adjustment.value() {
+            adjustment.set_value(left);
+        }
+        true
+    }
+}

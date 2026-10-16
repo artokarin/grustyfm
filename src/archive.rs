@@ -98,7 +98,7 @@ pub fn is_inside(path: &Path) -> bool {
 /// the ".." row leads to the mount directory and the read-only refusals stop firing —
 /// the operations then fail the way they did before, which is a poor message rather than
 /// a risk to anyone's data.
-fn enclosing_archive_under(path: &Path, gvfs_root: &Path) -> Option<ArchiveLocation> {
+pub(crate) fn enclosing_archive_under(path: &Path, gvfs_root: &Path) -> Option<ArchiveLocation> {
     let relative = path.strip_prefix(gvfs_root).ok()?;
 
     let mount_dir = match relative.components().next()? {

@@ -35,6 +35,7 @@ src/
     directory.rs     — reads a directory into the list model (off the main thread)
     volumes.rs       — VolumeItem model, row rendering, mount/eject
     address.rs       — the path entry: reading what was typed, going there
+    breadcrumbs.rs   — the path as a row of buttons (optional, `path-breadcrumbs`)
     completion.rs    — completing what is typed into the path entry
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
@@ -101,7 +102,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~6 min → 73 passed.
+# GUI tests — full set, ~6.5 min → 74 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -184,6 +185,12 @@ the current one, so mtime alone is not enough.
 built-in viewer's window. Its real default is on, and under `dbus-run-session` the fresh
 bus can see the system-wide `org.gnome.NautilusPreviewer.service`, so on a machine with
 gnome-sushi installed F3 would really start Sushi and that window would never appear.
+It also pins the **breadcrumbs off** — their default too, but with them on the path entry
+is a hidden page of a stack, and `panel_path()` reads the entry. A test that wants them
+passes `settings={"path-breadcrumbs": "true"}`; their buttons are deeper than
+`SEARCH_DEPTH` (a stack, a scrolled window and its viewport), so `click(…,
+depth=POPOVER_DEPTH)`. The setting can also be flipped live, as the preferences window
+does: its rows are `list item`s named by their title, deeper than 20 levels.
 
 **The archive tests need `XDG_RUNTIME_DIR` set from outside, and the driver cannot do
 it.** gvfsd-fuse mounts at `$XDG_RUNTIME_DIR/gvfs`, and only one daemon can own that
@@ -778,6 +785,24 @@ share that is already mounted there) does.
   `set_address_text`, which completes nothing. What completion inserts is remembered with
   its real path (`completion_picks`), which joins the known places: on Drive the inserted
   text is titles. The rows need `navigation-sidebar`, or a picked one looks like the rest.
+
+  **Breadcrumbs** ([breadcrumbs.rs](src/file_panel/breadcrumbs.rs)) are optional and off
+  by default (`path-breadcrumbs`, a switch in the preferences): the text path is what a
+  two-panel file manager has always shown. Entry and buttons are two pages of one
+  `GtkStack`, the entry first so it is what shows before the setting is read. Ctrl+L,
+  Alt+D, `/` or `~` in the list and a click beside the buttons bring the entry forward
+  (`focus_address`); Escape, a navigation, or the focus going *elsewhere in the window* put
+  the buttons back — not the window losing focus, since what was typed is still wanted.
+  The places are `remote::crumbs`, a pure function with the three readings `display` has:
+  a share begins at its address, an archive is its folder then its file (standing for its
+  top) then what is inside, a Drive folder is its title. Going up to a place already on
+  the row keeps the ones below it, as Nautilus does; the one the panel stands at is told
+  apart by not being `flat`, which needs no CSS of ours. A middle click opens a place in
+  the other panel (the window wires `set_on_open_in_other_panel_callback`), a right click
+  offers that and copying the path. **The row scrolls itself to the current button from a
+  tick callback**, not from the adjustment's `changed`: that is emitted while the viewport
+  is being allocated, before the buttons inside it are, and measured, the last folder was
+  left cut off.
 - **The volumes dropdown is driven by its popup list's activation, not by its
   selection** ([volumes.rs](src/file_panel/volumes.rs)). A pick that lands on the row
   already selected changes no selection and emits no `notify::selected-item`, so picking

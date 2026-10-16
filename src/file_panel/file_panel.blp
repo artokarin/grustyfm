@@ -127,8 +127,33 @@ template $GrustyFmFilePanel : Gtk.Box {
       }
     }
 
-    Gtk.Entry path_entry {
+    // The path as text, or as a row of buttons (the `path-breadcrumbs` setting). The
+    // entry is the first page, so it is what shows until the setting is read.
+    Gtk.Stack address_stack {
       hexpand: true;
+
+      Gtk.StackPage {
+        name: "entry";
+
+        child: Gtk.Entry path_entry {
+          hexpand: true;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "crumbs";
+
+        // No scrollbar: the row scrolls itself to the folder the panel is in.
+        child: Gtk.ScrolledWindow crumbs_scroller {
+          hscrollbar-policy: external;
+          vscrollbar-policy: never;
+
+          Gtk.Box crumbs_box {
+            spacing: 2;
+            valign: center;
+          }
+        };
+      }
     }
   }
 

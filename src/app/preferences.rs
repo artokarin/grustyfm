@@ -37,6 +37,16 @@ impl AppWindow {
             .build();
 
         group.add(&hidden_row);
+
+        let breadcrumbs_row = adw::SwitchRow::builder()
+            .title(tr!("Show the path as buttons"))
+            .subtitle(tr!("One button per folder; Ctrl+L switches to typing a path"))
+            .build();
+        settings
+            .bind(crate::file_panel::BREADCRUMBS_KEY, &breadcrumbs_row, "active")
+            .build();
+        group.add(&breadcrumbs_row);
+
         page.add(&group);
 
         // The "Viewing" group

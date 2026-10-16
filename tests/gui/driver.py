@@ -69,7 +69,11 @@ SCHEMA_SOURCE = os.path.join(REPO_ROOT, "data", f"{APP_ID}.gschema.xml")
 # window. Its default is on, and under ``dbus-run-session`` the fresh bus can see the
 # system-wide org.gnome.NautilusPreviewer.service — so on a machine with gnome-sushi
 # installed F3 would really start Sushi and the viewer window would never appear.
-DEFAULT_SETTINGS = {"use-external-previewer": "false"}
+#
+# The breadcrumbs are pinned off, though that is their default too: in their place the
+# path entry is a hidden page of a stack, and `panel_path` reads the entry. A test that
+# wants them asks for them.
+DEFAULT_SETTINGS = {"use-external-previewer": "false", "path-breadcrumbs": "false"}
 
 # The locale the application is started in. It has to be an actual, generated locale:
 # glibc treats C.UTF-8 as the C locale and then ignores LANGUAGE entirely, so

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 22:06+0300\n"
+"POT-Creation-Date: 2026-10-16 22:19+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -522,11 +522,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:338
+#: src/app/mod.rs:350
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:350
+#: src/app/mod.rs:362
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -603,25 +603,33 @@ msgstr "Показывать скрытые файлы"
 msgid "Files and folders whose name begins with a dot"
 msgstr "Файлы и папки, начинающиеся с точки"
 
-#: src/app/preferences.rs:44
+#: src/app/preferences.rs:42
+msgid "Show the path as buttons"
+msgstr "Показывать путь кнопками"
+
+#: src/app/preferences.rs:43
+msgid "One button per folder; Ctrl+L switches to typing a path"
+msgstr "По кнопке на папку; Ctrl+L — ввести путь текстом"
+
+#: src/app/preferences.rs:54
 msgctxt "preferences group"
 msgid "Viewing"
 msgstr "Просмотр"
 
-#: src/app/preferences.rs:48
+#: src/app/preferences.rs:58
 msgid "External previewer"
 msgstr "Внешний просмотрщик"
 
-#: src/app/preferences.rs:49
+#: src/app/preferences.rs:59
 msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 "Использовать GNOME Sushi для предпросмотра изображений, PDF, видео и шрифтов"
 
-#: src/app/preferences.rs:91
+#: src/app/preferences.rs:101
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:93
+#: src/app/preferences.rs:103
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -939,8 +947,8 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:282
-#: src/file_panel/address.rs:301 src/file_panel/address.rs:332
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:284
+#: src/file_panel/address.rs:303 src/file_panel/address.rs:334
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -972,6 +980,14 @@ msgstr "Видео"
 #: src/file_panel/bookmarks.rs:107
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
+
+#: src/file_panel/breadcrumbs.rs:248
+msgid "Open in the other panel"
+msgstr "Открыть в другой панели"
+
+#: src/file_panel/breadcrumbs.rs:264
+msgid "Copy the path"
+msgstr "Копировать путь"
 
 #: src/file_panel/connect.rs:114
 msgid "Connect to server…"
@@ -1021,12 +1037,12 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:151
+#: src/file_panel/file_panel.blp:176
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
 
-#: src/file_panel/file_panel.blp:165
+#: src/file_panel/file_panel.blp:190
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
@@ -1157,13 +1173,13 @@ msgstr "Приостановлено"
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
-#: src/remote.rs:437
+#: src/remote.rs:528
 msgid "Could not connect: {}"
 msgstr ""
 "Не удалось подключиться: {}Не удалось удалить:\n"
 "{}"
 
-#: src/remote.rs:438
+#: src/remote.rs:529
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 

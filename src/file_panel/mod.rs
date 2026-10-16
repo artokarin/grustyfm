@@ -23,6 +23,7 @@ use crate::utils;
 
 mod address;
 mod bookmarks;
+mod breadcrumbs;
 mod completion;
 mod connect;
 mod directory;
@@ -33,6 +34,8 @@ mod volumes;
 
 use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::NavigationHistory;
+
+pub use breadcrumbs::BREADCRUMBS_KEY;
 use volumes::VolumeItem;
 
 mod imp {
@@ -74,7 +77,13 @@ mod imp {
         #[template_child]
         pub forward_button: TemplateChild<Button>,
         #[template_child]
+        pub address_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
         pub path_entry: TemplateChild<Entry>,
+        #[template_child]
+        pub crumbs_scroller: TemplateChild<gtk::ScrolledWindow>,
+        #[template_child]
+        pub crumbs_box: TemplateChild<gtk::Box>,
         #[template_child]
         pub column_view: TemplateChild<ColumnView>,
         #[template_child]
@@ -137,6 +146,15 @@ mod imp {
         /// Set while the panel itself puts text into the path entry, so that nothing is
         /// completed for text the user did not type.
         pub address_quiet: Cell<bool>,
+        /// The row of breadcrumbs as shown, which may run on past where the panel stands,
+        /// and which of them it stands at.
+        pub crumbs: RefCell<Vec<crate::remote::Crumb>>,
+        pub current_crumb: Cell<usize>,
+        /// A scroll to the current breadcrumb is waiting for the row to be laid out.
+        pub crumb_scroll_queued: Cell<bool>,
+        /// A breadcrumb's menu, while it is up: parented to its button by hand.
+        pub crumb_popover: RefCell<Option<gtk::Popover>>,
+        pub on_open_in_other_panel_callback: RefCell<Option<std::boxed::Box<dyn Fn(&Path)>>>,
     }
 
     impl FilePanel {
@@ -182,6 +200,9 @@ mod imp {
 
         fn dispose(&self) {
             if let Some(popover) = self.history_popover.take() {
+                popover.unparent();
+            }
+            if let Some(popover) = self.crumb_popover.take() {
                 popover.unparent();
             }
             self.obj().drop_completion();
@@ -250,6 +271,9 @@ impl FilePanel {
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
         refresh_directory_blocking(imp.store(), &initial_path, show_hidden);
+
+        // Once the panel knows where it is: the buttons are built for that place.
+        self.connect_breadcrumbs();
     }
 
     pub fn current_path(&self) -> PathBuf {
@@ -324,6 +348,8 @@ impl FilePanel {
                     if entry.text() == shown && shown != titled {
                         panel.set_address_text(&titled);
                     }
+                    // The crumbs take their titles from the same place.
+                    panel.rebuild_crumbs();
                 }
             },
         );
@@ -436,6 +462,15 @@ impl FilePanel {
         F: Fn() + 'static,
     {
         *self.imp().on_selection_changed_callback.borrow_mut() =
+            Some(std::boxed::Box::new(callback));
+    }
+
+    /// Who to ask to show a place in the other panel: only the window knows that panel.
+    pub fn set_on_open_in_other_panel_callback<F>(&self, callback: F)
+    where
+        F: Fn(&Path) + 'static,
+    {
+        *self.imp().on_open_in_other_panel_callback.borrow_mut() =
             Some(std::boxed::Box::new(callback));
     }
 
@@ -568,6 +603,7 @@ impl FilePanel {
         *imp.current_path.borrow_mut() = path.to_path_buf();
         self.set_address_text(&utils::format_path_for_display(path));
         imp.path_entry.remove_css_class("error");
+        self.rebuild_crumbs();
         self.update_nav_buttons();
         self.sync_volume_selection();
     }

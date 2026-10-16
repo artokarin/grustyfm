@@ -242,6 +242,18 @@ impl AppWindow {
                 move |message: &str| window.show_toast(message)
             ));
         }
+
+        // A breadcrumb's "open in the other panel": each panel's other is the window's to say.
+        for (panel, other) in [
+            (imp.left_panel.get(), imp.right_panel.get()),
+            (imp.right_panel.get(), imp.left_panel.get()),
+        ] {
+            panel.set_on_open_in_other_panel_callback(glib::clone!(
+                #[weak]
+                other,
+                move |path: &Path| other.navigate_to(path)
+            ));
+        }
     }
 
     /// The menu actions. They live at the application level, so they are installed

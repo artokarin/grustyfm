@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 22:06+0300\n"
+"POT-Creation-Date: 2026-10-16 22:19+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -478,11 +478,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:338
+#: src/app/mod.rs:350
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:350
+#: src/app/mod.rs:362
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -549,24 +549,32 @@ msgstr ""
 msgid "Files and folders whose name begins with a dot"
 msgstr ""
 
-#: src/app/preferences.rs:44
+#: src/app/preferences.rs:42
+msgid "Show the path as buttons"
+msgstr ""
+
+#: src/app/preferences.rs:43
+msgid "One button per folder; Ctrl+L switches to typing a path"
+msgstr ""
+
+#: src/app/preferences.rs:54
 msgctxt "preferences group"
 msgid "Viewing"
 msgstr ""
 
-#: src/app/preferences.rs:48
+#: src/app/preferences.rs:58
 msgid "External previewer"
 msgstr ""
 
-#: src/app/preferences.rs:49
+#: src/app/preferences.rs:59
 msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 
-#: src/app/preferences.rs:91
+#: src/app/preferences.rs:101
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:93
+#: src/app/preferences.rs:103
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -868,8 +876,8 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:282
-#: src/file_panel/address.rs:301 src/file_panel/address.rs:332
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:284
+#: src/file_panel/address.rs:303 src/file_panel/address.rs:334
 msgid "Not found: {}"
 msgstr ""
 
@@ -900,6 +908,14 @@ msgstr ""
 
 #: src/file_panel/bookmarks.rs:107
 msgid "Unknown folder"
+msgstr ""
+
+#: src/file_panel/breadcrumbs.rs:248
+msgid "Open in the other panel"
+msgstr ""
+
+#: src/file_panel/breadcrumbs.rs:264
+msgid "Copy the path"
 msgstr ""
 
 #: src/file_panel/connect.rs:114
@@ -950,12 +966,12 @@ msgstr ""
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:151
+#: src/file_panel/file_panel.blp:176
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:165
+#: src/file_panel/file_panel.blp:190
 msgid "Reading the folder"
 msgstr ""
 
@@ -1086,11 +1102,11 @@ msgstr ""
 msgid "File {} of {}"
 msgstr ""
 
-#: src/remote.rs:437
+#: src/remote.rs:528
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:438
+#: src/remote.rs:529
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 

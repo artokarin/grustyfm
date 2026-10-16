@@ -297,6 +297,97 @@ fn join_display(root_uri: &str, parts: &[String]) -> String {
     format!("{}/{}", root_uri.trim_end_matches('/'), parts.join("/"))
 }
 
+// === Breadcrumbs: a path as the places along it ===
+
+/// One place along a path, as the breadcrumbs show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crumb {
+    pub label: String,
+    pub path: PathBuf,
+}
+
+/// The places along `path`, from the top, each by the name the user knows it by.
+///
+/// The same three readings as [`display`], one place at a time. A share begins at its
+/// address — `sftp://example-server`, not the gvfs directory — and on Google Drive each folder
+/// is its title. An archive is the folder its file lives in, then the file itself standing
+/// for the archive's top, then what is inside; an archive inside another one nests as
+/// that suggests.
+pub fn crumbs(path: &Path) -> Vec<Crumb> {
+    match gvfs_root() {
+        Some(root) => crumbs_under(path, &root, &title_book(), &|mount| uri_of(mount)),
+        None => local_crumbs(path),
+    }
+}
+
+/// [`crumbs`], with the title book and the address of a mount handed in: the address is
+/// asked of the live mount list, which a test does not have.
+fn crumbs_under(
+    path: &Path,
+    gvfs_root: &Path,
+    titles: &TitleBook,
+    address_of: &dyn Fn(&Path) -> Option<String>,
+) -> Vec<Crumb> {
+    match scheme_under(path, gvfs_root) {
+        Some(ARCHIVE_SCHEME) => {
+            let Some(location) = crate::archive::enclosing_archive_under(path, gvfs_root) else {
+                return local_crumbs(path);
+            };
+            let mut crumbs = crumbs_under(&location.archive, gvfs_root, titles, address_of);
+            if let Some(archive) = crumbs.last_mut() {
+                archive.path = location.mount_root.clone();
+            }
+            push_components(&mut crumbs, path, &location.mount_root, Some(titles));
+            crumbs
+        }
+        Some(_) => {
+            let Some(mount) = mount_root_under(path, gvfs_root) else {
+                return local_crumbs(path);
+            };
+            let label = match address_of(&mount) {
+                // One slash off: `sftp://example-server/` reads as `sftp://example-server`, and the
+                // separator after it says the rest.
+                Some(uri) => {
+                    let uri = unescaped(uri);
+                    uri.strip_suffix('/').map(str::to_owned).unwrap_or(uri)
+                }
+                // The share went away meanwhile: its directory's name is ugly but true.
+                None => mount_dir_under(path, gvfs_root).unwrap_or_default().to_owned(),
+            };
+            let mut crumbs = vec![Crumb { label, path: mount.clone() }];
+            push_components(&mut crumbs, path, &mount, Some(titles));
+            crumbs
+        }
+        None => local_crumbs(path),
+    }
+}
+
+fn local_crumbs(path: &Path) -> Vec<Crumb> {
+    let mut crumbs = vec![Crumb {
+        label: "/".to_owned(),
+        path: PathBuf::from("/"),
+    }];
+    push_components(&mut crumbs, path, Path::new("/"), None);
+    crumbs
+}
+
+/// A crumb for every component of `path` below `base`, by its title where one is known.
+fn push_components(crumbs: &mut Vec<Crumb>, path: &Path, base: &Path, titles: Option<&TitleBook>) {
+    let Ok(relative) = path.strip_prefix(base) else { return };
+    let mut current = base.to_path_buf();
+    for component in relative.components() {
+        current.push(component);
+        let label = titles
+            .and_then(|book| book.by_path.get(&current))
+            .cloned()
+            .unwrap_or_else(|| component.as_os_str().to_string_lossy().into_owned());
+        crumbs.push(Crumb {
+            label,
+            path: current.clone(),
+        });
+    }
+}
+
 /// The URI gio maps a FUSE path back to, when that path really is on a share.
 ///
 /// Cheap — 4.4 µs, measured — but it consults the live mount list, so a `file://` answer
@@ -769,6 +860,90 @@ mod tests {
             Some(PathBuf::from("/home/u"))
         );
         assert_eq!(parent_of_under(Path::new("/"), Path::new(GVFS)), None);
+    }
+
+    // === crumbs ===
+
+    fn labels(crumbs: &[Crumb]) -> Vec<&str> {
+        crumbs.iter().map(|crumb| crumb.label.as_str()).collect()
+    }
+
+    fn no_address(_: &Path) -> Option<String> {
+        None
+    }
+
+    #[test]
+    fn a_local_path_is_crumbled_from_the_root() {
+        let crumbs = crumbs_under(
+            Path::new("/home/u/docs"),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &no_address,
+        );
+        assert_eq!(labels(&crumbs), ["/", "home", "u", "docs"]);
+        assert_eq!(crumbs[2].path, PathBuf::from("/home/u"));
+    }
+
+    #[test]
+    fn a_share_begins_at_its_address() {
+        let address = |_: &Path| Some("sftp://example-server/".to_owned());
+        let crumbs = crumbs_under(
+            &under(SFTP_MOUNT, "mnt/storage"),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &address,
+        );
+        assert_eq!(labels(&crumbs), ["sftp://example-server", "mnt", "storage"]);
+        assert_eq!(crumbs[0].path, Path::new(GVFS).join(SFTP_MOUNT));
+        assert_eq!(crumbs[1].path, under(SFTP_MOUNT, "mnt"));
+    }
+
+    /// The URI is shown unescaped, as the entry shows it.
+    #[test]
+    fn a_share_s_address_is_unescaped() {
+        let address = |_: &Path| Some("smb://nas/%D0%9E%D0%B1%D1%89%D0%B0%D1%8F/".to_owned());
+        let crumbs = crumbs_under(
+            &under("smb-share:server=nas,share=x", ""),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &address,
+        );
+        assert_eq!(labels(&crumbs), ["smb://nas/Общая"]);
+    }
+
+    #[test]
+    fn a_drive_folder_is_crumbled_by_its_titles() {
+        let book = book_with(&[
+            ("GVfsSharedWithMe", "Shared with me"),
+            ("GVfsSharedWithMe/1XyZaBcDeF01", "Official Tool"),
+        ]);
+        let address = |_: &Path| Some("google-drive://someone@example.com/".to_owned());
+        let crumbs = crumbs_under(
+            &under(DRIVE_MOUNT, "GVfsSharedWithMe/1XyZaBcDeF01"),
+            Path::new(GVFS),
+            &book,
+            &address,
+        );
+        assert_eq!(
+            labels(&crumbs),
+            ["google-drive://someone@example.com", "Shared with me", "Official Tool"]
+        );
+        assert_eq!(crumbs[2].path, under(DRIVE_MOUNT, "GVfsSharedWithMe/1XyZaBcDeF01"));
+    }
+
+    /// The archive's own crumb stands for its top, which is where a click on it leads.
+    #[test]
+    fn an_archive_is_crumbled_through_its_file() {
+        let crumbs = crumbs_under(
+            &under(ARCHIVE_MOUNT, "inner/deeper"),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &no_address,
+        );
+        assert_eq!(labels(&crumbs), ["/", "home", "u", "backup.zip", "inner", "deeper"]);
+        assert_eq!(crumbs[2].path, PathBuf::from("/home/u"));
+        assert_eq!(crumbs[3].path, Path::new(GVFS).join(ARCHIVE_MOUNT));
+        assert_eq!(crumbs[4].path, under(ARCHIVE_MOUNT, "inner"));
     }
 
     // === server_label ===
