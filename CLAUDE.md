@@ -797,7 +797,13 @@ share that is already mounted there) does.
   a share begins at its address, an archive is its folder then its file (standing for its
   top) then what is inside, a Drive folder is its title. Going up to a place already on
   the row keeps the ones below it, as Nautilus does; the one the panel stands at is told
-  apart by not being `flat`, which needs no CSS of ours. A middle click opens a place in
+  apart by its weight. **It is drawn as a line of text, in a field like the entry's**
+  (`install_path_bar_css`, the `path-bar` class): the theme's buttons are bold, padded for
+  a toolbar and filled when not `flat`, and with them the row fell apart — a bold "/" root
+  that read as a separator, wide gaps, a grey slab for the current folder, and a bare row
+  that jumped to a field on Ctrl+L. Now the field is libadwaita's own entry background,
+  the root is a drive icon (still named "/" over AT-SPI), the buttons are flat, narrow and
+  in the text's weight, and the current one is bold. A middle click opens a place in
   the other panel (the window wires `set_on_open_in_other_panel_callback`), a right click
   offers that and copying the path. **The row scrolls itself to the current button from a
   tick callback**, not from the adjustment's `changed`: that is emitted while the viewport
@@ -839,8 +845,8 @@ share that is already mounted there) does.
   rests on `GtkFilterListModel` and `GtkSingleSelection` — what `GtkDropDown` wraps a
   model in — both implementing `GtkSectionModel`, checked in GTK's sources. Positions
   handed to `set_selected` index that sectioned model, which is why `dropdown_items()`
-  reads it and not the store. The **one CSS rule in the application** belongs to this
-  (`install_header_css`, matched by the `volumes-dropdown` style class the markup puts on
+  reads it and not the store. One of the **two CSS providers in the application** belongs
+  to this (`install_dropdown_css`, matched by the `volumes-dropdown` style class the markup puts on
   the widget), and both rules in it are the same lesson — the theme sizes a widget for
   what it usually holds, and these hold something smaller. The header is sized for text
   (a letter above a group of names), so its `min-height` and padding showed as a gap above

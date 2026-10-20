@@ -143,15 +143,15 @@ template $GrustyFmFilePanel : Gtk.Box {
       Gtk.StackPage {
         name: "crumbs";
 
-        // No scrollbar: the row scrolls itself to the folder the panel is in.
+        // No scrollbar: the row scrolls itself to the folder the panel is in. Drawn as a
+        // field like the entry's (see `install_path_bar_css`), so that Ctrl+L swaps the
+        // contents of one shape rather than one control for another.
         child: Gtk.ScrolledWindow crumbs_scroller {
           hscrollbar-policy: external;
           vscrollbar-policy: never;
+          styles ["path-bar"]
 
-          Gtk.Box crumbs_box {
-            spacing: 2;
-            valign: center;
-          }
+          Gtk.Box crumbs_box {}
         };
       }
     }

@@ -27,6 +27,42 @@ pub const BREADCRUMBS_KEY: &str = "path-breadcrumbs";
 const ENTRY_PAGE: &str = "entry";
 const CRUMBS_PAGE: &str = "crumbs";
 
+/// The root of the local filesystem, which is shown as an icon.
+fn is_root(crumb: &remote::Crumb) -> bool {
+    crumb.label == "/" && crumb.path == Path::new("/")
+}
+
+/// Makes the row look like what it stands in for, once for the whole display.
+///
+/// The theme draws buttons for a toolbar: bold, padded for a click target of their own,
+/// and set apart with a fill. A path is a line of text, and drawn that way it fell apart —
+/// wide gaps between the names, a bold root that read as a separator, a filled slab for
+/// the current folder. So: the field an entry has (libadwaita's own `alpha(currentColor,
+/// .1)` and radius, which follows a dark theme by itself), buttons as narrow as their
+/// names and in the text's weight, and the current folder in bold. `min-height: 0` lets
+/// the buttons take the row's height, which the stack gives the entry's, rather than the
+/// theme's; the margin keeps a hovered one inside the field.
+fn install_path_bar_css() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+
+    ONCE.call_once(|| {
+        let Some(display) = gdk::Display::default() else {
+            return;
+        };
+        let provider = gtk::CssProvider::new();
+        provider.load_from_string(
+            ".path-bar { background-color: alpha(currentColor, .1); border-radius: 6px; padding: 0 3px; }
+             .path-bar button { margin: 3px 0; padding: 0 6px; min-height: 0; min-width: 0; font-weight: normal; }
+             .path-bar button.current { font-weight: bold; }",
+        );
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    });
+}
+
 impl FilePanel {
     /// Wires the buttons up. From `initialize`, because the setting does not exist before.
     pub(super) fn connect_breadcrumbs(&self) {
@@ -96,6 +132,7 @@ impl FilePanel {
             move |_| panel.queue_scroll_to_current_crumb()
         ));
 
+        install_path_bar_css();
         self.apply_breadcrumbs_setting();
     }
 
@@ -166,8 +203,9 @@ impl FilePanel {
         }
 
         for (index, crumb) in row.iter().enumerate() {
-            // `/` is its own separator; anything else is followed by one.
-            if index > 0 && !row[index - 1].label.ends_with('/') {
+            // A place written out with its own slash at the end — `localtest://` — needs no
+            // second one; every other is followed by a separator, the root's icon included.
+            if index > 0 && !(row[index - 1].label.ends_with('/') && !is_root(&row[index - 1])) {
                 let separator = gtk::Label::new(Some("/"));
                 separator.add_css_class("dim-label");
                 container.append(&separator);
@@ -181,9 +219,20 @@ impl FilePanel {
     }
 
     fn crumb_button(&self, crumb: &remote::Crumb, current: bool) -> gtk::Button {
-        let button = gtk::Button::with_label(&crumb.label);
-        if !current {
-            button.add_css_class("flat");
+        // The root as a "/" of its own read as one more separator, and a large one: a
+        // drive's icon, as in Nautilus, still named "/" for a screen reader.
+        let button = if is_root(crumb) {
+            let button = gtk::Button::from_icon_name("drive-harddisk-symbolic");
+            button.update_property(&[gtk::accessible::Property::Label(&crumb.label)]);
+            button
+        } else {
+            gtk::Button::with_label(&crumb.label)
+        };
+        // Every one flat; the folder the panel stands at is told apart by its weight. A
+        // filled button for it was a slab in the middle of a line of text.
+        button.add_css_class("flat");
+        if current {
+            button.add_css_class("current");
         }
         button.set_tooltip_text(Some(&utils::format_path_for_display(&crumb.path)));
 
