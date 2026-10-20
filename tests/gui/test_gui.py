@@ -1322,11 +1322,7 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
     """
     app = app_on_a_share
     _open_the_share(app)
-
-    home = os.path.basename(app.home)
-    app.wait_for_file_in_panel(home)
-    app.focus_row(home)
-    app.press("Return")
+    _into_the_home_on_the_share(app)
     app.wait_for_file_in_panel("alpha.txt")
 
     app.focus_row("alpha.txt")
@@ -1345,6 +1341,23 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
     assert app.exists("alpha.txt"), "the file went away despite the cancellation"
 
 
+def _into_the_home_on_the_share(app, *inner):
+    """Takes the left panel to the test's home — or a folder in it — through the share.
+
+    Typed rather than walked to. The share is /tmp, which holds whatever the machine has
+    put there, and the home sorts among it: past the rows on screen, or past the dozen the
+    cursor is walked through. That is how these tests began failing on a /tmp that had
+    filled up with other work's folders, nothing in the application having changed.
+    """
+    target = "/".join([SHARE, os.path.basename(app.home), *inner])
+    app.go_to(target)
+    for _ in range(40):
+        if app.panel_path(0) == target:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"never reached {target!r}; the panel says {app.panel_path(0)!r}")
+
+
 def _share_subdir_on_the_left(app, then_switch=True):
     """Left panel: the test's subdir, reached through the share. Right panel active,
     unless `then_switch` is false.
@@ -1354,13 +1367,7 @@ def _share_subdir_on_the_left(app, then_switch=True):
     through the localtest backend, not through a local path.
     """
     _open_the_share(app)
-    home = os.path.basename(app.home)
-    app.wait_for_file_in_panel(home)
-    app.focus_row(home)
-    app.press("Return")
-    app.wait_for_file_in_panel("subdir")
-    app.focus_row("subdir")
-    app.press("Return")
+    _into_the_home_on_the_share(app, "subdir")
     time.sleep(1.5)
     if then_switch:
         app.press("Tab")
