@@ -13,6 +13,7 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
+use libadwaita as adw;
 use std::path::{Path, PathBuf};
 use tr::tr;
 
@@ -39,7 +40,9 @@ fn is_root(crumb: &remote::Crumb) -> bool {
 /// wide gaps between the names, a bold root that read as a separator, a filled slab for
 /// the current folder. So: the field an entry has (libadwaita's own `alpha(currentColor,
 /// .1)` and radius, which follows a dark theme by itself), buttons as narrow as their
-/// names and in the text's weight, and the current folder in bold. `min-height: 0` lets
+/// names and in the text's weight, and the current folder in bold. A server's root holds an
+/// `AdwButtonContent`, whose label is bold of its own accord; it is told to inherit, or the
+/// server read as a second current folder. `min-height: 0` lets
 /// the buttons take the row's height, which the stack gives the entry's, rather than the
 /// theme's; the margin keeps a hovered one inside the field.
 fn install_path_bar_css() {
@@ -53,6 +56,7 @@ fn install_path_bar_css() {
         provider.load_from_string(
             ".path-bar { background-color: alpha(currentColor, .1); border-radius: 6px; padding: 0 3px; }
              .path-bar button { margin: 3px 0; padding: 0 6px; min-height: 0; min-width: 0; font-weight: normal; }
+             .path-bar button label { font-weight: inherit; }
              .path-bar button.current { font-weight: bold; }",
         );
         gtk::style_context_add_provider_for_display(
@@ -220,13 +224,24 @@ impl FilePanel {
 
     fn crumb_button(&self, crumb: &remote::Crumb, current: bool) -> gtk::Button {
         // The root as a "/" of its own read as one more separator, and a large one: a
-        // drive's icon, as in Nautilus, still named "/" for a screen reader.
-        let button = if is_root(crumb) {
-            let button = gtk::Button::from_icon_name("drive-harddisk-symbolic");
-            button.update_property(&[gtk::accessible::Property::Label(&crumb.label)]);
-            button
-        } else {
-            gtk::Button::with_label(&crumb.label)
+        // drive's icon, as in Nautilus, still named "/" for a screen reader. A server's
+        // root keeps its name beside the icon — that is what tells two servers apart.
+        let button = match crumb.icon {
+            Some(icon) if is_root(crumb) => {
+                let button = gtk::Button::from_icon_name(icon);
+                button.update_property(&[gtk::accessible::Property::Label(&crumb.label)]);
+                button
+            }
+            Some(icon) => gtk::Button::builder()
+                .child(
+                    &adw::ButtonContent::builder()
+                        .icon_name(icon)
+                        .label(&crumb.label)
+                        .use_underline(false)
+                        .build(),
+                )
+                .build(),
+            None => gtk::Button::with_label(&crumb.label),
         };
         // Every one flat; the folder the panel stands at is told apart by its weight. A
         // filled button for it was a slab in the middle of a line of text.

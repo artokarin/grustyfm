@@ -794,8 +794,11 @@ share that is already mounted there) does.
   (`focus_address`); Escape, a navigation, or the focus going *elsewhere in the window* put
   the buttons back — not the window losing focus, since what was typed is still wanted.
   The places are `remote::crumbs`, a pure function with the three readings `display` has:
-  a share begins at its address, an archive is its folder then its file (standing for its
-  top) then what is inside, a Drive folder is its title. Going up to a place already on
+  a share begins at its server — the icon the volumes dropdown gives it and the name the
+  network menu gives it (`example-server`, `someone@example.com`), the address being the tooltip;
+  the address itself took half the row to repeat what the dropdown above it said — an
+  archive is its folder then its file (standing for its top) then what is inside, a Drive
+  folder is its title. Going up to a place already on
   the row keeps the ones below it, as Nautilus does; the one the panel stands at is told
   apart by its weight. **It is drawn as a line of text, in a field like the entry's**
   (`install_path_bar_css`, the `path-bar` class): the theme's buttons are bold, padded for

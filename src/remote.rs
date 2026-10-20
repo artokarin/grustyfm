@@ -304,13 +304,18 @@ fn join_display(root_uri: &str, parts: &[String]) -> String {
 pub struct Crumb {
     pub label: String,
     pub path: PathBuf,
+    /// The icon a root is shown with — the one the volumes dropdown gives the same place,
+    /// so the row and the dropdown above it agree. `None` for an ordinary folder.
+    pub icon: Option<&'static str>,
 }
 
 /// The places along `path`, from the top, each by the name the user knows it by.
 ///
 /// The same three readings as [`display`], one place at a time. A share begins at its
-/// address — `sftp://example-server`, not the gvfs directory — and on Google Drive each folder
-/// is its title. An archive is the folder its file lives in, then the file itself standing
+/// server, named as the network menu names it — `example-server`, `someone@example.com` — rather
+/// than at its address: `sftp://example-server` took half the row to say what the dropdown above
+/// it already said, and `google-drive://…` more than that. The address is the button's
+/// tooltip. On Google Drive each folder is its title. An archive is the folder its file lives in, then the file itself standing
 /// for the archive's top, then what is inside; an archive inside another one nests as
 /// that suggests.
 pub fn crumbs(path: &Path) -> Vec<Crumb> {
@@ -344,17 +349,30 @@ fn crumbs_under(
             let Some(mount) = mount_root_under(path, gvfs_root) else {
                 return local_crumbs(path);
             };
-            let label = match address_of(&mount) {
-                // One slash off: `sftp://example-server/` reads as `sftp://example-server`, and the
-                // separator after it says the rest.
-                Some(uri) => {
-                    let uri = unescaped(uri);
-                    uri.strip_suffix('/').map(str::to_owned).unwrap_or(uri)
-                }
+            let address = address_of(&mount);
+            let label = match &address {
+                // A server with no host — `localtest:///` — is named by its backend rather
+                // than by the address `server_label` falls back to.
+                Some(uri) => match server_label(uri) {
+                    label if label == *uri => glib::Uri::peek_scheme(uri)
+                        .map(|scheme| scheme.to_string())
+                        .unwrap_or(label),
+                    label => label,
+                },
                 // The share went away meanwhile: its directory's name is ugly but true.
                 None => mount_dir_under(path, gvfs_root).unwrap_or_default().to_owned(),
             };
-            let mut crumbs = vec![Crumb { label, path: mount.clone() }];
+            // A phone is not a server, and the dropdown does not draw it as one.
+            let icon = if address.as_deref().is_some_and(is_device_uri) {
+                "drive-removable-media-symbolic"
+            } else {
+                "folder-remote-symbolic"
+            };
+            let mut crumbs = vec![Crumb {
+                label,
+                path: mount.clone(),
+                icon: Some(icon),
+            }];
             push_components(&mut crumbs, path, &mount, Some(titles));
             crumbs
         }
@@ -366,6 +384,7 @@ fn local_crumbs(path: &Path) -> Vec<Crumb> {
     let mut crumbs = vec![Crumb {
         label: "/".to_owned(),
         path: PathBuf::from("/"),
+        icon: Some("drive-harddisk-system-symbolic"),
     }];
     push_components(&mut crumbs, path, Path::new("/"), None);
     crumbs
@@ -384,6 +403,7 @@ fn push_components(crumbs: &mut Vec<Crumb>, path: &Path, base: &Path, titles: Op
         crumbs.push(Crumb {
             label,
             path: current.clone(),
+            icon: None,
         });
     }
 }
@@ -882,10 +902,12 @@ mod tests {
         );
         assert_eq!(labels(&crumbs), ["/", "home", "u", "docs"]);
         assert_eq!(crumbs[2].path, PathBuf::from("/home/u"));
+        assert_eq!(crumbs[0].icon, Some("drive-harddisk-system-symbolic"));
+        assert_eq!(crumbs[1].icon, None);
     }
 
     #[test]
-    fn a_share_begins_at_its_address() {
+    fn a_share_begins_at_its_server() {
         let address = |_: &Path| Some("sftp://example-server/".to_owned());
         let crumbs = crumbs_under(
             &under(SFTP_MOUNT, "mnt/storage"),
@@ -893,22 +915,49 @@ mod tests {
             &TitleBook::default(),
             &address,
         );
-        assert_eq!(labels(&crumbs), ["sftp://example-server", "mnt", "storage"]);
+        assert_eq!(labels(&crumbs), ["example-server", "mnt", "storage"]);
+        assert_eq!(crumbs[0].icon, Some("folder-remote-symbolic"));
         assert_eq!(crumbs[0].path, Path::new(GVFS).join(SFTP_MOUNT));
         assert_eq!(crumbs[1].path, under(SFTP_MOUNT, "mnt"));
     }
 
-    /// The URI is shown unescaped, as the entry shows it.
+    /// Named as the network menu names it: the account and the port are part of which
+    /// server it is.
     #[test]
-    fn a_share_s_address_is_unescaped() {
-        let address = |_: &Path| Some("smb://nas/%D0%9E%D0%B1%D1%89%D0%B0%D1%8F/".to_owned());
+    fn a_server_is_named_with_its_user_and_port() {
+        let address = |_: &Path| Some("sftp://user@example-server:2222/%D0%9E/".to_owned());
         let crumbs = crumbs_under(
-            &under("smb-share:server=nas,share=x", ""),
+            &under("sftp:host=example-server,port=2222,user=user", ""),
             Path::new(GVFS),
             &TitleBook::default(),
             &address,
         );
-        assert_eq!(labels(&crumbs), ["smb://nas/Общая"]);
+        assert_eq!(labels(&crumbs), ["user@example-server:2222"]);
+    }
+
+    #[test]
+    fn a_server_with_no_host_is_named_by_its_backend() {
+        let address = |_: &Path| Some("localtest:///".to_owned());
+        let crumbs = crumbs_under(
+            &under("localtest:", "tmp"),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &address,
+        );
+        assert_eq!(labels(&crumbs), ["localtest", "tmp"]);
+    }
+
+    #[test]
+    fn a_phone_is_drawn_as_a_device() {
+        let address = |_: &Path| Some("mtp://Xiaomi_Redmi_Note_8T_abc123/".to_owned());
+        let crumbs = crumbs_under(
+            &under("mtp:host=Xiaomi_Redmi_Note_8T_abc123", "Internal shared storage"),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &address,
+        );
+        assert_eq!(labels(&crumbs), ["Xiaomi_Redmi_Note_8T_abc123", "Internal shared storage"]);
+        assert_eq!(crumbs[0].icon, Some("drive-removable-media-symbolic"));
     }
 
     #[test]
@@ -926,7 +975,7 @@ mod tests {
         );
         assert_eq!(
             labels(&crumbs),
-            ["google-drive://someone@example.com", "Shared with me", "Official Tool"]
+            ["someone@example.com", "Shared with me", "Official Tool"]
         );
         assert_eq!(crumbs[2].path, under(DRIVE_MOUNT, "GVfsSharedWithMe/1XyZaBcDeF01"));
     }
