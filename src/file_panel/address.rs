@@ -226,7 +226,7 @@ impl FilePanel {
     }
 
     /// Goes where a typed line leads.
-    fn go_to(&self, target: Target) {
+    pub(super) fn go_to(&self, target: Target) {
         let generation = self.next_address_generation();
         match target {
             Target::Local(path) => self.settle(path, generation, 0),

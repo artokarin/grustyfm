@@ -269,8 +269,11 @@ impl Places {
             return Err(format!("version {version}, not {FILE_VERSION}"));
         }
 
+        // A file written by hand may name a place twice; the first one stands.
+        let mut seen = std::collections::HashSet::new();
         let list = places
             .into_iter()
+            .filter(|(location, ..)| seen.insert(location.clone()))
             .map(|(location, title, visits, mut recent)| {
                 recent.sort_unstable();
                 if recent.len() > MAX_RECENT {
@@ -296,26 +299,46 @@ impl Places {
 /// of their own; a folder's path holds every folder above it, so `home` would match every
 /// place there is.
 fn words_match(title: &str, words: &[String]) -> bool {
-    let Some((last, before)) = words.split_last() else {
-        return false;
+    word_match_ranges(title, words).is_some()
+}
+
+/// Where `words` matched `title` by the rule of [`words_match`], in characters `(from,
+/// to)` — the first place each could go — or `None` where they do not. What the path entry
+/// draws in bold.
+pub fn word_match_ranges(title: &str, words: &[String]) -> Option<Vec<(usize, usize)>> {
+    let (last, before) = words.split_last()?;
+    let starts: Vec<usize> = title.char_indices().map(|(byte, _)| byte).collect();
+    // The first place at or after character `from` where `word` is, in characters.
+    let find = |word: &str, from: usize| {
+        let wanted = word.to_lowercase();
+        (from..starts.len()).find_map(|at| {
+            let rest = &title[starts[at]..];
+            strip_prefix_ignoring_case(rest, &wanted)
+                .map(|after| (at, at + rest.chars().count() - after.chars().count()))
+        })
     };
-    let title = title.to_lowercase();
+
+    let mut ranges = Vec::with_capacity(words.len());
     let mut from = 0;
     for word in before {
-        match title[from..].find(word.as_str()) {
-            Some(at) => from += at + word.len(),
-            None => return false,
-        }
+        let found = find(word, from)?;
+        from = found.1;
+        ranges.push(found);
     }
 
     let trimmed = title.trim_end_matches('/');
-    let name_starts = trimmed.rfind('/').map_or(0, |slash| slash + 1);
-    let from = from.max(name_starts);
-    from <= trimmed.len() && trimmed[from..].contains(last.as_str())
+    let name_starts = trimmed
+        .rfind('/')
+        .map_or(0, |slash| trimmed[..slash].chars().count() + 1);
+    let found = find(last, from.max(name_starts))?;
+    (found.1 <= trimmed.chars().count()).then(|| {
+        ranges.push(found);
+        ranges
+    })
 }
 
 /// `text` without `prefix`, which is already lower-cased, if it begins so in any case.
-fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+pub(crate) fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let mut rest = text;
     let mut wanted = prefix;
     while !wanted.is_empty() {

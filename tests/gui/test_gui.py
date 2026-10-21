@@ -1701,7 +1701,8 @@ def test_tab_completes_a_name_and_keeps_the_panel(app):
 
 @NEEDS_KEYBOARD
 def test_tab_walks_the_names_when_they_disagree():
-    """Tab goes as far as the names agree; then it picks them in turn, and Enter takes one."""
+    """Tab goes as far as the names agree; then it walks the rows, each shown in the entry,
+    and Enter goes to the one it is on."""
     with App(files=["report-1.txt", "report-2.txt"]) as app:
         app.press("l", mods=["ctrl"])
         app.type_into(app.path_entry(0), "rep")
@@ -1711,7 +1712,6 @@ def test_tab_walks_the_names_when_they_disagree():
         # No further to go: the first press picks the first row, the second the next.
         app.press("Tab")
         app.press("Tab")
-        app.press("Return")
         _wait_for_path(app, "report-2.txt")
 
         # A file: the panel shows it in its folder, with the cursor on it.
@@ -1958,10 +1958,11 @@ def test_a_visited_folder_is_offered_by_its_name():
         target = app.path("deep", "inner", "target")
         app.press("l", mods=["ctrl"])
         app.type_into(app.path_entry(0), "targ")
-        _wait_for_completion_row(app, f"target — {target}")
+        # The name, and after it where it is.
+        _wait_for_completion_row(app, f" — {target}")
 
+        # The arrows show the row in the entry; Enter goes there at once.
         app.press("Down")
-        app.press("Return")
         _wait_for_path(app, target + "/")
         app.press("Return")
         app.wait_for_file_in_panel("inside.txt")
@@ -1998,3 +1999,18 @@ def test_a_whole_name_typed_is_not_written_out_past():
 
         app.press("Return")
         app.wait_for_file_in_panel("a.txt")
+
+
+@NEEDS_KEYBOARD
+def test_escape_after_the_arrows_puts_back_what_was_typed(app):
+    """As in Firefox: the first Escape gives back the text, the second leaves the entry."""
+    app.press("l", mods=["ctrl"])
+    app.type_into(app.path_entry(0), "su")
+    _wait_for_completion_row(app, "subdir")
+
+    app.press("Down")
+    _wait_for_path(app, "subdir/")
+    app.press("Escape")
+    _wait_for_path(app, "su")
+    app.press("Escape")
+    _wait_for_path(app, app.home)
