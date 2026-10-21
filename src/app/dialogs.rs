@@ -58,11 +58,9 @@ impl AppWindow {
         // Re-rasterize when the dialog moves to a monitor with another scale.
         about.connect_scale_factor_notify(Self::update_about_logo);
 
-        let authors = vec!["Oleg Lomakin <art.okarin@yandex.ru>"];
+        // Claude by its family name: Sonnet and Opus of several versions have worked on this.
+        let authors = vec!["Oleg Lomakin <art.okarin@yandex.ru>", "Claude (Anthropic)"];
         about.set_authors(&authors);
-
-        let artists = vec!["Claude Sonnet"];
-        about.set_artists(&artists);
 
         about.present();
     }
