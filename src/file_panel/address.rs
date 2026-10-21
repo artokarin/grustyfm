@@ -173,6 +173,17 @@ impl FilePanel {
         self.show_crumbs_page();
     }
 
+    /// Goes to a place from the history, as typing `title` and Enter would — a share is
+    /// mounted, an archive opened — but by `location`, which leads there even where the
+    /// title does not (Drive). A place that has gone stays in the entry, marked, as a typed
+    /// one does.
+    pub fn go_to_location(&self, location: &str, title: &str) {
+        self.set_address_text(title);
+        if let Some(target) = self.interpret_typed(location) {
+            self.go_to(target);
+        }
+    }
+
     /// Reads a line typed into the path entry, or into the connect dialog, against where
     /// this panel stands. See [`location::interpret`].
     pub(super) fn interpret_typed(&self, text: &str) -> Option<Target> {

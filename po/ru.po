@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-21 18:40+0300\n"
+"POT-Creation-Date: 2026-10-21 18:47+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -17,71 +17,76 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: src/app/app_window.blp:12 src/app/shortcuts.rs:104 src/app/shortcuts.rs:113
+#: src/app/app_window.blp:12 src/app/shortcuts.rs:109 src/app/shortcuts.rs:118
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
-#: src/app/app_window.blp:19 src/app/preferences.rs:14
+#: src/app/app_window.blp:19 src/app/history_window.rs:28
+#: src/app/shortcuts.rs:99
+msgid "History"
+msgstr "История"
+
+#: src/app/app_window.blp:24 src/app/preferences.rs:14
 msgid "Preferences"
 msgstr "Настройки"
 
-#: src/app/app_window.blp:24
+#: src/app/app_window.blp:29
 msgid "About GrustyFM"
 msgstr "О приложении"
 
-#: src/app/app_window.blp:37
+#: src/app/app_window.blp:42
 msgid "F2 Rename"
 msgstr "F2 Переименовать"
 
-#: src/app/app_window.blp:38
+#: src/app/app_window.blp:43
 msgid "Rename the file or folder (F2)"
 msgstr "Переименовать файл или папку (F2)"
 
-#: src/app/app_window.blp:45
+#: src/app/app_window.blp:50
 msgid "F3 View"
 msgstr "F3 Просмотр"
 
-#: src/app/app_window.blp:46
+#: src/app/app_window.blp:51
 msgid "View the file (F3)"
 msgstr "Просмотреть файл (F3)"
 
-#: src/app/app_window.blp:53
+#: src/app/app_window.blp:58
 msgid "F4 Edit"
 msgstr "F4 Править"
 
-#: src/app/app_window.blp:54
+#: src/app/app_window.blp:59
 msgid "Edit the file (F4)"
 msgstr "Редактировать файл (F4)"
 
-#: src/app/app_window.blp:61
+#: src/app/app_window.blp:66
 msgid "F5 Copy"
 msgstr "F5 Копия"
 
-#: src/app/app_window.blp:62
+#: src/app/app_window.blp:67
 msgid "Copy the file (F5)"
 msgstr "Копировать файл (F5)"
 
-#: src/app/app_window.blp:69
+#: src/app/app_window.blp:74
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:70
+#: src/app/app_window.blp:75
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
-#: src/app/app_window.blp:77
+#: src/app/app_window.blp:82
 msgid "F7 Folder"
 msgstr "F7 Папка"
 
-#: src/app/app_window.blp:78
+#: src/app/app_window.blp:83
 msgid "Create a new folder (F7)"
 msgstr "Создать новую папку (F7)"
 
-#: src/app/app_window.blp:85
+#: src/app/app_window.blp:90
 msgid "F8 Delete"
 msgstr "F8 Удалить"
 
-#: src/app/app_window.blp:86
+#: src/app/app_window.blp:91
 msgid "Move to the wastebasket (F8)"
 msgstr "Удалить в корзину (F8)"
 
@@ -238,8 +243,8 @@ msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:261 src/app/create_rename.rs:31
 #: src/app/create_rename.rs:163 src/app/delete_ops.rs:54
-#: src/app/replace_dialog.rs:165 src/file_panel/connect.rs:274
-#: src/file_panel/volumes.rs:983
+#: src/app/history_window.rs:221 src/app/replace_dialog.rs:165
+#: src/file_panel/connect.rs:274 src/file_panel/volumes.rs:983
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -522,11 +527,73 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:352
+#: src/app/history_window.rs:34
+msgid "Search the history"
+msgstr "Поиск по истории"
+
+#: src/app/history_window.rs:41 src/app/history_window.rs:43
+msgid "Clear History…"
+msgstr "Очистить историю…"
+
+#: src/app/history_window.rs:198
+msgid "History Is Off"
+msgstr "История выключена"
+
+#: src/app/history_window.rs:199
+msgid "Turn it on in the preferences"
+msgstr "Её можно включить в настройках"
+
+#: src/app/history_window.rs:202
+msgid "No History"
+msgstr "История пуста"
+
+#: src/app/history_window.rs:203
+msgid "The folders you visit will show up here"
+msgstr "Здесь появятся папки, в которых вы побываете"
+
+#: src/app/history_window.rs:206
+msgid "Nothing Found"
+msgstr "Ничего не найдено"
+
+#: src/app/history_window.rs:217
+msgid "Clear the history of visited folders?"
+msgstr "Очистить историю посещённых папок?"
+
+#: src/app/history_window.rs:219
+msgid "{n} place will be forgotten."
+msgid_plural "All {n} places will be forgotten."
+msgstr[0] "Будет забыто {n} место."
+msgstr[1] "Будут забыты все {n} места."
+msgstr[2] "Будут забыты все {n} мест."
+
+#: src/app/history_window.rs:221
+msgid "Clear"
+msgstr "Очистить"
+
+#: src/app/history_window.rs:319
+msgid "Visited {n} time"
+msgid_plural "Visited {n} times"
+msgstr[0] "Посещений: {n}"
+msgstr[1] "Посещений: {n}"
+msgstr[2] "Посещений: {n}"
+
+#: src/app/history_window.rs:322
+msgid "Remove \"{}\" from the history"
+msgstr "Убрать \"{}\" из истории"
+
+#: src/app/history_window.rs:337 src/file_panel/volumes.rs:744
+msgid "Filesystem root"
+msgstr "Корень файловой системы"
+
+#: src/app/history_window.rs:376
+msgid "Yesterday"
+msgstr "Вчера"
+
+#: src/app/mod.rs:366
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:364
+#: src/app/mod.rs:378
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -833,11 +900,15 @@ msgstr "Выйти из адресной строки"
 msgid "Show where the panel is again and return to the file list"
 msgstr "Снова показать, где стоит панель, и вернуться к списку файлов"
 
-#: src/app/shortcuts.rs:101
+#: src/app/shortcuts.rs:100
+msgid "Show the folders visited"
+msgstr "Показать посещённые папки"
+
+#: src/app/shortcuts.rs:106
 msgid "General"
 msgstr "Общие"
 
-#: src/app/shortcuts.rs:105
+#: src/app/shortcuts.rs:110
 msgid "Show this window"
 msgstr "Показать это окно"
 
@@ -963,8 +1034,8 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:284
-#: src/file_panel/address.rs:303 src/file_panel/address.rs:334
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:295
+#: src/file_panel/address.rs:314 src/file_panel/address.rs:345
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -1078,10 +1149,6 @@ msgstr "ОК"
 #: src/file_panel/volumes.rs:743
 msgid "Home folder"
 msgstr "Домашняя папка"
-
-#: src/file_panel/volumes.rs:744
-msgid "Filesystem root"
-msgstr "Корень файловой системы"
 
 #: src/file_panel/volumes.rs:884
 msgid "Disconnect"
@@ -1240,6 +1307,9 @@ msgstr "ГБ"
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
+
+#~ msgid "Forget every folder visited"
+#~ msgstr "Забыть все посещённые папки"
 
 #~ msgid "An entry in {}"
 #~ msgstr "Элемент в {}"

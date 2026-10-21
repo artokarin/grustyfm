@@ -1855,3 +1855,82 @@ def test_a_history_left_behind_while_it_was_off_is_erased_at_startup():
     """Off means not kept anywhere — a file from before the switch was turned off included."""
     with App(history=["/somewhere/visited"], settings={"save-history": "false"}) as app:
         _wait_for_no_history_file(app)
+
+
+# --- the history window ---------------------------------------------------------
+
+
+def _open_history(app):
+    """Opens the history window through its action: menu items have no accessible name."""
+    app.activate_action("history")
+    return app.wait_for_dialog("История")
+
+
+def _wait_for_labels(app, window, check, complaint):
+    """Waits until the text in the window satisfies `check`, and returns it."""
+    for _ in range(40):
+        labels = [
+            node.get_name()
+            for node in app.find_all("label", root=window, depth=POPOVER_DEPTH)
+        ]
+        if check(labels):
+            return labels
+        time.sleep(0.25)
+    raise AssertionError(f"{complaint}: {labels}")
+
+
+def test_the_history_window_lists_and_forgets_places():
+    with App(history=["/somewhere/visited", "/elsewhere/other"]) as app:
+        window = _open_history(app)
+        _wait_for_labels(
+            app, window,
+            lambda labels: {"visited", "/somewhere/visited", "other"} <= set(labels),
+            "the places are not listed",
+        )
+
+        # Each row's button is named after its place, as the network menu's are.
+        app.click('Убрать "visited" из истории', root=window, depth=POPOVER_DEPTH)
+        _wait_for_labels(
+            app, window,
+            lambda labels: "visited" not in labels and "other" in labels,
+            "the place was not forgotten",
+        )
+
+
+@NEEDS_KEYBOARD
+def test_the_history_window_opens_a_place_in_the_panel():
+    """Enter in the search opens the place at the top, and the window goes."""
+    with App(files=["target/inside.txt"], history=["~/target", "/elsewhere/other"]) as app:
+        window = _open_history(app)
+        app.type_into(app.find("entry", root=window, depth=POPOVER_DEPTH), "targ")
+        app.press("Return")
+        app.wait_for_dialog_closed("История")
+        app.wait_for_file_in_panel("inside.txt")
+
+
+def test_clearing_the_history_asks_first():
+    with App(history=["/somewhere/visited"]) as app:
+        window = _open_history(app)
+        app.click("Очистить историю…", root=window, depth=POPOVER_DEPTH)
+        # The question is an AlertDialog: no title, so it is found from the application.
+        app.click("Очистить", root=app.app_root(), depth=POPOVER_DEPTH)
+        _wait_for_labels(
+            app, window, lambda labels: "История пуста" in labels, "the history is still there"
+        )
+        _wait_for_no_history_file(app)
+
+
+def test_the_history_window_says_when_the_history_is_off():
+    with App(settings={"save-history": "false"}) as app:
+        window = _open_history(app)
+        _wait_for_labels(
+            app, window, lambda labels: "История выключена" in labels, "nothing says it is off"
+        )
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_shift_h_opens_the_history_and_leaves_the_hidden_files_alone(app):
+    """Ctrl+H toggles the hidden files, and must not take Ctrl+Shift+H for itself."""
+    app.press("h", mods=["ctrl", "shift"])
+    app.wait_for_dialog("История")
+    assert ".hidden" not in app.panel_files(0)

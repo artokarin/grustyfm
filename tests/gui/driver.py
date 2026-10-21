@@ -256,7 +256,8 @@ class App:
         Values are in the syntax ``gsettings set`` takes, i.e. "true"/"false".
 
         history is paths to put in the history file before the application starts, as if
-        each had been visited once a minute ago.
+        each had been visited once a minute ago; one that starts with "~/" is in the
+        temporary HOME.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -336,8 +337,28 @@ class App:
         """Where the application keeps the history of visited folders."""
         return os.path.join(self.state, "grustyfm", "history")
 
+    def activate_action(self, name):
+        """Runs one of the application's actions — what a menu item does.
+
+        The menu's items have no accessible name, so they cannot be clicked; the actions
+        behind them are on the bus, at the application's own path.
+        """
+        subprocess.run(
+            ["gdbus", "call", "--session", "--dest", APP_ID,
+             "--object-path", "/" + APP_ID.replace(".", "/"),
+             "--method", "org.gtk.Actions.Activate", name, "[]", "{}"],
+            env=self._env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
     def _plant_history(self, paths):
         visited = int(time.time()) - 60
+        paths = [
+            os.path.join(self.home, path[2:]) if path.startswith("~/") else path
+            for path in paths
+        ]
         places = ", ".join(f"('{path}', '{path}', 1, [{visited}])" for path in paths)
         os.makedirs(os.path.dirname(self.history_file()), exist_ok=True)
         with open(self.history_file(), "w") as fh:

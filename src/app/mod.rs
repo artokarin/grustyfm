@@ -7,6 +7,7 @@ pub(crate) mod create_rename;
 pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
+pub(crate) mod history_window;
 pub(crate) mod preferences;
 pub(crate) mod shortcuts;
 
@@ -21,6 +22,9 @@ use tr::tr;
 use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::utils;
+
+/// What opens the history window.
+pub(crate) const HISTORY_ACCEL: &str = "<Control><Shift>h";
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PanelSide {
@@ -286,9 +290,19 @@ impl AppWindow {
             ))
             .build();
 
+        let history = gio::ActionEntry::builder("history")
+            .activate(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_app: &Application, _, _| window.show_history_window()
+            ))
+            .build();
+
         // "Keyboard Shortcuts" is not here: gtk_application_window_set_help_overlay()
         // installs win.show-help-overlay itself (see shortcuts.rs).
-        app.add_action_entries([about, preferences]);
+        app.add_action_entries([about, preferences, history]);
+        // Firefox's, for its history; Ctrl+H is the hidden files here.
+        app.set_accels_for_action("app.history", &[HISTORY_ACCEL]);
     }
 
     /// Opens the home directory in both panels and follows the hidden-files setting.

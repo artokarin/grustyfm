@@ -94,6 +94,11 @@ impl AppWindow {
                     tr!("Leave the path entry"),
                     tr!("Show where the panel is again and return to the file list"),
                 ),
+                (
+                    super::HISTORY_ACCEL,
+                    tr!("History"),
+                    tr!("Show the folders visited"),
+                ),
             ],
         ));
 
