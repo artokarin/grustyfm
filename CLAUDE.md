@@ -28,6 +28,7 @@ src/
     move_ops.rs      — move, sequential traversal of the file list
     delete_ops.rs    — delete to trash
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, as the help overlay)
+    history_window.rs — the history window: every folder visited, the latest first
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -46,6 +47,7 @@ src/
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
   location.rs        — what a line typed into the path entry means (a pure function)
+  places.rs          — the history of visited folders: frecency, search, its file
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
@@ -102,7 +104,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~6.5 min → 74 passed.
+# GUI tests — full set, ~6.5 min → 87 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -190,7 +192,18 @@ is a hidden page of a stack, and `panel_path()` reads the entry. A test that wan
 passes `settings={"path-breadcrumbs": "true"}`; their buttons are deeper than
 `SEARCH_DEPTH` (a stack, a scrolled window and its viewport), so `click(…,
 depth=POPOVER_DEPTH)`. The setting can also be flipped live, as the preferences window
-does: its rows are `list item`s named by their title, deeper than 20 levels.
+does: its rows are `list item`s named by their title, deeper than 20 levels — or, more
+simply, `App.set_setting(key, value)`, which runs `gsettings set` in the application's
+environment; the keyfile backend watches its file, so the application hears of it as of a
+switch flipped in its own window.
+
+**The history of visited folders goes to `$XDG_STATE_HOME`, which the driver points at a
+directory of its own** — outside the temporary `HOME`, or the `grustyfm` folder it creates
+would turn up in the panels, and set at all, or a developer's own `XDG_STATE_HOME` would
+collect the visits the tests make. `App(history=[…])` writes the file before the start (a
+path beginning `~/` is in the temporary `HOME`), and `App.history_file()` says where it is.
+The file is written two seconds after a visit, or at exit — which only
+`close_window_gracefully()` reaches: SIGTERM runs no `shutdown`.
 
 **The archive tests need `XDG_RUNTIME_DIR` set from outside, and the driver cannot do
 it.** gvfsd-fuse mounts at `$XDG_RUNTIME_DIR/gvfs`, and only one daemon can own that
@@ -374,7 +387,15 @@ share that is already mounted there) does.
   menu's three entries are all `menu item ''`, so a test cannot click one by its
   label. That the menu's actions exist and are enabled can be read off the bus
   instead: `gdbus call --session --dest com.github.grustyfm --object-path
-  /com/github/grustyfm/window/1 --method org.gtk.Actions.DescribeAll`.
+  /com/github/grustyfm/window/1 --method org.gtk.Actions.DescribeAll`. And the application's
+  own actions — `history`, `preferences` — are run the same way, with
+  `org.gtk.Actions.Activate` on `/com/github/grustyfm`: `App.activate_action(name)`.
+- **A `GtkSearchEntry` is role `entry`**, not `text` like a `GtkEntry` — that is how the
+  history window's search is found.
+- **Letters are typed through XTEST one key at a time when the cursor matters.**
+  `type_into` sets the whole text over AT-SPI, which leaves the cursor at the *start*, and
+  a folder is written out after what was typed only with the cursor at the end — so the
+  tests of that press letters (`KEY` holds all of them).
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
@@ -742,7 +763,10 @@ share that is already mounted there) does.
   hands over belongs to the layout in use, so with a Russian one active Ctrl+L arrives as
   Ctrl+Д and `gdk::Key::l` matches nothing. `gdk_key_event_matches` checks the physical key
   against every layout, as GTK's own shortcuts do. F-keys and Tab are the same on every
-  layout and need none of this.
+  layout and need none of this. `Ctrl+Shift+H` is in none of the three: it is the
+  application's accelerator for `app.history`, which is also what puts it next to the item
+  in the menu, and `is_chord(h, CONTROL)` lets it through, the match being exact —
+  `test_ctrl_shift_h_opens_the_history_and_leaves_the_hidden_files_alone` holds it to that.
 - **What is typed into the path entry is read by one pure function**
   ([location.rs](src/location.rs), `interpret`), against a `Context` the panel fills in:
   where it stands, home, the URI schemes gvfs serves, and the *known places* — the folder
@@ -776,15 +800,62 @@ share that is already mounted there) does.
   letter does. The list is a `Popover` parented to the entry by hand (unparented in the
   panel's `dispose`) with **`autohide` off and `can-focus` off**: an autohiding popover
   grabs the keyboard, and the keyboard has to stay with the entry the whole time, as it did
-  with `GtkEntryCompletion`, which 4.10 deprecated. Tab extends the name as far as every
-  candidate agrees, takes the only one, or else walks the rows; Enter takes the row picked,
-  and only with none picked goes anywhere; Escape closes the list before it leaves the
-  entry. The listing also marks the text `error` while it is typed, when the folder is not
-  there or no name in it starts with what follows — and *only* then: a share that is not
-  mounted says nothing about the text. Text the panel puts in itself goes through
-  `set_address_text`, which completes nothing. What completion inserts is remembered with
-  its real path (`completion_picks`), which joins the known places: on Drive the inserted
-  text is titles. The rows need `navigation-sidebar`, or a picked one looks like the rest.
+  with `GtkEntryCompletion`, which 4.10 deprecated. The rows are the remembered servers,
+  the bookmarks, up to five places from the history (see below) and the folder's names, in
+  that order; a place already on the list in another form, or where the panel stands, is
+  left out.
+
+  **The keys are Firefox's.** The arrows — and Tab, once there is nothing left to extend —
+  walk the rows, and the entry shows the row they are on; typing on goes on from there.
+  Past either end is back to what was typed. Enter on a row, or a click, goes there at
+  once: a name or a bookmark by its path (a file is shown in its folder), a place from the
+  history by its location, a server as the network menu goes to one. With no row picked,
+  Enter is the entry's. The first Escape gives back what was typed and closes the list,
+  the second leaves the entry. Tab still extends the name as far as every candidate
+  agrees, or takes the only one.
+
+  **The likeliest folder is written out as it is typed**, selected after the cursor, the
+  way Firefox writes out an address: the child of the typed folder whose name begins so
+  and under which the history's places weigh most (`Places::autofill_child`), up to its
+  slash. Enter goes there, typing on replaces it, Tab, → or End take it, and Backspace takes
+  it back — after which nothing is written out again until a letter is typed. That is
+  told apart by `insert-text` and `delete-text` on the entry's *delegate*, the `GtkText`
+  inside it, which is what emits them. Only for a folder the listing has (the history may
+  remember one that has gone, and a share that is not mounted has no listing), and never
+  when what is typed is a whole name already: `/data/proj` does not become
+  `/data/proj-old/`. The rows stay those of what was typed, held in `Completion::typed`.
+
+  The listing also marks the text `error` while it is typed, when the folder is not
+  there or nothing in it or in the history fits what follows — and *only* then: a share
+  that is not mounted says nothing about the text. Text the panel puts in itself goes
+  through `set_address_text` or `put_text_quietly`, which complete nothing. What completion
+  inserts is remembered with its real path (`completion_picks`), which joins the known
+  places: on Drive the inserted text is titles. A row is an icon, the name with what was
+  typed in bold (Pango markup; a place found by words is bold where they matched, not
+  wherever the letters occur) and, dimmed after a dash, where it is. The list is as wide
+  as the field and lined up under it: `compute_bounds`, because `width()` is the text area
+  alone, short of the field by its padding and border. The rows need `navigation-sidebar`,
+  or a picked one looks like the rest.
+
+  **The history of visited folders** ([places.rs](src/places.rs)) is what the rows and the
+  written-out folder come from, and what the history window lists. A place is remembered
+  by `location` — what `interpret` takes back: a local path, a share's real URI (on Drive
+  made of ids), a folder inside an archive as the entry shows it — and by `title`, the
+  entry's text for it, which is what is searched. A visit is a navigation whose read
+  *succeeded*: recorded in the read's completion when it had somewhere to revert to, so a
+  path that would not open, a refresh and the first read at startup are not visits. Ranked
+  by Firefox's frecency — the last ten visits weighted by age (100 within four days, down
+  to 10 past ninety), scaled to the number of visits ever — so old visits fade by
+  themselves and nothing ages the list; at most a thousand places are kept, and the one
+  that goes is the lowest. Words typed with no slash are matched as zoxide does, in order
+  along the path and the last one in the folder's own name: Firefox's "anywhere" suits
+  pages, but a path holds every folder above it, and `home` would match everything. The
+  file is `$XDG_STATE_HOME/grustyfm/history`, GVariant's text form (`a(ssuax)` behind a
+  version), written two seconds after a change and at exit (`app.connect_shutdown`); a full
+  one reads in 6 ms. A broken one is a warning and an empty history. Held in a
+  `thread_local!` — everything that touches it runs on the main thread. **`save-history`
+  off means no history anywhere**: turning it off erases the file and the memory, a file
+  found at startup with it off is erased too, and nothing is recorded until it is on.
 
   **Breadcrumbs** ([breadcrumbs.rs](src/file_panel/breadcrumbs.rs)) are optional and off
   by default (`path-breadcrumbs`, a switch in the preferences): the text path is what a
@@ -1149,4 +1220,5 @@ Two exceptions a grep for Cyrillic will turn up, both deliberate:
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
   F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history,
   Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
+  Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken),
   Ctrl+?=the shortcuts window (GTK's own action, see below)
