@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-21 19:45+0300\n"
+"POT-Creation-Date: 2026-10-21 19:50+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -24,7 +24,7 @@ msgstr ""
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/app/app_window.blp:29 src/app/history_window.rs:28
+#: src/app/app_window.blp:29 src/app/history_window.rs:172
 #: src/app/shortcuts.rs:104
 msgid "History"
 msgstr ""
@@ -242,7 +242,7 @@ msgstr ""
 
 #: src/app/copy_ops.rs:261 src/app/create_rename.rs:31
 #: src/app/create_rename.rs:172 src/app/delete_ops.rs:55
-#: src/app/history_window.rs:221 src/app/replace_dialog.rs:165
+#: src/app/history_window.rs:381 src/app/replace_dialog.rs:165
 #: src/app/undo.rs:176 src/file_panel/connect.rs:274
 #: src/file_panel/volumes.rs:983
 msgid "Cancel"
@@ -404,13 +404,13 @@ msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:266
+#: src/app/delete_ops.rs:266 src/app/history_window.rs:91
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:269
+#: src/app/delete_ops.rs:269 src/app/history_window.rs:87
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
@@ -500,59 +500,133 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/history_window.rs:34
-msgid "Search the history"
+#: src/app/history_window.rs:81
+msgid "Copied \"{}\""
 msgstr ""
 
-#: src/app/history_window.rs:41 src/app/history_window.rs:43
-msgid "Clear History…"
-msgstr ""
-
-#: src/app/history_window.rs:198
-msgid "History Is Off"
-msgstr ""
-
-#: src/app/history_window.rs:199
-msgid "Turn it on in the preferences"
-msgstr ""
-
-#: src/app/history_window.rs:202
-msgid "No History"
-msgstr ""
-
-#: src/app/history_window.rs:203
-msgid "The folders you visit will show up here"
-msgstr ""
-
-#: src/app/history_window.rs:206
-msgid "Nothing Found"
-msgstr ""
-
-#: src/app/history_window.rs:217
-msgid "Clear the history of visited folders?"
-msgstr ""
-
-#: src/app/history_window.rs:219
-msgid "{n} place will be forgotten."
-msgid_plural "All {n} places will be forgotten."
+#: src/app/history_window.rs:82
+msgid "Copied {n} item"
+msgid_plural "Copied {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/history_window.rs:221
+#: src/app/history_window.rs:83
+msgid "Moved \"{}\""
+msgstr ""
+
+#: src/app/history_window.rs:84
+msgid "Moved {n} item"
+msgid_plural "Moved {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/history_window.rs:85
+msgid "\"{}\" moved to the wastebasket"
+msgstr ""
+
+#: src/app/history_window.rs:89
+msgid "\"{}\" deleted permanently"
+msgstr ""
+
+#: src/app/history_window.rs:95
+msgid "\"{}\" renamed to \"{}\""
+msgstr ""
+
+#: src/app/history_window.rs:99
+msgid "Renamed"
+msgstr ""
+
+#: src/app/history_window.rs:102
+msgid "Folder \"{}\" created"
+msgstr ""
+
+#: src/app/history_window.rs:103
+msgid "Folder created"
+msgstr ""
+
+#: src/app/history_window.rs:124
+msgid "Undone in part"
+msgstr ""
+
+#: src/app/history_window.rs:126
+msgid "Undone"
+msgstr ""
+
+#: src/app/history_window.rs:132
+msgid "Cancelled"
+msgstr ""
+
+#: src/app/history_window.rs:134
+msgid "Done in part: {} of {}"
+msgstr ""
+
+#: src/app/history_window.rs:136
+msgid "Failed"
+msgstr ""
+
+#: src/app/history_window.rs:178
+msgid "Search the history"
+msgstr ""
+
+#: src/app/history_window.rs:185 src/app/history_window.rs:187
+msgid "Clear History…"
+msgstr ""
+
+#: src/app/history_window.rs:358
+msgid "History Is Off"
+msgstr ""
+
+#: src/app/history_window.rs:359
+msgid "Turn it on in the preferences"
+msgstr ""
+
+#: src/app/history_window.rs:362
+msgid "No History"
+msgstr ""
+
+#: src/app/history_window.rs:364
+msgid "The folders you visit and what you do with files will show up here"
+msgstr ""
+
+#: src/app/history_window.rs:368
+msgid "Nothing Found"
+msgstr ""
+
+#: src/app/history_window.rs:379
+msgid "Clear the history?"
+msgstr ""
+
+#: src/app/history_window.rs:380
+msgid "The folders visited and the file operations done will be forgotten."
+msgstr ""
+
+#: src/app/history_window.rs:381
 msgid "Clear"
 msgstr ""
 
-#: src/app/history_window.rs:319
+#: src/app/history_window.rs:538
 msgid "Visited {n} time"
 msgid_plural "Visited {n} times"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/history_window.rs:322
+#: src/app/history_window.rs:541
 msgid "Remove \"{}\" from the history"
 msgstr ""
 
-#: src/app/history_window.rs:365
+#: src/app/history_window.rs:551
+msgid "Undo: {}"
+msgstr ""
+
+#: src/app/history_window.rs:558
+msgid "Remove from the history: {}"
+msgstr ""
+
+#: src/app/history_window.rs:630
+msgid "Today"
+msgstr ""
+
+#: src/app/history_window.rs:635
 msgid "Yesterday"
 msgstr ""
 
@@ -1043,8 +1117,8 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:295
-#: src/file_panel/address.rs:314 src/file_panel/address.rs:345
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:308
+#: src/file_panel/address.rs:327 src/file_panel/address.rs:358
 msgid "Not found: {}"
 msgstr ""
 
@@ -1160,7 +1234,7 @@ msgid "Home folder"
 msgstr ""
 
 #. "/" over "/" says nothing; the volumes dropdown's name for it does.
-#: src/file_panel/volumes.rs:744 src/places.rs:70
+#: src/file_panel/volumes.rs:744 src/places.rs:65
 msgid "Filesystem root"
 msgstr ""
 

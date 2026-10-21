@@ -2215,3 +2215,61 @@ def test_ctrl_z_works_with_the_history_off():
         _rename(app, "beta.txt", "beta2.txt")
         _undo(app)
         _wait_until(lambda: app.exists("beta.txt"), "the rename was never undone")
+
+
+# --- operations in the history window -------------------------------------------
+
+
+@NEEDS_KEYBOARD
+def test_the_history_window_shows_todays_operations(app):
+    _create_folder(app, "новая")
+    _rename(app, "beta.txt", "beta2.txt")
+
+    window = _open_history(app)
+    _wait_for_labels(
+        app, window,
+        lambda labels: {
+            "Сегодня",
+            'Создана папка "новая"',
+            'Переименовано: "beta.txt" → "beta2.txt"',
+        } <= set(labels),
+        "the operations are not in the history",
+    )
+
+
+# A rename from a session before this one: old.txt became new.txt an hour ago.
+_EARLIER_RENAME = (
+    "(1, [(7, 'rename', {now} - 3600, {now} - 3600, "
+    "[(b'{home}/old.txt', b'{home}/new.txt', '{home}/old.txt', '{home}/new.txt', false)], "
+    "1, 'completed', '', 0, false)])"
+)
+
+
+def _earlier_rename(app_files):
+    """An App whose journal holds a rename from a session before, as GVariant text.
+
+    GVariant's text form has no arithmetic, so the times are worked out here.
+    """
+    now = int(time.time())
+    journal = _EARLIER_RENAME.replace("{now} - 3600", str(now - 3600))
+    return App(files=app_files, journal=journal)
+
+
+def test_an_earlier_operation_is_undone_from_the_history_window():
+    """Ctrl+Z is this session's; an operation from before is undone by its button."""
+    with _earlier_rename(["new.txt"]) as app:
+        window = _open_history(app)
+        app.click('Отменить: Переименовано: "old.txt" → "new.txt"', root=window, depth=POPOVER_DEPTH)
+        app.wait_for_dialog_closed("История")
+        _wait_until(lambda: app.exists("old.txt"), "the rename was never undone")
+        assert not app.exists("new.txt")
+
+
+@NEEDS_KEYBOARD
+def test_an_operation_in_the_history_window_shows_where_it_left_things():
+    with _earlier_rename(["new.txt", "other.txt"]) as app:
+        window = _open_history(app)
+        app.type_into(app.find("entry", root=window, depth=POPOVER_DEPTH), "old")
+        app.press("Return")
+        app.wait_for_dialog_closed("История")
+        _wait_until(lambda: app.focused_row() == "new.txt", "the cursor is not on the result")

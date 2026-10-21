@@ -56,11 +56,6 @@ pub struct Place {
 }
 
 impl Place {
-    /// When it was last visited, in unix seconds.
-    pub fn last_visit(&self) -> i64 {
-        self.recent.last().copied().unwrap_or(0)
-    }
-
     /// What it is called on its own: its folder's name, or the server at a share's top.
     pub fn name(&self) -> String {
         let trimmed = self.title.trim_end_matches('/');
@@ -105,6 +100,7 @@ impl Places {
         self.list.is_empty()
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.list.len()
     }

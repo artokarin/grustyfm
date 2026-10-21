@@ -184,6 +184,19 @@ impl FilePanel {
         }
     }
 
+    /// Shows `path` in the folder it is in, with the cursor on it: where an operation from
+    /// the history left something.
+    pub fn show_item(&self, path: &Path) {
+        let Some(folder) = remote::parent_of(path) else {
+            self.navigate_to(path);
+            return;
+        };
+        self.navigate_to(&folder);
+        // After the navigation, which clears it; the read picks it up when it lands.
+        *self.imp().pending_focus.borrow_mut() = Some(path.to_path_buf());
+        self.grab_focus();
+    }
+
     /// Reads a line typed into the path entry, or into the connect dialog, against where
     /// this panel stands. See [`location::interpret`].
     pub(super) fn interpret_typed(&self, text: &str) -> Option<Target> {

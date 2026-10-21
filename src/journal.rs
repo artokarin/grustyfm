@@ -302,10 +302,16 @@ impl Journal {
     }
 
     /// The text of the file: what is shown, and only that.
+    ///
+    /// A path is written with a NUL after it, which is what makes GVariant print it as a
+    /// bytestring — `b'/home/u/a.txt'` — rather than as a list of numbers.
     pub fn serialize(&self) -> String {
         let bytes = |path: &Option<PathBuf>| {
-            path.as_deref()
-                .map_or_else(Vec::new, |path| path.as_os_str().as_bytes().to_vec())
+            path.as_deref().map_or_else(Vec::new, |path| {
+                let mut bytes = path.as_os_str().as_bytes().to_vec();
+                bytes.push(0);
+                bytes
+            })
         };
         let ops: Vec<Row> = self
             .shown()
@@ -355,7 +361,11 @@ impl Journal {
             return Err(format!("version {version}, not {FILE_VERSION}"));
         }
 
-        let path = |bytes: Vec<u8>| {
+        // A bytestring ends in the NUL that `b'…'` stands for; a list of bytes need not.
+        let path = |mut bytes: Vec<u8>| {
+            if bytes.last() == Some(&0) {
+                bytes.pop();
+            }
             (!bytes.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&bytes)))
         };
         let ops: Vec<Operation> = rows
@@ -596,7 +606,9 @@ mod tests {
         let id = journal.record(op(Kind::CreateFolder, vec![created]), false);
         journal.mark_undone(id, 1_800_000_000, true);
 
-        let back = Journal::parse(&journal.serialize()).unwrap();
+        let text = journal.serialize();
+        assert!(text.contains("b'/home/u/new'"), "a path is not written readably: {text}");
+        let back = Journal::parse(&text).unwrap();
         assert_eq!(back.ops, journal.ops);
         assert_eq!(back.ops[0].items[0].from.as_deref(), Some(strange.as_path()));
         // A session is this process's, and is not read back.

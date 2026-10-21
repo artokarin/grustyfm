@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-21 19:45+0300\n"
+"POT-Creation-Date: 2026-10-21 19:50+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -25,7 +25,7 @@ msgstr "Отменить"
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
-#: src/app/app_window.blp:29 src/app/history_window.rs:28
+#: src/app/app_window.blp:29 src/app/history_window.rs:172
 #: src/app/shortcuts.rs:104
 msgid "History"
 msgstr "История"
@@ -247,7 +247,7 @@ msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:261 src/app/create_rename.rs:31
 #: src/app/create_rename.rs:172 src/app/delete_ops.rs:55
-#: src/app/history_window.rs:221 src/app/replace_dialog.rs:165
+#: src/app/history_window.rs:381 src/app/replace_dialog.rs:165
 #: src/app/undo.rs:176 src/file_panel/connect.rs:274
 #: src/file_panel/volumes.rs:983
 msgid "Cancel"
@@ -427,14 +427,14 @@ msgstr[0] "Копирование отменено: {n} копия переме�
 msgstr[1] "Копирование отменено: {n} копии перемещены в корзину"
 msgstr[2] "Копирование отменено: {n} копий перемещено в корзину"
 
-#: src/app/delete_ops.rs:266
+#: src/app/delete_ops.rs:266 src/app/history_window.rs:91
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] "Безвозвратно удалён {n} элемент"
 msgstr[1] "Безвозвратно удалено {n} элемента"
 msgstr[2] "Безвозвратно удалено {n} элементов"
 
-#: src/app/delete_ops.rs:269
+#: src/app/delete_ops.rs:269 src/app/history_window.rs:87
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] "В корзину перемещён {n} элемент"
@@ -546,61 +546,136 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/history_window.rs:34
+#: src/app/history_window.rs:81
+msgid "Copied \"{}\""
+msgstr "Скопировано: \"{}\""
+
+#: src/app/history_window.rs:82
+msgid "Copied {n} item"
+msgid_plural "Copied {n} items"
+msgstr[0] "Скопирован {n} объект"
+msgstr[1] "Скопировано {n} объекта"
+msgstr[2] "Скопировано {n} объектов"
+
+#: src/app/history_window.rs:83
+msgid "Moved \"{}\""
+msgstr "Перемещено: \"{}\""
+
+#: src/app/history_window.rs:84
+msgid "Moved {n} item"
+msgid_plural "Moved {n} items"
+msgstr[0] "Перемещён {n} объект"
+msgstr[1] "Перемещено {n} объекта"
+msgstr[2] "Перемещено {n} объектов"
+
+#: src/app/history_window.rs:85
+msgid "\"{}\" moved to the wastebasket"
+msgstr "В корзину: \"{}\""
+
+#: src/app/history_window.rs:89
+msgid "\"{}\" deleted permanently"
+msgstr "Удалено безвозвратно: \"{}\""
+
+#: src/app/history_window.rs:95
+msgid "\"{}\" renamed to \"{}\""
+msgstr "Переименовано: \"{}\" → \"{}\""
+
+#: src/app/history_window.rs:99
+msgid "Renamed"
+msgstr "Переименование"
+
+#: src/app/history_window.rs:102
+msgid "Folder \"{}\" created"
+msgstr "Создана папка \"{}\""
+
+#: src/app/history_window.rs:103
+msgid "Folder created"
+msgstr "Создана папка"
+
+#: src/app/history_window.rs:124
+msgid "Undone in part"
+msgstr "Отменено частично"
+
+#: src/app/history_window.rs:126
+msgid "Undone"
+msgstr "Отменено"
+
+#: src/app/history_window.rs:132
+msgid "Cancelled"
+msgstr "Прервано"
+
+#: src/app/history_window.rs:134
+msgid "Done in part: {} of {}"
+msgstr "Сделано {} из {}"
+
+#: src/app/history_window.rs:136
+msgid "Failed"
+msgstr "Не удалось"
+
+#: src/app/history_window.rs:178
 msgid "Search the history"
 msgstr "Поиск по истории"
 
-#: src/app/history_window.rs:41 src/app/history_window.rs:43
+#: src/app/history_window.rs:185 src/app/history_window.rs:187
 msgid "Clear History…"
 msgstr "Очистить историю…"
 
-#: src/app/history_window.rs:198
+#: src/app/history_window.rs:358
 msgid "History Is Off"
 msgstr "История выключена"
 
-#: src/app/history_window.rs:199
+#: src/app/history_window.rs:359
 msgid "Turn it on in the preferences"
 msgstr "Её можно включить в настройках"
 
-#: src/app/history_window.rs:202
+#: src/app/history_window.rs:362
 msgid "No History"
 msgstr "История пуста"
 
-#: src/app/history_window.rs:203
-msgid "The folders you visit will show up here"
-msgstr "Здесь появятся папки, в которых вы побываете"
+#: src/app/history_window.rs:364
+msgid "The folders you visit and what you do with files will show up here"
+msgstr "Здесь появятся посещённые папки и операции с файлами"
 
-#: src/app/history_window.rs:206
+#: src/app/history_window.rs:368
 msgid "Nothing Found"
 msgstr "Ничего не найдено"
 
-#: src/app/history_window.rs:217
-msgid "Clear the history of visited folders?"
-msgstr "Очистить историю посещённых папок?"
+#: src/app/history_window.rs:379
+msgid "Clear the history?"
+msgstr "Очистить историю?"
 
-#: src/app/history_window.rs:219
-msgid "{n} place will be forgotten."
-msgid_plural "All {n} places will be forgotten."
-msgstr[0] "Будет забыто {n} место."
-msgstr[1] "Будут забыты все {n} места."
-msgstr[2] "Будут забыты все {n} мест."
+#: src/app/history_window.rs:380
+msgid "The folders visited and the file operations done will be forgotten."
+msgstr "Посещённые папки и выполненные операции с файлами будут забыты."
 
-#: src/app/history_window.rs:221
+#: src/app/history_window.rs:381
 msgid "Clear"
 msgstr "Очистить"
 
-#: src/app/history_window.rs:319
+#: src/app/history_window.rs:538
 msgid "Visited {n} time"
 msgid_plural "Visited {n} times"
 msgstr[0] "Посещений: {n}"
 msgstr[1] "Посещений: {n}"
 msgstr[2] "Посещений: {n}"
 
-#: src/app/history_window.rs:322
+#: src/app/history_window.rs:541
 msgid "Remove \"{}\" from the history"
 msgstr "Убрать \"{}\" из истории"
 
-#: src/app/history_window.rs:365
+#: src/app/history_window.rs:551
+msgid "Undo: {}"
+msgstr "Отменить: {}"
+
+#: src/app/history_window.rs:558
+msgid "Remove from the history: {}"
+msgstr "Убрать из истории: {}"
+
+#: src/app/history_window.rs:630
+msgid "Today"
+msgstr "Сегодня"
+
+#: src/app/history_window.rs:635
 msgid "Yesterday"
 msgstr "Вчера"
 
@@ -977,7 +1052,8 @@ msgstr "Отменить копирование?"
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
-msgstr "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
+msgstr ""
+"Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
 #: src/app/undo.rs:208 src/app/undo.rs:222
 msgid "Nothing is known of where \"{}\" went"
@@ -1121,8 +1197,8 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:66 src/file_panel/address.rs:295
-#: src/file_panel/address.rs:314 src/file_panel/address.rs:345
+#: src/file_panel/address.rs:66 src/file_panel/address.rs:308
+#: src/file_panel/address.rs:327 src/file_panel/address.rs:358
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -1238,7 +1314,7 @@ msgid "Home folder"
 msgstr "Домашняя папка"
 
 #. "/" over "/" says nothing; the volumes dropdown's name for it does.
-#: src/file_panel/volumes.rs:744 src/places.rs:70
+#: src/file_panel/volumes.rs:744 src/places.rs:65
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
@@ -1423,6 +1499,15 @@ msgstr "ГБ"
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
+
+#~ msgid "Clear the history of visited folders?"
+#~ msgstr "Очистить историю посещённых папок?"
+
+#~ msgid "{n} place will be forgotten."
+#~ msgid_plural "All {n} places will be forgotten."
+#~ msgstr[0] "Будет забыто {n} место."
+#~ msgstr[1] "Будут забыты все {n} места."
+#~ msgstr[2] "Будут забыты все {n} мест."
 
 #~ msgid "Forget every folder visited"
 #~ msgstr "Забыть все посещённые папки"

@@ -243,6 +243,7 @@ class App:
         lang=RUSSIAN_LOCALE,
         settings=None,
         history=(),
+        journal=None,
     ):
         """links is {name: target}; the target need not exist (a broken link).
 
@@ -260,6 +261,10 @@ class App:
         history is paths to put in the history file before the application starts, as if
         each had been visited once a minute ago; one that starts with "~/" is in the
         temporary HOME.
+
+        journal is the text of the journal of operations to start with, in its own format
+        (GVariant's text form, see src/journal.rs), with "{home}" standing for the
+        temporary HOME and "{now}" for the time now.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -270,6 +275,10 @@ class App:
         self.state = tempfile.mkdtemp(prefix="grustyfm-state-")
         if history:
             self._plant_history(history)
+        if journal:
+            os.makedirs(os.path.dirname(self.operations_file()), exist_ok=True)
+            with open(self.operations_file(), "w") as fh:
+                fh.write(journal.replace("{home}", self.home).replace("{now}", str(int(time.time()))))
         for name in dirs:
             os.makedirs(os.path.join(self.home, name), exist_ok=True)
         for name in files:
