@@ -16,6 +16,11 @@
       <summary>Show the path as buttons</summary>
       <description>Whether each panel shows the folders along its path as a row of buttons, one per folder, instead of as text. Ctrl+L switches to typing a path either way.</description>
     </key>
+    <key name="save-history" type="b">
+      <default>true</default>
+      <summary>Keep a history of visited folders</summary>
+      <description>Whether the folders the panels go to are remembered, for the path entry to suggest and the history window to list. Turning it off erases the history kept so far.</description>
+    </key>
     <key name="recent-servers" type="as">
       <default>[]</default>
       <summary>Recently visited servers</summary>

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 22:19+0300\n"
+"POT-Creation-Date: 2026-10-21 18:40+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -478,11 +478,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/mod.rs:350
+#: src/app/mod.rs:352
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:362
+#: src/app/mod.rs:364
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -570,11 +570,26 @@ msgstr ""
 msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 
-#: src/app/preferences.rs:101
+#: src/app/preferences.rs:71
+msgctxt "preferences group"
+msgid "History"
+msgstr ""
+
+#: src/app/preferences.rs:74
+msgid "Keep a history"
+msgstr ""
+
+#: src/app/preferences.rs:76
+msgid ""
+"The path entry suggests the folders visited; turning it off erases the "
+"history"
+msgstr ""
+
+#: src/app/preferences.rs:117
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:103
+#: src/app/preferences.rs:119
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -910,11 +925,11 @@ msgstr ""
 msgid "Unknown folder"
 msgstr ""
 
-#: src/file_panel/breadcrumbs.rs:248
+#: src/file_panel/breadcrumbs.rs:312
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/file_panel/breadcrumbs.rs:264
+#: src/file_panel/breadcrumbs.rs:328
 msgid "Copy the path"
 msgstr ""
 
@@ -1024,7 +1039,7 @@ msgstr ""
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/main.rs:44
+#: src/main.rs:45
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -1102,11 +1117,11 @@ msgstr ""
 msgid "File {} of {}"
 msgstr ""
 
-#: src/remote.rs:528
+#: src/remote.rs:548
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:529
+#: src/remote.rs:549
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-16 22:19+0300\n"
+"POT-Creation-Date: 2026-10-21 18:40+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -522,11 +522,11 @@ msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr "Недоступно"
 
-#: src/app/mod.rs:350
+#: src/app/mod.rs:352
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:362
+#: src/app/mod.rs:364
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -625,11 +625,27 @@ msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 "Использовать GNOME Sushi для предпросмотра изображений, PDF, видео и шрифтов"
 
-#: src/app/preferences.rs:101
+#: src/app/preferences.rs:71
+msgctxt "preferences group"
+msgid "History"
+msgstr "История"
+
+#: src/app/preferences.rs:74
+msgid "Keep a history"
+msgstr "Сохранять историю"
+
+#: src/app/preferences.rs:76
+msgid ""
+"The path entry suggests the folders visited; turning it off erases the "
+"history"
+msgstr ""
+"Посещённые папки подсказываются в строке пути; выключение стирает историю"
+
+#: src/app/preferences.rs:117
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:103
+#: src/app/preferences.rs:119
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -981,11 +997,11 @@ msgstr "Видео"
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
 
-#: src/file_panel/breadcrumbs.rs:248
+#: src/file_panel/breadcrumbs.rs:312
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
-#: src/file_panel/breadcrumbs.rs:264
+#: src/file_panel/breadcrumbs.rs:328
 msgid "Copy the path"
 msgstr "Копировать путь"
 
@@ -1095,7 +1111,7 @@ msgstr "Вы хотите принудительно отключить его?"
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/main.rs:44
+#: src/main.rs:45
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
@@ -1173,13 +1189,13 @@ msgstr "Приостановлено"
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
-#: src/remote.rs:528
+#: src/remote.rs:548
 msgid "Could not connect: {}"
 msgstr ""
 "Не удалось подключиться: {}Не удалось удалить:\n"
 "{}"
 
-#: src/remote.rs:529
+#: src/remote.rs:549
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 

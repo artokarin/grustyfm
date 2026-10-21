@@ -233,7 +233,14 @@ class App:
     """
 
     def __init__(
-        self, files=(), dirs=(), links=None, archives=None, lang=RUSSIAN_LOCALE, settings=None
+        self,
+        files=(),
+        dirs=(),
+        links=None,
+        archives=None,
+        lang=RUSSIAN_LOCALE,
+        settings=None,
+        history=(),
     ):
         """links is {name: target}; the target need not exist (a broken link).
 
@@ -247,10 +254,19 @@ class App:
 
         settings is {key: value} of GSettings to seed, merged over DEFAULT_SETTINGS.
         Values are in the syntax ``gsettings set`` takes, i.e. "true"/"false".
+
+        history is paths to put in the history file before the application starts, as if
+        each had been visited once a minute ago.
         """
         _ensure_atspi()
         _ensure_locale(lang)
         self.home = tempfile.mkdtemp(prefix="grustyfm-test-")
+        # The history goes to $XDG_STATE_HOME. Outside HOME, so that the folder it creates
+        # does not turn up in the panels; and set at all, so that a developer's own
+        # XDG_STATE_HOME cannot collect the visits the tests make.
+        self.state = tempfile.mkdtemp(prefix="grustyfm-state-")
+        if history:
+            self._plant_history(history)
         for name in dirs:
             os.makedirs(os.path.join(self.home, name), exist_ok=True)
         for name in files:
@@ -276,6 +292,7 @@ class App:
         env = dict(
             os.environ,
             HOME=self.home,
+            XDG_STATE_HOME=self.state,
             GDK_BACKEND="x11",
             GSETTINGS_BACKEND="keyfile",
         )
@@ -287,6 +304,7 @@ class App:
         env.pop("LANGUAGE", None)
 
         self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))
+        self._env = env
 
         self.proc = subprocess.Popen(
             [BINARY],
@@ -305,6 +323,25 @@ class App:
 
         self._xdisplay = None
         self._xwindow = None
+
+    def set_setting(self, key, value):
+        """Changes a setting while the application runs, as the preferences window does.
+
+        The keyfile backend watches its file, so the application hears of it as it would
+        of a switch flipped in its own window.
+        """
+        self._seed_settings(self._env, {key: value})
+
+    def history_file(self):
+        """Where the application keeps the history of visited folders."""
+        return os.path.join(self.state, "grustyfm", "history")
+
+    def _plant_history(self, paths):
+        visited = int(time.time()) - 60
+        places = ", ".join(f"('{path}', '{path}', 1, [{visited}])" for path in paths)
+        os.makedirs(os.path.dirname(self.history_file()), exist_ok=True)
+        with open(self.history_file(), "w") as fh:
+            fh.write(f"(1, [{places}])")
 
     @staticmethod
     def _seed_settings(env, settings):
@@ -345,6 +382,7 @@ class App:
                 self.proc.kill()
                 self.proc.wait(timeout=5)
         shutil.rmtree(self.home, ignore_errors=True)
+        shutil.rmtree(self.state, ignore_errors=True)
 
     def _find_closable_window(self, title=None):
         """Finds one of our mapped toplevels that accepts WM_DELETE_WINDOW.

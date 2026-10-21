@@ -66,6 +66,22 @@ impl AppWindow {
         viewing_group.add(&previewer_row);
         page.add(&viewing_group);
 
+        // The "History" group
+        let history_group = adw::PreferencesGroup::builder()
+            .title(tr!("preferences group" => "History"))
+            .build();
+        let history_row = adw::SwitchRow::builder()
+            .title(tr!("Keep a history"))
+            .subtitle(tr!(
+                "The path entry suggests the folders visited; turning it off erases the history"
+            ))
+            .build();
+        settings
+            .bind(crate::places::SAVE_KEY, &history_row, "active")
+            .build();
+        history_group.add(&history_row);
+        page.add(&history_group);
+
         prefs_window.add(&page);
         prefs_window.present();
 

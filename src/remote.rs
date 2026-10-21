@@ -412,7 +412,7 @@ fn push_components(crumbs: &mut Vec<Crumb>, path: &Path, base: &Path, titles: Op
 ///
 /// Cheap — 4.4 µs, measured — but it consults the live mount list, so a `file://` answer
 /// means "not actually mounted" and never "not a share".
-fn uri_of(path: &Path) -> Option<String> {
+pub(crate) fn uri_of(path: &Path) -> Option<String> {
     let uri = gio::File::for_path(path).uri().to_string();
     (!uri.starts_with("file:")).then_some(uri)
 }

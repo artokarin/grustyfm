@@ -140,6 +140,8 @@ impl AppWindow {
             .set(settings.clone())
             .expect("the window was just created");
 
+        // Before the panels go anywhere: their visits are recorded into it.
+        crate::places::load(settings);
         window.install_actions(app, settings);
         window.install_help_overlay(app);
         window.open_home(settings);

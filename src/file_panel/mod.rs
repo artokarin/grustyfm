@@ -317,6 +317,10 @@ impl FilePanel {
         let for_done = glib::thread_guard::ThreadGuard::new(self.clone());
         // What the entry says now, to tell later whether the user has typed into it since.
         let shown = imp.path_entry.text().to_string();
+        // A navigation is exactly a read with somewhere to go back to; a refresh has none.
+        // It is a visit once the read has succeeded, so a path that would not open is not
+        // remembered.
+        let visit = revert_to.is_some().then(|| path.to_path_buf());
 
         refresh_directory_async(
             imp.store(),
@@ -337,6 +341,9 @@ impl FilePanel {
                         panel.show_where_it_stands(&previous);
                     }
                 } else {
+                    if let Some(place) = visit {
+                        crate::places::record(&place);
+                    }
                     if let Some(target) = pending_focus {
                         panel.focus_row_of(&target);
                     }

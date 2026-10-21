@@ -11,6 +11,7 @@ mod progress_dialog;
 mod copy_manager;
 mod copy_plan;
 mod open_with;
+mod places;
 mod previewer;
 mod remote;
 mod settings;
@@ -62,6 +63,8 @@ fn main() -> glib::ExitCode {
         .build();
 
     app.connect_activate(move |app| build_ui(app, &settings));
+    // The history waits a moment before it is written; at exit there is no moment left.
+    app.connect_shutdown(|_| places::flush());
     app.run()
 }
 

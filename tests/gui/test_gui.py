@@ -1804,3 +1804,54 @@ def test_breadcrumbs_lead_up_and_keep_the_way_back_down():
 
         app.click("middle", depth=POPOVER_DEPTH)
         _wait_for_files(app, [".."])
+
+
+# --- the history of visited folders ---------------------------------------------
+
+
+def _read_history(app):
+    with open(app.history_file()) as fh:
+        return fh.read()
+
+
+def _wait_for_no_history_file(app):
+    for _ in range(40):
+        if not os.path.exists(app.history_file()):
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"the history is still there: {_read_history(app)}")
+
+
+@NEEDS_KEYBOARD
+def test_a_visited_folder_is_kept_in_the_history():
+    """The write waits a moment after a visit; closing the window does not wait for it."""
+    with App(files=["visited/inside.txt"]) as app:
+        app.go_to(app.path("visited"))
+        app.wait_for_file_in_panel("inside.txt")
+
+        code, _ = app.close_window_gracefully()
+        assert code == 0
+        assert f"'{app.path('visited')}'" in _read_history(app)
+
+
+@NEEDS_KEYBOARD
+def test_with_the_history_off_nothing_is_written():
+    with App(files=["visited/inside.txt"], settings={"save-history": "false"}) as app:
+        app.go_to(app.path("visited"))
+        app.wait_for_file_in_panel("inside.txt")
+
+        app.close_window_gracefully()
+        assert not os.path.exists(app.history_file())
+
+
+def test_turning_the_history_off_erases_it():
+    with App(history=["/somewhere/visited"]) as app:
+        assert "/somewhere/visited" in _read_history(app)
+        app.set_setting("save-history", "false")
+        _wait_for_no_history_file(app)
+
+
+def test_a_history_left_behind_while_it_was_off_is_erased_at_startup():
+    """Off means not kept anywhere — a file from before the switch was turned off included."""
+    with App(history=["/somewhere/visited"], settings={"save-history": "false"}) as app:
+        _wait_for_no_history_file(app)
