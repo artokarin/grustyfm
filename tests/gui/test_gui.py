@@ -2021,12 +2021,7 @@ def test_escape_after_the_arrows_puts_back_what_was_typed(app):
 
 def _do_the_four_operations(app):
     """F7, F2, F6 and F8 into the wastebasket, one after another, in the `app` fixture."""
-    app.click("F7 Папка")
-    dialog = app.wait_for_dialog("Создать новую папку")
-    app.type_into(app.find("text", root=dialog), "новая")
-    app.click("Создать", root=dialog)
-    app.wait_for_dialog_closed("Создать новую папку")
-    app.wait_for_file_in_panel("новая")
+    _create_folder(app, "новая")
 
     app.focus_row("beta.txt")
     app.select_current_row()
@@ -2098,12 +2093,20 @@ def _rename(app, old, new):
 
 
 def _create_folder(app, name):
+    """F7 through the toolbar, and the keyboard back in the left list afterwards."""
     app.click("F7 Папка")
     dialog = app.wait_for_dialog("Создать новую папку")
     app.type_into(app.find("text", root=dialog), name)
     app.click("Создать", root=dialog)
     app.wait_for_dialog_closed("Создать новую папку")
     _wait_until(lambda: app.exists(name), "the folder was never created")
+    app.wait_for_file_in_panel(name)
+    # The dialog was opened by a click over AT-SPI, and when it goes the list does not
+    # always have the keyboard back in time — the cursor then walks nowhere. Tab twice is
+    # the window's own way back to the left panel, with the cursor on its first row.
+    app.press("Tab")
+    app.press("Tab")
+    _wait_until(lambda: app.focused_row() is not None, "the list never got the keyboard back")
 
 
 def _right_panel_into_subdir(app):

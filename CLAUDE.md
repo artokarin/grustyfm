@@ -28,7 +28,8 @@ src/
     move_ops.rs      — move, sequential traversal of the file list
     delete_ops.rs    — delete to trash
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, as the help overlay)
-    history_window.rs — the history window: every folder visited, the latest first
+    history_window.rs — the history window: visits and file operations, one timeline
+    undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -48,6 +49,9 @@ src/
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
   location.rs        — what a line typed into the path entry means (a pure function)
   places.rs          — the history of visited folders: frecency, search, its file
+  journal.rs         — the journal of file operations: what each did, for undoing
+  state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late
+  trash.rs           — putting back what went into the wastebasket (freedesktop spec)
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
@@ -104,7 +108,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~6.5 min → 87 passed.
+# GUI tests — full set, ~8 min → 100 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -203,7 +207,17 @@ would turn up in the panels, and set at all, or a developer's own `XDG_STATE_HOM
 collect the visits the tests make. `App(history=[…])` writes the file before the start (a
 path beginning `~/` is in the temporary `HOME`), and `App.history_file()` says where it is.
 The file is written two seconds after a visit, or at exit — which only
-`close_window_gracefully()` reaches: SIGTERM runs no `shutdown`.
+`close_window_gracefully()` reaches: SIGTERM runs no `shutdown`. The journal of file
+operations lives next to it (`App.operations_file()`), and `App(journal=…)` starts one
+from its text — GVariant's, with `{home}` and `{now}` filled in; that is how an operation
+from "a session before" is made, which Ctrl+Z must not reach and the history window's
+button must.
+
+**What went into the wastebasket under the tests is in the temporary `HOME`'s trash**, and
+`trash:///` cannot see it: `gvfsd-trash` is D-Bus activated with the bus daemon's
+environment and watches the *developer's* trash. That is one reason undoing a deletion
+reads the trash directories itself ([trash.rs](src/trash.rs)) — `g_file_trash`, which F8
+uses, runs in the application and puts things by the application's own `HOME`.
 
 **The archive tests need `XDG_RUNTIME_DIR` set from outside, and the driver cannot do
 it.** gvfsd-fuse mounts at `$XDG_RUNTIME_DIR/gvfs`, and only one daemon can own that
@@ -749,7 +763,7 @@ share that is already mounted there) does.
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
 - **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F8, `Ctrl+H`, `Ctrl+L`/`Alt+D` and `Tab`; the
+  `Capture`, so it runs first) takes F2–F8, `Ctrl+H`, `Ctrl+L`/`Alt+D`, `Ctrl+Z` and `Tab`; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history
   and `/` or `~` typed in the list, which start a path; the path entry's
   ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
@@ -767,6 +781,13 @@ share that is already mounted there) does.
   application's accelerator for `app.history`, which is also what puts it next to the item
   in the menu, and `is_chord(h, CONTROL)` lets it through, the match being exact —
   `test_ctrl_shift_h_opens_the_history_and_leaves_the_hidden_files_alone` holds it to that.
+
+  **`Ctrl+Z` is *not* an accelerator, for the opposite reason**: it has to lose to a text
+  field. An application accelerator is matched before the focused widget sees the key —
+  measured: with `app.undo` bound to `<Control>z`, Ctrl+Z typed in the path entry undid the
+  last file operation instead of the typing. So the window's controller takes it and lets
+  it through while an `Editable` has the keyboard (`AppWindow::typing`), and the menu item
+  only *shows* it, through the `accel` attribute in the markup.
 - **What is typed into the path entry is read by one pure function**
   ([location.rs](src/location.rs), `interpret`), against a `Context` the panel fills in:
   where it stands, home, the URI schemes gvfs serves, and the *known places* — the folder
@@ -856,6 +877,51 @@ share that is already mounted there) does.
   `thread_local!` — everything that touches it runs on the main thread. **`save-history`
   off means no history anywhere**: turning it off erases the file and the memory, a file
   found at startup with it off is erased too, and nothing is recorded until it is on.
+
+  **The journal of file operations** ([journal.rs](src/journal.rs)) records what F5, F6,
+  F8, F2 and F7 did, where each already knows how it ended: the copy's completion, the end
+  of the move's walk (`report_move_result`, which sees the whole of it), the deletion's,
+  and F2's and F7's success — their failures keep the dialog up to try again, so they are
+  not operations. An operation keeps what was picked, the top level only: per item where it
+  was and where it is (paths as bytes — they need not be UTF-8 — written as GVariant
+  bytestrings, `b'…'`, which carry a NUL that reading strips), the titles as the panel
+  showed them, how many were asked for against how many were done ("3 of 5"), how it ended
+  and whether it was undone. A copy marks each item **`fresh`** when nothing stood at its
+  destination before — asked on the worker before anything is displaced, since a folder
+  being replaced is moved aside first. The last 500 are kept, in
+  `$XDG_STATE_HOME/grustyfm/operations`, under the same `save-history`; the writing behind
+  both files is [state_file.rs](src/state_file.rs). **This session's operations are kept
+  for undoing whatever the setting says**: with it off, or after the history is cleared,
+  they stay in memory, *hidden* — not shown, not written — and go at exit.
+
+  **Undoing** ([undo.rs](src/app/undo.rs)) runs each mechanism backwards, after checking
+  the disk, because an old operation may find it changed: a rename renames back unless the
+  new name is gone or the old one taken; a new folder is deleted only while empty
+  (`NotEmpty` is the refusal); a move goes back through `move_files_multiple` itself, with
+  its questions and its progress; a copy loses only its `fresh` items — into the
+  wastebasket, or on a server for good after asking — since taking away a copy that
+  replaced or merged into something takes that too; a deletion into the wastebasket is put
+  back by [trash.rs](src/trash.rs), which reads `info/*.trashinfo` in the home trash and the
+  filesystem's own (`.Trash/$uid`, `.Trash-$uid`) and takes the latest entry of that path
+  deleted while the operation ran (`began`..`at`, a second either side); a permanent
+  deletion cannot be undone, and says so. What a copy or a move *replaced* is gone for
+  good, as after Nautilus's undo. The undoing is not journalled itself: the move and the
+  deletion take a `Journalled::UndoOf(id)` and mark the operation undone (in part, where
+  only part could be) instead of recording a new one. **Ctrl+Z walks this session's
+  operations back**, one per press, and stops at one it cannot undo rather than reaching
+  past it; an operation from before is undone by its button in the history window, and a
+  deletion's or a move's toast has one too (`app.undo-operation`). One undo runs at a time
+  (`journal::begin_undo`).
+
+  **The history window is one timeline** ([history_window.rs](src/app/history_window.rs)):
+  every visit the history keeps (ten per folder) and every operation shown, the latest
+  first, under a heading per day. **The heading is a row of its own** — not activatable,
+  not selectable — and not a section header: with `GtkSortListModel`'s section sorter and a
+  header factory, GTK 4.14 keeps the first *item* at the top edge, the first heading above
+  it out of sight (63 px, measured), and scrolling back to 0 is undone at the next layout.
+  A visit opens its folder; an operation shows where it left things, with the cursor on the
+  first (`FilePanel::show_item`). Undoing from the window closes it first: a move back may
+  ask questions over the main window, and a modal window would stand in their way.
 
   **Breadcrumbs** ([breadcrumbs.rs](src/file_panel/breadcrumbs.rs)) are optional and off
   by default (`path-breadcrumbs`, a switch in the preferences): the text path is what a
@@ -1220,5 +1286,6 @@ Two exceptions a grep for Cyrillic will turn up, both deliberate:
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
   F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history,
   Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
-  Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken),
+  Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
+  file operation of this session,
   Ctrl+?=the shortcuts window (GTK's own action, see below)
