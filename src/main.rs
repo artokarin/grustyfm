@@ -5,6 +5,7 @@ mod file_panel;
 mod file_entry;
 mod gfile;
 mod i18n;
+mod journal;
 mod location;
 mod utils;
 mod progress_dialog;
@@ -15,6 +16,7 @@ mod places;
 mod previewer;
 mod remote;
 mod settings;
+mod state_file;
 mod thread_pool;
 mod ui;
 
@@ -64,7 +66,10 @@ fn main() -> glib::ExitCode {
 
     app.connect_activate(move |app| build_ui(app, &settings));
     // The history waits a moment before it is written; at exit there is no moment left.
-    app.connect_shutdown(|_| places::flush());
+    app.connect_shutdown(|_| {
+        places::flush();
+        journal::flush();
+    });
     app.run()
 }
 

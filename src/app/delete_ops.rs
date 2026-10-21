@@ -86,6 +86,7 @@ impl AppWindow {
         toast_overlay: ToastOverlay,
     ) {
         glib::spawn_future_local(async move {
+            let began = crate::utils::now();
             let mut failures = Vec::new();
 
             for file_path in &file_paths {
@@ -102,6 +103,7 @@ impl AppWindow {
             }
 
             source_panel.refresh();
+            Self::journal_deletion(crate::journal::Kind::Trash, began, &file_paths, &failures);
             Self::report_delete_result(
                 &parent_window,
                 &toast_overlay,
@@ -134,6 +136,7 @@ impl AppWindow {
             toast_overlay.clone(),
         ));
 
+        let began = crate::utils::now();
         crate::thread_pool::spawn(move || {
             let mut failures = Vec::new();
 
@@ -152,6 +155,7 @@ impl AppWindow {
             glib::idle_add_once(move || {
                 let (source_panel, parent_window, toast_overlay) = ui.into_inner();
                 source_panel.refresh();
+                Self::journal_deletion(crate::journal::Kind::Delete, began, &file_paths, &failures);
                 Self::report_delete_result(
                     &parent_window,
                     &toast_overlay,
@@ -161,6 +165,27 @@ impl AppWindow {
                 );
             });
         });
+    }
+
+    /// Notes in the journal what was deleted, and how.
+    fn journal_deletion(
+        kind: crate::journal::Kind,
+        began: i64,
+        file_paths: &[PathBuf],
+        failures: &[(PathBuf, String)],
+    ) {
+        use crate::journal::{Item, Operation, Outcome};
+        // Titled now, while the panel's Drive titles still name them.
+        let items = file_paths
+            .iter()
+            .filter(|path| !failures.iter().any(|(failed, _)| failed == *path))
+            .map(|path| Item::new(Some(path), None, false))
+            .collect();
+        let outcome = match failures.first() {
+            None => Outcome::Completed,
+            Some((_, error)) => Outcome::Failed(error.clone()),
+        };
+        crate::journal::record(Operation::new(kind, began, items, file_paths.len(), outcome));
     }
 
     /// Tells the user how the deletion went.

@@ -588,6 +588,9 @@ pub(crate) fn rename_over(
 pub struct CopyOutcome {
     pub plan: CopyPlan,
     pub result: FmResult<()>,
+    /// What the copy made where nothing stood before it, at the top: what undoing it may
+    /// take away. Not what it replaced or poured into — that would go with it.
+    pub created: Vec<PathBuf>,
 }
 
 /// Works out the plan and carries it out, both off the main thread.
@@ -629,11 +632,23 @@ pub fn copy_async<C>(
                     on_complete(CopyOutcome {
                         plan: CopyPlan::default(),
                         result: Err(error),
+                        created: Vec::new(),
                     });
                 });
                 return;
             }
         };
+
+        // Asked before anything is displaced: a folder being replaced is moved aside first,
+        // and would then look like nothing stood there.
+        let created: Vec<PathBuf> = plan
+            .items
+            .iter()
+            .map(CopyItem::target)
+            .filter(|target| target.parent() == Some(target_dir.as_path()))
+            .filter(|target| !crate::gfile::exists(target))
+            .map(Path::to_path_buf)
+            .collect();
 
         let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
             let result = execute_copy_plan(&plan, &reporter, write_mode);
@@ -645,7 +660,11 @@ pub fn copy_async<C>(
         });
 
         glib::idle_add_once(move || {
-            on_complete(CopyOutcome { plan, result });
+            on_complete(CopyOutcome {
+                plan,
+                result,
+                created,
+            });
         });
     });
 }

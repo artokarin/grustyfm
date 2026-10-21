@@ -233,10 +233,17 @@ fn remove_moved_source(source: &Path) -> SourceRemoval {
 /// The continuation chain is linear — each step takes the state and hands on the next
 /// one — so the counters simply travel along with it, with no shared cell. They exist
 /// so that the end of the walk shows one toast rather than one per file.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct MoveTally {
     moved: usize,
     failed: usize,
+    /// Where each moved thing was and where it went: what the journal keeps, and what
+    /// undoing moves back.
+    items: Vec<(PathBuf, PathBuf)>,
+    /// What went wrong first, for the journal; the user has been told each time.
+    first_error: Option<String>,
+    /// When the walk began.
+    began: i64,
 }
 
 impl MoveTally {
@@ -258,6 +265,8 @@ struct MoveContinuation {
     next_index: usize,
     replace_all_mode: bool,
     tally: MoveTally,
+    /// The move in flight: where from, where to.
+    current: Option<(PathBuf, PathBuf)>,
 }
 
 impl MoveContinuation {
@@ -278,6 +287,7 @@ impl MoveContinuation {
     fn resume_after(mut self, moved: bool) {
         if moved {
             self.tally.moved += 1;
+            self.tally.items.extend(self.current.take());
         } else {
             self.tally.failed += 1;
         }
@@ -294,7 +304,10 @@ impl AppWindow {
             target_panel.clone(),
             0,
             false,
-            MoveTally::default(),
+            MoveTally {
+                began: crate::utils::now(),
+                ..MoveTally::default()
+            },
         );
     }
 
@@ -309,7 +322,7 @@ impl AppWindow {
     ) {
         if index >= source_paths.len() {
             // Every file is done — the one place where the whole outcome is visible
-            Self::report_move_result(&target_panel, tally);
+            Self::report_move_result(&target_panel, tally, source_paths.len(), false);
             return;
         }
 
@@ -333,7 +346,8 @@ impl AppWindow {
             target_panel: target_panel.clone(),
             next_index: index + 1,
             replace_all_mode,
-            tally,
+            tally: tally.clone(),
+            current: None,
         };
 
         if !crate::utils::path_exists(&source_path) {
@@ -411,7 +425,8 @@ impl AppWindow {
                             target_panel: target_panel_clone.clone(),
                             next_index: index + 1,
                             replace_all_mode,
-                            tally,
+                            tally: tally.clone(),
+                            current: None,
                         };
 
                         match replace_decision {
@@ -434,8 +449,15 @@ impl AppWindow {
                                 Self::perform_move_operation(&source_path_clone, &target_dir_clone, ExistingDir::Merge, &source_panel_clone, &target_panel_clone, next(false));
                             },
                             ReplaceDecision::Cancel => {
-                                // Abandon the whole operation
+                                // Abandon the rest. What moved before stays moved, and is
+                                // reported and journalled as a cancelled move.
                                 debug!("Move cancelled by user");
+                                Self::report_move_result(
+                                    &target_panel_clone,
+                                    tally.clone(),
+                                    source_paths_clone.len(),
+                                    true,
+                                );
                             }
                         }
                     }
@@ -464,7 +486,7 @@ impl AppWindow {
         existing_dir: ExistingDir,
         source_panel: &FilePanel,
         target_panel: &FilePanel,
-        continuation: MoveContinuation,
+        mut continuation: MoveContinuation,
     ) {
         let parent_window = target_panel
             .root()
@@ -492,6 +514,7 @@ impl AppWindow {
             return;
         };
         let target_path = target_dir.join(file_name);
+        continuation.current = Some((source_path.to_path_buf(), target_path.clone()));
 
         // Completion callbacks have to be Send (they go to the thread pool), while the
         // panels and the walk state are Rc. ThreadGuard makes them Send by allowing
@@ -714,10 +737,18 @@ impl AppWindow {
         state: glib::thread_guard::ThreadGuard<(MoveContinuation, FilePanel, FilePanel)>,
         outcome: MoveOutcome,
     ) {
-        let (continuation, source_panel, target_panel) = state.into_inner();
+        let (mut continuation, source_panel, target_panel) = state.into_inner();
 
         source_panel.refresh();
         target_panel.refresh();
+
+        if continuation.tally.first_error.is_none() {
+            continuation.tally.first_error = match &outcome {
+                MoveOutcome::Failed(Some(message)) => Some(message.clone()),
+                MoveOutcome::SourceLeftBehind { error, .. } => Some(error.clone()),
+                _ => None,
+            };
+        }
 
         // A half-done move is the one outcome the end-of-walk toast cannot express: it
         // has to name the path that was left behind, and it has to say so while the
@@ -745,22 +776,37 @@ impl AppWindow {
         // Cancelling is an answer about the whole operation, not just this file: the
         // walk stops and reports what it managed before that.
         if matches!(outcome, MoveOutcome::Cancelled) {
-            let tally = continuation.tally;
-            Self::report_move_result(&target_panel, tally);
+            let asked = continuation.source_paths.len();
+            Self::report_move_result(&target_panel, continuation.tally, asked, true);
             return;
         }
 
         continuation.resume_after(matches!(outcome, MoveOutcome::Moved));
     }
 
-    /// The outcome of the whole operation, in one toast.
+    /// The outcome of the whole operation, in one toast, and in the journal.
     ///
     /// Shown at the end of the walk rather than per file. Nothing is said when the walk
     /// came to nothing: the user cancelled or skipped everything, and there is nothing
     /// to report.
-    fn report_move_result(target_panel: &FilePanel, tally: MoveTally) {
+    fn report_move_result(target_panel: &FilePanel, tally: MoveTally, asked: usize, cancelled: bool) {
         if tally.total() == 0 {
             return;
+        }
+
+        {
+            use crate::journal::{Item, Kind, Operation, Outcome};
+            let items = tally
+                .items
+                .iter()
+                .map(|(from, to)| Item::new(Some(from), Some(to), false))
+                .collect();
+            let outcome = match &tally.first_error {
+                _ if cancelled => Outcome::Cancelled,
+                None if tally.failed == 0 => Outcome::Completed,
+                error => Outcome::Failed(error.clone().unwrap_or_default()),
+            };
+            crate::journal::record(Operation::new(Kind::Move, tally.began, items, asked, outcome));
         }
 
         let message = if tally.failed == 0 {

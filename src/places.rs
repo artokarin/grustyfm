@@ -16,16 +16,15 @@
 //! in the path in that order, and the last one in the folder's own name. Otherwise `home`
 //! would bring up every place under it.
 //!
-//! The history is kept in `$XDG_STATE_HOME/grustyfm/history`, written a moment after it
-//! changes and at exit. It is held only while the `save-history` setting is on: turned off,
+//! The history is kept in `$XDG_STATE_HOME/grustyfm/history` (see [`crate::state_file`]),
+//! written a moment after it changes and at exit. It is held only while the `save-history` setting is on: turned off,
 //! the history is erased, file and memory alike, and nothing is recorded until it is turned
 //! back on.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::Path;
 use tr::tr;
 use tracing::warn;
 
@@ -37,10 +36,6 @@ const MAX_PLACES: usize = 1000;
 
 /// How many visits of a place are kept to rank it by — as many as Firefox samples.
 const MAX_RECENT: usize = 10;
-
-/// How long the file waits after a change before it is written: walking down a tree is a
-/// visit per step, and one write covers them all.
-const SAVE_DELAY: Duration = Duration::from_secs(2);
 
 /// What the file holds: its format's version, then `(location, title, visits, recent)` per
 /// place. The version is what lets a later format tell an old file from a broken one.
@@ -370,31 +365,22 @@ pub fn remembered_as(path: &Path) -> Option<(String, String)> {
 
 // === The history of this process ===
 
+/// The file the history is kept in, under [`crate::state_file`].
+const FILE_NAME: &str = "history";
+
 /// The history as this process holds it.
 #[derive(Default)]
 struct Store {
     places: Places,
     /// Whether the setting keeps a history at all.
     enabled: bool,
-    /// The write waiting for its moment.
-    save_pending: Option<glib::SourceId>,
+    pending: crate::state_file::Pending,
 }
 
 thread_local! {
     // Main thread only: every visit is recorded from a read's completion, every question is
     // asked by the path entry or the history window, and all of those run on it.
     static STORE: RefCell<Store> = RefCell::default();
-}
-
-/// The file the history is kept in.
-fn history_file() -> PathBuf {
-    glib::user_state_dir().join("grustyfm").join("history")
-}
-
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// Reads the history in, and follows the setting from now on. Once, from the window.
@@ -416,27 +402,19 @@ fn apply_setting(enabled: bool, starting: bool) {
         }
         // Not kept at all: neither here nor on the disk.
         store.places.clear();
-        if let Some(pending) = store.save_pending.take() {
-            pending.remove();
-        }
+        store.pending.cancel();
     });
     if !enabled {
-        remove_file();
+        crate::state_file::remove(FILE_NAME);
     }
 }
 
 fn read_file() -> Places {
-    let file = history_file();
-    let text = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Places::default(),
-        Err(error) => {
-            warn!(file = %file.display(), %error, "The history could not be read");
-            return Places::default();
-        }
+    let Some(text) = crate::state_file::read(FILE_NAME) else {
+        return Places::default();
     };
     Places::parse(&text).unwrap_or_else(|error| {
-        warn!(file = %file.display(), %error, "The history is not readable; starting afresh");
+        warn!(%error, "The history is not readable; starting afresh");
         Places::default()
     })
 }
@@ -454,13 +432,13 @@ pub fn record(path: &Path) {
     let Some((location, title)) = remembered_as(path) else {
         return;
     };
-    STORE.with_borrow_mut(|store| store.places.visit(&location, &title, now()));
+    STORE.with_borrow_mut(|store| store.places.visit(&location, &title, crate::utils::now()));
     save_soon();
 }
 
 /// Answers a question about the history, without copying it.
 pub fn with<R>(question: impl FnOnce(&Places, i64) -> R) -> R {
-    STORE.with_borrow(|store| question(&store.places, now()))
+    STORE.with_borrow(|store| question(&store.places, crate::utils::now()))
 }
 
 /// Forgets one place, because the user said to.
@@ -479,23 +457,22 @@ pub fn clear() {
 
 /// Writes the history now if a write is waiting. At exit.
 pub fn flush() {
-    let pending = STORE.with_borrow_mut(|store| store.save_pending.take());
-    if let Some(pending) = pending {
-        pending.remove();
+    if STORE.with_borrow_mut(|store| store.pending.cancel()) {
         save();
     }
 }
 
 fn save_soon() {
     STORE.with_borrow_mut(|store| {
-        if store.save_pending.is_some() || !store.enabled {
-            return;
+        if store.enabled {
+            store.pending.soon(save_now);
         }
-        store.save_pending = Some(glib::timeout_add_local_once(SAVE_DELAY, || {
-            STORE.with_borrow_mut(|store| store.save_pending = None);
-            save();
-        }));
     });
+}
+
+fn save_now() {
+    STORE.with_borrow_mut(|store| store.pending.fired());
+    save();
 }
 
 fn save() {
@@ -503,33 +480,8 @@ fn save() {
         let text = (!store.places.is_empty()).then(|| store.places.serialize());
         (store.enabled, text)
     });
-    if !enabled {
-        return;
-    }
-    let Some(text) = text else {
-        remove_file();
-        return;
-    };
-
-    let file = history_file();
-    if let Some(dir) = file.parent() {
-        if let Err(error) = std::fs::create_dir_all(dir) {
-            warn!(dir = %dir.display(), %error, "The history could not be saved");
-            return;
-        }
-    }
-    // Written aside and renamed into place: a crash halfway leaves the old history.
-    if let Err(error) = glib::file_set_contents(&file, text.as_bytes()) {
-        warn!(file = %file.display(), %error, "The history could not be saved");
-    }
-}
-
-fn remove_file() {
-    let file = history_file();
-    match std::fs::remove_file(&file) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => warn!(file = %file.display(), %error, "The history could not be removed"),
+    if enabled {
+        crate::state_file::write(FILE_NAME, text);
     }
 }
 

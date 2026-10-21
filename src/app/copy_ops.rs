@@ -437,6 +437,33 @@ impl AppWindow {
         );
     }
 
+    /// Notes the copy in the journal — cancelled or failed too, since what it made by then
+    /// is still there to be taken away.
+    fn journal_copy(
+        outcome: &crate::copy_manager::CopyOutcome,
+        target_dir: &Path,
+        asked: usize,
+        began: i64,
+    ) {
+        use crate::journal::{Item, Kind, Operation, Outcome};
+        let items = outcome
+            .plan
+            .items
+            .iter()
+            .filter(|item| item.target().parent() == Some(target_dir))
+            .map(|item| {
+                let fresh = outcome.created.iter().any(|made| made == item.target());
+                Item::new(Some(item.source()), Some(item.target()), fresh)
+            })
+            .collect();
+        let result = match &outcome.result {
+            Ok(()) => Outcome::Completed,
+            Err(error) if error.is_cancelled() => Outcome::Cancelled,
+            Err(error) => Outcome::Failed(error.to_string()),
+        };
+        crate::journal::record(Operation::new(Kind::Copy, began, items, asked, result));
+    }
+
     // Starts the copy proper, once the conflicts are settled.
     //
     // Nothing here walks the source tree: that happens on a worker thread inside
@@ -461,6 +488,9 @@ impl AppWindow {
         let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
         // The window the MD5 results belong to, if they are asked for.
         let window_guard = glib::thread_guard::ThreadGuard::new(parent_window.clone());
+        let journal_target = target_dir.to_path_buf();
+        let asked = resolution.source_paths().len();
+        let began = crate::utils::now();
 
         crate::copy_manager::copy_async(
             resolution.source_paths(),
@@ -475,6 +505,8 @@ impl AppWindow {
                 // Refresh the panel whatever the outcome: after a cancellation or an
                 // error some of the files may already be on disk
                 panel_guard.get_ref().refresh();
+
+                Self::journal_copy(&outcome, &journal_target, asked, began);
 
                 // Said whatever the outcome: a copy that failed later on had still left
                 // these out, and the window that reports the failure does not list them.

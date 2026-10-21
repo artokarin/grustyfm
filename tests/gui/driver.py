@@ -339,6 +339,10 @@ class App:
         """Where the application keeps the history of visited folders."""
         return os.path.join(self.state, "grustyfm", "history")
 
+    def operations_file(self):
+        """Where the application keeps the journal of file operations."""
+        return os.path.join(self.state, "grustyfm", "operations")
+
     def activate_action(self, name):
         """Runs one of the application's actions — what a menu item does.
 

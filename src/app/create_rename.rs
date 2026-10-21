@@ -71,6 +71,7 @@ impl AppWindow {
             let panel = active_panel_clone.clone();
             let dialog = dialog_window_for_create.clone();
             glib::spawn_future_local(async move {
+                let began = crate::utils::now();
                 let result = crate::gfile::file(&new_dir_path)
                     .make_directory_future(glib::Priority::DEFAULT)
                     .await;
@@ -78,6 +79,14 @@ impl AppWindow {
                 match result {
                     Ok(()) => {
                         info!(path = %new_dir_path.display(), "Directory created");
+                        // A failure is not journalled: the dialog stays up to try again.
+                        crate::journal::record(crate::journal::Operation::new(
+                            crate::journal::Kind::CreateFolder,
+                            began,
+                            vec![crate::journal::Item::new(None, Some(&new_dir_path), false)],
+                            1,
+                            crate::journal::Outcome::Completed,
+                        ));
                         panel.refresh();
                         dialog.close();
                     }
@@ -221,6 +230,9 @@ impl AppWindow {
             let panel = active_panel_clone.clone();
             let dialog = dialog_window_for_rename.clone();
             glib::spawn_future_local(async move {
+                let began = crate::utils::now();
+                // Titled before: afterwards the old path names nothing.
+                let before = crate::journal::Item::new(Some(&file_path), None, false);
                 let result = crate::gfile::file(&file_path)
                     .set_display_name_future(&new_name, glib::Priority::DEFAULT)
                     .await;
@@ -232,6 +244,19 @@ impl AppWindow {
                             new = %renamed.uri(),
                             "Renamed"
                         );
+                        // A failure is not journalled: the dialog stays up to try again.
+                        let after = crate::journal::Item::new(None, renamed.path().as_deref(), false);
+                        crate::journal::record(crate::journal::Operation::new(
+                            crate::journal::Kind::Rename,
+                            began,
+                            vec![crate::journal::Item {
+                                to: after.to,
+                                to_title: after.to_title,
+                                ..before
+                            }],
+                            1,
+                            crate::journal::Outcome::Completed,
+                        ));
                         panel.refresh();
                         dialog.close();
                     }

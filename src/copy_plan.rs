@@ -41,6 +41,14 @@ pub enum CopyItem {
 }
 
 impl CopyItem {
+    pub fn source(&self) -> &Path {
+        match self {
+            Self::Directory { source, .. }
+            | Self::Symlink { source, .. }
+            | Self::File { source, .. } => source,
+        }
+    }
+
     pub fn target(&self) -> &Path {
         match self {
             Self::Directory { target, .. }

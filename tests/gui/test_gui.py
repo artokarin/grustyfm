@@ -2014,3 +2014,67 @@ def test_escape_after_the_arrows_puts_back_what_was_typed(app):
     _wait_for_path(app, "su")
     app.press("Escape")
     _wait_for_path(app, app.home)
+
+
+# --- the journal of file operations --------------------------------------------
+
+
+def _do_the_four_operations(app):
+    """F7, F2, F6 and F8 into the wastebasket, one after another, in the `app` fixture."""
+    app.click("F7 Папка")
+    dialog = app.wait_for_dialog("Создать новую папку")
+    app.type_into(app.find("text", root=dialog), "новая")
+    app.click("Создать", root=dialog)
+    app.wait_for_dialog_closed("Создать новую папку")
+    app.wait_for_file_in_panel("новая")
+
+    app.focus_row("beta.txt")
+    app.select_current_row()
+    app.press("F2")
+    dialog = app.wait_for_dialog("Переименовать файл")
+    app.type_into(app.find("text", root=dialog), "beta2.txt")
+    app.click("Переименовать", root=dialog)
+    _wait_until(lambda: app.exists("beta2.txt"), "the file was never renamed")
+
+    # The right panel into subdir, so that F6 has somewhere to go.
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("F6")
+    _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
+
+    app.focus_row("alpha.txt")
+    app.select_current_row()
+    app.press("F8")
+    app.click("Удалить", root=app.app_root())
+    _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
+
+
+@NEEDS_KEYBOARD
+def test_file_operations_are_kept_in_the_journal(app):
+    _do_the_four_operations(app)
+
+    code, _ = app.close_window_gracefully()
+    assert code == 0
+    with open(app.operations_file()) as fh:
+        journal = fh.read()
+    for kind in ("'create-folder'", "'rename'", "'move'", "'trash'"):
+        assert kind in journal, f"no {kind} in {journal}"
+    # Titled as the panel showed them.
+    assert f"'{app.path('beta2.txt')}'" in journal
+
+
+@NEEDS_KEYBOARD
+def test_with_the_history_off_no_journal_is_written():
+    with App(
+        files=["alpha.txt", "beta.txt", "gamma.log"],
+        dirs=["subdir"],
+        settings={"save-history": "false"},
+    ) as app:
+        _do_the_four_operations(app)
+        app.close_window_gracefully()
+        assert not os.path.exists(app.operations_file())

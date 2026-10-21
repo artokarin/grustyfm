@@ -137,6 +137,13 @@ pub fn format_path_for_display(path: &Path) -> String {
     sanitize_string_for_gtk(&crate::remote::display(path))
 }
 
+/// The time now, in unix seconds: what the history and the journal record.
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
+}
+
 /// Formats a size in bytes for display in the UI.
 ///
 /// The units are translated one by one rather than held in a constant array, because
