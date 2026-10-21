@@ -2,6 +2,7 @@
 name = "grustyfm"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 # blueprint: the .blp markup is compiled by a macro at build time, so the external

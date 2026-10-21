@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Network locations — sftp, smb, dav, ftp and the rest — through gvfs.
 //!
 //! The same trick as [`crate::archive`], and for the same reason: `gvfsd-fuse` exposes a

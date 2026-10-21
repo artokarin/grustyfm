@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The path as a row of buttons, one per folder — breadcrumbs.
 //!
 //! Optional, and off unless asked for (`path-breadcrumbs`): the text path is what a

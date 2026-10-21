@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Connecting signal handlers to the panel's widgets.
 //!
 //! The widgets come from the template, so the functions here need no arguments —

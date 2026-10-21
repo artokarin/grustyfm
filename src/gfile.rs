@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Every file operation the application performs on a path, through GIO.
 //!
 //! The paths stay ordinary `Path`s — what a panel shows and what the plan holds — and

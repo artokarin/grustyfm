@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The history window: one timeline of the folders visited and the file operations done,
 //! the latest first, in a section per day.
 //!

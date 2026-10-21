@@ -97,3 +97,20 @@ That rewrites `po/grustyfm.pot` and merges it into every catalogue listed in
 `po/LINGUAS`; then fill in the new `msgstr` entries. To start a new language,
 add its code to `po/LINGUAS` and run `make pot` again — the file is created for
 you.
+
+## License
+
+Copyright © 2025–2026 Oleg Lomakin
+
+GrustyFM is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+GrustyFM is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+GrustyFM — it is in [LICENSE](LICENSE). If not, see
+<https://www.gnu.org/licenses/>.

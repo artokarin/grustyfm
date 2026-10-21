@@ -1279,6 +1279,13 @@ Two exceptions a grep for Cyrillic will turn up, both deliberate:
 - One doc comment in [replace_dialog.rs](src/app/replace_dialog.rs) quotes a string that
   used to be assembled from fragments, to explain why it no longer is.
 
+**The licence is GPL-3.0-or-later** — the text in [LICENSE](LICENSE), the notice in the
+README, `license` in `Cargo.toml`, `gtk::License::Gpl30` in the About dialog. Every source
+file opens with `SPDX-License-Identifier: GPL-3.0-or-later` in its own comment syntax
+(after the shebang or the XML declaration where there is one), and a new file does too.
+The dependencies' licences — MIT, Apache-2.0, MPL-2.0 and their combinations — all go
+into a GPLv3 program.
+
 - Main branch is `master`
 - CI: GitHub Actions (`.github/workflows/rust.yml`) — build, unit tests and a
   `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:

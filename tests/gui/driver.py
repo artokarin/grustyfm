@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The driver for grustyfm's GUI tests, over AT-SPI.
 
 The application is started with an isolated HOME, so both panels open in a prepared

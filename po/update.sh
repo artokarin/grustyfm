@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Regenerates po/grustyfm.pot from the sources and merges it into every catalogue
 # listed in po/LINGUAS. Run it after adding or changing a user-visible string.

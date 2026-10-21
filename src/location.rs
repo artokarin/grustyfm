@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Reading what was typed into the path entry.
 //!
 //! One function, [`interpret`], and no I/O in it: everything it needs to know about the

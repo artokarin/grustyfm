@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Locating the GSettings schema and building the settings object.
 //!
 //! The schema is installed application data, just like the .desktop file and the

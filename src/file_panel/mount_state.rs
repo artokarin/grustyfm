@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Tracking the volumes this panel is mounting right now.
 
 use std::collections::HashSet;

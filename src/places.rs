@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The places the panels have been to: what the path entry suggests, and what the history
 //! window lists.
 //!

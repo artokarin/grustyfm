@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Undoing a file operation: Ctrl+Z for this session's, a toast's button or the history
 //! window's for any one the journal holds.
 //!

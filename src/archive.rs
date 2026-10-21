@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Opening an archive as though it were a folder, through the gvfs `archive://` backend.
 //!
 //! gvfs mounts the archive with libarchive and `gvfsd-fuse` exposes the result as an

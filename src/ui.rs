@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Widget-building helpers shared by every hand-built dialog in the application.
 //!
 //! Free functions over `&impl IsA<gtk::Window>` rather than `impl AppWindow`, and that is

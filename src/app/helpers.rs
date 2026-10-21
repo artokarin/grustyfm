@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use std::path::Path;

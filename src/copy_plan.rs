@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! What a copy or a cross-volume move is going to do, worked out before it starts.
 //!
 //! There used to be three separate walks of the source tree, with three different

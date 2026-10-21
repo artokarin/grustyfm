@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Reading a directory into the panel's list model.
 //!
 //! Reading and sorting happen on a worker thread; only the model update runs on the

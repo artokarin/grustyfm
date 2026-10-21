@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Opening a file in an external program.
 //!
 //! Nothing here occupies a thread. Both paths hand the work to GLib — an asynchronous

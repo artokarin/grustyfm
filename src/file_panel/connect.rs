@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The network menu and the dialog behind its last item.
 //!
 //! The menu is a `GtkMenuButton` over a **box of flat buttons**, and both halves of that

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Completing what is typed into the path entry.
 //!
 //! The text is split at its last slash into a folder and the start of a name in it. The

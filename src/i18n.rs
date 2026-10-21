@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Translation setup.
 //!
 //! The catalogue is installed application data, exactly like the GSettings schema, so

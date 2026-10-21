@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The journal of file operations: what F5, F6, F8, F2 and F7 did — for the history window
 //! to show, and for undoing.
 //!

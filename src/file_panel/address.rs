@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The path entry: reading what was typed into it, and going there.
 //!
 //! Going there is asynchronous all the way. What a typed path names is asked off the main

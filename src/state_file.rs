@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The files this application keeps its state in: `$XDG_STATE_HOME/grustyfm/<name>` —
 //! the history of visited folders and the journal of file operations.
 //!

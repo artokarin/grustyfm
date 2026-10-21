@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Putting back what F8 moved into the wastebasket: undoing a deletion.
 //!
 //! Through the freedesktop.org trash specification directly, and not through gvfs's

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Carrying out a copy plan: the file loop, the directory and link creation, and the
 //! wrapper that runs the whole thing off the main thread.
 //!

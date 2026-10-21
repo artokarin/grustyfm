@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The keyboard-shortcuts window.
 //!
 //! GTK draws this one itself. `GtkShortcutsWindow` arranges the groups in columns and

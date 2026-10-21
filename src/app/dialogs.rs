@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use gtk::prelude::*;
 use gtk::{
     ApplicationWindow, Window, ScrolledWindow, TextView, AboutDialog, gio,
@@ -46,8 +48,8 @@ impl AppWindow {
             .program_name("GRustyFM")
             .version("0.1.0")
             .comments(tr!("A two-pane file manager in the Total Commander style"))
-            .copyright("© 2025")
-            .license_type(gtk::License::MitX11)
+            .copyright("© 2025–2026 Oleg Lomakin")
+            .license_type(gtk::License::Gpl30)
             .website("https://github.com/artokarin/grustyfm")
             .website_label("GitHub")
             .build();

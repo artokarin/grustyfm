@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The panel's directory navigation history.
 
 use std::path::{Path, PathBuf};

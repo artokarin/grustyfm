@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The panel's bookmarks: the standard directories plus the user's own, read from
 //! GTK's bookmarks file.
 

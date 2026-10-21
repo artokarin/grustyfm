@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! A file record for a panel's list.
 //!
 //! It is a GObject so that it can live directly in a `gio::ListStore`. The panel used

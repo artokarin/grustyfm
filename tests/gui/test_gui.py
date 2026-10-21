@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """grustyfm's GUI tests, over AT-SPI.
 
 Run with: pytest tests/gui/ -v

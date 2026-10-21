@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The external file previewer: GNOME Sushi, reached over D-Bus.
 //!
 //! Sushi is a D-Bus service, not a library and not a plugin: it is asked to show a file

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The panel's volume list: the model, row rendering, mounting and ejecting.
 
 use glib::subclass::prelude::*;

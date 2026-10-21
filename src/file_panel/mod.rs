@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The file panel: a `Gtk.Box` subclass whose widget tree lives in
 //! [`file_panel.blp`](file_panel.blp).
 //!
