@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use tr::tr;
 use tracing::{info, debug, error};
 use crate::file_panel::FilePanel;
+use crate::journal::{Journalled, Kind};
 
 use super::AppWindow;
 
@@ -68,9 +69,21 @@ impl AppWindow {
             }
 
             if permanent {
-                Self::delete_permanently(file_paths, &source_panel, &window_for_report, &toast_overlay);
+                Self::delete_permanently(
+                    file_paths,
+                    &source_panel,
+                    &window_for_report,
+                    &toast_overlay,
+                    Journalled::New,
+                );
             } else {
-                Self::move_to_wastebasket(file_paths, source_panel, window_for_report, toast_overlay);
+                Self::move_to_wastebasket(
+                    file_paths,
+                    source_panel,
+                    window_for_report,
+                    toast_overlay,
+                    Journalled::New,
+                );
             }
         });
     }
@@ -79,11 +92,14 @@ impl AppWindow {
     ///
     /// A `gio trash` subprocess used to be run per file, synchronously on the UI thread,
     /// which froze the window for the whole operation.
-    fn move_to_wastebasket(
+    ///
+    /// `journalled` says whether this is a deletion of the user's or the undoing of a copy.
+    pub(super) fn move_to_wastebasket(
         file_paths: Vec<PathBuf>,
         source_panel: FilePanel,
         parent_window: ApplicationWindow,
         toast_overlay: ToastOverlay,
+        journalled: Journalled,
     ) {
         glib::spawn_future_local(async move {
             let began = crate::utils::now();
@@ -103,13 +119,14 @@ impl AppWindow {
             }
 
             source_panel.refresh();
-            Self::journal_deletion(crate::journal::Kind::Trash, began, &file_paths, &failures);
-            Self::report_delete_result(
+            Self::finish_deletion(
+                journalled,
+                Kind::Trash,
+                began,
+                &file_paths,
+                &failures,
                 &parent_window,
                 &toast_overlay,
-                file_paths.len(),
-                &failures,
-                false,
             );
         });
     }
@@ -124,11 +141,12 @@ impl AppWindow {
     /// On the pool rather than the main loop because it is a walk of unknown size across a
     /// network: the widgets it reports back to are carried through a `ThreadGuard` and
     /// touched only in the completion callback, which runs on the main thread.
-    fn delete_permanently(
+    pub(super) fn delete_permanently(
         file_paths: Vec<PathBuf>,
         source_panel: &FilePanel,
         parent_window: &ApplicationWindow,
         toast_overlay: &ToastOverlay,
+        journalled: Journalled,
     ) {
         let ui = glib::thread_guard::ThreadGuard::new((
             source_panel.clone(),
@@ -155,25 +173,66 @@ impl AppWindow {
             glib::idle_add_once(move || {
                 let (source_panel, parent_window, toast_overlay) = ui.into_inner();
                 source_panel.refresh();
-                Self::journal_deletion(crate::journal::Kind::Delete, began, &file_paths, &failures);
-                Self::report_delete_result(
+                Self::finish_deletion(
+                    journalled,
+                    Kind::Delete,
+                    began,
+                    &file_paths,
+                    &failures,
                     &parent_window,
                     &toast_overlay,
-                    file_paths.len(),
-                    &failures,
-                    true,
                 );
             });
         });
     }
 
-    /// Notes in the journal what was deleted, and how.
-    fn journal_deletion(
-        kind: crate::journal::Kind,
+    /// Journals a deletion and says how it went — or, for the undoing of a copy, marks the
+    /// copy undone and says that.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_deletion(
+        journalled: Journalled,
+        kind: Kind,
         began: i64,
         file_paths: &[PathBuf],
         failures: &[(PathBuf, String)],
+        parent_window: &ApplicationWindow,
+        toast_overlay: &ToastOverlay,
     ) {
+        let permanent = kind == Kind::Delete;
+        let total = file_paths.len();
+        match journalled {
+            Journalled::New => {
+                let id = Self::journal_deletion(kind, began, file_paths, failures);
+                let undo = (!permanent).then_some(id);
+                Self::report_delete_result(parent_window, toast_overlay, total, failures, permanent, undo);
+            }
+            Journalled::UndoOf(id) => {
+                let done = total - failures.len();
+                crate::journal::end_undo(id, (done > 0).then_some(!failures.is_empty()));
+                if !failures.is_empty() {
+                    Self::report_delete_result(parent_window, toast_overlay, total, failures, permanent, None);
+                    return;
+                }
+                let message = if permanent {
+                    tr!("Copy undone: {n} copy deleted" | "Copy undone: {n} copies deleted" % done)
+                } else {
+                    tr!(
+                        "Copy undone: {n} copy moved to the wastebasket"
+                        | "Copy undone: {n} copies moved to the wastebasket" % done
+                    )
+                };
+                toast_overlay.add_toast(Toast::new(&message));
+            }
+        }
+    }
+
+    /// Notes in the journal what was deleted, and how. Returns its id.
+    fn journal_deletion(
+        kind: Kind,
+        began: i64,
+        file_paths: &[PathBuf],
+        failures: &[(PathBuf, String)],
+    ) -> u64 {
         use crate::journal::{Item, Operation, Outcome};
         // Titled now, while the panel's Drive titles still name them.
         let items = file_paths
@@ -185,7 +244,7 @@ impl AppWindow {
             None => Outcome::Completed,
             Some((_, error)) => Outcome::Failed(error.clone()),
         };
-        crate::journal::record(Operation::new(kind, began, items, file_paths.len(), outcome));
+        crate::journal::record(Operation::new(kind, began, items, file_paths.len(), outcome))
     }
 
     /// Tells the user how the deletion went.
@@ -198,6 +257,7 @@ impl AppWindow {
         total: usize,
         failures: &[(PathBuf, String)],
         permanent: bool,
+        undo: Option<u64>,
     ) {
         if failures.is_empty() {
             // Two whole sentences rather than one with a word swapped in: what happened is
@@ -210,7 +270,10 @@ impl AppWindow {
                     | "{n} items moved to the wastebasket" % total
                 )
             };
-            toast_overlay.add_toast(Toast::new(&message));
+            toast_overlay.add_toast(match undo {
+                Some(id) => super::undo::undo_toast(&message, id),
+                None => Toast::new(&message),
+            });
             return;
         }
 

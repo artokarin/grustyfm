@@ -26,6 +26,7 @@
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cell::RefCell;
+use tr::tr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use tracing::warn;
@@ -95,6 +96,20 @@ pub struct Item {
 }
 
 impl Item {
+    /// What it is called on its own — as it was before the operation where that is known.
+    pub fn name(&self) -> String {
+        let title = if self.from_title.is_empty() {
+            &self.to_title
+        } else {
+            &self.from_title
+        };
+        let trimmed = title.trim_end_matches('/');
+        trimmed
+            .rsplit_once('/')
+            .map_or(trimmed, |(_, name)| name)
+            .to_owned()
+    }
+
     pub fn new(from: Option<&Path>, to: Option<&Path>, fresh: bool) -> Self {
         let title = |path: Option<&Path>| {
             path.map(crate::utils::format_path_for_display)
@@ -159,13 +174,34 @@ impl Operation {
     /// for what was deleted for good, and for a copy only what was made where nothing stood
     /// — taking away a copy that replaced or merged into something would take that too.
     pub fn undoable(&self) -> bool {
-        self.undone.is_none()
-            && match self.kind {
-                Kind::Delete => false,
-                Kind::Copy => self.items.iter().any(|item| item.fresh),
-                _ => !self.items.is_empty(),
-            }
+        self.why_not_undoable().is_none()
     }
+
+    /// Why undoing it is not possible, said to the user — or `None` when it is.
+    pub fn why_not_undoable(&self) -> Option<String> {
+        if self.undone.is_some() {
+            return Some(tr!("It has been undone already"));
+        }
+        match self.kind {
+            Kind::Delete => Some(tr!(
+                "It cannot be undone: the files were deleted permanently"
+            )),
+            Kind::Copy if self.items.iter().any(|item| item.fresh) => None,
+            Kind::Copy if !self.items.is_empty() => Some(tr!(
+                "It cannot be undone: the copy replaced or merged into what was there"
+            )),
+            _ if self.items.is_empty() => Some(tr!("Nothing of it was done, so there is nothing to undo")),
+            _ => None,
+        }
+    }
+}
+
+/// Whether an operation is one of the user's, to be journalled, or the undoing of one that
+/// is — which is not journalled again, but marks that one undone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Journalled {
+    New,
+    UndoOf(u64),
 }
 
 /// One operation as the file holds it.
@@ -369,6 +405,10 @@ struct Store {
     /// Whether the setting keeps a history at all.
     enabled: bool,
     pending: crate::state_file::Pending,
+    /// The operation being undone, while that runs: one at a time.
+    undoing: Option<u64>,
+    /// Told of every change: the undo action's state and the history window follow it.
+    listeners: Vec<std::rc::Rc<dyn Fn()>>,
 }
 
 thread_local! {
@@ -418,13 +458,46 @@ pub fn record(op: Operation) -> u64 {
         let hidden = !store.enabled;
         store.journal.record(op, hidden)
     });
-    save_soon();
+    changed();
     id
 }
 
-pub fn mark_undone(id: u64, partly: bool) {
-    STORE.with_borrow_mut(|store| store.journal.mark_undone(id, crate::utils::now(), partly));
+/// Starts undoing `id`. `false` while another undo is still running.
+pub fn begin_undo(id: u64) -> bool {
+    STORE.with_borrow_mut(|store| {
+        if store.undoing.is_some() {
+            return false;
+        }
+        store.undoing = Some(id);
+        true
+    })
+}
+
+/// Finishes undoing it: `None` when nothing of it was undone, else whether only part was.
+pub fn end_undo(id: u64, partly: Option<bool>) {
+    STORE.with_borrow_mut(|store| {
+        if store.undoing == Some(id) {
+            store.undoing = None;
+        }
+        if let Some(partly) = partly {
+            store.journal.mark_undone(id, crate::utils::now(), partly);
+        }
+    });
+    changed();
+}
+
+/// Has `listener` called after every change to the journal.
+pub fn connect_changed(listener: impl Fn() + 'static) {
+    STORE.with_borrow_mut(|store| store.listeners.push(std::rc::Rc::new(listener)));
+}
+
+/// Saves in a moment, and tells whoever listens — outside the borrow, so that they may ask.
+fn changed() {
     save_soon();
+    let listeners = STORE.with_borrow(|store| store.listeners.clone());
+    for listener in listeners {
+        listener();
+    }
 }
 
 /// Answers a question about the journal, without copying it.
@@ -435,14 +508,14 @@ pub fn with<R>(question: impl FnOnce(&Journal) -> R) -> R {
 /// Takes an operation out of the history, because the user said to.
 pub fn forget(id: u64) {
     if STORE.with_borrow_mut(|store| store.journal.forget(id)) {
-        save_soon();
+        changed();
     }
 }
 
 /// Takes every operation out of the history. This session's stay for undoing.
 pub fn clear() {
     STORE.with_borrow_mut(|store| store.journal.hide_all());
-    save_soon();
+    changed();
 }
 
 /// Writes the journal now if a write is waiting. At exit.
@@ -569,6 +642,12 @@ mod tests {
         journal.mark_undone(first, 11, false);
         // The operation from before the restart is not Ctrl+Z's.
         assert!(journal.latest_in_session().is_none());
+    }
+
+    #[test]
+    fn an_item_is_called_by_its_name_before() {
+        assert_eq!(moved("/home/u/a.txt", "/home/u/b.txt").name(), "a.txt");
+        assert_eq!(Item::new(None, Some(Path::new("/home/u/new/")), false).name(), "new");
     }
 
     #[test]

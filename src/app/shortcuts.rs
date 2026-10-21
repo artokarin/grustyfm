@@ -53,6 +53,11 @@ impl AppWindow {
                 ("F6", tr!("Move"), tr!("Move to the opposite panel")),
                 ("F7", tr!("New folder"), tr!("Create a new folder")),
                 ("F8", tr!("Delete"), tr!("Move to the wastebasket")),
+                (
+                    "<Control>z",
+                    tr!("Undo"),
+                    tr!("Undo the last file operation"),
+                ),
             ],
         ));
 

@@ -2078,3 +2078,140 @@ def test_with_the_history_off_no_journal_is_written():
         _do_the_four_operations(app)
         app.close_window_gracefully()
         assert not os.path.exists(app.operations_file())
+
+
+# --- undo -----------------------------------------------------------------------
+
+
+def _undo(app):
+    app.press("z", mods=["ctrl"])
+
+
+def _rename(app, old, new):
+    app.focus_row(old)
+    app.select_current_row()
+    app.press("F2")
+    dialog = app.wait_for_dialog("Переименовать файл")
+    app.type_into(app.find("text", root=dialog), new)
+    app.click("Переименовать", root=dialog)
+    _wait_until(lambda: app.exists(new), "the file was never renamed")
+
+
+def _create_folder(app, name):
+    app.click("F7 Папка")
+    dialog = app.wait_for_dialog("Создать новую папку")
+    app.type_into(app.find("text", root=dialog), name)
+    app.click("Создать", root=dialog)
+    app.wait_for_dialog_closed("Создать новую папку")
+    _wait_until(lambda: app.exists(name), "the folder was never created")
+
+
+def _right_panel_into_subdir(app):
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    time.sleep(1.5)
+    app.press("Tab")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_undoes_a_rename(app):
+    _rename(app, "beta.txt", "beta2.txt")
+    _undo(app)
+    _wait_until(lambda: app.exists("beta.txt"), "the rename was never undone")
+    assert not app.exists("beta2.txt")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_removes_a_new_folder_only_while_it_is_empty(app):
+    _create_folder(app, "пустая")
+    _undo(app)
+    _wait_until(lambda: not app.exists("пустая"), "the new folder was never removed")
+
+    _create_folder(app, "полная")
+    with open(app.path("полная", "inside.txt"), "w") as fh:
+        fh.write("keep me")
+    _undo(app)
+    time.sleep(2)
+    assert app.exists("полная", "inside.txt"), "undoing took a folder with something in it"
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_moves_back(app):
+    _right_panel_into_subdir(app)
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("F6")
+    _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
+
+    _undo(app)
+    _wait_until(lambda: app.exists("gamma.log"), "the move was never undone")
+    assert not app.exists("subdir", "gamma.log")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
+    """The fresh copy goes; the file the copy replaced stays, with what the copy put there."""
+    with open(app.path("subdir", "beta.txt"), "w") as fh:
+        fh.write("old content")
+    _right_panel_into_subdir(app)
+    app.focus_row("alpha.txt")
+    app.select_current_row()
+    app.press("Down", mods=["shift"])
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+    conflict = app.wait_for_dialog("Конфликт при копировании")
+    app.click("Заменить", root=conflict)
+    _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the copy never arrived")
+    app.wait_for_dialog_closed("Копирование файлов")
+
+    _undo(app)
+    _wait_until(lambda: not app.exists("subdir", "alpha.txt"), "the copy was never taken back")
+    with open(app.path("subdir", "beta.txt")) as fh:
+        assert fh.read() == "beta.txt", "undoing took away what the copy had replaced"
+    assert app.exists("alpha.txt"), "undoing touched the source"
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_puts_back_from_the_wastebasket(app):
+    app.focus_row("alpha.txt")
+    app.select_current_row()
+    app.press("F8")
+    app.click("Удалить", root=app.app_root())
+    _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
+
+    _undo(app)
+    _wait_until(lambda: app.exists("alpha.txt"), "the file never came back")
+    with open(app.path("alpha.txt")) as fh:
+        assert fh.read() == "alpha.txt"
+
+
+@NEEDS_KEYBOARD
+def test_the_toast_after_a_deletion_undoes_it(app):
+    app.focus_row("alpha.txt")
+    app.select_current_row()
+    app.press("F8")
+    app.click("Удалить", root=app.app_root())
+    _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
+
+    app.click("Отменить", depth=POPOVER_DEPTH)
+    _wait_until(lambda: app.exists("alpha.txt"), "the toast's button put nothing back")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_in_the_path_entry_is_the_entrys(app):
+    _create_folder(app, "новая")
+    app.press("l", mods=["ctrl"])
+    app.press("a")
+    _undo(app)
+    time.sleep(1.5)
+    assert app.exists("новая"), "Ctrl+Z in the path entry undid a file operation"
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_works_with_the_history_off():
+    with App(files=["beta.txt"], settings={"save-history": "false"}) as app:
+        _rename(app, "beta.txt", "beta2.txt")
+        _undo(app)
+        _wait_until(lambda: app.exists("beta.txt"), "the rename was never undone")

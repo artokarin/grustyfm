@@ -10,6 +10,7 @@ pub(crate) mod copy_ops;
 pub(crate) mod history_window;
 pub(crate) mod preferences;
 pub(crate) mod shortcuts;
+pub(crate) mod undo;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -181,6 +182,8 @@ impl AppWindow {
                 let ctrl = gdk::ModifierType::CONTROL_MASK;
                 let alt = gdk::ModifierType::ALT_MASK;
                 match key {
+                    // Not while typing: in a text field Ctrl+Z takes back the typing.
+                    _ if chord(gdk::Key::z, ctrl) && !window.typing() => window.undo_latest(),
                     _ if chord(gdk::Key::h, ctrl) => window.toggle_hidden_files(),
                     // As in a browser and in Nautilus: both are there in muscle memory.
                     _ if chord(gdk::Key::l, ctrl) || chord(gdk::Key::d, alt) => {
@@ -299,9 +302,46 @@ impl AppWindow {
             ))
             .build();
 
+        // Ctrl+Z is not an accelerator: those run before the focused widget does, and
+        // would take Ctrl+Z from the path entry, where it takes back the typing. The window's
+        // key controller has it instead, and the menu only shows it (`accel` in the markup).
+        let undo = gio::ActionEntry::builder("undo")
+            .activate(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_app: &Application, _, _| window.undo_latest()
+            ))
+            .build();
+        let undo_operation = gio::ActionEntry::builder("undo-operation")
+            .parameter_type(Some(&u64::static_variant_type()))
+            .activate(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_app: &Application, _, id: Option<&glib::Variant>| {
+                    if let Some(id) = id.and_then(|id| id.get::<u64>()) {
+                        window.undo_operation(id);
+                    }
+                }
+            ))
+            .build();
+
         // "Keyboard Shortcuts" is not here: gtk_application_window_set_help_overlay()
         // installs win.show-help-overlay itself (see shortcuts.rs).
-        app.add_action_entries([about, preferences, history]);
+        app.add_action_entries([about, preferences, history, undo, undo_operation]);
+
+        // "Undo" is offered while this session has something to undo.
+        let undo_state = glib::clone!(
+            #[weak]
+            app,
+            move || {
+                let something = crate::journal::with(|journal| journal.latest_in_session().is_some());
+                if let Some(undo) = app.lookup_action("undo").and_downcast::<gio::SimpleAction>() {
+                    undo.set_enabled(something);
+                }
+            }
+        );
+        undo_state();
+        crate::journal::connect_changed(undo_state);
         // Firefox's, for its history; Ctrl+H is the hidden files here.
         app.set_accels_for_action("app.history", &[HISTORY_ACCEL]);
     }
@@ -334,6 +374,11 @@ impl AppWindow {
         self.active_panel().toggle_hidden_files();
     }
 
+    /// Whether the keyboard is in a text field, where keys like Ctrl+Z are its own.
+    fn typing(&self) -> bool {
+        GtkWindowExt::focus(self).is_some_and(|focus| focus.is::<gtk::Editable>())
+    }
+
     /// The active panel.
     fn active_panel(&self) -> FilePanel {
         let imp = self.imp();
@@ -355,6 +400,13 @@ impl AppWindow {
     /// Shows a toast notification.
     fn show_toast(&self, message: &str) {
         self.imp().toast_overlay.add_toast(Toast::new(message));
+    }
+
+    /// Shows a toast with a button that undoes operation `id`.
+    fn show_toast_with_undo(&self, message: &str, id: u64) {
+        self.imp()
+            .toast_overlay
+            .add_toast(undo::undo_toast(message, id));
     }
 
     #[template_callback]
@@ -444,7 +496,13 @@ impl AppWindow {
             if !self.transfer_allowed(&selected_files, &target_path, true) {
                 return;
             }
-            Self::move_files_multiple(&selected_files, &target_path, &active, &target);
+            Self::move_files_multiple(
+                &selected_files,
+                &target_path,
+                &active,
+                &target,
+                crate::journal::Journalled::New,
+            );
         }
     }
 

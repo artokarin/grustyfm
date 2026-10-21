@@ -11,6 +11,7 @@ use crate::copy_manager::WriteMode;
 
 use super::AppWindow;
 use super::copy_ops::ExistingDir;
+use crate::journal::Journalled;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// How one file fared.
@@ -267,6 +268,8 @@ struct MoveContinuation {
     tally: MoveTally,
     /// The move in flight: where from, where to.
     current: Option<(PathBuf, PathBuf)>,
+    /// A move of the user's, or a move back that undoes one.
+    journalled: Journalled,
 }
 
 impl MoveContinuation {
@@ -280,6 +283,7 @@ impl MoveContinuation {
             self.next_index,
             self.replace_all_mode,
             self.tally,
+            self.journalled,
         );
     }
 
@@ -296,7 +300,14 @@ impl MoveContinuation {
 }
 
 impl AppWindow {
-    pub(crate) fn move_files_multiple(source_paths: &[std::path::PathBuf], target_dir: &Path, source_panel: &FilePanel, target_panel: &FilePanel) {
+    /// `journalled` says whether this is the user's move or the undoing of one.
+    pub(crate) fn move_files_multiple(
+        source_paths: &[std::path::PathBuf],
+        target_dir: &Path,
+        source_panel: &FilePanel,
+        target_panel: &FilePanel,
+        journalled: Journalled,
+    ) {
         Self::process_move_files_sequentially(
             source_paths.to_vec(),
             target_dir.to_path_buf(),
@@ -308,6 +319,7 @@ impl AppWindow {
                 began: crate::utils::now(),
                 ..MoveTally::default()
             },
+            journalled,
         );
     }
 
@@ -319,10 +331,11 @@ impl AppWindow {
         index: usize,
         replace_all_mode: bool,
         tally: MoveTally,
+        journalled: Journalled,
     ) {
         if index >= source_paths.len() {
             // Every file is done — the one place where the whole outcome is visible
-            Self::report_move_result(&target_panel, tally, source_paths.len(), false);
+            Self::report_move_result(&target_panel, tally, source_paths.len(), false, journalled);
             return;
         }
 
@@ -348,6 +361,7 @@ impl AppWindow {
             replace_all_mode,
             tally: tally.clone(),
             current: None,
+            journalled,
         };
 
         if !crate::utils::path_exists(&source_path) {
@@ -427,6 +441,7 @@ impl AppWindow {
                             replace_all_mode,
                             tally: tally.clone(),
                             current: None,
+                            journalled,
                         };
 
                         match replace_decision {
@@ -457,6 +472,7 @@ impl AppWindow {
                                     tally.clone(),
                                     source_paths_clone.len(),
                                     true,
+                                    journalled,
                                 );
                             }
                         }
@@ -777,24 +793,50 @@ impl AppWindow {
         // walk stops and reports what it managed before that.
         if matches!(outcome, MoveOutcome::Cancelled) {
             let asked = continuation.source_paths.len();
-            Self::report_move_result(&target_panel, continuation.tally, asked, true);
+            let journalled = continuation.journalled;
+            Self::report_move_result(&target_panel, continuation.tally, asked, true, journalled);
             return;
         }
 
         continuation.resume_after(matches!(outcome, MoveOutcome::Moved));
     }
 
-    /// The outcome of the whole operation, in one toast, and in the journal.
+    /// The outcome of the whole operation, in one toast, and in the journal — or, for a
+    /// move back, as the undoing of the move it takes back.
     ///
     /// Shown at the end of the walk rather than per file. Nothing is said when the walk
     /// came to nothing: the user cancelled or skipped everything, and there is nothing
     /// to report.
-    fn report_move_result(target_panel: &FilePanel, tally: MoveTally, asked: usize, cancelled: bool) {
+    fn report_move_result(
+        target_panel: &FilePanel,
+        tally: MoveTally,
+        asked: usize,
+        cancelled: bool,
+        journalled: Journalled,
+    ) {
+        let window = target_panel.root().and_downcast::<AppWindow>();
+
+        if let Journalled::UndoOf(id) = journalled {
+            let partly = tally.moved < asked;
+            crate::journal::end_undo(id, (tally.moved > 0).then_some(partly));
+            if tally.moved > 0 {
+                let message = if partly {
+                    tr!("Move undone in part: {} of {} put back", tally.moved, asked)
+                } else {
+                    tr!("Move undone: {n} item put back" | "Move undone: {n} items put back" % tally.moved)
+                };
+                if let Some(window) = &window {
+                    window.show_toast(&message);
+                }
+            }
+            return;
+        }
+
         if tally.total() == 0 {
             return;
         }
 
-        {
+        let id = {
             use crate::journal::{Item, Kind, Operation, Outcome};
             let items = tally
                 .items
@@ -806,8 +848,8 @@ impl AppWindow {
                 None if tally.failed == 0 => Outcome::Completed,
                 error => Outcome::Failed(error.clone().unwrap_or_default()),
             };
-            crate::journal::record(Operation::new(Kind::Move, tally.began, items, asked, outcome));
-        }
+            crate::journal::record(Operation::new(Kind::Move, tally.began, items, asked, outcome))
+        };
 
         let message = if tally.failed == 0 {
             tr!("{n} item moved" | "{n} items moved" % tally.moved)
@@ -818,8 +860,12 @@ impl AppWindow {
             tr!("Moved {} of {}", tally.moved, tally.total())
         };
 
-        if let Some(window) = target_panel.root().and_downcast::<AppWindow>() {
-            window.show_toast(&message);
+        if let Some(window) = window {
+            if tally.moved > 0 {
+                window.show_toast_with_undo(&message, id);
+            } else {
+                window.show_toast(&message);
+            }
         }
     }
 }

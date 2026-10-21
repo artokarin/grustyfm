@@ -18,6 +18,7 @@ mod remote;
 mod settings;
 mod state_file;
 mod thread_pool;
+mod trash;
 mod ui;
 
 use gtk::prelude::*;

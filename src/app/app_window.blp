@@ -8,26 +8,37 @@ using Gtk 4.0;
 using Adw 1;
 
 menu app_menu {
-  item {
-    label: _("Keyboard Shortcuts");
-    // Installed by gtk_application_window_set_help_overlay(), not by us — see
-    // src/app/shortcuts.rs.
-    action: "win.show-help-overlay";
+  section {
+    item {
+      label: _("Undo");
+      action: "app.undo";
+      // Shown, not bound: Ctrl+Z is the window's key controller's (see src/app/mod.rs).
+      accel: "<Control>z";
+    }
   }
 
-  item {
-    label: _("History");
-    action: "app.history";
-  }
+  section {
+    item {
+      label: _("Keyboard Shortcuts");
+      // Installed by gtk_application_window_set_help_overlay(), not by us — see
+      // src/app/shortcuts.rs.
+      action: "win.show-help-overlay";
+    }
 
-  item {
-    label: _("Preferences");
-    action: "app.preferences";
-  }
+    item {
+      label: _("History");
+      action: "app.history";
+    }
 
-  item {
-    label: _("About GrustyFM");
-    action: "app.about";
+    item {
+      label: _("Preferences");
+      action: "app.preferences";
+    }
+
+    item {
+      label: _("About GrustyFM");
+      action: "app.about";
+    }
   }
 }
 
