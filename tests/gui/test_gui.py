@@ -1934,3 +1934,67 @@ def test_ctrl_shift_h_opens_the_history_and_leaves_the_hidden_files_alone(app):
     app.press("h", mods=["ctrl", "shift"])
     app.wait_for_dialog("История")
     assert ".hidden" not in app.panel_files(0)
+
+
+# --- the history in the path entry ---------------------------------------------
+
+
+def _wait_for_completion_row(app, label):
+    for _ in range(40):
+        labels = [
+            node.get_name()
+            for node in app.find_all("label", root=app.main_window(), depth=POPOVER_DEPTH)
+        ]
+        if label in labels:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"no row {label!r} among {labels}")
+
+
+@NEEDS_KEYBOARD
+def test_a_visited_folder_is_offered_by_its_name():
+    """The last word is looked for in the folder's own name, wherever the folder is."""
+    with App(files=["deep/inner/target/inside.txt"], history=["~/deep/inner/target"]) as app:
+        target = app.path("deep", "inner", "target")
+        app.press("l", mods=["ctrl"])
+        app.type_into(app.path_entry(0), "targ")
+        _wait_for_completion_row(app, f"target — {target}")
+
+        app.press("Down")
+        app.press("Return")
+        _wait_for_path(app, target + "/")
+        app.press("Return")
+        app.wait_for_file_in_panel("inside.txt")
+
+
+@NEEDS_KEYBOARD
+def test_a_visited_folder_is_written_out_as_it_is_typed():
+    """As Firefox writes out an address: up to the slash, selected, and Enter goes there."""
+    with App(files=["deep/inner/inside.txt", "dexter/x.txt"], history=["~/deep/inner"]) as app:
+        app.press("l", mods=["ctrl"])
+        app.press("d")
+        _wait_for_path(app, "deep/")
+
+        # Backspace takes back what was written out, and does not write it out again.
+        app.press("BackSpace")
+        _wait_for_path(app, "d")
+        app.press("e")
+        _wait_for_path(app, "deep/")
+
+        app.press("Return")
+        app.wait_for_file_in_panel("inner")
+
+
+@NEEDS_KEYBOARD
+def test_a_whole_name_typed_is_not_written_out_past():
+    """`proj` is a folder of its own, whatever `proj-old` has been visited."""
+    with App(files=["proj/a.txt", "proj-old/b.txt"], history=["~/proj-old"]) as app:
+        app.press("l", mods=["ctrl"])
+        app.press("p")
+        _wait_for_path(app, "proj-old/")
+        for letter in "roj":
+            app.press(letter)
+        _wait_for_path(app, "proj")
+
+        app.press("Return")
+        app.wait_for_file_in_panel("a.txt")

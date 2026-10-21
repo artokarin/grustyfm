@@ -26,6 +26,7 @@ use gtk::{gio, glib};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tr::tr;
 use tracing::warn;
 
 /// The GSettings key that keeps the history.
@@ -63,6 +64,17 @@ impl Place {
     /// When it was last visited, in unix seconds.
     pub fn last_visit(&self) -> i64 {
         self.recent.last().copied().unwrap_or(0)
+    }
+
+    /// What it is called on its own: its folder's name, or the server at a share's top.
+    pub fn name(&self) -> String {
+        let trimmed = self.title.trim_end_matches('/');
+        match trimmed.rfind('/') {
+            Some(slash) if slash + 1 < trimmed.len() => trimmed[slash + 1..].to_owned(),
+            // "/" over "/" says nothing; the volumes dropdown's name for it does.
+            _ if trimmed.is_empty() => tr!("Filesystem root"),
+            _ => trimmed.to_owned(),
+        }
     }
 
     /// How highly it ranks at `now`: Firefox's frecency, without its bonuses for how a page
@@ -155,6 +167,7 @@ impl Places {
     }
 
     /// Every place, highest frecency first.
+    #[cfg(test)]
     pub fn ranked(&self, now: i64) -> Vec<&Place> {
         let mut ranked: Vec<&Place> = self.list.iter().collect();
         ranked.sort_by(|a, b| b.frecency(now).total_cmp(&a.frecency(now)));
@@ -188,6 +201,44 @@ impl Places {
             .collect();
         found.sort_by(|a, b| b.frecency(now).total_cmp(&a.frecency(now)));
         found
+    }
+
+    /// The folder in `folder` to write out for a name begun as `start`: of the folders in
+    /// it whose name begins so, without regard to case, the one most visited — itself or
+    /// anywhere below it — in its own spelling.
+    ///
+    /// Summed over what lies below, because that is the question being asked: typing
+    /// `/home/u/pr` means "where do I go in here", and the folder visited only on the way to
+    /// a deeper one is still the way there. `None` when nothing visited begins so — or when
+    /// `start` is already the whole name, where there is nothing left to write.
+    pub fn autofill_child(&self, folder: &str, start: &str, now: i64) -> Option<String> {
+        if start.is_empty() {
+            return None;
+        }
+        let prefix = format!("{}/", folder.trim_end_matches('/')).to_lowercase();
+        let start = start.to_lowercase();
+
+        let mut children: Vec<(String, f64)> = Vec::new();
+        for place in &self.list {
+            let Some(rest) = strip_prefix_ignoring_case(&place.title, &prefix) else {
+                continue;
+            };
+            let Some(child) = rest.split('/').next().filter(|child| !child.is_empty()) else {
+                continue;
+            };
+            if !child.to_lowercase().starts_with(&start) {
+                continue;
+            }
+            match children.iter_mut().find(|(name, _)| name == child) {
+                Some((_, sum)) => *sum += place.frecency(now),
+                None => children.push((child.to_owned(), place.frecency(now))),
+            }
+        }
+
+        let (best, _) = children
+            .into_iter()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+        (best.to_lowercase() != start).then_some(best)
     }
 
     /// The text of the file.
@@ -261,6 +312,20 @@ fn words_match(title: &str, words: &[String]) -> bool {
     let name_starts = trimmed.rfind('/').map_or(0, |slash| slash + 1);
     let from = from.max(name_starts);
     from <= trimmed.len() && trimmed[from..].contains(last.as_str())
+}
+
+/// `text` without `prefix`, which is already lower-cased, if it begins so in any case.
+fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let mut rest = text;
+    let mut wanted = prefix;
+    while !wanted.is_empty() {
+        let mut chars = rest.chars();
+        let next = chars.next()?;
+        let lower: String = next.to_lowercase().collect();
+        wanted = wanted.strip_prefix(lower.as_str())?;
+        rest = chars.as_str();
+    }
+    Some(rest)
 }
 
 // === Where a path is remembered as ===
@@ -585,6 +650,70 @@ mod tests {
             titles(&places.under("/home/u/pr", NOW)),
             ["/home/u/Projects/src", "/home/u/pro"]
         );
+    }
+
+    #[test]
+    fn the_child_written_out_is_the_most_visited_way_down() {
+        let places = places(&[
+            ("/home/u/projects/src/infra", NOW),
+            ("/home/u/projects/src/infra", NOW),
+            ("/home/u/prints", NOW),
+            ("/home/u/Music", NOW),
+        ]);
+        assert_eq!(
+            places.autofill_child("/home/u", "pr", NOW).as_deref(),
+            Some("projects")
+        );
+        // Its own spelling, whatever the case typed.
+        assert_eq!(
+            places.autofill_child("/home/u/", "mu", NOW).as_deref(),
+            Some("Music")
+        );
+        assert_eq!(
+            places.autofill_child("/home/u/projects", "s", NOW).as_deref(),
+            Some("src")
+        );
+    }
+
+    #[test]
+    fn visits_below_a_child_add_up() {
+        let places = places(&[
+            ("/data/alpha/x", NOW),
+            ("/data/alpha/y", NOW),
+            ("/data/alps", NOW),
+            ("/data/alps", NOW - 30 * DAY),
+        ]);
+        // alpha: 100 + 100; alps: (100 + 50) * 2 / 2.
+        assert_eq!(places.autofill_child("/data", "al", NOW).as_deref(), Some("alpha"));
+    }
+
+    #[test]
+    fn nothing_is_written_out_where_nothing_was_visited_or_nothing_is_left() {
+        let places = places(&[("/home/u/projects", NOW)]);
+        assert_eq!(places.autofill_child("/home/u", "", NOW), None);
+        assert_eq!(places.autofill_child("/home/u", "x", NOW), None);
+        assert_eq!(places.autofill_child("/home/u", "Projects", NOW), None);
+        assert_eq!(places.autofill_child("/home", "u/pr", NOW), None);
+    }
+
+    #[test]
+    fn the_root_and_a_share_are_folders_like_any() {
+        let places = places(&[("/etc/ssh", NOW), ("sftp://example-server/mnt/storage", NOW)]);
+        assert_eq!(places.autofill_child("/", "e", NOW).as_deref(), Some("etc"));
+        assert_eq!(
+            places.autofill_child("sftp://example-server/mnt", "st", NOW).as_deref(),
+            Some("storage")
+        );
+    }
+
+    #[test]
+    fn a_place_is_called_by_its_folders_name() {
+        let named = |title: &str| places(&[(title, NOW)]).list[0].name();
+        assert_eq!(named("/home/u/projects/"), "projects");
+        assert_eq!(named("sftp://example-server"), "example-server");
+        assert_eq!(named("sftp://example-server/mnt"), "mnt");
+        // In the C locale of a unit test, the msgid.
+        assert_eq!(named("/"), "Filesystem root");
     }
 
     #[test]

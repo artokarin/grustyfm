@@ -102,11 +102,13 @@ KEY = {
     "Tab": 0xFF09, "Return": 0xFF0D, "Escape": 0xFF1B,
     "Up": 0xFF52, "Down": 0xFF54, "Left": 0xFF51, "Right": 0xFF53,
     "space": 0x0020, "Insert": 0xFF63, "Delete": 0xFFFF,
-    "a": 0x0061, "d": 0x0064, "h": 0x0068, "l": 0x006C,
+    "BackSpace": 0xFF08,
     "slash": 0x002F, "asciitilde": 0x007E,
     # "?" is a shifted key on the usual layouts, so it goes with mods=["ctrl", "shift"]
     "question": 0x003F,
 }
+# Every lower-case letter is its own keysym, which is its code point.
+KEY.update({letter: ord(letter) for letter in "abcdefghijklmnopqrstuvwxyz"})
 
 MODIFIER = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
 

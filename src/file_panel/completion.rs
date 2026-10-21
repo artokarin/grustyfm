@@ -26,6 +26,7 @@ use gtk::{gio, glib};
 use std::path::{Path, PathBuf};
 
 use crate::location::Target;
+use crate::places::{self, Place, Places};
 use crate::utils;
 
 use super::FilePanel;
@@ -48,6 +49,9 @@ const MAX_PICKS: usize = 32;
 /// The popup's height at most, in pixels: about ten rows.
 const POPUP_HEIGHT: i32 = 320;
 
+/// How many places from the history the popup offers at most, above the folder's names.
+const MAX_PLACE_ROWS: usize = 5;
+
 /// One thing the popup offers.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Candidate {
@@ -63,6 +67,9 @@ pub(super) struct Candidate {
     /// Replaces the whole text rather than the name being typed.
     pub whole: bool,
     pub icon: &'static str,
+    /// For a place from the history: what leads there, which on a share is its address
+    /// and on Drive is made of ids. See [`crate::places`].
+    pub location: Option<String>,
 }
 
 /// What reading the folder of the text so far came to.
@@ -84,6 +91,8 @@ pub(super) enum Listing {
 pub(in crate::file_panel) struct Completion {
     /// The folder part of the text that `listing` is for.
     folder: Option<String>,
+    /// That folder as the entry shows it, which is what the history is searched by.
+    folder_title: Option<String>,
     listing: Listing,
     /// The rows in the popup, in order.
     rows: Vec<Candidate>,
@@ -97,6 +106,13 @@ pub(in crate::file_panel) struct Completion {
     /// resolve as a path, so the entry reads them back through these — see
     /// [`crate::location::Context::known`]. Cleared by every navigation.
     picks: Vec<(String, PathBuf)>,
+    /// The last edit was text put in at the end, as typing does — and not a deletion,
+    /// after which nothing is written out: Backspace over what was written out takes it
+    /// back, as in Firefox.
+    typed_at_end: bool,
+    /// What was typed, while the rest of the text is a folder written out after it and
+    /// selected. See [`FilePanel::write_out`].
+    typed: Option<String>,
 }
 
 /// The popup, built once.
@@ -169,6 +185,7 @@ pub(super) fn server_matches(text: &str, servers: &[String]) -> Vec<Candidate> {
             is_dir: true,
             whole: true,
             icon: "folder-remote-symbolic",
+            location: None,
         })
         .collect()
 }
@@ -199,9 +216,49 @@ pub(super) fn bookmark_matches(
                 is_dir: true,
                 whole: true,
                 icon: "user-bookmarks-symbolic",
+                location: None,
             }
         })
         .collect()
+}
+
+/// The places from the history the text could mean, highest frecency first.
+///
+/// Words with no slash are searched as zoxide does (see [`crate::places`]); a path, by what
+/// it begins with — `/home/u/pr` brings up `/home/u/projects/src/infra` if that is where the
+/// user goes. `folder_title` is the folder of the text as the entry shows it.
+pub(super) fn place_matches<'a>(
+    history: &'a Places,
+    text: &str,
+    folder_title: Option<&str>,
+    start: &str,
+    now: i64,
+) -> Vec<&'a Place> {
+    if !text.contains('/') {
+        return history.search_words(text, now);
+    }
+    match folder_title {
+        Some(folder) => history.under(&format!("{}/{start}", folder.trim_end_matches('/')), now),
+        None => Vec::new(),
+    }
+}
+
+/// A place from the history as a row: its name, then where it is.
+pub(super) fn place_candidate(place: &Place) -> Candidate {
+    Candidate {
+        shown: place.title.clone(),
+        label: format!("{} — {}", place.name(), place.title),
+        // A local one is a path already. A share's is known only once it is mounted, which
+        // is asked when the row is taken rather than for every row shown.
+        path: place
+            .location
+            .starts_with('/')
+            .then(|| PathBuf::from(&place.location)),
+        is_dir: true,
+        whole: true,
+        icon: "document-open-recent-symbolic",
+        location: Some(place.location.clone()),
+    }
 }
 
 /// Folders first, then files, both by name — as the panel lists them.
@@ -254,6 +311,7 @@ async fn list(folder: gio::File) -> Listing {
                 shown,
                 is_dir,
                 whole: false,
+                location: None,
             });
         }
     }
@@ -359,6 +417,27 @@ impl FilePanel {
             move |_| panel.complete_on_change()
         ));
 
+        // On the text widget inside the entry, which is what emits them as it is typed into.
+        // Both run before the edit is made: an insertion at the end is one at the length the
+        // text has now.
+        if let Some(text) = entry.delegate() {
+            text.connect_insert_text(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |text, _, position| {
+                    let at_end = *position == text.text().chars().count() as i32;
+                    panel.imp().completion.borrow_mut().typed_at_end = at_end;
+                }
+            ));
+            text.connect_delete_text(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_, _, _| {
+                    panel.imp().completion.borrow_mut().typed_at_end = false;
+                }
+            ));
+        }
+
         let focus = gtk::EventControllerFocus::new();
         focus.connect_leave(glib::clone!(
             #[weak(rename_to = panel)]
@@ -380,12 +459,22 @@ impl FilePanel {
     /// Puts text into the entry that the user did not type: where the panel stands. Nothing
     /// is completed for it, and the picks made on the way there are of no use any more.
     pub(super) fn set_address_text(&self, text: &str) {
+        self.put_text_quietly(text);
+        let mut completion = self.imp().completion.borrow_mut();
+        completion.picks.clear();
+        completion.typed = None;
+        drop(completion);
+        self.hide_completion();
+    }
+
+    /// Puts text into the entry without completing anything for it.
+    fn put_text_quietly(&self, text: &str) {
         let imp = self.imp();
         imp.address_quiet.set(true);
         imp.path_entry.set_text(text);
         imp.address_quiet.set(false);
-        imp.completion.borrow_mut().picks.clear();
-        self.hide_completion();
+        // Not typed, so nothing is to be written out after it.
+        imp.completion.borrow_mut().typed_at_end = false;
     }
 
     /// What completion has put into the entry, with the real paths behind it.
@@ -411,7 +500,28 @@ impl FilePanel {
                 | gtk::gdk::ModifierType::SHIFT_MASK,
         );
 
+        let written_out = self.imp().completion.borrow().typed.is_some();
+
         match key {
+            // What was written out is taken as typed, and its own folder comes up.
+            Key::Tab if plain && written_out => {
+                self.imp().path_entry.set_position(-1);
+                self.take_written_out();
+            }
+            // So is it by moving off it; GTK moves the cursor first.
+            Key::Right | Key::End | Key::KP_Right | Key::KP_End | Key::Left | Key::Home
+            | Key::KP_Left | Key::KP_Home
+                if written_out =>
+            {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak(rename_to = panel)]
+                    self,
+                    move || panel.take_written_out()
+                ));
+                return glib::Propagation::Proceed;
+            }
+            // Back to what was typed. Once more, and the list goes.
+            Key::Escape if written_out => self.take_back_written_out(),
             Key::Tab if plain => self.tab_complete(),
             Key::Down | Key::Up => {
                 let rows = widgets.rows.n_items();
@@ -452,6 +562,8 @@ impl FilePanel {
         if imp.address_quiet.get() {
             return;
         }
+        // Whatever was written out has been typed over, deleted, or taken.
+        imp.completion.borrow_mut().typed = None;
         if !self.address_has_focus() {
             self.hide_completion();
             return;
@@ -484,14 +596,23 @@ impl FilePanel {
         } else {
             self.interpret_typed(&folder)
         };
-        let file = match target {
-            Some(Target::Local(path)) => Some(gio::File::for_path(path)),
+        let (file, title) = match target {
+            Some(Target::Local(path)) => {
+                let title = utils::format_path_for_display(&path);
+                (Some(gio::File::for_path(path)), Some(title))
+            }
             // Only if it is mounted already. Asked of the URI, the file has no path unless
             // gvfs is serving it, and listing would otherwise mount nothing and fail.
             Some(Target::Remote { uri, .. }) => {
-                Some(gio::File::for_uri(&uri)).filter(|file| file.path().is_some())
+                let file = gio::File::for_uri(&uri);
+                let title = match file.path() {
+                    Some(path) => utils::format_path_for_display(&path),
+                    None => glib::Uri::unescape_string(&uri, None)
+                        .map_or(uri.clone(), |text| text.to_string()),
+                };
+                (file.path().is_some().then_some(file), Some(title))
             }
-            None => None,
+            None => (None, None),
         };
 
         let mut completion = imp.completion.borrow_mut();
@@ -499,6 +620,7 @@ impl FilePanel {
             previous.abort();
         }
         completion.folder = Some(folder.clone());
+        completion.folder_title = title;
         let Some(file) = file else {
             completion.listing = Listing::Unknown;
             return;
@@ -532,11 +654,18 @@ impl FilePanel {
     }
 
     /// Works out the rows for the text as it stands, shows or hides the popup, and marks
-    /// the text if it cannot be right.
+    /// the text if it cannot be right. Then writes out the folder the history says is
+    /// meant, if it says so.
     fn refresh_completion(&self) {
         let imp = self.imp();
         let Some(widgets) = imp.completion_widgets.get() else { return };
-        let text = imp.path_entry.text().to_string();
+        // With a folder written out after it, the rows are still for what the user wrote.
+        let text = imp
+            .completion
+            .borrow()
+            .typed
+            .clone()
+            .unwrap_or_else(|| imp.path_entry.text().to_string());
         let (_, start) = split(&text);
 
         let servers = imp
@@ -551,19 +680,54 @@ impl FilePanel {
             utils::format_path_for_display,
         ));
 
-        let wrong = {
+        let (names, folder_title, missing) = {
             let completion = imp.completion.borrow();
-            match &completion.listing {
-                Listing::Ready(candidates) => {
-                    let found = matching(candidates, start, imp.show_hidden.get());
-                    let none = found.is_empty();
-                    rows.extend(found.into_iter().cloned());
-                    none && !start.is_empty() && rows.is_empty()
-                }
-                Listing::Missing => true,
-                Listing::None | Listing::Loading | Listing::Unknown => false,
-            }
+            let names: Vec<Candidate> = match &completion.listing {
+                Listing::Ready(candidates) => matching(candidates, start, imp.show_hidden.get())
+                    .into_iter()
+                    .cloned()
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let missing = match &completion.listing {
+                Listing::Ready(_) => None,
+                Listing::Missing => Some(true),
+                Listing::None | Listing::Loading | Listing::Unknown => Some(false),
+            };
+            (names, completion.folder_title.clone(), missing)
         };
+
+        // The history, less what is on the list already in another form and where the
+        // panel stands.
+        let folder_prefix = folder_title
+            .as_deref()
+            .map(|folder| format!("{}/", folder.trim_end_matches('/')));
+        let here = utils::format_path_for_display(&self.current_path());
+        let taken: Vec<String> = rows
+            .iter()
+            .map(|row| row.shown.trim_end_matches('/').to_owned())
+            .chain(names.iter().filter_map(|name| {
+                folder_prefix
+                    .as_ref()
+                    .map(|prefix| format!("{prefix}{}", name.shown))
+            }))
+            .chain(std::iter::once(here.trim_end_matches('/').to_owned()))
+            .collect();
+        let remembered: Vec<Candidate> = places::with(|history, now| {
+            place_matches(history, &text, folder_title.as_deref(), start, now)
+                .into_iter()
+                .filter(|place| !taken.iter().any(|t| t == place.title.trim_end_matches('/')))
+                .take(MAX_PLACE_ROWS)
+                .map(place_candidate)
+                .collect()
+        });
+        rows.extend(remembered);
+
+        let wrong = match missing {
+            None => names.is_empty() && !start.is_empty() && rows.is_empty(),
+            Some(missing) => missing,
+        };
+        rows.extend(names);
         if wrong {
             imp.path_entry.add_css_class("error");
         } else {
@@ -589,6 +753,77 @@ impl FilePanel {
         } else {
             self.show_completion();
         }
+
+        self.write_out(&text);
+    }
+
+    /// Writes out, after what was typed, the folder the history says is meant — selected,
+    /// so that typing on replaces it, Backspace takes it back and Enter goes there, as
+    /// Firefox's address bar does with an address. Up to its slash, and no further: the
+    /// next folder down is written out when the next letter is typed.
+    ///
+    /// Only for a name being typed at the end of the text, and only for a folder the
+    /// listing has — the history may remember one that has gone, and a share that is not
+    /// mounted has no listing. Never when what is typed is a whole name already:
+    /// `/data/proj` is not to become `/data/proj-old/`.
+    fn write_out(&self, text: &str) {
+        let imp = self.imp();
+        let entry = imp.path_entry.get();
+        let (folder, start) = split(text);
+        let child = {
+            let completion = imp.completion.borrow();
+            if completion.typed.is_some() || !completion.typed_at_end || start.is_empty() {
+                return;
+            }
+            if entry.text() != text
+                || entry.position() != text.chars().count() as i32
+                || entry.selection_bounds().is_some()
+            {
+                return;
+            }
+            let (Listing::Ready(candidates), Some(folder_title)) =
+                (&completion.listing, completion.folder_title.as_deref())
+            else {
+                return;
+            };
+            let Some(child) = places::with(|history, now| {
+                history.autofill_child(folder_title, start, now)
+            }) else {
+                return;
+            };
+            let start_lower = start.to_lowercase();
+            let there = candidates.iter().any(|name| name.is_dir && name.shown == child);
+            let typed_is_a_name = candidates
+                .iter()
+                .any(|name| name.shown.to_lowercase() == start_lower);
+            if !there || typed_is_a_name {
+                return;
+            }
+            child
+        };
+
+        self.put_text_quietly(&format!("{folder}{child}/"));
+        entry.select_region((folder.chars().count() + start.chars().count()) as i32, -1);
+        imp.completion.borrow_mut().typed = Some(text.to_owned());
+    }
+
+    /// What was written out is taken as typed: its folder is read, and its names come up.
+    fn take_written_out(&self) {
+        if self.imp().completion.borrow_mut().typed.take().is_none() {
+            return;
+        }
+        self.ensure_listing();
+        self.refresh_completion();
+    }
+
+    /// Escape over a written-out folder: back to what was typed, and the list goes.
+    fn take_back_written_out(&self) {
+        let Some(typed) = self.imp().completion.borrow_mut().typed.take() else {
+            return;
+        };
+        self.put_text_quietly(&typed);
+        self.imp().path_entry.set_position(-1);
+        self.hide_completion();
     }
 
     /// Tab: as far as every candidate agrees, or the only one; when there is no further to
@@ -666,7 +901,14 @@ impl FilePanel {
             new_text.push('/');
         }
 
-        if let Some(path) = &candidate.path {
+        let path = candidate.path.clone().or_else(|| {
+            // A share from the history: its path, if it is mounted.
+            candidate
+                .location
+                .as_deref()
+                .and_then(|location| gio::File::for_uri(location).path())
+        });
+        if let Some(path) = &path {
             let mut completion = imp.completion.borrow_mut();
             completion
                 .picks
@@ -719,8 +961,10 @@ impl FilePanel {
             reading.abort();
         }
         completion.folder = None;
+        completion.folder_title = None;
         completion.listing = Listing::None;
         completion.tab_waiting = false;
+        completion.typed = None;
     }
 
     /// Takes the popup off the entry. From the panel's `dispose`.
@@ -743,6 +987,7 @@ mod tests {
             is_dir,
             whole: false,
             icon: "",
+            location: None,
         }
     }
 
@@ -834,6 +1079,42 @@ mod tests {
         assert!(server_matches("", &servers).is_empty());
         // Already written out: nothing to add.
         assert!(server_matches("sftp://example-server/", &servers).is_empty());
+    }
+
+    #[test]
+    fn a_word_finds_places_by_their_name_and_a_path_by_its_start() {
+        let mut history = Places::default();
+        history.visit("/home/u/projects/src/infra", "/home/u/projects/src/infra", 1);
+        history.visit("/home/u/music", "/home/u/music", 1);
+        let found = |text: &str, folder: Option<&str>, start: &str| -> Vec<String> {
+            place_matches(&history, text, folder, start, 1)
+                .into_iter()
+                .map(|place| place.title.clone())
+                .collect()
+        };
+
+        assert_eq!(found("infra", Some("/home/u"), "infra"), ["/home/u/projects/src/infra"]);
+        assert_eq!(found("/home/u/pr", Some("/home/u"), "pr"), ["/home/u/projects/src/infra"]);
+        // Relative, through the folder the text names.
+        assert_eq!(found("~/mu", Some("/home/u/"), "mu"), ["/home/u/music"]);
+        assert_eq!(found("/", Some("/"), "").len(), 2);
+        // A folder the text names but nobody could read: nothing to search under.
+        assert!(found("nowhere:/x/", None, "").is_empty());
+    }
+
+    #[test]
+    fn a_place_is_offered_by_its_name_and_goes_by_its_location() {
+        let mut history = Places::default();
+        history.visit("sftp://example-server/mnt/storage", "sftp://example-server/mnt/storage", 1);
+        history.visit("/home/u/Музыка", "/home/u/Музыка", 1);
+        let rows: Vec<Candidate> = history.iter().map(place_candidate).collect();
+
+        assert_eq!(rows[0].label, "storage — sftp://example-server/mnt/storage");
+        assert_eq!(rows[0].location.as_deref(), Some("sftp://example-server/mnt/storage"));
+        // Not asked of gvfs for every row: only once the row is taken.
+        assert_eq!(rows[0].path, None);
+        assert_eq!(rows[1].path, Some(PathBuf::from("/home/u/Музыка")));
+        assert!(rows.iter().all(|row| row.whole && row.is_dir));
     }
 
     #[test]

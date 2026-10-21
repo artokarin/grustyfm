@@ -300,7 +300,7 @@ fn row_factory(refill: impl Fn() + Clone + 'static) -> gtk::SignalListItemFactor
         let when = text.as_ref().and_then(|text| text.next_sibling());
         let forget = row.last_child().and_downcast::<gtk::Button>();
 
-        let name = place_name(&place.title);
+        let name = place.name();
         if let Some(icon) = icon {
             icon.set_icon_name(Some(place_icon(&place.location, &place.title)));
         }
@@ -326,17 +326,6 @@ fn row_factory(refill: impl Fn() + Clone + 'static) -> gtk::SignalListItemFactor
     });
 
     factory
-}
-
-/// What a place is called on its own: its folder's name, or the server at a share's top.
-fn place_name(title: &str) -> String {
-    let trimmed = title.trim_end_matches('/');
-    match trimmed.rfind('/') {
-        Some(slash) if slash + 1 < trimmed.len() => trimmed[slash + 1..].to_owned(),
-        // "/" over "/" says nothing; the volumes dropdown's name for it does.
-        _ if trimmed.is_empty() => tr!("Filesystem root"),
-        _ => trimmed.to_owned(),
-    }
 }
 
 /// A share by its scheme, a folder inside an archive by the archive on its way.
