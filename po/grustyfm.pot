@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 16:55+0300\n"
+"POT-Creation-Date: 2026-10-22 17:07+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -20,12 +20,12 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:157 src/app/shortcuts.rs:166
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:162 src/app/shortcuts.rs:171
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/app/app_window.blp:31 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:116
+#: src/app/shortcuts.rs:121
 msgid "History"
 msgstr ""
 
@@ -238,75 +238,79 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:101
+#: src/app/context_menu.rs:103
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:103
+#: src/app/context_menu.rs:105
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:104 src/app/context_menu.rs:130
+#: src/app/context_menu.rs:106 src/app/context_menu.rs:133
 #: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:330
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:106 src/app/preferences.rs:32
+#: src/app/context_menu.rs:108 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:110
+#: src/app/context_menu.rs:113
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:112 src/file_panel/breadcrumbs.rs:314
+#: src/app/context_menu.rs:115 src/file_panel/breadcrumbs.rs:314
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:118
+#: src/app/context_menu.rs:121
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:119
+#: src/app/context_menu.rs:122
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:123
+#: src/app/context_menu.rs:126
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:124
+#: src/app/context_menu.rs:127
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:125
+#: src/app/context_menu.rs:128
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:126 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:129 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:178
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:134
+#: src/app/context_menu.rs:137
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:282
+#: src/app/context_menu.rs:145 src/app/shortcuts.rs:75
+msgid "Properties"
+msgstr ""
+
+#: src/app/context_menu.rs:291
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:331
+#: src/app/context_menu.rs:340
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:354
+#: src/app/context_menu.rs:363
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:432
+#: src/app/context_menu.rs:441
 msgid "Other application…"
 msgstr ""
 
@@ -765,11 +769,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:456
+#: src/app/mod.rs:464
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:468
+#: src/app/mod.rs:476
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -904,6 +908,100 @@ msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
 
+#: src/app/properties.rs:61
+msgid "Could not read the folder: {}"
+msgstr ""
+
+#: src/app/properties.rs:70
+msgid "Properties of \"{}\""
+msgstr ""
+
+#: src/app/properties.rs:71
+msgid "Properties of {n} item"
+msgid_plural "Properties of {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/properties.rs:126 src/app/properties.rs:315
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/properties.rs:171
+msgid "Broken link"
+msgstr ""
+
+#: src/app/properties.rs:205
+msgid "Type"
+msgstr ""
+
+#: src/app/properties.rs:212
+msgid "Size"
+msgstr ""
+
+#: src/app/properties.rs:215 src/app/properties.rs:264
+msgid "Location"
+msgstr ""
+
+#: src/app/properties.rs:223
+msgid "Modified"
+msgstr ""
+
+#: src/app/properties.rs:224
+msgid "Accessed"
+msgstr ""
+
+#: src/app/properties.rs:225
+msgid "Created"
+msgstr ""
+
+#: src/app/properties.rs:233
+msgid "Owner"
+msgstr ""
+
+#: src/app/properties.rs:236
+msgid "Group"
+msgstr ""
+
+#: src/app/properties.rs:240
+msgid "Permissions"
+msgstr ""
+
+#: src/app/properties.rs:251
+msgid "Opens with"
+msgstr ""
+
+#: src/app/properties.rs:273
+msgid "{n} byte"
+msgid_plural "{n} bytes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/properties.rs:279
+msgid "Contents"
+msgstr ""
+
+#: src/app/properties.rs:279
+msgid "Counting…"
+msgstr ""
+
+#: src/app/properties.rs:322
+msgid "{} — not every folder could be read"
+msgstr ""
+
+#: src/app/properties.rs:329
+msgid "Link to"
+msgstr ""
+
+#: src/app/properties.rs:359
+msgid "Free space"
+msgstr ""
+
+#: src/app/properties.rs:378
+msgid "{} of {}"
+msgstr ""
+
 #: src/app/replace_dialog.rs:28
 msgid "Conflict while copying"
 msgstr ""
@@ -1036,119 +1134,123 @@ msgstr ""
 msgid "Copy the paths of the selected files, or the folder's"
 msgstr ""
 
-#: src/app/shortcuts.rs:77
-msgid "Navigation"
-msgstr ""
-
-#: src/app/shortcuts.rs:81
-msgid "Switch panel"
+#: src/app/shortcuts.rs:76
+msgid "The properties of the selected files, or of the folder"
 msgstr ""
 
 #: src/app/shortcuts.rs:82
-msgid "Switch between the left and right panels"
+msgid "Navigation"
 msgstr ""
 
 #: src/app/shortcuts.rs:86
-msgid "Hidden files"
+msgid "Switch panel"
 msgstr ""
 
 #: src/app/shortcuts.rs:87
-msgid "Show or hide hidden files"
+msgid "Switch between the left and right panels"
 msgstr ""
 
 #: src/app/shortcuts.rs:91
-msgid "Back in history"
+msgid "Hidden files"
 msgstr ""
 
 #: src/app/shortcuts.rs:92
-msgid "Go to the previous folder in the navigation history"
+msgid "Show or hide hidden files"
 msgstr ""
 
 #: src/app/shortcuts.rs:96
-msgid "Forward in history"
+msgid "Back in history"
 msgstr ""
 
 #: src/app/shortcuts.rs:97
-msgid "Go to the next folder in the navigation history"
+msgid "Go to the previous folder in the navigation history"
 msgstr ""
 
 #: src/app/shortcuts.rs:101
-msgid "Go to a location"
+msgid "Forward in history"
 msgstr ""
 
 #: src/app/shortcuts.rs:102
-msgid "Type a path or a server address into the path entry"
+msgid "Go to the next folder in the navigation history"
 msgstr ""
 
 #: src/app/shortcuts.rs:106
-msgid "Start a path"
+msgid "Go to a location"
 msgstr ""
 
 #: src/app/shortcuts.rs:107
-msgid "Typed in the file list, starts a path in the path entry"
+msgid "Type a path or a server address into the path entry"
 msgstr ""
 
 #: src/app/shortcuts.rs:111
-msgid "Leave the path entry"
+msgid "Start a path"
 msgstr ""
 
 #: src/app/shortcuts.rs:112
-msgid "Show where the panel is again and return to the file list"
+msgid "Typed in the file list, starts a path in the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:116
+msgid "Leave the path entry"
 msgstr ""
 
 #: src/app/shortcuts.rs:117
-msgid "Show the folders visited"
-msgstr ""
-
-#: src/app/shortcuts.rs:121
-msgid "Terminal"
+msgid "Show where the panel is again and return to the file list"
 msgstr ""
 
 #: src/app/shortcuts.rs:122
+msgid "Show the folders visited"
+msgstr ""
+
+#: src/app/shortcuts.rs:126
+msgid "Terminal"
+msgstr ""
+
+#: src/app/shortcuts.rs:127
 msgid "Open a terminal in the panel's folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:128
+#: src/app/shortcuts.rs:133
 msgid "Sorting"
 msgstr ""
 
-#: src/app/shortcuts.rs:132
+#: src/app/shortcuts.rs:137
 msgid "By name"
 msgstr ""
 
-#: src/app/shortcuts.rs:133
+#: src/app/shortcuts.rs:138
 msgid "Sort the panel by name; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:137
+#: src/app/shortcuts.rs:142
 msgid "By type"
 msgstr ""
 
-#: src/app/shortcuts.rs:138
+#: src/app/shortcuts.rs:143
 msgid "Sort the panel by type; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:142
+#: src/app/shortcuts.rs:147
 msgid "By date"
 msgstr ""
 
-#: src/app/shortcuts.rs:143
+#: src/app/shortcuts.rs:148
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:147
+#: src/app/shortcuts.rs:152
 msgid "By size"
 msgstr ""
 
-#: src/app/shortcuts.rs:148
+#: src/app/shortcuts.rs:153
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:154
+#: src/app/shortcuts.rs:159
 msgid "General"
 msgstr ""
 
-#: src/app/shortcuts.rs:158
+#: src/app/shortcuts.rs:163
 msgid "Show this window"
 msgstr ""
 
@@ -1538,7 +1640,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:51
+#: src/main.rs:52
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 

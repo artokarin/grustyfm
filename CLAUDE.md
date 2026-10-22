@@ -32,6 +32,7 @@ src/
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
+    properties.rs    — the properties window: what is known of the selection, a folder counted
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -50,6 +51,7 @@ src/
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
   terminal.rs        — opening a terminal in a folder: which one, and started there
+  folder_size.rs     — how much there is under a folder: the walk the properties window shows
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
@@ -114,7 +116,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~10 min → 120 passed.
+# GUI tests — full set, ~10 min → 123 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -794,8 +796,8 @@ share that is already mounted there) does.
 - **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F9, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
   of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
-  `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z) and
-  `Tab`; the
+  `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
+  `Alt+Enter`/`Ctrl+I` and `Tab`; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
   `/` or `~` typed in the list, which start a path, and the Menu key and Shift+F10 —
   there and not in the window's, since in the path entry Shift+F10 is the entry's own
@@ -1325,6 +1327,22 @@ share that is already mounted there) does.
   themselves, GNOME's first; the preferences say which. A folder on a server opens through
   its gvfs mount, the path the panel holds: a shell on this machine, not an ssh session.
   F9 is the folder the panel stands in; a folder's menu has its own item for that folder.
+- **The properties window asks the disk for almost nothing**
+  ([properties.rs](src/app/properties.rs)). What it shows of a row is what the listing
+  already read (`EntryData`, with the type learnt from the contents), so it comes up at
+  once; only the folder the panel stands in has no row, and its entry is read with
+  `file_panel::entry_of` in `gio::spawn_blocking` first. Three things are asked after it
+  is up: where a link points, the disk's free space, and how much is under a folder. That
+  last is [folder_size.rs](src/folder_size.rs): one GIO enumeration per folder (so on a
+  server one exchange, not an `lstat` per file over FUSE), links not followed — a link to
+  `/` would count the disk — a file with several hard links counted once (`id::file`, kept
+  only for those with `unix::nlink` > 1, so memory does not grow with the tree), folders
+  that cannot be read reported. It runs in the shared pool with a `Cancellable` the
+  window's close request cancels, and the window reads its atomics every 100 ms, as the
+  progress window does. Hidden files count: they take space. Not modal, as in Nautilus;
+  Escape closes it. The rows carry libadwaita's `property` class (the value in front, its
+  name small above it), and the name in the header is not selectable: a selectable label
+  took the window's first focus and came up with all its text selected.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -1445,5 +1463,6 @@ into a GPLv3 program.
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
   (Total Commander's; again to turn the order round), Menu or Shift+F10=the context
-  menu, Ctrl+Shift+C=copy the paths of the selection (or the folder's),
+  menu, Ctrl+Shift+C=copy the paths of the selection (or the folder's), Alt+Enter or
+  Ctrl+I=properties (Total Commander's and Nautilus's),
   Ctrl+?=the shortcuts window (GTK's own action, see below)

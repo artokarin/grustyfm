@@ -46,6 +46,8 @@ mod action {
     pub const TERMINAL_HERE: &str = "terminal-here";
     /// A terminal in the selected folder.
     pub const TERMINAL_IN_FOLDER: &str = "terminal-in-folder";
+    /// Of the selection, or of the folder with nothing selected.
+    pub const PROPERTIES: &str = "properties";
     /// Made by `gio::Settings::create_action`, so it is named after its key.
     pub const SHOW_HIDDEN: &str = "show-hidden-files";
 }
@@ -104,6 +106,7 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
                 item(action::COPY_PATH, tr!("Copy the path"), None),
             ],
             vec![item(action::SHOW_HIDDEN, tr!("Show hidden files"), Some("<Control>h"))],
+            vec![properties()],
         ];
     }
 
@@ -134,7 +137,12 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
         paths.push(item(action::TERMINAL_IN_FOLDER, tr!("Open in a terminal"), None));
     }
     menu.push(paths);
+    menu.push(vec![properties()]);
     menu
+}
+
+fn properties() -> Item {
+    item(action::PROPERTIES, tr!("Properties"), Some(super::PROPERTIES_ACCEL))
 }
 
 /// The ids of the applications that open every one of `lists`, in the first list's order.
@@ -241,6 +249,7 @@ impl AppWindow {
             simple(action::COPY_PATH, Self::copy_path),
             simple(action::TERMINAL_HERE, Self::open_terminal_here),
             simple(action::TERMINAL_IN_FOLDER, Self::open_terminal_in_selection),
+            simple(action::PROPERTIES, Self::show_properties),
         ]);
         // A check item that follows the setting, whoever changes it.
         self.add_action(&settings.create_action("show-hidden-files"));
@@ -466,6 +475,7 @@ mod tests {
                 vec!["view", "edit"],
                 vec!["copy-to-other", "move-to-other", "rename", "delete"],
                 vec!["copy-path"],
+                vec!["properties"],
             ]
         );
     }
@@ -478,6 +488,7 @@ mod tests {
                 vec!["open", "<open with>", "open-in-other-panel"],
                 vec!["copy-to-other", "move-to-other", "rename", "delete"],
                 vec!["copy-path", "terminal-in-folder"],
+                vec!["properties"],
             ]
         );
     }
@@ -504,6 +515,7 @@ mod tests {
                 vec!["new-folder"],
                 vec!["terminal-here", "copy-path"],
                 vec!["show-hidden-files"],
+                vec!["properties"],
             ]
         );
     }
@@ -532,6 +544,7 @@ mod tests {
             action::COPY_PATH,
             action::TERMINAL_HERE,
             action::TERMINAL_IN_FOLDER,
+            action::PROPERTIES,
             action::SHOW_HIDDEN,
         ];
         let subjects = [

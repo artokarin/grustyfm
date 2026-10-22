@@ -11,6 +11,7 @@ pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod history_window;
 pub(crate) mod preferences;
+pub(crate) mod properties;
 pub(crate) mod column_chooser;
 pub(crate) mod context_menu;
 pub(crate) mod shortcuts;
@@ -35,6 +36,9 @@ pub(crate) const HISTORY_ACCEL: &str = "<Control><Shift>h";
 
 /// What copies the selection's paths, or the folder's.
 pub(crate) const COPY_PATH_ACCEL: &str = "<Control><Shift>c";
+
+/// What opens the properties window; Ctrl+I does too, as in Nautilus.
+pub(crate) const PROPERTIES_ACCEL: &str = "<Alt>Return";
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PanelSide {
@@ -196,6 +200,10 @@ impl AppWindow {
                     _ if chord(gdk::Key::z, ctrl) && !window.typing() => window.undo_latest(),
                     _ if chord(gdk::Key::c, ctrl | gdk::ModifierType::SHIFT_MASK) && !window.typing() => {
                         window.copy_path()
+                    }
+                    // Total Commander's and Windows', and Nautilus's.
+                    _ if chord(gdk::Key::Return, alt) || chord(gdk::Key::i, ctrl) => {
+                        window.show_properties()
                     }
                     _ if chord(gdk::Key::h, ctrl) => window.toggle_hidden_files(),
                     // As in a browser and in Nautilus: both are there in muscle memory.

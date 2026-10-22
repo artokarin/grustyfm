@@ -2508,12 +2508,14 @@ FILE_MENU = [
     "Переименовать…",
     "Удалить",
     "Копировать путь",
+    "Свойства",
 ]
 FOLDER_MENU = [
     "Новая папка…",
     "Открыть терминал здесь",
     "Копировать путь",
     "Показывать скрытые файлы",
+    "Свойства",
 ]
 
 # An application of the test's own, which opens text and writes down what it was given.
@@ -2697,3 +2699,62 @@ def test_a_terminal_that_cannot_start_is_reported():
             "no toast said the terminal would not start",
         )
 
+
+# --- the properties window ----------------------------------------------------------
+
+
+def _property(app, window_title, title):
+    """The value of a row of the properties window: the label after its title."""
+    window = app.wait_for_dialog(window_title)
+    for _ in range(40):
+        labels = app.secondary_window_labels(depth=40)
+        if title in labels:
+            return labels[labels.index(title) + 1]
+        time.sleep(0.25)
+    raise AssertionError(f"no row {title!r} in {window.get_name()!r}: {labels}")
+
+
+@NEEDS_KEYBOARD
+def test_alt_enter_shows_the_properties_of_a_file():
+    with App(files={"a.txt": "hello"}, modes={"a.txt": 0o640}) as app:
+        app.focus_row("a.txt")
+        app.select_current_row()
+        app.press("Return", mods=["alt"])
+        title = "Свойства «a.txt»"
+        assert _property(app, title, "Размер") == "5 Б (5 байт)"
+        assert _property(app, title, "Тип").endswith("(text/plain)")
+        assert _property(app, title, "Права") == "-rw-r----- (640)"
+        assert _property(app, title, "Расположение") == app.home
+        app.press("Escape")
+        app.wait_for_dialog_closed(title)
+
+
+@NEEDS_KEYBOARD
+def test_a_folders_properties_count_what_is_in_it():
+    """Two files and a folder inside, the folder holding a third: four items, counted in
+    the background while the window is up."""
+    with App(files={"box/a": "12", "box/b": "345", "box/inner/c": "6"}) as app:
+        _open_menu_on(app, "box")
+        app.click_menu_item("Свойства")
+        title = "Свойства «box»"
+        _wait_until(
+            lambda: _property(app, title, "Содержимое") == "4 объекта, 6 Б",
+            f"the count reads {_property(app, title, 'Содержимое')!r}",
+        )
+
+
+@NEEDS_KEYBOARD
+def test_with_nothing_selected_the_properties_are_the_folders():
+    """In a folder of its own: the home holds the settings, hidden, and they count too."""
+    with App(files={"box/a.txt": "12345"}) as app:
+        app.focus_row("box")
+        app.press("Return")
+        app.wait_for_file_in_panel("a.txt")
+        app.press("Home")
+        app.open_context_menu()
+        app.click_menu_item("Свойства")
+        title = "Свойства «box»"
+        _wait_until(
+            lambda: _property(app, title, "Содержимое") == "1 объект, 5 Б",
+            "the folder's own contents were not counted",
+        )

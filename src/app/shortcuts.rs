@@ -70,6 +70,11 @@ impl AppWindow {
                     tr!("Copy the path"),
                     tr!("Copy the paths of the selected files, or the folder's"),
                 ),
+                (
+                    "<Alt>Return <Control>i",
+                    tr!("Properties"),
+                    tr!("The properties of the selected files, or of the folder"),
+                ),
             ],
         ));
 

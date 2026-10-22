@@ -43,6 +43,7 @@ use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::NavigationHistory;
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
+pub(crate) use directory::entry_of;
 pub use context_menu::MenuTarget;
 use volumes::VolumeItem;
 

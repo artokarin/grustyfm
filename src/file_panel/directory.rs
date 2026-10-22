@@ -302,6 +302,31 @@ fn read_remote_entries(
     (entries, None)
 }
 
+/// One path's entry, as a row of the list would hold it: what the properties window has
+/// for the folder a panel stands in, which no row stands for.
+///
+/// Through GIO whatever the path, a link followed — the same attributes as a listing on a
+/// server, which locally GIO fills in from `lstat` and the passwd database. Blocking.
+pub(crate) fn entry_of(path: &Path) -> std::io::Result<EntryData> {
+    let info = gio::File::for_path(path)
+        .query_info(REMOTE_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+        .map_err(crate::gfile::to_io)?;
+    let display_name = info.display_name().to_string();
+    let file_type = info.file_type();
+    let is_broken = file_type == gio::FileType::SymbolicLink;
+    let is_dir = file_type == gio::FileType::Directory;
+    let details = remote_details(&info, &display_name, is_dir, is_broken);
+    Ok(EntryData {
+        sort_key: sorting::name_key(&display_name),
+        name: display_name,
+        path: path.to_path_buf(),
+        is_dir,
+        is_symlink: info.is_symlink() || is_broken,
+        is_broken,
+        details,
+    })
+}
+
 /// What the columns show of an entry on a server, as far as the backend says.
 ///
 /// Each attribute is asked after first: GLib 2.76 and later complain out loud when a

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 16:55+0300\n"
+"POT-Creation-Date: 2026-10-22 17:07+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -21,12 +21,12 @@ msgstr ""
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:157 src/app/shortcuts.rs:166
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:162 src/app/shortcuts.rs:171
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
 #: src/app/app_window.blp:31 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:116
+#: src/app/shortcuts.rs:121
 msgid "History"
 msgstr "История"
 
@@ -240,75 +240,79 @@ msgstr "В конец"
 msgid "Move the column \"{}\""
 msgstr "Переместить столбец «{}»"
 
-#: src/app/context_menu.rs:101
+#: src/app/context_menu.rs:103
 msgid "New folder…"
 msgstr "Новая папка…"
 
-#: src/app/context_menu.rs:103
+#: src/app/context_menu.rs:105
 msgid "Open a terminal here"
 msgstr "Открыть терминал здесь"
 
-#: src/app/context_menu.rs:104 src/app/context_menu.rs:130
+#: src/app/context_menu.rs:106 src/app/context_menu.rs:133
 #: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:330
 msgid "Copy the path"
 msgstr "Копировать путь"
 
-#: src/app/context_menu.rs:106 src/app/preferences.rs:32
+#: src/app/context_menu.rs:108 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr "Показывать скрытые файлы"
 
-#: src/app/context_menu.rs:110
+#: src/app/context_menu.rs:113
 msgid "Open"
 msgstr "Открыть"
 
-#: src/app/context_menu.rs:112 src/file_panel/breadcrumbs.rs:314
+#: src/app/context_menu.rs:115 src/file_panel/breadcrumbs.rs:314
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
-#: src/app/context_menu.rs:118
+#: src/app/context_menu.rs:121
 msgctxt "context menu item"
 msgid "View"
 msgstr "Просмотреть"
 
-#: src/app/context_menu.rs:119
+#: src/app/context_menu.rs:122
 msgctxt "context menu item"
 msgid "Edit"
 msgstr "Править"
 
-#: src/app/context_menu.rs:123
+#: src/app/context_menu.rs:126
 msgid "Copy to the other panel…"
 msgstr "Копировать в другую панель…"
 
-#: src/app/context_menu.rs:124
+#: src/app/context_menu.rs:127
 msgid "Move to the other panel"
 msgstr "Переместить в другую панель"
 
-#: src/app/context_menu.rs:125
+#: src/app/context_menu.rs:128
 msgid "Rename…"
 msgstr "Переименовать…"
 
-#: src/app/context_menu.rs:126 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:129 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:178
 msgid "Delete"
 msgstr "Удалить"
 
-#: src/app/context_menu.rs:134
+#: src/app/context_menu.rs:137
 msgid "Open in a terminal"
 msgstr "Открыть в терминале"
 
-#: src/app/context_menu.rs:282
+#: src/app/context_menu.rs:145 src/app/shortcuts.rs:75
+msgid "Properties"
+msgstr "Свойства"
+
+#: src/app/context_menu.rs:291
 msgid "Open with"
 msgstr "Открыть с помощью"
 
-#: src/app/context_menu.rs:331
+#: src/app/context_menu.rs:340
 msgid "Could not start {}"
 msgstr "Не удалось запустить {}"
 
-#: src/app/context_menu.rs:354
+#: src/app/context_menu.rs:363
 msgid "Could not open the file"
 msgstr "Не удалось открыть файл"
 
-#: src/app/context_menu.rs:432
+#: src/app/context_menu.rs:441
 msgid "Other application…"
 msgstr "Другое приложение…"
 
@@ -814,11 +818,11 @@ msgstr "Сегодня"
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:456
+#: src/app/mod.rs:464
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:468
+#: src/app/mod.rs:476
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -967,6 +971,103 @@ msgid ""
 msgstr ""
 "Установите пакет gnome-sushi, чтобы смотреть файлы не выходя из панели."
 
+#: src/app/properties.rs:61
+msgid "Could not read the folder: {}"
+msgstr "Не удалось прочитать папку: {}"
+
+#: src/app/properties.rs:70
+msgid "Properties of \"{}\""
+msgstr "Свойства «{}»"
+
+#: src/app/properties.rs:71
+msgid "Properties of {n} item"
+msgid_plural "Properties of {n} items"
+msgstr[0] "Свойства: {n} объект"
+msgstr[1] "Свойства: {n} объекта"
+msgstr[2] "Свойства: {n} объектов"
+
+#: src/app/properties.rs:126 src/app/properties.rs:315
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} объект"
+msgstr[1] "{n} объекта"
+msgstr[2] "{n} объектов"
+
+#: src/app/properties.rs:171
+msgid "Broken link"
+msgstr "Битая ссылка"
+
+#: src/app/properties.rs:205
+msgid "Type"
+msgstr "Тип"
+
+#: src/app/properties.rs:212
+msgid "Size"
+msgstr "Размер"
+
+#: src/app/properties.rs:215 src/app/properties.rs:264
+msgid "Location"
+msgstr "Расположение"
+
+#: src/app/properties.rs:223
+msgid "Modified"
+msgstr "Изменён"
+
+#: src/app/properties.rs:224
+msgid "Accessed"
+msgstr "Открыт"
+
+#: src/app/properties.rs:225
+msgid "Created"
+msgstr "Создан"
+
+#: src/app/properties.rs:233
+msgid "Owner"
+msgstr "Владелец"
+
+#: src/app/properties.rs:236
+msgid "Group"
+msgstr "Группа"
+
+#: src/app/properties.rs:240
+msgid "Permissions"
+msgstr "Права"
+
+#: src/app/properties.rs:251
+msgid "Opens with"
+msgstr "Открывается в"
+
+#: src/app/properties.rs:273
+msgid "{n} byte"
+msgid_plural "{n} bytes"
+msgstr[0] "{n} байт"
+msgstr[1] "{n} байта"
+msgstr[2] "{n} байт"
+
+#: src/app/properties.rs:279
+msgid "Contents"
+msgstr "Содержимое"
+
+#: src/app/properties.rs:279
+msgid "Counting…"
+msgstr "Подсчёт…"
+
+#: src/app/properties.rs:322
+msgid "{} — not every folder could be read"
+msgstr "{} — не все папки удалось прочитать"
+
+#: src/app/properties.rs:329
+msgid "Link to"
+msgstr "Ссылка на"
+
+#: src/app/properties.rs:359
+msgid "Free space"
+msgstr "Свободно на диске"
+
+#: src/app/properties.rs:378
+msgid "{} of {}"
+msgstr "{} из {}"
+
 #: src/app/replace_dialog.rs:28
 msgid "Conflict while copying"
 msgstr "Конфликт при копировании"
@@ -1105,121 +1206,125 @@ msgstr "Меню выделенных файлов или самой папки"
 msgid "Copy the paths of the selected files, or the folder's"
 msgstr "Скопировать пути выделенных файлов или самой папки"
 
-#: src/app/shortcuts.rs:77
+#: src/app/shortcuts.rs:76
+msgid "The properties of the selected files, or of the folder"
+msgstr "Свойства выделенных файлов или самой папки"
+
+#: src/app/shortcuts.rs:82
 msgid "Navigation"
 msgstr "Навигация"
 
-#: src/app/shortcuts.rs:81
+#: src/app/shortcuts.rs:86
 msgid "Switch panel"
 msgstr "Переключение панели"
 
-#: src/app/shortcuts.rs:82
+#: src/app/shortcuts.rs:87
 msgid "Switch between the left and right panels"
 msgstr "Переключиться между левой и правой панелями"
 
-#: src/app/shortcuts.rs:86
+#: src/app/shortcuts.rs:91
 msgid "Hidden files"
 msgstr "Скрытые файлы"
 
-#: src/app/shortcuts.rs:87
+#: src/app/shortcuts.rs:92
 msgid "Show or hide hidden files"
 msgstr "Показать/скрыть скрытые файлы"
 
-#: src/app/shortcuts.rs:91
+#: src/app/shortcuts.rs:96
 msgid "Back in history"
 msgstr "Назад по истории"
 
-#: src/app/shortcuts.rs:92
+#: src/app/shortcuts.rs:97
 msgid "Go to the previous folder in the navigation history"
 msgstr "Перейти к предыдущей папке в истории навигации"
 
-#: src/app/shortcuts.rs:96
+#: src/app/shortcuts.rs:101
 msgid "Forward in history"
 msgstr "Вперед по истории"
 
-#: src/app/shortcuts.rs:97
+#: src/app/shortcuts.rs:102
 msgid "Go to the next folder in the navigation history"
 msgstr "Перейти к следующей папке в истории навигации"
 
-#: src/app/shortcuts.rs:101
+#: src/app/shortcuts.rs:106
 msgid "Go to a location"
 msgstr "Перейти по адресу"
 
-#: src/app/shortcuts.rs:102
+#: src/app/shortcuts.rs:107
 msgid "Type a path or a server address into the path entry"
 msgstr "Ввести путь или адрес сервера в адресную строку"
 
-#: src/app/shortcuts.rs:106
+#: src/app/shortcuts.rs:111
 msgid "Start a path"
 msgstr "Начать ввод пути"
 
-#: src/app/shortcuts.rs:107
+#: src/app/shortcuts.rs:112
 msgid "Typed in the file list, starts a path in the path entry"
 msgstr "Набранный в списке файлов, начинает путь в адресной строке"
 
-#: src/app/shortcuts.rs:111
+#: src/app/shortcuts.rs:116
 msgid "Leave the path entry"
 msgstr "Выйти из адресной строки"
 
-#: src/app/shortcuts.rs:112
+#: src/app/shortcuts.rs:117
 msgid "Show where the panel is again and return to the file list"
 msgstr "Снова показать, где стоит панель, и вернуться к списку файлов"
 
-#: src/app/shortcuts.rs:117
+#: src/app/shortcuts.rs:122
 msgid "Show the folders visited"
 msgstr "Показать посещённые папки"
 
-#: src/app/shortcuts.rs:121
+#: src/app/shortcuts.rs:126
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/shortcuts.rs:122
+#: src/app/shortcuts.rs:127
 msgid "Open a terminal in the panel's folder"
 msgstr "Открыть терминал в папке панели"
 
-#: src/app/shortcuts.rs:128
+#: src/app/shortcuts.rs:133
 msgid "Sorting"
 msgstr "Сортировка"
 
-#: src/app/shortcuts.rs:132
+#: src/app/shortcuts.rs:137
 msgid "By name"
 msgstr "По имени"
 
-#: src/app/shortcuts.rs:133
+#: src/app/shortcuts.rs:138
 msgid "Sort the panel by name; again to turn the order round"
 msgstr "Сортировать панель по имени; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:137
+#: src/app/shortcuts.rs:142
 msgid "By type"
 msgstr "По типу"
 
-#: src/app/shortcuts.rs:138
+#: src/app/shortcuts.rs:143
 msgid "Sort the panel by type; again to turn the order round"
 msgstr "Сортировать панель по типу; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:142
+#: src/app/shortcuts.rs:147
 msgid "By date"
 msgstr "По дате"
 
-#: src/app/shortcuts.rs:143
+#: src/app/shortcuts.rs:148
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 "Сортировать панель по дате, новые сверху; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:147
+#: src/app/shortcuts.rs:152
 msgid "By size"
 msgstr "По размеру"
 
-#: src/app/shortcuts.rs:148
+#: src/app/shortcuts.rs:153
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 "Сортировать панель по размеру, крупные сверху; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:154
+#: src/app/shortcuts.rs:159
 msgid "General"
 msgstr "Общие"
 
-#: src/app/shortcuts.rs:158
+#: src/app/shortcuts.rs:163
 msgid "Show this window"
 msgstr "Показать это окно"
 
@@ -1620,7 +1725,7 @@ msgstr "Это не отменить: копия заменила то, что �
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr "Ничего из этого не было сделано, отменять нечего"
 
-#: src/main.rs:51
+#: src/main.rs:52
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
