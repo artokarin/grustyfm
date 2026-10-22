@@ -110,6 +110,32 @@ impl AppWindow {
         ));
 
         section.add_group(&group(
+            &tr!("Sorting"),
+            &[
+                (
+                    "<Control>F3",
+                    tr!("By name"),
+                    tr!("Sort the panel by name; again to turn the order round"),
+                ),
+                (
+                    "<Control>F4",
+                    tr!("By type"),
+                    tr!("Sort the panel by type; again to turn the order round"),
+                ),
+                (
+                    "<Control>F5",
+                    tr!("By date"),
+                    tr!("Sort the panel by date, newest first; again to turn the order round"),
+                ),
+                (
+                    "<Control>F6",
+                    tr!("By size"),
+                    tr!("Sort the panel by size, largest first; again to turn the order round"),
+                ),
+            ],
+        ));
+
+        section.add_group(&group(
             &tr!("General"),
             &[(
                 HELP_OVERLAY_ACCEL,

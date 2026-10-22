@@ -204,6 +204,9 @@ impl FilePanel {
             icon.set_pixel_size(16);
             let label = Label::new(None);
             label.set_halign(gtk::Align::Start);
+            // In the middle, so the extension stays in sight; and at all, so that a long
+            // name does not push the other columns off the edge.
+            label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
 
             box_widget.append(&icon);
             box_widget.append(&label);
@@ -298,7 +301,9 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             move |_, position| {
-                let Some(entry) = panel.imp().store().item(position).and_downcast::<FileEntry>()
+                // A position in the view, so in the sorted list.
+                let Some(entry) =
+                    panel.imp().selection_model().item(position).and_downcast::<FileEntry>()
                 else {
                     return;
                 };

@@ -1,0 +1,537 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The file list's columns besides the name: what each shows, and in which order.
+//!
+//! The set is Nautilus's — less its "Recency", which comes from the list of recently used
+//! files and is empty anywhere but in its "Recent" view. Four are shown by default, the
+//! ones a two-panel file manager has always had: type, size, date and permissions, the
+//! last in place of Total Commander's attributes. Which are shown and in what order is two
+//! settings, `visible-columns` and `column-order`, shared by both panels; the name is not
+//! among them, being always there and always first.
+//!
+//! Everything here is a plain function of the entry and the clock, so the formats are unit
+//! tests rather than screenshots.
+
+use glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::{gio, glib};
+use tr::tr;
+
+use super::FilePanel;
+use crate::file_entry::{EntryData, FileEntry};
+
+pub const ORDER_KEY: &str = "column-order";
+pub const VISIBLE_KEY: &str = "visible-columns";
+pub const FULL_DATES_KEY: &str = "full-dates";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Column {
+    /// The MIME type, shortened: `pdf`, `rust`, `opendocument.text`.
+    Type,
+    Size,
+    Modified,
+    Permissions,
+    Owner,
+    Group,
+    Accessed,
+    Created,
+    /// The MIME type as it is: Nautilus's "Detailed type".
+    MimeType,
+}
+
+impl Column {
+    /// Every column, in the order they come by default.
+    pub const ALL: [Column; 9] = [
+        Column::Type,
+        Column::Size,
+        Column::Modified,
+        Column::Permissions,
+        Column::Owner,
+        Column::Group,
+        Column::Accessed,
+        Column::Created,
+        Column::MimeType,
+    ];
+
+    /// What the settings call it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Column::Type => "type",
+            Column::Size => "size",
+            Column::Modified => "modified",
+            Column::Permissions => "permissions",
+            Column::Owner => "owner",
+            Column::Group => "group",
+            Column::Accessed => "accessed",
+            Column::Created => "created",
+            Column::MimeType => "mime-type",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|column| column.id() == id)
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            Column::Type => tr!("file list column" => "Type"),
+            Column::Size => tr!("file list column" => "Size"),
+            Column::Modified => tr!("file list column" => "Modified"),
+            Column::Permissions => tr!("file list column" => "Permissions"),
+            Column::Owner => tr!("file list column" => "Owner"),
+            Column::Group => tr!("file list column" => "Group"),
+            Column::Accessed => tr!("file list column" => "Accessed"),
+            Column::Created => tr!("file list column" => "Created"),
+            Column::MimeType => tr!("file list column" => "Detailed Type"),
+        }
+    }
+
+    /// The cell's text. `now` and `full` decide how a date reads.
+    pub fn text(self, data: &EntryData, now: &glib::DateTime, full: bool) -> String {
+        let details = &data.details;
+        let date = |at: Option<i64>| at.map(|at| format_date(at, now, full)).unwrap_or_default();
+        match self {
+            Column::Type => details
+                .content_type
+                .as_deref()
+                .map(short_type)
+                .unwrap_or_default()
+                .to_string(),
+            Column::Size => details.size.map(crate::utils::format_file_size).unwrap_or_default(),
+            Column::Modified => date(details.modified),
+            Column::Permissions => details
+                .mode
+                .map(|mode| permissions(mode, data.is_dir))
+                .unwrap_or_default(),
+            Column::Owner => details.owner.clone().unwrap_or_default(),
+            Column::Group => details.group.clone().unwrap_or_default(),
+            Column::Accessed => date(details.accessed),
+            Column::Created => date(details.created),
+            Column::MimeType => details.content_type.clone().unwrap_or_default(),
+        }
+    }
+
+    pub fn is_date(self) -> bool {
+        matches!(self, Column::Modified | Column::Accessed | Column::Created)
+    }
+
+    /// Numbers line up on the right, as in every file manager's size column.
+    pub fn xalign(self) -> f32 {
+        if self == Column::Size {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// The style classes of the cell's label: dimmed, so that the name is what the eye
+    /// finds first, as in Nautilus; and digits of one width where they are compared down
+    /// the column.
+    pub fn style(self) -> &'static [&'static str] {
+        match self {
+            Column::Size | Column::Modified | Column::Accessed | Column::Created => {
+                &["dim-label", "numeric"]
+            }
+            _ => &["dim-label"],
+        }
+    }
+
+    /// What the column is measured by: a wide value of the kind it holds. The width is
+    /// fixed, so that it does not change as rows scroll into view and are measured.
+    pub fn sample(self, now: &glib::DateTime, full: bool) -> String {
+        match self {
+            Column::Type => "opendocument".to_string(),
+            // "1023.9 MB": four digits and a decimal, the widest a size gets.
+            Column::Size => crate::utils::format_file_size(1_073_636_966),
+            // The widest date of all: two-digit day and month, and a year that is shown.
+            Column::Modified | Column::Accessed | Column::Created => {
+                let sample = glib::DateTime::from_local(now.year() - 1, 12, 28, 23, 58, 0.0)
+                    .map(|at| at.to_unix())
+                    .unwrap_or_default();
+                format_date(sample, now, full)
+            }
+            Column::Permissions => "drwxrwxrwx".to_string(),
+            Column::Owner | Column::Group => "username".to_string(),
+            Column::MimeType => "application/octet-stream".to_string(),
+        }
+    }
+}
+
+/// The columns in the order the settings give, each with whether it is shown.
+///
+/// The settings are read leniently, since anyone can write them: an id this build does
+/// not know is skipped, a repeated one counts once, and a column the order leaves out —
+/// one a newer build added, say — comes at the end, where the default order has it.
+pub fn layout<S: AsRef<str>>(order: &[S], visible: &[S]) -> Vec<(Column, bool)> {
+    let mut columns: Vec<Column> = Vec::with_capacity(Column::ALL.len());
+    let named = order.iter().filter_map(|id| Column::from_id(id.as_ref()));
+    for column in named.chain(Column::ALL) {
+        if !columns.contains(&column) {
+            columns.push(column);
+        }
+    }
+    columns
+        .into_iter()
+        .map(|column| (column, visible.iter().any(|id| id.as_ref() == column.id())))
+        .collect()
+}
+
+/// A date as the list shows it.
+///
+/// Relative by default, as in Nautilus: the time for today, "Yesterday", the day and month
+/// for this year, and the year as well before that. `full` is Total Commander's: date and
+/// time always, in one width. A date in the future is shown in full too — "14:30" would
+/// read as today. The formats are translatable: the order of day and month is the
+/// language's.
+pub fn format_date(at: i64, now: &glib::DateTime, full: bool) -> String {
+    let Ok(then) = glib::DateTime::from_unix_local(at) else {
+        return String::new();
+    };
+    let same_day = |a: &glib::DateTime, b: &glib::DateTime| {
+        a.year() == b.year() && a.day_of_year() == b.day_of_year()
+    };
+    let format = if full || then > *now {
+        tr!("file list date, full" => "%Y-%m-%d %R")
+    } else if same_day(&then, now) {
+        tr!("file list date, today" => "%R")
+    } else if now.add_days(-1).is_ok_and(|yesterday| same_day(&then, &yesterday)) {
+        return tr!("Yesterday");
+    } else if then.year() == now.year() {
+        tr!("file list date, this year" => "%b %-d")
+    } else {
+        tr!("file list date, an earlier year" => "%b %-d %Y")
+    };
+    then.format(&format).map(String::from).unwrap_or_default()
+}
+
+/// `ls`'s ten characters: the kind, then `rwx` three times, with the set-id and sticky
+/// bits where they fall. A mode without its kind — a backend may send the permission bits
+/// alone — is taken as a folder or a file by `is_dir`.
+pub fn permissions(mode: u32, is_dir: bool) -> String {
+    let kind = match mode & libc::S_IFMT {
+        libc::S_IFDIR => 'd',
+        libc::S_IFLNK => 'l',
+        libc::S_IFCHR => 'c',
+        libc::S_IFBLK => 'b',
+        libc::S_IFIFO => 'p',
+        libc::S_IFSOCK => 's',
+        libc::S_IFREG => '-',
+        _ if is_dir => 'd',
+        _ => '-',
+    };
+    let bit = |mask: u32, set: char| if mode & mask != 0 { set } else { '-' };
+    // The execute place shows the special bit too: lower case with x, upper case without.
+    let special = |execute: u32, special: u32, with: char, without: char| {
+        match (mode & execute != 0, mode & special != 0) {
+            (true, true) => with,
+            (false, true) => without,
+            (true, false) => 'x',
+            (false, false) => '-',
+        }
+    };
+    [
+        kind,
+        bit(0o400, 'r'),
+        bit(0o200, 'w'),
+        special(0o100, 0o4000, 's', 'S'),
+        bit(0o040, 'r'),
+        bit(0o020, 'w'),
+        special(0o010, 0o2000, 's', 'S'),
+        bit(0o004, 'r'),
+        bit(0o002, 'w'),
+        special(0o001, 0o1000, 't', 'T'),
+    ]
+    .into_iter()
+    .collect()
+}
+
+/// A MIME type shortened to what tells it apart: the subtype, without the `x-` of an
+/// unregistered type, a vendor tree's `vnd.` and vendor, or a structured-syntax suffix.
+/// `text/plain` is plain text, and says so. The whole type is the "Detailed Type" column.
+pub fn short_type(content_type: &str) -> &str {
+    if content_type == "text/plain" {
+        return "text";
+    }
+    let subtype = content_type.split_once('/').map_or(content_type, |(_, subtype)| subtype);
+    // Only the registered suffixes: `c++src` has a plus of its own.
+    const SUFFIXES: [&str; 6] = ["xml", "json", "zip", "gzip", "yaml", "cbor"];
+    let subtype = match subtype.rsplit_once('+') {
+        Some((base, suffix)) if SUFFIXES.contains(&suffix) => base,
+        _ => subtype,
+    };
+    let subtype = subtype.strip_prefix("x-").unwrap_or(subtype);
+    let subtype = match subtype.strip_prefix("vnd.") {
+        Some(tree) => tree.split_once('.').map_or(tree, |(_vendor, rest)| rest),
+        None => subtype,
+    };
+    subtype
+}
+
+// --- the panel's side: the view columns themselves ---
+
+impl FilePanel {
+    /// A view column for each of [`Column::ALL`], hidden until `initialize` has read the
+    /// settings and put them in order.
+    pub(super) fn create_columns(&self) {
+        let imp = self.imp();
+        let mut built = Vec::with_capacity(Column::ALL.len());
+
+        for column in Column::ALL {
+            let factory = gtk::SignalListItemFactory::new();
+            factory.connect_setup(move |_, item| {
+                let label = gtk::Label::builder()
+                    .xalign(column.xalign())
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .build();
+                for class in column.style() {
+                    label.add_css_class(class);
+                }
+                if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
+                    item.set_child(Some(&label));
+                }
+            });
+            factory.connect_bind(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_, item| {
+                    let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                        return;
+                    };
+                    let (Some(entry), Some(label)) = (
+                        item.item().and_downcast::<FileEntry>(),
+                        item.child().and_downcast::<gtk::Label>(),
+                    ) else {
+                        return;
+                    };
+                    let Ok(now) = glib::DateTime::now_local() else {
+                        return;
+                    };
+                    let data = entry.data();
+                    label.set_text(&column.text(data, &now, panel.imp().full_dates.get()));
+                    // The short type is a name for those who know it; the description is
+                    // for everyone else.
+                    if column == Column::Type {
+                        let description = data
+                            .details
+                            .content_type
+                            .as_deref()
+                            .map(gio::content_type_get_description);
+                        label.set_tooltip_text(description.as_deref());
+                    }
+                }
+            ));
+
+            let view_column = gtk::ColumnViewColumn::builder()
+                .title(column.title())
+                .factory(&factory)
+                .resizable(true)
+                .visible(false)
+                .build();
+            imp.column_view.append_column(&view_column);
+            built.push((column, view_column));
+        }
+        imp.columns.replace(built);
+    }
+
+    /// Puts the columns as the settings say, and keeps them so.
+    pub(super) fn connect_columns(&self, settings: &gio::Settings) {
+        self.imp().full_dates.set(settings.boolean(FULL_DATES_KEY));
+        self.apply_column_layout();
+        self.size_columns();
+
+        for key in [ORDER_KEY, VISIBLE_KEY] {
+            settings.connect_changed(
+                Some(key),
+                glib::clone!(
+                    #[weak(rename_to = panel)]
+                    self,
+                    move |_, _| panel.apply_column_layout()
+                ),
+            );
+        }
+        settings.connect_changed(
+            Some(FULL_DATES_KEY),
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |settings, key| {
+                    panel.imp().full_dates.set(settings.boolean(key));
+                    panel.size_columns();
+                    panel.redraw_date_columns();
+                }
+            ),
+        );
+    }
+
+    /// Orders the columns after the name as `column-order` says and shows those
+    /// `visible-columns` names.
+    fn apply_column_layout(&self) {
+        let imp = self.imp();
+        let Some(settings) = imp.settings.get() else {
+            return;
+        };
+        let read = |key| -> Vec<String> { settings.strv(key).iter().map(|id| id.to_string()).collect() };
+        let columns = imp.columns.borrow();
+
+        for (index, (column, shown)) in layout(&read(ORDER_KEY), &read(VISIBLE_KEY)).into_iter().enumerate() {
+            let Some((_, view_column)) = columns.iter().find(|(built, _)| *built == column) else {
+                continue;
+            };
+            // Moves it if it is there already. The name is at 0.
+            imp.column_view.insert_column(index as u32 + 1, view_column);
+            view_column.set_visible(shown);
+        }
+    }
+
+    /// Gives each column the width of a wide value of its kind, or of its title with the
+    /// sort arrow beside it, whichever is wider.
+    fn size_columns(&self) {
+        // A cell's padding on either side, and the arrow and its spacing in a header.
+        const CELL_PADDING: i32 = 12;
+        const ARROW: i32 = 22;
+
+        let imp = self.imp();
+        let Ok(now) = glib::DateTime::now_local() else {
+            return;
+        };
+        let width_of = |text: &str, classes: &[&str]| {
+            let label = gtk::Label::new(Some(text));
+            for class in classes {
+                label.add_css_class(class);
+            }
+            label.measure(gtk::Orientation::Horizontal, -1).1
+        };
+        for (column, view_column) in imp.columns.borrow().iter() {
+            let sample = width_of(&column.sample(&now, imp.full_dates.get()), column.style());
+            let title = width_of(&column.title(), &[]) + ARROW;
+            view_column.set_fixed_width(sample.max(title) + CELL_PADDING);
+        }
+    }
+
+    /// Binds the date columns' cells afresh, for a new way of writing dates. Setting the
+    /// factory again rebuilds that column's cells and touches nothing else — not the
+    /// selection, not the cursor.
+    fn redraw_date_columns(&self) {
+        for (column, view_column) in self.imp().columns.borrow().iter() {
+            if column.is_date() {
+                let factory = view_column.factory();
+                view_column.set_factory(None::<&gtk::ListItemFactory>);
+                view_column.set_factory(factory.as_ref());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::file_entry::Details;
+
+    fn local(y: i32, mo: i32, d: i32, h: i32, mi: i32) -> glib::DateTime {
+        glib::DateTime::from_local(y, mo, d, h, mi, 0.0).unwrap()
+    }
+
+    /// The unit tests run in the C locale and see the msgids: English formats.
+    #[test]
+    fn a_date_is_relative_unless_asked_for_in_full() {
+        let now = local(2026, 10, 21, 15, 0);
+        let at = |y, mo, d, h, mi| local(y, mo, d, h, mi).to_unix();
+
+        assert_eq!(format_date(at(2026, 10, 21, 9, 5), &now, false), "09:05");
+        assert_eq!(format_date(at(2026, 10, 20, 23, 59), &now, false), "Yesterday");
+        assert_eq!(format_date(at(2026, 8, 7, 9, 41), &now, false), "Aug 7");
+        assert_eq!(format_date(at(2025, 12, 31, 9, 41), &now, false), "Dec 31 2025");
+
+        assert_eq!(format_date(at(2026, 10, 21, 9, 5), &now, true), "2026-10-21 09:05");
+        assert_eq!(format_date(at(2025, 12, 31, 9, 41), &now, true), "2025-12-31 09:41");
+    }
+
+    #[test]
+    fn a_date_in_the_future_is_shown_in_full() {
+        let now = local(2026, 10, 21, 15, 0);
+        let later_today = local(2026, 10, 21, 18, 0).to_unix();
+        assert_eq!(format_date(later_today, &now, false), "2026-10-21 18:00");
+    }
+
+    #[test]
+    fn yesterday_is_the_calendar_day_not_the_last_24_hours() {
+        let now = local(2026, 1, 1, 0, 30);
+        assert_eq!(format_date(local(2025, 12, 31, 23, 0).to_unix(), &now, false), "Yesterday");
+        assert_eq!(format_date(local(2025, 12, 30, 23, 0).to_unix(), &now, false), "Dec 30 2025");
+    }
+
+    #[test]
+    fn permissions_read_as_ls_writes_them() {
+        assert_eq!(permissions(libc::S_IFREG | 0o644, false), "-rw-r--r--");
+        assert_eq!(permissions(libc::S_IFDIR | 0o755, true), "drwxr-xr-x");
+        assert_eq!(permissions(libc::S_IFLNK | 0o777, false), "lrwxrwxrwx");
+        assert_eq!(permissions(libc::S_IFREG | 0o4755, false), "-rwsr-xr-x");
+        assert_eq!(permissions(libc::S_IFREG | 0o2644, false), "-rw-r-Sr--");
+        assert_eq!(permissions(libc::S_IFDIR | 0o1777, true), "drwxrwxrwt");
+        assert_eq!(permissions(libc::S_IFDIR | 0o1770, true), "drwxrwx--T");
+    }
+
+    /// A backend may send the permission bits alone; the row knows what the entry is.
+    #[test]
+    fn a_mode_without_its_kind_takes_it_from_the_entry() {
+        assert_eq!(permissions(0o755, true), "drwxr-xr-x");
+        assert_eq!(permissions(0o600, false), "-rw-------");
+    }
+
+    #[test]
+    fn a_type_is_shortened_to_what_tells_it_apart() {
+        for (full, short) in [
+            ("application/pdf", "pdf"),
+            ("text/x-rust", "rust"),
+            ("application/toml", "toml"),
+            ("image/svg+xml", "svg"),
+            ("application/x-compressed-tar", "compressed-tar"),
+            ("application/vnd.oasis.opendocument.text", "opendocument.text"),
+            ("application/vnd.ms-excel", "ms-excel"),
+            ("application/vnd.google-apps.document", "document"),
+            ("text/x-c++src", "c++src"),
+            ("text/plain", "text"),
+            ("image/png", "png"),
+        ] {
+            assert_eq!(short_type(full), short, "{full}");
+        }
+    }
+
+    #[test]
+    fn the_settings_are_read_leniently() {
+        let all = |visible: &[&str]| layout(&["size", "bogus", "type", "size"], visible);
+        let columns = all(&["size", "owner", "bogus"]);
+        let ids: Vec<&str> = columns.iter().map(|(column, _)| column.id()).collect();
+        // The named ones first, once each; the rest in their default order.
+        assert_eq!(
+            ids,
+            ["size", "type", "modified", "permissions", "owner", "group", "accessed", "created", "mime-type"]
+        );
+        let shown: Vec<&str> =
+            columns.iter().filter(|(_, shown)| *shown).map(|(column, _)| column.id()).collect();
+        assert_eq!(shown, ["size", "owner"]);
+    }
+
+    #[test]
+    fn every_column_has_an_id_that_leads_back_to_it() {
+        for column in Column::ALL {
+            assert_eq!(Column::from_id(column.id()), Some(column));
+        }
+    }
+
+    #[test]
+    fn a_folder_shows_neither_size_nor_type() {
+        let now = local(2026, 10, 21, 15, 0);
+        let folder = EntryData {
+            is_dir: true,
+            details: Details {
+                mode: Some(libc::S_IFDIR | 0o755),
+                ..Details::default()
+            },
+            ..EntryData::default()
+        };
+        assert_eq!(Column::Size.text(&folder, &now, false), "");
+        assert_eq!(Column::Type.text(&folder, &now, false), "");
+        assert_eq!(Column::Permissions.text(&folder, &now, false), "drwxr-xr-x");
+    }
+}

@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The order of a panel's list: by which column, which way round, and how two entries
+//! compare.
+//!
+//! Each panel has an order of its own, kept between runs (`sort-left`, `sort-right`). It
+//! is what the list is sorted by, and the column view's own sorter only mirrors it — the
+//! arrow in a header — and passes on a click (see `FilePanel::connect_sorting`). The same
+//! comparison sorts the listing on the worker and the model on the main thread, so that
+//! what arrives is already in order and the model's sort is one pass over it.
+
+use glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::{gio, glib};
+use std::cmp::Ordering;
+
+use super::columns::{short_type, Column};
+use super::FilePanel;
+use crate::file_entry::{EntryData, FileEntry};
+
+/// Where each panel keeps its order, as `(column id, descending)`.
+pub const LEFT_KEY: &str = "sort-left";
+pub const RIGHT_KEY: &str = "sort-right";
+/// Whether a click on a header needs Ctrl held to sort.
+pub const NEEDS_CTRL_KEY: &str = "sort-needs-ctrl";
+
+/// What a list can be sorted by: the name, or one of the other columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortBy {
+    Name,
+    Column(Column),
+}
+
+impl SortBy {
+    /// What the settings call it: the column's id, or `name`.
+    pub fn id(self) -> &'static str {
+        match self {
+            SortBy::Name => "name",
+            SortBy::Column(column) => column.id(),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        if id == "name" {
+            Some(SortBy::Name)
+        } else {
+            Column::from_id(id).map(SortBy::Column)
+        }
+    }
+
+    /// Which way Total Commander starts a column: names and types A to Z, but dates and
+    /// sizes with the newest and the largest on top — which is what one sorts by them to
+    /// find.
+    fn starts_descending(self) -> bool {
+        matches!(
+            self,
+            SortBy::Column(
+                Column::Size | Column::Modified | Column::Accessed | Column::Created
+            )
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SortOrder {
+    pub by: SortBy,
+    pub descending: bool,
+}
+
+impl Default for SortOrder {
+    fn default() -> Self {
+        SortOrder {
+            by: SortBy::Name,
+            descending: false,
+        }
+    }
+}
+
+impl SortOrder {
+    /// From the setting's `(id, descending)`; an id this build does not know is the name.
+    pub fn from_setting(id: &str, descending: bool) -> Self {
+        match SortBy::from_id(id) {
+            Some(by) => SortOrder { by, descending },
+            None => SortOrder::default(),
+        }
+    }
+
+    /// What Ctrl+F3 and its neighbours do: the column the list is sorted by already is
+    /// turned around, another one starts the way Total Commander starts it.
+    pub fn toggled(self, by: SortBy) -> Self {
+        if self.by == by {
+            SortOrder {
+                by,
+                descending: !self.descending,
+            }
+        } else {
+            SortOrder {
+                by,
+                descending: by.starts_descending(),
+            }
+        }
+    }
+}
+
+/// Where a row goes whatever the order: ".." first, then folders, then everything else.
+/// Turning the order round turns each group round, never the groups.
+pub fn group(is_parent: bool, is_dir: bool) -> u8 {
+    match (is_parent, is_dir) {
+        (true, _) => 0,
+        (false, true) => 1,
+        (false, false) => 2,
+    }
+}
+
+/// How two entries of one group compare in `order`.
+///
+/// By the column's value, and by name where the values are equal — the name always A to
+/// Z, which is how a tie reads naturally. An entry with no value for the column (a folder
+/// has no size, WebDAV no modes) goes last whichever way round: it is not "smallest".
+pub fn compare(order: SortOrder, a: &EntryData, b: &EntryData) -> Ordering {
+    let directed = |ordering: Ordering| {
+        if order.descending {
+            ordering.reverse()
+        } else {
+            ordering
+        }
+    };
+    let column = match order.by {
+        SortBy::Name => return directed(compare_names(a, b)),
+        SortBy::Column(column) => column,
+    };
+    let by_value = match column {
+        Column::Size => values(a.details.size, b.details.size),
+        Column::Modified => values(a.details.modified, b.details.modified),
+        Column::Accessed => values(a.details.accessed, b.details.accessed),
+        Column::Created => values(a.details.created, b.details.created),
+        Column::Permissions => values(
+            a.details.mode.map(|mode| mode & 0o7777),
+            b.details.mode.map(|mode| mode & 0o7777),
+        ),
+        Column::Owner => texts(a.details.owner.as_deref(), b.details.owner.as_deref()),
+        Column::Group => texts(a.details.group.as_deref(), b.details.group.as_deref()),
+        // By what the cell shows, so the column reads in order.
+        Column::Type => texts(
+            a.details.content_type.as_deref().map(short_type),
+            b.details.content_type.as_deref().map(short_type),
+        ),
+        Column::MimeType => texts(
+            a.details.content_type.as_deref(),
+            b.details.content_type.as_deref(),
+        ),
+    };
+    match by_value {
+        Some(ordering) => directed(ordering).then_with(|| compare_names(a, b)),
+        // One has no value: it goes after the other, in either direction.
+        None => match (has_value(column, a), has_value(column, b)) {
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            _ => compare_names(a, b),
+        },
+    }
+}
+
+/// The two values' order, or `None` when either is missing.
+fn values<T: Ord>(a: Option<T>, b: Option<T>) -> Option<Ordering> {
+    Some(a?.cmp(&b?))
+}
+
+/// Text as it is: MIME types are lower case by definition, and user and group names by
+/// custom — and lowering them would cost an allocation in every comparison.
+fn texts(a: Option<&str>, b: Option<&str>) -> Option<Ordering> {
+    Some(natural_cmp(a?, b?))
+}
+
+fn has_value(column: Column, entry: &EntryData) -> bool {
+    let details = &entry.details;
+    match column {
+        Column::Size => details.size.is_some(),
+        Column::Modified => details.modified.is_some(),
+        Column::Accessed => details.accessed.is_some(),
+        Column::Created => details.created.is_some(),
+        Column::Permissions => details.mode.is_some(),
+        Column::Owner => details.owner.is_some(),
+        Column::Group => details.group.is_some(),
+        Column::Type | Column::MimeType => details.content_type.is_some(),
+    }
+}
+
+/// Names compare as people read them: without regard to case, and with numbers by value,
+/// so `file2` comes before `file10`. Two names that differ only so — `A.txt` and `a.txt` —
+/// are told apart by their exact text, so the order is total.
+pub fn compare_names(a: &EntryData, b: &EntryData) -> Ordering {
+    natural_cmp(&a.sort_key, &b.sort_key).then_with(|| a.name.cmp(&b.name))
+}
+
+/// What a name is compared by: worked out once, on the worker, rather than in every one of
+/// the comparisons a sort makes.
+pub fn name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+/// Text order with runs of digits compared as numbers: by value, and where the values are
+/// equal by the number of leading zeros, fewer first.
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (Some(ca), Some(cb)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let (run_a, rest_a) = split_digits(a);
+            let (run_b, rest_b) = split_digits(b);
+            let (value_a, value_b) = (run_a.trim_start_matches('0'), run_b.trim_start_matches('0'));
+            let ordering = value_a
+                .len()
+                .cmp(&value_b.len())
+                .then_with(|| value_a.cmp(value_b))
+                .then_with(|| run_a.len().cmp(&run_b.len()));
+            if ordering != Ordering::Equal {
+                return ordering;
+            }
+            (a, b) = (rest_a, rest_b);
+        } else {
+            if ca != cb {
+                return ca.cmp(&cb);
+            }
+            (a, b) = (&a[ca.len_utf8()..], &b[cb.len_utf8()..]);
+        }
+    }
+}
+
+fn split_digits(text: &str) -> (&str, &str) {
+    let end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+    text.split_at(end)
+}
+
+// --- the panel's side: the model, the headers, the setting ---
+
+impl FilePanel {
+    /// The store, sorted in the panel's order, and the selection over that.
+    pub(super) fn setup_sort_model(&self) {
+        let imp = self.imp();
+        let order = imp.sort_order.clone();
+        let sorter = gtk::CustomSorter::new(move |a, b| {
+            let (Some(a), Some(b)) = (a.downcast_ref::<FileEntry>(), b.downcast_ref::<FileEntry>())
+            else {
+                return gtk::Ordering::Equal;
+            };
+            group(a.is_parent(), a.is_dir())
+                .cmp(&group(b.is_parent(), b.is_dir()))
+                .then_with(|| compare(order.get(), a.data(), b.data()))
+                .into()
+        });
+        let sort_model = gtk::SortListModel::new(Some(imp.store().clone()), Some(sorter));
+        let selection = gtk::MultiSelection::new(Some(sort_model.clone()));
+        let _ = imp.sort_model.set(sort_model);
+        let _ = imp.selection_model.set(selection);
+    }
+
+    /// Reads the panel's order from `setting` and makes the headers its way in: a click
+    /// on one sorts, unless `sort-needs-ctrl` asks for Ctrl with it.
+    ///
+    /// Every column has a sorter, because without one GTK makes a header neither
+    /// clickable nor able to show an arrow. None of them sorts anything: the model has a
+    /// sorter of its own, which reads the panel's order. The column view's sorter is a
+    /// mirror and an input — a click changes it, and the panel either takes the change
+    /// or puts the mirror back, with nothing re-sorted in between.
+    pub(super) fn connect_sorting(&self, settings: &gio::Settings, setting: &'static str) {
+        let imp = self.imp();
+        let _ = imp.sort_setting.set(setting);
+        let (id, descending) = settings.value(setting).get::<(String, bool)>().unwrap_or_default();
+        imp.sort_order.set(SortOrder::from_setting(&id, descending));
+
+        let header_only = gtk::CustomSorter::new(|_, _| gtk::Ordering::Equal);
+        imp.name_column.set_sorter(Some(&header_only));
+        for (_, view_column) in imp.columns.borrow().iter() {
+            view_column.set_sorter(Some(&header_only));
+        }
+        self.show_sort_in_header();
+
+        // A header's click sorts on release; whether Ctrl was down is caught on the press,
+        // before anything inside the view sees it. Nothing is claimed: the press goes on
+        // to resize a column or pick a row as before.
+        let press = gtk::GestureClick::new();
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        press.connect_pressed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |gesture, _, _, _| {
+                let state = gesture.current_event_state();
+                panel.imp().pressed_with_ctrl.set(state.contains(gtk::gdk::ModifierType::CONTROL_MASK));
+            }
+        ));
+        imp.column_view.add_controller(press);
+
+        let Some(view_sorter) = imp.column_view.sorter().and_downcast::<gtk::ColumnViewSorter>()
+        else {
+            return;
+        };
+        view_sorter.connect_changed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            settings,
+            move |view_sorter, _| {
+                let imp = panel.imp();
+                if imp.showing_sort.get() {
+                    return;
+                }
+                let allowed = may_sort_on_click(
+                    settings.boolean(NEEDS_CTRL_KEY),
+                    imp.pressed_with_ctrl.get(),
+                );
+                let clicked = view_sorter
+                    .primary_sort_column()
+                    .and_then(|column| panel.sort_by_of(&column));
+                match clicked {
+                    Some(by) if allowed => panel.set_sort_order(SortOrder {
+                        by,
+                        descending: view_sorter.primary_sort_order() == gtk::SortType::Descending,
+                    }),
+                    // Refused, or a header unset: the arrow goes back where the order is.
+                    _ => panel.show_sort_in_header(),
+                }
+            }
+        ));
+    }
+
+    /// Sorts by `by`, as Ctrl+F3 and its neighbours do: see [`SortOrder::toggled`].
+    pub fn sort_by(&self, by: SortBy) {
+        self.set_sort_order(self.imp().sort_order.get().toggled(by));
+    }
+
+    fn set_sort_order(&self, order: SortOrder) {
+        let imp = self.imp();
+        imp.sort_order.set(order);
+        if let (Some(settings), Some(setting)) = (imp.settings.get(), imp.sort_setting.get()) {
+            let value = (order.by.id(), order.descending).to_variant();
+            if let Err(error) = settings.set_value(setting, &value) {
+                tracing::warn!(%error, setting, "The sort order could not be saved");
+            }
+        }
+        if let Some(sorter) = imp.sort_model.get().and_then(|model| model.sorter()) {
+            sorter.changed(gtk::SorterChange::Different);
+        }
+        self.show_sort_in_header();
+    }
+
+    /// Puts the arrow in the header of the column the panel is sorted by.
+    fn show_sort_in_header(&self) {
+        let imp = self.imp();
+        let order = imp.sort_order.get();
+        let view_column = match order.by {
+            SortBy::Name => Some(imp.name_column.get()),
+            SortBy::Column(column) => imp
+                .columns
+                .borrow()
+                .iter()
+                .find(|(built, _)| *built == column)
+                .map(|(_, view_column)| view_column.clone()),
+        };
+        let direction = if order.descending {
+            gtk::SortType::Descending
+        } else {
+            gtk::SortType::Ascending
+        };
+        imp.showing_sort.set(true);
+        imp.column_view.sort_by_column(view_column.as_ref(), direction);
+        imp.showing_sort.set(false);
+    }
+
+    /// What a header stands for.
+    fn sort_by_of(&self, view_column: &gtk::ColumnViewColumn) -> Option<SortBy> {
+        let imp = self.imp();
+        if *view_column == imp.name_column.get() {
+            return Some(SortBy::Name);
+        }
+        imp.columns
+            .borrow()
+            .iter()
+            .find(|(_, built)| built == view_column)
+            .map(|(column, _)| SortBy::Column(*column))
+    }
+}
+
+/// Whether a click on a header may change the order: always, unless the setting asks for
+/// Ctrl with it — for those who click a header to resize a column and keep re-sorting the
+/// list by accident.
+pub fn may_sort_on_click(needs_ctrl: bool, ctrl_held: bool) -> bool {
+    !needs_ctrl || ctrl_held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::file_entry::Details;
+
+    #[test]
+    fn a_header_click_sorts_unless_ctrl_is_asked_for_and_not_held() {
+        assert!(may_sort_on_click(false, false));
+        assert!(may_sort_on_click(false, true));
+        assert!(!may_sort_on_click(true, false));
+        assert!(may_sort_on_click(true, true));
+    }
+
+    fn named(name: &str) -> EntryData {
+        EntryData {
+            name: name.to_string(),
+            sort_key: name_key(name),
+            ..EntryData::default()
+        }
+    }
+
+    fn sized(name: &str, size: Option<u64>) -> EntryData {
+        EntryData {
+            details: Details {
+                size,
+                ..Details::default()
+            },
+            ..named(name)
+        }
+    }
+
+    fn sorted(mut entries: Vec<EntryData>, order: SortOrder) -> Vec<String> {
+        entries.sort_by(|a, b| compare(order, a, b));
+        entries.into_iter().map(|entry| entry.name).collect()
+    }
+
+    fn by(by: SortBy, descending: bool) -> SortOrder {
+        SortOrder { by, descending }
+    }
+
+    #[test]
+    fn names_compare_as_people_read_them() {
+        let names = ["file10.txt", "File2.txt", "file1.txt", "b", "A", "a"];
+        let entries = names.iter().map(|name| named(name)).collect();
+        assert_eq!(
+            sorted(entries, SortOrder::default()),
+            ["A", "a", "b", "file1.txt", "File2.txt", "file10.txt"]
+        );
+    }
+
+    #[test]
+    fn numbers_are_compared_by_value_then_by_their_zeros() {
+        assert_eq!(natural_cmp("v9", "v10"), Ordering::Less);
+        assert_eq!(natural_cmp("v010", "v9"), Ordering::Greater);
+        assert_eq!(natural_cmp("v1", "v01"), Ordering::Less);
+        assert_eq!(natural_cmp("v1a", "v1b"), Ordering::Less);
+        assert_eq!(natural_cmp("v1", "v1.0"), Ordering::Less);
+        assert_eq!(natural_cmp("я2", "я10"), Ordering::Less);
+    }
+
+    #[test]
+    fn a_tie_is_settled_by_name_a_to_z_either_way_round() {
+        let entries = || vec![sized("b", Some(5)), sized("a", Some(5)), sized("c", Some(9))];
+        let size = SortBy::Column(Column::Size);
+        assert_eq!(sorted(entries(), by(size, false)), ["a", "b", "c"]);
+        assert_eq!(sorted(entries(), by(size, true)), ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn what_has_no_value_goes_last_either_way_round() {
+        let entries = || vec![sized("none", None), sized("big", Some(9)), sized("small", Some(1))];
+        let size = SortBy::Column(Column::Size);
+        assert_eq!(sorted(entries(), by(size, false)), ["small", "big", "none"]);
+        assert_eq!(sorted(entries(), by(size, true)), ["big", "small", "none"]);
+    }
+
+    #[test]
+    fn the_type_is_sorted_by_what_the_cell_shows() {
+        let typed = |name: &str, content_type: &str| EntryData {
+            details: Details {
+                content_type: Some(content_type.to_string()),
+                ..Details::default()
+            },
+            ..named(name)
+        };
+        let entries = vec![
+            typed("t", "text/plain"),
+            typed("r", "text/x-rust"),
+            typed("p", "application/pdf"),
+        ];
+        // pdf, rust, text — not application/…, text/plain, text/x-…
+        assert_eq!(sorted(entries, by(SortBy::Column(Column::Type), false)), ["p", "r", "t"]);
+    }
+
+    #[test]
+    fn the_groups_never_turn_round() {
+        assert!(group(true, true) < group(false, true));
+        assert!(group(false, true) < group(false, false));
+    }
+
+    #[test]
+    fn a_hotkey_turns_its_column_round_or_starts_it_as_total_commander_does() {
+        let name = SortOrder::default();
+        assert_eq!(name.toggled(SortBy::Name), by(SortBy::Name, true));
+        let size = name.toggled(SortBy::Column(Column::Size));
+        assert_eq!(size, by(SortBy::Column(Column::Size), true));
+        assert_eq!(size.toggled(SortBy::Column(Column::Size)), by(SortBy::Column(Column::Size), false));
+        assert_eq!(size.toggled(SortBy::Column(Column::Type)), by(SortBy::Column(Column::Type), false));
+        assert_eq!(size.toggled(SortBy::Column(Column::Modified)), by(SortBy::Column(Column::Modified), true));
+    }
+
+    #[test]
+    fn the_setting_is_read_leniently() {
+        assert_eq!(SortOrder::from_setting("size", true), by(SortBy::Column(Column::Size), true));
+        assert_eq!(SortOrder::from_setting("name", false), SortOrder::default());
+        assert_eq!(SortOrder::from_setting("bogus", true), SortOrder::default());
+        for column in Column::ALL {
+            assert_eq!(SortBy::from_id(SortBy::Column(column).id()), Some(SortBy::Column(column)));
+        }
+    }
+}

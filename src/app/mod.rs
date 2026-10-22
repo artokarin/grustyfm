@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 
 use crate::file_entry::FileEntry;
+use crate::file_panel::columns::Column;
+use crate::file_panel::sorting::{self, SortBy};
 use crate::file_panel::FilePanel;
 use crate::utils;
 
@@ -191,6 +193,18 @@ impl AppWindow {
                     _ if chord(gdk::Key::l, ctrl) || chord(gdk::Key::d, alt) => {
                         window.active_panel().focus_address(None)
                     }
+                    // Total Commander's, ahead of the F-keys, which take no notice of
+                    // modifiers: Ctrl+F5 would otherwise copy.
+                    _ if chord(gdk::Key::F3, ctrl) => window.active_panel().sort_by(SortBy::Name),
+                    _ if chord(gdk::Key::F4, ctrl) => {
+                        window.active_panel().sort_by(SortBy::Column(Column::Type))
+                    }
+                    _ if chord(gdk::Key::F5, ctrl) => {
+                        window.active_panel().sort_by(SortBy::Column(Column::Modified))
+                    }
+                    _ if chord(gdk::Key::F6, ctrl) => {
+                        window.active_panel().sort_by(SortBy::Column(Column::Size))
+                    }
                     gdk::Key::F2 => window.handle_rename(),
                     gdk::Key::F3 => window.handle_view(),
                     gdk::Key::F4 => window.handle_edit(),
@@ -354,8 +368,8 @@ impl AppWindow {
         let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
 
         let imp = self.imp();
-        imp.left_panel.initialize(settings, home.clone(), show_hidden);
-        imp.right_panel.initialize(settings, home, show_hidden);
+        imp.left_panel.initialize(settings, sorting::LEFT_KEY, home.clone(), show_hidden);
+        imp.right_panel.initialize(settings, sorting::RIGHT_KEY, home, show_hidden);
 
         settings.connect_changed(
             Some("show-hidden-files"),

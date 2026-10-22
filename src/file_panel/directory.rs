@@ -14,22 +14,13 @@
 use gio::prelude::*;
 use gtk::glib;
 use tr::tr;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tracing::{debug, warn};
 
-use crate::file_entry::FileEntry;
+use super::sorting::{self, SortOrder};
+use crate::file_entry::{Details, EntryData, FileEntry};
 use crate::utils;
-
-/// One directory entry, in a form that can be sent between threads.
-pub(super) struct EntryData {
-    /// What the row says, which is not always the last component of `path`: see
-    /// `read_remote_entries`.
-    pub name: String,
-    pub path: PathBuf,
-    pub is_dir: bool,
-    pub is_symlink: bool,
-    pub is_broken: bool,
-}
 
 /// The contents of a directory, ready to be turned into list items.
 pub(super) struct DirectoryListing {
@@ -56,6 +47,7 @@ pub(super) fn refresh_directory_async<F, G>(
     store: &gio::ListStore,
     path: &Path,
     show_hidden: bool,
+    order: SortOrder,
     cancellable: gio::Cancellable,
     is_current: F,
     on_done: G,
@@ -67,7 +59,7 @@ pub(super) fn refresh_directory_async<F, G>(
     let store = glib::thread_guard::ThreadGuard::new(store.clone());
 
     crate::thread_pool::spawn(move || {
-        let listing = read_listing(&path, show_hidden, Some(&cancellable));
+        let listing = read_listing(&path, show_hidden, order, Some(&cancellable));
 
         glib::idle_add_once(move || {
             // A read that has been overtaken says nothing and reports nothing: the
@@ -97,8 +89,9 @@ pub(super) fn refresh_directory_blocking(
     store: &gio::ListStore,
     path: &Path,
     show_hidden: bool,
+    order: SortOrder,
 ) {
-    apply_listing(store, read_listing(path, show_hidden, gio::Cancellable::NONE));
+    apply_listing(store, read_listing(path, show_hidden, order, gio::Cancellable::NONE));
 }
 
 /// Turns a listing into list items. Main thread only — these are GObjects.
@@ -110,20 +103,12 @@ fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
         entries.push(FileEntry::parent_link(&parent));
     }
 
-    entries.extend(listing.entries.into_iter().map(|data| {
-        FileEntry::from_data(
-            data.name,
-            data.path,
-            data.is_dir,
-            data.is_symlink,
-            data.is_broken,
-        )
-    }));
+    entries.extend(listing.entries.into_iter().map(FileEntry::from_data));
 
     store.splice(0, store.n_items(), &entries);
 }
 
-/// The directory's contents: directories first, then files, both by name.
+/// The directory's contents: directories first, then files, both in `order`.
 ///
 /// The ".." row does not come from `Path::parent` but from [`crate::archive::parent_of`]:
 /// at the top of a mounted archive the real parent is the gvfs mount directory, which
@@ -131,6 +116,7 @@ fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
 fn read_listing(
     path: &Path,
     show_hidden: bool,
+    order: SortOrder,
     cancellable: Option<&gio::Cancellable>,
 ) -> DirectoryListing {
     // A share is read through gvfs, everything else through the filesystem. See
@@ -150,10 +136,13 @@ fn read_listing(
         read_local_entries(path, show_hidden)
     };
 
-    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+    // In the order the panel will show them, so that the model's own sort — a TimSort,
+    // on the main thread — finds runs already in place. Measured on 10 000 files: the
+    // listing landed in ~90 ms sorted here, in ~180 ms not.
+    entries.sort_by(|a, b| {
+        sorting::group(false, a.is_dir)
+            .cmp(&sorting::group(false, b.is_dir))
+            .then_with(|| sorting::compare(order, a, b))
     });
 
     DirectoryListing {
@@ -175,8 +164,9 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option
         }
     };
 
+    let mut owners = Owners::default();
     for dir_entry in read_dir.flatten() {
-        match read_entry(&dir_entry) {
+        match read_entry(&dir_entry, &mut owners) {
             Ok(entry) => {
                 if !show_hidden && utils::is_hidden_file(&entry.path) {
                     continue;
@@ -195,9 +185,12 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option
 }
 
 /// Everything one enumeration has to bring back, so that no entry needs a query of its
-/// own — which is the whole point of doing it this way.
-const REMOTE_ATTRIBUTES: &str =
-    "standard::name,standard::display-name,standard::type,standard::is-symlink";
+/// own — which is the whole point of doing it this way. The columns' share costs no round
+/// trip either: SFTP's readdir carries the attributes, and a backend that keeps no modes
+/// or owners simply leaves them out.
+const REMOTE_ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,\
+     standard::is-symlink,standard::size,standard::content-type,time::modified,\
+     time::access,time::created,unix::mode,unix::uid,unix::gid,owner::user,owner::group";
 
 /// Reads a directory on a server, asking gvfs rather than walking the FUSE mount.
 ///
@@ -280,13 +273,17 @@ fn read_remote_entries(
 
         let file_type = info.file_type();
         let is_broken = file_type == gio::FileType::SymbolicLink;
+        let is_dir = file_type == gio::FileType::Directory;
+        let details = remote_details(&info, &display_name, is_dir, is_broken);
 
         entries.push(EntryData {
+            sort_key: sorting::name_key(&display_name),
             name: display_name,
             path: entry_path,
-            is_dir: file_type == gio::FileType::Directory,
+            is_dir,
             is_symlink: info.is_symlink() || is_broken,
             is_broken,
+            details,
         });
     }
 
@@ -294,39 +291,207 @@ fn read_remote_entries(
     (entries, None)
 }
 
+/// What the columns show of an entry on a server, as far as the backend says.
+///
+/// Each attribute is asked after first: GLib 2.76 and later complain out loud when a
+/// getter is called for one the info does not hold, and which ones a backend fills in
+/// varies — WebDAV has no modes, Drive no owners.
+fn remote_details(info: &gio::FileInfo, name: &str, is_dir: bool, is_broken: bool) -> Details {
+    let has = |attribute: &str| info.has_attribute(attribute);
+    let time = |attribute: &str| has(attribute).then(|| info.attribute_uint64(attribute) as i64);
+    let named = |name_attribute: &str, id_attribute: &str| {
+        if has(name_attribute) {
+            info.attribute_string(name_attribute).map(String::from)
+        } else {
+            has(id_attribute).then(|| info.attribute_uint32(id_attribute).to_string())
+        }
+    };
+    let file = !is_dir && !is_broken;
+
+    Details {
+        size: (file && has("standard::size")).then(|| info.size() as u64),
+        modified: time("time::modified"),
+        accessed: time("time::access"),
+        created: time("time::created"),
+        mode: has("unix::mode").then(|| info.attribute_uint32("unix::mode")),
+        owner: named("owner::user", "unix::uid"),
+        group: named("owner::group", "unix::gid"),
+        content_type: if !file {
+            None
+        } else if has("standard::content-type") {
+            info.content_type().map(String::from)
+        } else {
+            guess_content_type(name)
+        },
+    }
+}
+
 /// Everything about one entry that the list needs.
 ///
 /// Broken symbolic links reach the list like everything else: the type comes from
-/// `DirEntry::file_type()`, which is an lstat and does not follow the link. The target
+/// `DirEntry::metadata()`, which is an lstat and does not follow the link. The target
 /// is resolved separately and only for a link; failure means the link is broken, not
 /// that the entry should be dropped. This used to be `path.metadata()?`, and such
 /// entries silently vanished from the panel.
-fn read_entry(entry: &std::fs::DirEntry) -> std::io::Result<EntryData> {
-    let file_type = entry.file_type()?;
-    let is_symlink = file_type.is_symlink();
+///
+/// The same lstat answers the columns. On a filesystem whose `readdir` gives no types —
+/// FUSE, so an archive — `file_type()` would have made it anyway.
+fn read_entry(entry: &std::fs::DirEntry, owners: &mut Owners) -> std::io::Result<EntryData> {
+    let metadata = entry.metadata()?;
+    let is_symlink = metadata.file_type().is_symlink();
     let path = entry.path();
+    let name = entry.file_name().to_string_lossy().to_string();
 
-    let (is_dir, is_broken) = if is_symlink {
+    // What a link points at is what its row stands for, columns included.
+    let (is_dir, is_broken, shown) = if is_symlink {
         match path.metadata() {
-            Ok(metadata) => (metadata.is_dir(), false),
-            Err(_) => (false, true),
+            Ok(target) => (target.is_dir(), false, target),
+            Err(_) => (false, true, metadata),
         }
     } else {
-        (file_type.is_dir(), false)
+        (metadata.is_dir(), false, metadata)
     };
+    let details = local_details(&name, &shown, is_dir, is_broken, owners);
 
     Ok(EntryData {
-        name: entry.file_name().to_string_lossy().to_string(),
+        sort_key: sorting::name_key(&name),
+        name,
         path,
         is_dir,
         is_symlink,
         is_broken,
+        details,
     })
+}
+
+/// What the columns show of an entry on this machine.
+fn local_details(
+    name: &str,
+    metadata: &std::fs::Metadata,
+    is_dir: bool,
+    is_broken: bool,
+    owners: &mut Owners,
+) -> Details {
+    use std::os::unix::fs::MetadataExt;
+
+    let file = !is_dir && !is_broken;
+    Details {
+        size: file.then(|| metadata.len()),
+        modified: Some(metadata.mtime()),
+        accessed: Some(metadata.atime()),
+        // The birth time, through statx; not every filesystem keeps one.
+        created: metadata
+            .created()
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|since| since.as_secs() as i64),
+        mode: Some(metadata.mode()),
+        owner: Some(owners.user(metadata.uid())),
+        group: Some(owners.group(metadata.gid())),
+        content_type: if file { guess_content_type(name) } else { None },
+    }
+}
+
+/// The MIME type a name suggests, unless the guess is a shot in the dark — a name with no
+/// extension comes back as `application/octet-stream`, "uncertain". The contents are never
+/// read: that would be an open and a read per file, and on a server a request per row.
+///
+/// Through the C call, because the binding passes its `&[]` as a pointer to no bytes rather
+/// than as no data, and GIO answers that with `application/x-zerosize` for every name.
+fn guess_content_type(name: &str) -> Option<String> {
+    use glib::translate::{from_glib_full, ToGlibPtr};
+
+    let mut uncertain = 0;
+    // SAFETY: a NUL-terminated name, no data, and a place for the flag; the result is a
+    // newly allocated string, which `from_glib_full` takes over.
+    let content_type: glib::GString = unsafe {
+        from_glib_full(gio::ffi::g_content_type_guess(
+            name.to_glib_none().0,
+            std::ptr::null(),
+            0,
+            &mut uncertain,
+        ))
+    };
+    (uncertain == 0).then(|| content_type.to_string())
+}
+
+/// The names of users and groups, each looked up once per listing: a directory is
+/// usually one owner's from top to bottom.
+#[derive(Default)]
+struct Owners {
+    users: HashMap<u32, String>,
+    groups: HashMap<u32, String>,
+}
+
+impl Owners {
+    /// The user's name, or their number where the system has no name for it — files from
+    /// another machine, on a stick — as `ls` shows it.
+    fn user(&mut self, uid: u32) -> String {
+        self.users
+            .entry(uid)
+            .or_insert_with(|| user_name(uid).unwrap_or_else(|| uid.to_string()))
+            .clone()
+    }
+
+    fn group(&mut self, gid: u32) -> String {
+        self.groups
+            .entry(gid)
+            .or_insert_with(|| group_name(gid).unwrap_or_else(|| gid.to_string()))
+            .clone()
+    }
+}
+
+fn user_name(uid: u32) -> Option<String> {
+    lookup_name(|buffer, result: &mut *mut libc::passwd, entry: &mut libc::passwd| {
+        // SAFETY: every pointer is to a live local of the right type and size.
+        let code = unsafe {
+            libc::getpwuid_r(uid, entry, buffer.as_mut_ptr(), buffer.len(), result)
+        };
+        (code, entry.pw_name)
+    })
+}
+
+fn group_name(gid: u32) -> Option<String> {
+    lookup_name(|buffer, result: &mut *mut libc::group, entry: &mut libc::group| {
+        // SAFETY: as above.
+        let code = unsafe {
+            libc::getgrgid_r(gid, entry, buffer.as_mut_ptr(), buffer.len(), result)
+        };
+        (code, entry.gr_name)
+    })
+}
+
+/// Runs a reentrant `get*_r` lookup, growing its buffer while it answers `ERANGE`.
+fn lookup_name<T>(
+    call: impl Fn(&mut Vec<libc::c_char>, &mut *mut T, &mut T) -> (libc::c_int, *mut libc::c_char),
+) -> Option<String> {
+    let mut buffer = vec![0 as libc::c_char; 1024];
+    loop {
+        // SAFETY: a passwd and a group are plain C structs; all zeroes is a valid value.
+        let mut entry: T = unsafe { std::mem::zeroed() };
+        let mut result: *mut T = std::ptr::null_mut();
+        let (code, name) = call(&mut buffer, &mut result, &mut entry);
+        if code == libc::ERANGE && buffer.len() < 1 << 20 {
+            buffer.resize(buffer.len() * 2, 0);
+            continue;
+        }
+        if code != 0 || result.is_null() || name.is_null() {
+            return None;
+        }
+        // SAFETY: on success the name points into `buffer`, NUL-terminated.
+        let name = unsafe { std::ffi::CStr::from_ptr(name) };
+        return Some(name.to_string_lossy().into_owned());
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The listing as the panel reads it by default: hidden files left out, by name.
+    fn read(path: &Path) -> DirectoryListing {
+        read_listing(path, false, SortOrder::default(), gio::Cancellable::NONE)
+    }
 
     fn names(listing: &DirectoryListing) -> Vec<String> {
         listing.entries.iter().map(|e| e.name.clone()).collect()
@@ -338,7 +503,7 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
         std::fs::create_dir(tmp.path().join("zzz")).unwrap();
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         assert_eq!(names(&listing), vec!["zzz", "a.txt"]);
     }
 
@@ -349,7 +514,7 @@ mod tests {
             std::fs::write(tmp.path().join(name), b"x").unwrap();
         }
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         assert_eq!(names(&listing), vec!["A.txt", "b.txt", "c.txt"]);
     }
 
@@ -359,9 +524,9 @@ mod tests {
         std::fs::write(tmp.path().join("visible.txt"), b"x").unwrap();
         std::fs::write(tmp.path().join(".hidden"), b"x").unwrap();
 
-        assert_eq!(names(&read_listing(tmp.path(), false, gio::Cancellable::NONE)), vec!["visible.txt"]);
+        assert_eq!(names(&read(tmp.path())), vec!["visible.txt"]);
         assert_eq!(
-            names(&read_listing(tmp.path(), true, gio::Cancellable::NONE)),
+            names(&read_listing(tmp.path(), true, SortOrder::default(), gio::Cancellable::NONE)),
             vec![".hidden", "visible.txt"]
         );
     }
@@ -374,7 +539,7 @@ mod tests {
         std::os::unix::fs::symlink("/nonexistent_target_12345", tmp.path().join("broken"))
             .unwrap();
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         assert_eq!(names(&listing), vec!["broken"]);
         assert!(listing.entries[0].is_broken);
         assert!(listing.entries[0].is_symlink);
@@ -389,7 +554,7 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
         std::os::unix::fs::symlink(tmp.path().join("real"), tmp.path().join("zlink")).unwrap();
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         assert_eq!(names(&listing), vec!["real", "zlink", "a.txt"]);
     }
 
@@ -400,7 +565,7 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"hi").unwrap();
         std::os::unix::fs::symlink("a.txt", tmp.path().join("file.link")).unwrap();
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         let link = listing.entries.iter().find(|e| e.name == "file.link").unwrap();
         assert!(link.is_symlink);
         assert!(!link.is_broken);
@@ -412,7 +577,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(tmp.path().join("a.txt"), b"hi").unwrap();
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         let entry = &listing.entries[0];
         assert_eq!(entry.path, tmp.path().join("a.txt"));
         assert!(!entry.is_dir);
@@ -425,7 +590,7 @@ mod tests {
     /// really has nothing in it — so the panel showed one and said nothing.
     #[test]
     fn an_unreadable_directory_says_why_rather_than_looking_empty() {
-        let listing = read_listing(Path::new("/nonexistent_directory_12345"), false, gio::Cancellable::NONE);
+        let listing = read(Path::new("/nonexistent_directory_12345"));
         assert!(listing.entries.is_empty());
         assert!(listing.error.is_some(), "the reason was dropped");
     }
@@ -435,7 +600,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
 
-        let listing = read_listing(tmp.path(), false, gio::Cancellable::NONE);
+        let listing = read(tmp.path());
         assert!(listing.error.is_none());
     }
 
@@ -452,7 +617,7 @@ mod tests {
         std::fs::write(locked.join("secret.txt"), b"secret").unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-        let listing = read_listing(&locked, false, gio::Cancellable::NONE);
+        let listing = read(&locked);
         // Restore before asserting, so a failure still leaves a removable directory.
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -460,8 +625,111 @@ mod tests {
         assert!(listing.error.is_some(), "an unreadable folder looked like an empty one");
     }
 
+    fn entry<'a>(listing: &'a DirectoryListing, name: &str) -> &'a EntryData {
+        listing.entries.iter().find(|e| e.name == name).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_comes_with_what_the_columns_show() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("notes.txt");
+        std::fs::write(&file, b"twelve bytes").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(mtime).unwrap();
+
+        let listing = read(tmp.path());
+        let details = &entry(&listing, "notes.txt").details;
+        assert_eq!(details.size, Some(12));
+        assert_eq!(details.modified, Some(1_700_000_000));
+        assert!(details.accessed.is_some());
+        assert_eq!(details.mode.map(|mode| mode & 0o7777), Some(0o640));
+        assert_eq!(details.mode.map(|mode| mode & libc::S_IFMT), Some(libc::S_IFREG));
+        // SAFETY: getuid cannot fail and touches nothing.
+        let me = user_name(unsafe { libc::getuid() });
+        assert!(me.is_some());
+        assert_eq!(details.owner, me);
+        assert!(details.group.is_some());
+        assert_eq!(details.content_type.as_deref(), Some("text/plain"));
+    }
+
+    #[test]
+    fn a_folder_has_no_size_and_no_type() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+
+        let listing = read(tmp.path());
+        let details = &entry(&listing, "sub").details;
+        assert_eq!(details.size, None);
+        assert_eq!(details.content_type, None);
+        assert!(details.modified.is_some());
+    }
+
+    /// A name with no extension says nothing about the type, and nothing is shown.
+    #[test]
+    fn an_uncertain_type_is_no_type() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("notes"), b"x").unwrap();
+
+        let listing = read(tmp.path());
+        assert_eq!(entry(&listing, "notes").details.content_type, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_shows_its_target_and_a_broken_one_itself() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), b"four").unwrap();
+        std::os::unix::fs::symlink("a.txt", tmp.path().join("good.link")).unwrap();
+        std::os::unix::fs::symlink("/nowhere_12345", tmp.path().join("bad.link")).unwrap();
+
+        let listing = read(tmp.path());
+        let good = &entry(&listing, "good.link").details;
+        assert_eq!(good.size, Some(4));
+        assert_eq!(good.mode.map(|mode| mode & libc::S_IFMT), Some(libc::S_IFREG));
+        let bad = &entry(&listing, "bad.link").details;
+        assert_eq!(bad.size, None);
+        assert_eq!(bad.content_type, None);
+        assert_eq!(bad.mode.map(|mode| mode & libc::S_IFMT), Some(libc::S_IFLNK));
+    }
+
+    #[test]
+    fn owners_are_named_or_numbered() {
+        assert_eq!(user_name(0).as_deref(), Some("root"));
+        assert_eq!(group_name(0).as_deref(), Some("root"));
+        let mut owners = Owners::default();
+        assert_eq!(owners.user(0), "root");
+        // No system has a user this far up: it is shown by number, as `ls` does.
+        assert_eq!(owners.user(3_999_999_999), "3999999999");
+        assert_eq!(owners.group(3_999_999_999), "3999999999");
+    }
+
+    /// Folders stay on top whatever the order, and each group is in it.
+    #[test]
+    fn a_listing_comes_in_the_panels_order_folders_first() {
+        use super::super::columns::Column;
+        use super::super::sorting::SortBy;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("small"), b"1").unwrap();
+        std::fs::write(tmp.path().join("big"), b"333").unwrap();
+        std::fs::write(tmp.path().join("middle"), b"22").unwrap();
+        std::fs::create_dir(tmp.path().join("b-dir")).unwrap();
+        std::fs::create_dir(tmp.path().join("a-dir")).unwrap();
+
+        let largest_first = SortOrder {
+            by: SortBy::Column(Column::Size),
+            descending: true,
+        };
+        let listing = read_listing(tmp.path(), false, largest_first, gio::Cancellable::NONE);
+        assert_eq!(names(&listing), vec!["a-dir", "b-dir", "big", "middle", "small"]);
+    }
+
     #[test]
     fn the_root_has_no_parent_row() {
-        assert!(read_listing(Path::new("/"), false, gio::Cancellable::NONE).parent.is_none());
+        assert!(read(Path::new("/")).parent.is_none());
     }
 }

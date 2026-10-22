@@ -22,6 +22,36 @@
       <summary>Keep a history of visited folders</summary>
       <description>Whether the folders the panels go to are remembered, for the path entry to suggest and the history window to list. Turning it off erases the history kept so far.</description>
     </key>
+    <key name="column-order" type="as">
+      <default>['type', 'size', 'modified', 'permissions', 'owner', 'group', 'accessed', 'created', 'mime-type']</default>
+      <summary>The order of the file list's columns</summary>
+      <description>The columns after the name, in the order the panels show them. Possible values: type, size, modified, permissions, owner, group, accessed, created, mime-type.</description>
+    </key>
+    <key name="visible-columns" type="as">
+      <default>['type', 'size', 'modified', 'permissions']</default>
+      <summary>The file list's columns that are shown</summary>
+      <description>Which of the columns after the name the panels show. The name is always shown.</description>
+    </key>
+    <key name="full-dates" type="b">
+      <default>false</default>
+      <summary>Show dates in full</summary>
+      <description>Whether the file list shows every date with its year and time, rather than relative to today as in "Yesterday".</description>
+    </key>
+    <key name="sort-left" type="(sb)">
+      <default>('name', false)</default>
+      <summary>The left panel's order</summary>
+      <description>The column the left panel is sorted by, as in column-order or "name", and whether the other way round.</description>
+    </key>
+    <key name="sort-right" type="(sb)">
+      <default>('name', false)</default>
+      <summary>The right panel's order</summary>
+      <description>The column the right panel is sorted by, as in column-order or "name", and whether the other way round.</description>
+    </key>
+    <key name="sort-needs-ctrl" type="b">
+      <default>false</default>
+      <summary>Sort only on Ctrl+click</summary>
+      <description>Whether a click on a column's header changes the order only with Ctrl held, so that a plain click does not re-sort the list.</description>
+    </key>
     <key name="recent-servers" type="as">
       <default>[]</default>
       <summary>Recently visited servers</summary>

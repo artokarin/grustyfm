@@ -249,6 +249,7 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     for key in ("F2", "F5", "F8", "Tab"):
         assert key in labels, f"{key} is missing from the window: {labels}"
     assert "Копировать в противоположную панель" in labels
+    assert "Сортировка" in labels and "По размеру" in labels
     # GTK renders the accelerators itself, and only if it could parse them
     assert "←" in labels, f"<Alt>Left never became a key label: {labels}"
 
@@ -2278,3 +2279,113 @@ def test_an_operation_in_the_history_window_shows_where_it_left_things():
         app.press("Return")
         app.wait_for_dialog_closed("История")
         _wait_until(lambda: app.focused_row() == "new.txt", "the cursor is not on the result")
+
+
+# --- the file list's columns ---------------------------------------------------
+
+
+def _wait_for_columns(app, titles, side=0):
+    for _ in range(40):
+        if app.panel_columns(side) == titles:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"the columns are {app.panel_columns(side)}, not {titles}")
+
+
+def test_the_file_list_shows_type_size_date_and_permissions():
+    """Four columns after the name by default, the ones a two-panel file manager has
+    always had; a folder has neither size nor type."""
+    long_ago = int(time.mktime((2024, 8, 2, 12, 0, 0, 0, 0, -1)))
+    with App(
+        files={"notes.pdf": "x" * 2048},
+        dirs=["src"],
+        mtimes={"notes.pdf": long_ago},
+        modes={"notes.pdf": 0o640, "src": 0o750},
+    ) as app:
+        assert app.panel_columns() == ["Имя", "Тип", "Размер", "Изменён", "Права"]
+        assert app.row_cells("notes.pdf") == [
+            "notes.pdf",
+            "pdf",
+            "2.0 КБ",
+            "2 авг 2024",
+            "-rw-r-----",
+        ]
+        _name, kind, size, _today, permissions = app.row_cells("src")
+        assert (kind, size, permissions) == ("", "", "drwxr-x---")
+
+
+def test_the_columns_follow_the_settings_as_they_change():
+    """Which columns are shown and in what order is two settings, shared by both panels,
+    and a change applies at once — as a switch in the preferences window makes it."""
+    import pwd
+
+    with App(files=["a.txt"]) as app:
+        app.set_setting("visible-columns", "['size', 'owner']")
+        _wait_for_columns(app, ["Имя", "Размер", "Владелец"])
+        app.set_setting("column-order", "['owner', 'size']")
+        _wait_for_columns(app, ["Имя", "Владелец", "Размер"])
+        assert app.panel_columns(1) == ["Имя", "Владелец", "Размер"]
+        assert app.row_cells("a.txt")[1] == pwd.getpwuid(os.getuid()).pw_name
+
+
+# --- sorting --------------------------------------------------------------------
+
+# By name a, b, c; by size b, a, c, largest first.
+SIZED = {"a.txt": "22", "b.txt": "333", "c.txt": "1"}
+
+
+def _wait_for_files(app, names, side=0):
+    for _ in range(40):
+        if app.panel_files(side) == names:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"the panel shows {app.panel_files(side)}, not {names}")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_f6_sorts_by_size_largest_first_and_again_the_other_way():
+    """Total Commander's Ctrl+F6 starts with the largest on top, and turns the order
+    round when pressed again. ".." and the folders stay above the files either way, and
+    the other panel keeps an order of its own."""
+    with App(files=SIZED, dirs=["y-dir", "x-dir"]) as app:
+        _wait_for_files(app, ["..", "x-dir", "y-dir", "a.txt", "b.txt", "c.txt"])
+        app.press("F6", mods=["ctrl"])
+        _wait_for_files(app, ["..", "x-dir", "y-dir", "b.txt", "a.txt", "c.txt"])
+        assert app.get_setting("sort-left") == "('size', true)"
+        app.press("F6", mods=["ctrl"])
+        _wait_for_files(app, ["..", "x-dir", "y-dir", "c.txt", "a.txt", "b.txt"])
+        assert app.panel_files(1) == ["..", "x-dir", "y-dir", "a.txt", "b.txt", "c.txt"]
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_f5_sorts_by_date_newest_first():
+    now = int(time.time())
+    with App(
+        files=["mid.txt", "new.txt", "old.txt"],
+        mtimes={"old.txt": now - 3 * 86400, "mid.txt": now - 86400, "new.txt": now - 60},
+    ) as app:
+        app.press("F5", mods=["ctrl"])
+        _wait_for_files(app, ["..", "new.txt", "mid.txt", "old.txt"])
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_f4_sorts_by_type_and_ctrl_f3_by_name_without_viewing():
+    """By type means by what the column shows — pdf, rust, text. And Ctrl+F3 is not F3:
+    with a text file selected, it sorts and opens no viewer."""
+    with App(files=["a.rs", "b.pdf", "c.txt"]) as app:
+        app.press("F4", mods=["ctrl"])
+        _wait_for_files(app, ["..", "b.pdf", "a.rs", "c.txt"])
+        # The last row, so exactly it ends up selected.
+        app.focus_row("c.txt")
+        app.select_current_row()
+        app.press("F3", mods=["ctrl"])
+        _wait_for_files(app, ["..", "a.rs", "b.pdf", "c.txt"])
+        time.sleep(1)
+        assert not any(t.startswith("Просмотр") for t in app.window_titles())
+
+
+def test_each_panel_starts_in_the_order_it_was_left_in():
+    with App(files=SIZED, settings={"sort-right": "('size', true)"}) as app:
+        assert app.panel_files(0) == ["..", "a.txt", "b.txt", "c.txt"]
+        assert app.panel_files(1) == ["..", "b.txt", "a.txt", "c.txt"]
+

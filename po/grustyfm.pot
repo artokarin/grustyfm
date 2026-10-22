@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-21 20:32+0300\n"
+"POT-Creation-Date: 2026-10-22 12:46+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -20,7 +20,7 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:116 src/app/shortcuts.rs:125
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:142 src/app/shortcuts.rs:151
 msgid "Keyboard Shortcuts"
 msgstr ""
 
@@ -438,7 +438,7 @@ msgstr ""
 
 #. Through the same formatter the panel uses, so a file inside an archive is
 #. named by the archive rather than by its gvfs mount point.
-#: src/app/dialogs.rs:82
+#: src/app/dialogs.rs:80
 msgid "View - {}"
 msgstr ""
 
@@ -626,15 +626,15 @@ msgstr ""
 msgid "Today"
 msgstr ""
 
-#: src/app/history_window.rs:651
+#: src/app/history_window.rs:651 src/file_panel/columns.rs:198
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:421
+#: src/app/mod.rs:435
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:433
+#: src/app/mod.rs:447
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -941,10 +941,46 @@ msgid "Show the folders visited"
 msgstr ""
 
 #: src/app/shortcuts.rs:113
-msgid "General"
+msgid "Sorting"
 msgstr ""
 
 #: src/app/shortcuts.rs:117
+msgid "By name"
+msgstr ""
+
+#: src/app/shortcuts.rs:118
+msgid "Sort the panel by name; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:122
+msgid "By type"
+msgstr ""
+
+#: src/app/shortcuts.rs:123
+msgid "Sort the panel by type; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:127
+msgid "By date"
+msgstr ""
+
+#: src/app/shortcuts.rs:128
+msgid "Sort the panel by date, newest first; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:132
+msgid "By size"
+msgstr ""
+
+#: src/app/shortcuts.rs:133
+msgid "Sort the panel by size, largest first; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:139
+msgid "General"
+msgstr ""
+
+#: src/app/shortcuts.rs:143
 msgid "Show this window"
 msgstr ""
 
@@ -1159,6 +1195,71 @@ msgstr ""
 msgid "Copy the path"
 msgstr ""
 
+#: src/file_panel/columns.rs:77
+msgctxt "file list column"
+msgid "Type"
+msgstr ""
+
+#: src/file_panel/columns.rs:78
+msgctxt "file list column"
+msgid "Size"
+msgstr ""
+
+#: src/file_panel/columns.rs:79
+msgctxt "file list column"
+msgid "Modified"
+msgstr ""
+
+#: src/file_panel/columns.rs:80
+msgctxt "file list column"
+msgid "Permissions"
+msgstr ""
+
+#: src/file_panel/columns.rs:81
+msgctxt "file list column"
+msgid "Owner"
+msgstr ""
+
+#: src/file_panel/columns.rs:82
+msgctxt "file list column"
+msgid "Group"
+msgstr ""
+
+#: src/file_panel/columns.rs:83
+msgctxt "file list column"
+msgid "Accessed"
+msgstr ""
+
+#: src/file_panel/columns.rs:84
+msgctxt "file list column"
+msgid "Created"
+msgstr ""
+
+#: src/file_panel/columns.rs:85
+msgctxt "file list column"
+msgid "Detailed Type"
+msgstr ""
+
+#: src/file_panel/columns.rs:194
+msgctxt "file list date, full"
+msgid "%Y-%m-%d %R"
+msgstr ""
+
+#: src/file_panel/columns.rs:196
+msgctxt "file list date, today"
+msgid "%R"
+msgstr ""
+
+#: src/file_panel/columns.rs:200
+msgctxt "file list date, this year"
+msgid "%b %-d"
+msgstr ""
+
+#: src/file_panel/columns.rs:202
+msgctxt "file list date, an earlier year"
+msgid "%b %-d %Y"
+msgstr ""
+
 #: src/file_panel/connect.rs:116
 msgid "Connect to server…"
 msgstr ""
@@ -1179,7 +1280,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:174 src/file_panel/directory.rs:257
+#: src/file_panel/directory.rs:163 src/file_panel/directory.rs:250
 msgid "Could not open the folder: {}"
 msgstr ""
 
@@ -1207,12 +1308,12 @@ msgstr ""
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:178
+#: src/file_panel/file_panel.blp:182
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:192
+#: src/file_panel/file_panel.blp:196
 msgid "Reading the folder"
 msgstr ""
 

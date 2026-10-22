@@ -246,8 +246,12 @@ class App:
         settings=None,
         history=(),
         journal=None,
+        mtimes=None,
+        modes=None,
     ):
-        """links is {name: target}; the target need not exist (a broken link).
+        """files is names, each written with its own name for contents, or {name: contents}.
+
+        links is {name: target}; the target need not exist (a broken link).
 
         archives is {name: {member path: contents}}, written as zip files with the
         standard library — the archive tests need no external tool. A member path with
@@ -267,6 +271,9 @@ class App:
         journal is the text of the journal of operations to start with, in its own format
         (GVariant's text form, see src/journal.rs), with "{home}" standing for the
         temporary HOME and "{now}" for the time now.
+
+        mtimes is {name: unix seconds} and modes is {name: permission bits}, applied to
+        what files and dirs made, for the columns to show.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -283,11 +290,16 @@ class App:
                 fh.write(journal.replace("{home}", self.home).replace("{now}", str(int(time.time()))))
         for name in dirs:
             os.makedirs(os.path.join(self.home, name), exist_ok=True)
-        for name in files:
+        contents = files if isinstance(files, dict) else {name: name for name in files}
+        for name, text in contents.items():
             path = os.path.join(self.home, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as fh:
-                fh.write(name)
+                fh.write(text)
+        for name, mode in (modes or {}).items():
+            os.chmod(os.path.join(self.home, name), mode)
+        for name, at in (mtimes or {}).items():
+            os.utime(os.path.join(self.home, name), (at, at))
         for name, target in (links or {}).items():
             os.symlink(target, os.path.join(self.home, name))
         for name, members in (archives or {}).items():
@@ -317,7 +329,15 @@ class App:
         env.update(LC_ALL=lang, LANG=lang)
         env.pop("LANGUAGE", None)
 
-        self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))
+        try:
+            self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))
+        except BaseException:
+            # No compiled schema, say: the application is never started, and the two
+            # directories would be left in /tmp — where, sorted by name, they come before
+            # the home of any later test that lists /tmp, and push it out of sight.
+            shutil.rmtree(self.home, ignore_errors=True)
+            shutil.rmtree(self.state, ignore_errors=True)
+            raise
         self._env = env
 
         self.proc = subprocess.Popen(
@@ -345,6 +365,17 @@ class App:
         of a switch flipped in its own window.
         """
         self._seed_settings(self._env, {key: value})
+
+    def get_setting(self, key):
+        """A setting as ``gsettings get`` prints it: what the application last saved."""
+        result = subprocess.run(
+            ["gsettings", "get", APP_ID, key],
+            env=dict(self._env, GSETTINGS_SCHEMA_DIR=_schema_dir()),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip()
 
     def history_file(self):
         """Where the application keeps the history of visited folders."""
@@ -772,7 +803,8 @@ class App:
         """
         for row in self.find_all("table row"):
             if row.get_state_set().contains(Atspi.StateType.FOCUSED):
-                return row.get_name()
+                cells = _cells(row)
+                return cells[0] if cells else None
         return None
 
     def focus_row(self, name, limit=12):
@@ -794,19 +826,57 @@ class App:
 
     # --- panel contents ---
 
-    def panel_files(self, side=0, timeout=ACTION_TIMEOUT):
-        """The file names in a panel: 0 is the left one, 1 the right."""
+    def panel_rows(self, side=0, timeout=ACTION_TIMEOUT):
+        """The rows of a panel's file list, each as the text of its cells, the name first:
+        0 is the left panel, 1 the right.
+
+        Read cell by cell because a row's own accessible name is every cell's text run
+        together — ``'a.txt text 5 Б 12:02 -rw-r--r--'``. The header is a row too, of
+        column headers rather than cells, and is left out.
+        """
         for _ in _deadline(timeout):
             tables = self.find_all("tree table")
             if len(tables) > side:
-                names = [
-                    cell.get_name()
-                    for cell in self.find_all("table cell", root=tables[side])
-                    if cell.get_name()
+                rows = [
+                    cells
+                    for row in self.find_all("table row", root=tables[side])
+                    if (cells := _cells(row))
                 ]
-                if names:
-                    return names
+                if rows:
+                    return rows
         raise Timeout(f"panel {side} never filled up")
+
+    def panel_columns(self, side=0, timeout=ACTION_TIMEOUT):
+        """The titles of the columns a panel shows, in order: 0 is the left one, 1 the right.
+
+        The header is a row of its own, and its children are not column headers but
+        ``filler``s named by the titles, with no action — so a header cannot be clicked
+        this way. A hidden column is not among them at all.
+        """
+        for _ in _deadline(timeout):
+            tables = self.find_all("tree table")
+            if len(tables) > side:
+                for row in self.find_all("table row", root=tables[side]):
+                    titles = [
+                        child.get_name()
+                        for i in range(row.get_child_count())
+                        if (child := row.get_child_at_index(i)) is not None
+                        and child.get_role_name() == "filler"
+                    ]
+                    if titles:
+                        return titles
+        raise Timeout(f"panel {side} has no column headers")
+
+    def panel_files(self, side=0, timeout=ACTION_TIMEOUT):
+        """The file names in a panel: 0 is the left one, 1 the right."""
+        return [cells[0] for cells in self.panel_rows(side, timeout)]
+
+    def row_cells(self, name, side=0):
+        """The text of every cell in the row of `name`, the name first."""
+        for cells in self.panel_rows(side):
+            if cells[0] == name:
+                return cells
+        raise AssertionError(f"no row {name!r} in panel {side}")
 
     def volume_label(self, side=0):
         """What a panel's volumes dropdown says: 0 is the left one, 1 the right.
@@ -960,6 +1030,16 @@ def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
         if hit is not None:
             return hit
     return None
+
+
+def _cells(row):
+    """The text of a file-list row's cells, or [] for a row that has none (the header)."""
+    cells = []
+    for i in range(row.get_child_count()):
+        child = row.get_child_at_index(i)
+        if child is not None and child.get_role_name() == "table cell":
+            cells.append(child.get_name())
+    return cells
 
 
 def _collect(node, role, out, depth=0, limit=SEARCH_DEPTH):

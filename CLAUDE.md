@@ -39,6 +39,8 @@ src/
     address.rs       — the path entry: reading what was typed, going there
     breadcrumbs.rs   — the path as a row of buttons (optional, `path-breadcrumbs`)
     completion.rs    — completing what is typed into the path entry
+    columns.rs       — the file list's columns after the name: what each shows, their order
+    sorting.rs       — the order of a panel's list: by which column, how entries compare
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -108,7 +110,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~8 min → 100 passed.
+# GUI tests — full set, ~9 min → 106 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -167,10 +169,12 @@ with App(files=["a.txt"], dirs=["sub"], links={"broken.link": "/nowhere"}) as ap
     assert app.exists("новая")
 ```
 
-Available: read panel contents (`panel_files`), find widgets by role/label, click
+Available: read panel contents (`panel_files`, or `panel_rows`/`row_cells` for every
+column, and `panel_columns` for the headers), find widgets by role/label, click
 buttons, type into entries, send keys (`press`), wait for dialogs by title, assert
 against the filesystem (`exists`, and `lexists` for symlinks). `links` targets need
-not exist, which is how broken symlinks are set up.
+not exist, which is how broken symlinks are set up; `files` may be `{name: contents}`,
+and `mtimes` and `modes` set what the date and permissions columns show.
 
 Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
 `wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
@@ -317,6 +321,11 @@ share that is already mounted there) does.
   really sees a selection, press `F5` and assert the copy dialog opens — but first move
   one panel elsewhere: both panels start in the same directory, and a transfer into the
   folder the files already live in is refused with a toast, so F5 opens nothing.
+- **A file-list row's accessible name is every cell's text run together** —
+  `'a.txt text 5 Б 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
+  which is the name's (`_cells` in the driver; `focused_row` too). The header is a
+  `table row` as well, of `filler`s named by the titles rather than column headers, and
+  with no action: a header cannot be clicked over AT-SPI. A hidden column is not in it.
 - **The file list exposes no `Selection` interface** (`ColumnView`, role `tree table`);
   `Table`/`TableCell` do not exist in GTK 4.14 at all and rows offer only a
   `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
@@ -763,7 +772,9 @@ share that is already mounted there) does.
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
 - **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F8, `Ctrl+H`, `Ctrl+L`/`Alt+D`, `Ctrl+Z` and `Tab`; the
+  `Capture`, so it runs first) takes F2–F8, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
+  of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
+  `Ctrl+L`/`Alt+D`, `Ctrl+Z` and `Tab`; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history
   and `/` or `~` typed in the list, which start a path; the path entry's
   ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
@@ -1176,6 +1187,50 @@ share that is already mounted there) does.
   animate there. A read that is overtaken hides nothing, since the spinner belongs to the
   newer one; `finished_generation` next to `listing_generation` is what tells "still
   running" from "done".
+- **The columns after the name are a table** ([columns.rs](src/file_panel/columns.rs)):
+  Nautilus's set less "Recency" (it comes from the recently-used list and is empty outside
+  its "Recent" view), with type, size, modified and permissions shown by default.
+  `column-order` and `visible-columns`, shared by both panels, decide the rest; the view is
+  `reorderable: false`, so dragging a header cannot make it disagree with them. What each
+  cell shows is read with the entry, on the worker ([`Details`](src/file_entry.rs)), and
+  costs no extra round trip: locally from the one `lstat` the type already needed — a
+  listing of 10 000 files went from ~2.4 ms of `readdir` to ~15 ms, owners' names looked
+  up once per id — and on gvfs from the same enumeration, each attribute asked after with
+  `has_attribute` first, since GLib ≥ 2.76 complains about a getter for one the info does
+  not hold and backends differ (WebDAV keeps no modes). The type is **guessed from the
+  name only**: sniffing is an open and a read per file, on a server a request per row.
+  `g_content_type_guess` is called through the FFI with a `NULL` buffer — the binding
+  passes `&[]` as a pointer to no bytes, and GIO answers that with
+  `application/x-zerosize` for every name. A guess GIO calls uncertain (no extension) is
+  no type. Each column has a **fixed width**, measured from a wide sample of its kind and
+  its title with the sort arrow — left to GTK, a column takes the width of the cells
+  realized so far and changes as rows scroll in. The secondary columns are `dim-label`,
+  so the name is what the eye finds first; permissions are in the text font, since
+  `monospace` spread `rwx` out until it read as letters with gaps. Dates are relative by
+  default, as in Nautilus, or in full with `full-dates`; every format is translatable, as
+  the order of day and month is the language's.
+- **Each panel has an order of its own** ([sorting.rs](src/file_panel/sorting.rs)), kept in
+  `sort-left`/`sort-right` as `(column id, descending)`, and **positions in the list are
+  positions in the sorted model, never in the store**: the view shows a
+  `GtkSortListModel` over the `gio::ListStore`, so activation, the selection,
+  `focus_row_of` and `select_first_item` all go through `selection_model()`. The model's
+  sorter reads the panel's `SortOrder` (an `Rc<Cell<…>>`, not a weak reference to the
+  panel upgraded in every comparison); ".." first, then folders, then the rest, in either
+  direction; values compare with names as the tie-break, always A to Z, and an entry with
+  no value goes last either way round; names compare case-blind with numbers by value
+  (`file2` before `file10`). The worker sorts the listing by the same function first, so
+  the model's TimSort finds it in order — measured on 10 000 files, the listing lands in
+  ~90 ms instead of ~180 ms; re-sorting them takes ~11 ms. GTK keeps the selection and
+  the cursor on their items through a re-sort (measured), so nothing restores them.
+  **The column view's sorter is only a mirror and an input.** Every column has a sorter
+  that compares nothing, because without one a header is neither clickable nor shows an
+  arrow; a click changes the view's sorter, and the panel takes the change — or, with
+  `sort-needs-ctrl` and no Ctrl held, puts the arrow back, nothing re-sorted. Whether Ctrl
+  was down is caught by a capture-phase `GestureClick` on the view that claims nothing,
+  so resizing a column and picking a row are untouched. Ctrl+F3–F6 start a column the way
+  Total Commander does (names and types A to Z, dates and sizes newest and largest first)
+  and turn the one already in use round; a header click is GTK's, ascending first. All of
+  this was checked with real XTEST clicks on the headers, which AT-SPI cannot reach.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -1294,5 +1349,6 @@ into a GPLv3 program.
   F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history,
   Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
-  file operation of this session,
+  file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
+  (Total Commander's; again to turn the order round),
   Ctrl+?=the shortcuts window (GTK's own action, see below)

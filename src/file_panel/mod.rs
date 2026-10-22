@@ -5,6 +5,7 @@
 //!
 //! Split into submodules by responsibility:
 //! [`address`] — the path entry, [`bookmarks`] — bookmarks, [`connect`] — the network menu and connecting to a server,
+//! [`columns`] — the columns after the name, [`sorting`] — the list's order,
 //! [`directory`] — reading a directory into the model,
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
@@ -26,12 +27,14 @@ use crate::utils;
 mod address;
 mod bookmarks;
 mod breadcrumbs;
+pub mod columns;
 mod completion;
 mod connect;
 mod directory;
 mod handlers;
 mod history;
 mod mount_state;
+pub mod sorting;
 mod volumes;
 
 use directory::{refresh_directory_async, refresh_directory_blocking};
@@ -48,6 +51,7 @@ mod imp {
         SignalListItemFactory, TemplateChild,
     };
     use std::cell::{Cell, OnceCell, RefCell};
+    use std::rc::Rc;
 
     use super::mount_state::MountState;
 
@@ -89,6 +93,8 @@ mod imp {
         #[template_child]
         pub column_view: TemplateChild<ColumnView>,
         #[template_child]
+        pub name_column: TemplateChild<gtk::ColumnViewColumn>,
+        #[template_child]
         pub name_factory: TemplateChild<SignalListItemFactory>,
         #[template_child]
         pub loading_spinner: TemplateChild<gtk::Spinner>,
@@ -98,7 +104,10 @@ mod imp {
         // constructing a GObject requires. Their initialization order does not matter.
         store: OnceCell<gio::ListStore>,
         volumes_store: OnceCell<gio::ListStore>,
-        selection_model: OnceCell<MultiSelection>,
+        /// The store in the panel's order, which is what the view and every position
+        /// handed out by it index — never the store itself.
+        pub(in crate::file_panel) sort_model: OnceCell<gtk::SortListModel>,
+        pub(in crate::file_panel) selection_model: OnceCell<MultiSelection>,
         volume_monitor: OnceCell<gio::VolumeMonitor>,
 
         // --- state ---
@@ -157,6 +166,23 @@ mod imp {
         /// A breadcrumb's menu, while it is up: parented to its button by hand.
         pub crumb_popover: RefCell<Option<gtk::Popover>>,
         pub on_open_in_other_panel_callback: RefCell<Option<std::boxed::Box<dyn Fn(&Path)>>>,
+        /// The view's columns after the name, one per `columns::Column`, in the order of
+        /// `Column::ALL` — not the order on screen, which the settings decide.
+        pub(in crate::file_panel) columns: RefCell<Vec<(super::columns::Column, gtk::ColumnViewColumn)>>,
+        /// Dates in full rather than relative to today: the `full-dates` setting.
+        pub full_dates: Cell<bool>,
+        /// The panel's order. Shared with the model's sorter, which reads it in every
+        /// comparison — an `Rc` rather than a weak reference to the panel, which would be
+        /// upgraded and dropped as often.
+        pub(in crate::file_panel) sort_order: Rc<Cell<super::sorting::SortOrder>>,
+        /// Where the order is kept: `sort-left` or `sort-right`.
+        pub(in crate::file_panel) sort_setting: OnceCell<&'static str>,
+        /// Set while the panel itself puts the arrow in a header, so that the column view
+        /// sorter's `changed` is not taken for a click.
+        pub(in crate::file_panel) showing_sort: Cell<bool>,
+        /// Whether Ctrl was held when the list was last pressed — which, for a header,
+        /// says whether its click may sort (`sort-needs-ctrl`).
+        pub(in crate::file_panel) pressed_with_ctrl: Cell<bool>,
     }
 
     impl FilePanel {
@@ -169,9 +195,9 @@ mod imp {
                 .get_or_init(gio::ListStore::new::<VolumeItem>)
         }
 
+        /// Positions in it are positions in the sorted list. Made in `setup`.
         pub(in crate::file_panel) fn selection_model(&self) -> &MultiSelection {
-            self.selection_model
-                .get_or_init(|| MultiSelection::new(Some(self.store().clone())))
+            self.selection_model.get().expect("made in setup")
         }
 
         pub(in crate::file_panel) fn volume_monitor(&self) -> &gio::VolumeMonitor {
@@ -235,6 +261,7 @@ impl FilePanel {
     fn setup(&self) {
         let imp = self.imp();
 
+        self.setup_sort_model();
         imp.column_view.set_model(Some(imp.selection_model()));
 
         self.setup_volume_model();
@@ -243,6 +270,7 @@ impl FilePanel {
         self.update_volumes();
 
         self.connect_factories();
+        self.create_columns();
         self.connect_handlers();
         self.connect_address();
         self.setup_completion();
@@ -253,11 +281,19 @@ impl FilePanel {
     /// The panel is built by the main window's template and therefore arrives "empty" —
     /// this call is what tells it where to look. The settings come along because the list
     /// of recently visited servers lives in them and is shared by both panels.
-    pub fn initialize(&self, settings: &gio::Settings, initial_path: PathBuf, show_hidden: bool) {
+    pub fn initialize(
+        &self,
+        settings: &gio::Settings,
+        sort_setting: &'static str,
+        initial_path: PathBuf,
+        show_hidden: bool,
+    ) {
         let imp = self.imp();
 
         let _ = imp.settings.set(settings.clone());
         self.connect_network_menu();
+        self.connect_columns(settings);
+        self.connect_sorting(settings, sort_setting);
 
         imp.show_hidden.set(show_hidden);
         if show_hidden {
@@ -272,7 +308,7 @@ impl FilePanel {
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
-        refresh_directory_blocking(imp.store(), &initial_path, show_hidden);
+        refresh_directory_blocking(imp.store(), &initial_path, show_hidden, imp.sort_order.get());
 
         // Once the panel knows where it is: the buttons are built for that place.
         self.connect_breadcrumbs();
@@ -328,6 +364,7 @@ impl FilePanel {
             imp.store(),
             path,
             show_hidden,
+            imp.sort_order.get(),
             cancellable,
             move || for_check.get_ref().imp().listing_generation.get() == generation,
             move |error| {
@@ -448,13 +485,12 @@ impl FilePanel {
     /// has to use the row's name, and only the panel has it — reading it back from the
     /// backend would be a round trip on the main thread.
     pub fn get_selected_entries(&self) -> Vec<FileEntry> {
-        let imp = self.imp();
-        let selection = imp.selection_model().selection();
-        let store = imp.store();
+        let model = self.imp().selection_model();
+        let selection = model.selection();
 
-        (0..store.n_items())
+        (0..model.n_items())
             .filter(|&i| selection.contains(i))
-            .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
+            .filter_map(|i| model.item(i).and_downcast::<FileEntry>())
             .filter(|entry| !entry.is_parent())
             .collect()
     }
@@ -528,7 +564,7 @@ impl FilePanel {
     pub fn select_first_item(&self) {
         let imp = self.imp();
         // Select the panel's first item (this is what makes the switch visible)
-        if imp.store().n_items() > 0 {
+        if imp.selection_model().n_items() > 0 {
             imp.selection_model().select_item(0, false);
         }
     }
@@ -536,9 +572,9 @@ impl FilePanel {
     /// Puts the cursor on the row of `path`, and selects it, if the listing has one.
     fn focus_row_of(&self, path: &Path) {
         let imp = self.imp();
-        let store = imp.store();
-        let position = (0..store.n_items()).find(|&i| {
-            store
+        let model = imp.selection_model();
+        let position = (0..model.n_items()).find(|&i| {
+            model
                 .item(i)
                 .and_downcast::<FileEntry>()
                 .is_some_and(|entry| !entry.is_parent() && entry.path() == path)

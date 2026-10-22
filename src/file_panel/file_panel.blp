@@ -170,11 +170,15 @@ template $GrustyFmFilePanel : Gtk.Box {
       vscrollbar-policy: automatic;
       vexpand: true;
 
+      // The columns after the name are built in code, from the table in columns.rs, and
+      // put in the order the settings give: dragging a header would only make the two
+      // disagree, hence not reorderable.
       Gtk.ColumnView column_view {
         hexpand: true;
         vexpand: true;
+        reorderable: false;
 
-        Gtk.ColumnViewColumn {
+        Gtk.ColumnViewColumn name_column {
           title: C_("file list column", "Name");
           expand: true;
           factory: Gtk.SignalListItemFactory name_factory {};

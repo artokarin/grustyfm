@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-21 20:32+0300\n"
+"POT-Creation-Date: 2026-10-22 12:46+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -21,7 +21,7 @@ msgstr ""
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:116 src/app/shortcuts.rs:125
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:142 src/app/shortcuts.rs:151
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
@@ -467,7 +467,7 @@ msgstr "Двухпанельный файловый менеджер в стил
 
 #. Through the same formatter the panel uses, so a file inside an archive is
 #. named by the archive rather than by its gvfs mount point.
-#: src/app/dialogs.rs:82
+#: src/app/dialogs.rs:80
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
@@ -675,15 +675,15 @@ msgstr "Убрать из истории: {}"
 msgid "Today"
 msgstr "Сегодня"
 
-#: src/app/history_window.rs:651
+#: src/app/history_window.rs:651 src/file_panel/columns.rs:198
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:421
+#: src/app/mod.rs:435
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:433
+#: src/app/mod.rs:447
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -1010,10 +1010,48 @@ msgid "Show the folders visited"
 msgstr "Показать посещённые папки"
 
 #: src/app/shortcuts.rs:113
+msgid "Sorting"
+msgstr "Сортировка"
+
+#: src/app/shortcuts.rs:117
+msgid "By name"
+msgstr "По имени"
+
+#: src/app/shortcuts.rs:118
+msgid "Sort the panel by name; again to turn the order round"
+msgstr "Сортировать панель по имени; повторно — в обратном порядке"
+
+#: src/app/shortcuts.rs:122
+msgid "By type"
+msgstr "По типу"
+
+#: src/app/shortcuts.rs:123
+msgid "Sort the panel by type; again to turn the order round"
+msgstr "Сортировать панель по типу; повторно — в обратном порядке"
+
+#: src/app/shortcuts.rs:127
+msgid "By date"
+msgstr "По дате"
+
+#: src/app/shortcuts.rs:128
+msgid "Sort the panel by date, newest first; again to turn the order round"
+msgstr ""
+"Сортировать панель по дате, новые сверху; повторно — в обратном порядке"
+
+#: src/app/shortcuts.rs:132
+msgid "By size"
+msgstr "По размеру"
+
+#: src/app/shortcuts.rs:133
+msgid "Sort the panel by size, largest first; again to turn the order round"
+msgstr ""
+"Сортировать панель по размеру, крупные сверху; повторно — в обратном порядке"
+
+#: src/app/shortcuts.rs:139
 msgid "General"
 msgstr "Общие"
 
-#: src/app/shortcuts.rs:117
+#: src/app/shortcuts.rs:143
 msgid "Show this window"
 msgstr "Показать это окно"
 
@@ -1239,6 +1277,71 @@ msgstr "Открыть в другой панели"
 msgid "Copy the path"
 msgstr "Копировать путь"
 
+#: src/file_panel/columns.rs:77
+msgctxt "file list column"
+msgid "Type"
+msgstr "Тип"
+
+#: src/file_panel/columns.rs:78
+msgctxt "file list column"
+msgid "Size"
+msgstr "Размер"
+
+#: src/file_panel/columns.rs:79
+msgctxt "file list column"
+msgid "Modified"
+msgstr "Изменён"
+
+#: src/file_panel/columns.rs:80
+msgctxt "file list column"
+msgid "Permissions"
+msgstr "Права"
+
+#: src/file_panel/columns.rs:81
+msgctxt "file list column"
+msgid "Owner"
+msgstr "Владелец"
+
+#: src/file_panel/columns.rs:82
+msgctxt "file list column"
+msgid "Group"
+msgstr "Группа"
+
+#: src/file_panel/columns.rs:83
+msgctxt "file list column"
+msgid "Accessed"
+msgstr "Открыт"
+
+#: src/file_panel/columns.rs:84
+msgctxt "file list column"
+msgid "Created"
+msgstr "Создан"
+
+#: src/file_panel/columns.rs:85
+msgctxt "file list column"
+msgid "Detailed Type"
+msgstr "Подробный тип"
+
+#: src/file_panel/columns.rs:194
+msgctxt "file list date, full"
+msgid "%Y-%m-%d %R"
+msgstr "%d.%m.%Y %R"
+
+#: src/file_panel/columns.rs:196
+msgctxt "file list date, today"
+msgid "%R"
+msgstr "%R"
+
+#: src/file_panel/columns.rs:200
+msgctxt "file list date, this year"
+msgid "%b %-d"
+msgstr "%-d %b"
+
+#: src/file_panel/columns.rs:202
+msgctxt "file list date, an earlier year"
+msgid "%b %-d %Y"
+msgstr "%-d %b %Y"
+
 #: src/file_panel/connect.rs:116
 msgid "Connect to server…"
 msgstr "Подключиться к серверу…"
@@ -1259,7 +1362,7 @@ msgstr "Адрес сервера:"
 msgid "Connect"
 msgstr "Подключиться"
 
-#: src/file_panel/directory.rs:174 src/file_panel/directory.rs:257
+#: src/file_panel/directory.rs:163 src/file_panel/directory.rs:250
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
@@ -1287,12 +1390,12 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:178
+#: src/file_panel/file_panel.blp:182
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
 
-#: src/file_panel/file_panel.blp:192
+#: src/file_panel/file_panel.blp:196
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
@@ -1499,48 +1602,3 @@ msgstr "ГБ"
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
-
-#~ msgid "Clear the history of visited folders?"
-#~ msgstr "Очистить историю посещённых папок?"
-
-#~ msgid "{n} place will be forgotten."
-#~ msgid_plural "All {n} places will be forgotten."
-#~ msgstr[0] "Будет забыто {n} место."
-#~ msgstr[1] "Будут забыты все {n} места."
-#~ msgstr[2] "Будут забыты все {n} мест."
-
-#~ msgid "Forget every folder visited"
-#~ msgstr "Забыть все посещённые папки"
-
-#~ msgid "An entry in {}"
-#~ msgstr "Элемент в {}"
-
-#~ msgid "Copying finished"
-#~ msgstr "Копирование завершено"
-
-#~ msgid "Per-file progress"
-#~ msgstr "Прогресс по файлам"
-
-#~ msgid "Copying files ({n} file)"
-#~ msgid_plural "Copying files ({n} files)"
-#~ msgstr[0] "Копирование файлов ({n} файл)"
-#~ msgstr[1] "Копирование файлов ({n} файла)"
-#~ msgstr[2] "Копирование файлов ({n} файлов)"
-
-#~ msgid "Waiting..."
-#~ msgstr "Ожидание..."
-
-#~ msgid "🔍 Verifying the checksum..."
-#~ msgstr "🔍 Проверка контрольной суммы..."
-
-#~ msgid "✓ Done"
-#~ msgstr "✓ Завершено"
-
-#~ msgid "Copying... {} of {}"
-#~ msgstr "Копирование... {} из {}"
-
-#~ msgid "Copying is starting..."
-#~ msgstr "Начинается копирование..."
-
-#~ msgid "Copying..."
-#~ msgstr "Копируется..."
