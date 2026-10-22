@@ -392,27 +392,30 @@ fn local_details(
     }
 }
 
-/// The MIME type a name suggests, unless the guess is a shot in the dark — a name with no
-/// extension comes back as `application/octet-stream`, "uncertain". The contents are never
-/// read: that would be an open and a read per file, and on a server a request per row.
+/// The MIME type a name suggests, if any does. The contents are never read: that would be
+/// an open and a read per file, and on a server a request per row.
+///
+/// GIO's "uncertain" flag is no guide. It is set whenever more than one type claims the
+/// name — `*.json`, `*.png` and `*.crt` all have two — and the type given is still the
+/// likeliest, as Nautilus shows it before it has read the file. What says that nothing
+/// claims the name (`aruba.cfg`, a name with no extension) is the fallback type.
 ///
 /// Through the C call, because the binding passes its `&[]` as a pointer to no bytes rather
 /// than as no data, and GIO answers that with `application/x-zerosize` for every name.
 fn guess_content_type(name: &str) -> Option<String> {
     use glib::translate::{from_glib_full, ToGlibPtr};
 
-    let mut uncertain = 0;
-    // SAFETY: a NUL-terminated name, no data, and a place for the flag; the result is a
-    // newly allocated string, which `from_glib_full` takes over.
+    // SAFETY: a NUL-terminated name, no data, and no flag wanted; the result is a newly
+    // allocated string, which `from_glib_full` takes over.
     let content_type: glib::GString = unsafe {
         from_glib_full(gio::ffi::g_content_type_guess(
             name.to_glib_none().0,
             std::ptr::null(),
             0,
-            &mut uncertain,
+            std::ptr::null_mut(),
         ))
     };
-    (uncertain == 0).then(|| content_type.to_string())
+    (content_type != "application/octet-stream").then(|| content_type.to_string())
 }
 
 /// The names of users and groups, each looked up once per listing: a directory is
@@ -668,14 +671,31 @@ mod tests {
         assert!(details.modified.is_some());
     }
 
-    /// A name with no extension says nothing about the type, and nothing is shown.
+    /// A name no type claims says nothing, and nothing is shown.
     #[test]
-    fn an_uncertain_type_is_no_type() {
+    fn a_name_no_type_claims_has_no_type() {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(tmp.path().join("notes"), b"x").unwrap();
+        std::fs::write(tmp.path().join("aruba.unknown-extension"), b"x").unwrap();
 
         let listing = read(tmp.path());
         assert_eq!(entry(&listing, "notes").details.content_type, None);
+        assert_eq!(entry(&listing, "aruba.unknown-extension").details.content_type, None);
+    }
+
+    /// GIO calls these guesses uncertain, two types claiming each name; they are right all
+    /// the same, and were missing from the column.
+    #[test]
+    fn a_name_two_types_claim_has_the_likelier() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for name in ["Animals.json", "picture.png"] {
+            std::fs::write(tmp.path().join(name), b"x").unwrap();
+        }
+
+        let listing = read(tmp.path());
+        let content_type = |name| entry(&listing, name).details.content_type.clone();
+        assert_eq!(content_type("Animals.json").as_deref(), Some("application/json"));
+        assert_eq!(content_type("picture.png").as_deref(), Some("image/png"));
     }
 
     #[cfg(unix)]

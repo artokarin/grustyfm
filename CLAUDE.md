@@ -1207,14 +1207,16 @@ share that is already mounted there) does.
   name only**: sniffing is an open and a read per file, on a server a request per row.
   `g_content_type_guess` is called through the FFI with a `NULL` buffer — the binding
   passes `&[]` as a pointer to no bytes, and GIO answers that with
-  `application/x-zerosize` for every name. A guess GIO calls uncertain (no extension) is
-  no type. Each column has a **fixed width**, measured from a wide sample of its kind and
-  its title with the sort arrow — left to GTK, a column takes the width of the cells
-  realized so far and changes as rows scroll in. The secondary columns are `dim-label`,
-  so the name is what the eye finds first; permissions are in the text font, since
-  `monospace` spread `rwx` out until it read as letters with gaps. Dates are relative by
-  default, as in Nautilus, or in full with `full-dates`; every format is translatable, as
-  the order of day and month is the language's.
+  `application/x-zerosize` for every name. GIO's "uncertain" flag is **not** "unknown":
+  it is set whenever two types claim the name — `*.json`, `*.png`, `*.crt` — and the type
+  given is still the likeliest; only `application/octet-stream`, the fallback, means no
+  type, and the cell stays empty. Each column has a **fixed width**, measured from a wide
+  sample of its kind and its title with the sort arrow — left to GTK, a column takes the
+  width of the cells realized so far and changes as rows scroll in. The secondary columns
+  are `dim-label`, so the name is what the eye finds first; permissions are in the text
+  font, since `monospace` spread `rwx` out until it read as letters with gaps. Dates are
+  relative by default, as in Nautilus, or in full with `full-dates`; every format is
+  translatable, as the order of day and month is the language's.
 
   **The preferences page writes the settings and nothing else**
   ([column_chooser.rs](src/app/column_chooser.rs)); the panels follow them through
