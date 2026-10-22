@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 14:24+0300\n"
+"POT-Creation-Date: 2026-10-22 16:46+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -21,12 +21,12 @@ msgstr ""
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:142 src/app/shortcuts.rs:151
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:152 src/app/shortcuts.rs:161
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
 #: src/app/app_window.blp:31 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:106
+#: src/app/shortcuts.rs:116
 msgid "History"
 msgstr "История"
 
@@ -239,6 +239,70 @@ msgstr "В конец"
 #: src/app/column_chooser.rs:246
 msgid "Move the column \"{}\""
 msgstr "Переместить столбец «{}»"
+
+#: src/app/context_menu.rs:96
+msgid "New folder…"
+msgstr "Новая папка…"
+
+#: src/app/context_menu.rs:97 src/app/context_menu.rs:122
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:330
+msgid "Copy the path"
+msgstr "Копировать путь"
+
+#: src/app/context_menu.rs:98 src/app/preferences.rs:32
+msgid "Show hidden files"
+msgstr "Показывать скрытые файлы"
+
+#: src/app/context_menu.rs:102
+msgid "Open"
+msgstr "Открыть"
+
+#: src/app/context_menu.rs:104 src/file_panel/breadcrumbs.rs:314
+msgid "Open in the other panel"
+msgstr "Открыть в другой панели"
+
+#: src/app/context_menu.rs:110
+msgctxt "context menu item"
+msgid "View"
+msgstr "Просмотреть"
+
+#: src/app/context_menu.rs:111
+msgctxt "context menu item"
+msgid "Edit"
+msgstr "Править"
+
+#: src/app/context_menu.rs:115
+msgid "Copy to the other panel…"
+msgstr "Копировать в другую панель…"
+
+#: src/app/context_menu.rs:116
+msgid "Move to the other panel"
+msgstr "Переместить в другую панель"
+
+#: src/app/context_menu.rs:117
+msgid "Rename…"
+msgstr "Переименовать…"
+
+#: src/app/context_menu.rs:118 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/undo.rs:178
+msgid "Delete"
+msgstr "Удалить"
+
+#: src/app/context_menu.rs:268
+msgid "Open with"
+msgstr "Открыть с помощью"
+
+#: src/app/context_menu.rs:317
+msgid "Could not start {}"
+msgstr "Не удалось запустить {}"
+
+#: src/app/context_menu.rs:340
+msgid "Could not open the file"
+msgstr "Не удалось открыть файл"
+
+#: src/app/context_menu.rs:392
+msgid "Other application…"
+msgstr "Другое приложение…"
 
 #: src/app/copy_ops.rs:155
 msgid "Copy the folder \"{}\" to:"
@@ -475,10 +539,6 @@ msgstr ""
 #: src/app/delete_ops.rs:49
 msgid "The files will be moved to the wastebasket."
 msgstr "Файлы будут перемещены в корзину."
-
-#: src/app/delete_ops.rs:57 src/app/shortcuts.rs:57 src/app/undo.rs:178
-msgid "Delete"
-msgstr "Удалить"
 
 #: src/app/delete_ops.rs:219
 msgid "Copy undone: {n} copy deleted"
@@ -746,11 +806,11 @@ msgstr "Сегодня"
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:436
+#: src/app/mod.rs:455
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:448
+#: src/app/mod.rs:467
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -829,10 +889,6 @@ msgstr "Общие"
 msgctxt "preferences group"
 msgid "Display"
 msgstr "Отображение"
-
-#: src/app/preferences.rs:32
-msgid "Show hidden files"
-msgstr "Показывать скрытые файлы"
 
 #: src/app/preferences.rs:33
 msgid "Files and folders whose name begins with a dot"
@@ -1012,113 +1068,125 @@ msgstr "Переместить в корзину"
 msgid "Undo the last file operation"
 msgstr "Отменить последнюю операцию с файлами"
 
-#: src/app/shortcuts.rs:67
+#: src/app/shortcuts.rs:65
+msgid "Context menu"
+msgstr "Контекстное меню"
+
+#: src/app/shortcuts.rs:66
+msgid "The menu of the selected files, or of the folder"
+msgstr "Меню выделенных файлов или самой папки"
+
+#: src/app/shortcuts.rs:71
+msgid "Copy the paths of the selected files, or the folder's"
+msgstr "Скопировать пути выделенных файлов или самой папки"
+
+#: src/app/shortcuts.rs:77
 msgid "Navigation"
 msgstr "Навигация"
 
-#: src/app/shortcuts.rs:71
+#: src/app/shortcuts.rs:81
 msgid "Switch panel"
 msgstr "Переключение панели"
 
-#: src/app/shortcuts.rs:72
+#: src/app/shortcuts.rs:82
 msgid "Switch between the left and right panels"
 msgstr "Переключиться между левой и правой панелями"
 
-#: src/app/shortcuts.rs:76
+#: src/app/shortcuts.rs:86
 msgid "Hidden files"
 msgstr "Скрытые файлы"
 
-#: src/app/shortcuts.rs:77
+#: src/app/shortcuts.rs:87
 msgid "Show or hide hidden files"
 msgstr "Показать/скрыть скрытые файлы"
 
-#: src/app/shortcuts.rs:81
+#: src/app/shortcuts.rs:91
 msgid "Back in history"
 msgstr "Назад по истории"
 
-#: src/app/shortcuts.rs:82
+#: src/app/shortcuts.rs:92
 msgid "Go to the previous folder in the navigation history"
 msgstr "Перейти к предыдущей папке в истории навигации"
 
-#: src/app/shortcuts.rs:86
+#: src/app/shortcuts.rs:96
 msgid "Forward in history"
 msgstr "Вперед по истории"
 
-#: src/app/shortcuts.rs:87
+#: src/app/shortcuts.rs:97
 msgid "Go to the next folder in the navigation history"
 msgstr "Перейти к следующей папке в истории навигации"
 
-#: src/app/shortcuts.rs:91
+#: src/app/shortcuts.rs:101
 msgid "Go to a location"
 msgstr "Перейти по адресу"
 
-#: src/app/shortcuts.rs:92
+#: src/app/shortcuts.rs:102
 msgid "Type a path or a server address into the path entry"
 msgstr "Ввести путь или адрес сервера в адресную строку"
 
-#: src/app/shortcuts.rs:96
+#: src/app/shortcuts.rs:106
 msgid "Start a path"
 msgstr "Начать ввод пути"
 
-#: src/app/shortcuts.rs:97
+#: src/app/shortcuts.rs:107
 msgid "Typed in the file list, starts a path in the path entry"
 msgstr "Набранный в списке файлов, начинает путь в адресной строке"
 
-#: src/app/shortcuts.rs:101
+#: src/app/shortcuts.rs:111
 msgid "Leave the path entry"
 msgstr "Выйти из адресной строки"
 
-#: src/app/shortcuts.rs:102
+#: src/app/shortcuts.rs:112
 msgid "Show where the panel is again and return to the file list"
 msgstr "Снова показать, где стоит панель, и вернуться к списку файлов"
 
-#: src/app/shortcuts.rs:107
+#: src/app/shortcuts.rs:117
 msgid "Show the folders visited"
 msgstr "Показать посещённые папки"
 
-#: src/app/shortcuts.rs:113
+#: src/app/shortcuts.rs:123
 msgid "Sorting"
 msgstr "Сортировка"
 
-#: src/app/shortcuts.rs:117
+#: src/app/shortcuts.rs:127
 msgid "By name"
 msgstr "По имени"
 
-#: src/app/shortcuts.rs:118
+#: src/app/shortcuts.rs:128
 msgid "Sort the panel by name; again to turn the order round"
 msgstr "Сортировать панель по имени; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:122
+#: src/app/shortcuts.rs:132
 msgid "By type"
 msgstr "По типу"
 
-#: src/app/shortcuts.rs:123
+#: src/app/shortcuts.rs:133
 msgid "Sort the panel by type; again to turn the order round"
 msgstr "Сортировать панель по типу; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:127
+#: src/app/shortcuts.rs:137
 msgid "By date"
 msgstr "По дате"
 
-#: src/app/shortcuts.rs:128
+#: src/app/shortcuts.rs:138
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 "Сортировать панель по дате, новые сверху; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:132
+#: src/app/shortcuts.rs:142
 msgid "By size"
 msgstr "По размеру"
 
-#: src/app/shortcuts.rs:133
+#: src/app/shortcuts.rs:143
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 "Сортировать панель по размеру, крупные сверху; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:139
+#: src/app/shortcuts.rs:149
 msgid "General"
 msgstr "Общие"
 
-#: src/app/shortcuts.rs:143
+#: src/app/shortcuts.rs:153
 msgid "Show this window"
 msgstr "Показать это окно"
 
@@ -1335,14 +1403,6 @@ msgstr "Видео"
 #: src/file_panel/bookmarks.rs:109
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
-
-#: src/file_panel/breadcrumbs.rs:314
-msgid "Open in the other panel"
-msgstr "Открыть в другой панели"
-
-#: src/file_panel/breadcrumbs.rs:330
-msgid "Copy the path"
-msgstr "Копировать путь"
 
 #: src/file_panel/columns.rs:89
 msgctxt "file list column"
@@ -1664,51 +1724,3 @@ msgstr "ГБ"
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
-
-#~ msgid "Drag a row, or use its menu, to change the order"
-#~ msgstr "Порядок меняется перетаскиванием строки или из её меню"
-
-#~ msgid "Clear the history of visited folders?"
-#~ msgstr "Очистить историю посещённых папок?"
-
-#~ msgid "{n} place will be forgotten."
-#~ msgid_plural "All {n} places will be forgotten."
-#~ msgstr[0] "Будет забыто {n} место."
-#~ msgstr[1] "Будут забыты все {n} места."
-#~ msgstr[2] "Будут забыты все {n} мест."
-
-#~ msgid "Forget every folder visited"
-#~ msgstr "Забыть все посещённые папки"
-
-#~ msgid "An entry in {}"
-#~ msgstr "Элемент в {}"
-
-#~ msgid "Copying finished"
-#~ msgstr "Копирование завершено"
-
-#~ msgid "Per-file progress"
-#~ msgstr "Прогресс по файлам"
-
-#~ msgid "Copying files ({n} file)"
-#~ msgid_plural "Copying files ({n} files)"
-#~ msgstr[0] "Копирование файлов ({n} файл)"
-#~ msgstr[1] "Копирование файлов ({n} файла)"
-#~ msgstr[2] "Копирование файлов ({n} файлов)"
-
-#~ msgid "Waiting..."
-#~ msgstr "Ожидание..."
-
-#~ msgid "🔍 Verifying the checksum..."
-#~ msgstr "🔍 Проверка контрольной суммы..."
-
-#~ msgid "✓ Done"
-#~ msgstr "✓ Завершено"
-
-#~ msgid "Copying... {} of {}"
-#~ msgstr "Копирование... {} из {}"
-
-#~ msgid "Copying is starting..."
-#~ msgstr "Начинается копирование..."
-
-#~ msgid "Copying..."
-#~ msgstr "Копируется..."

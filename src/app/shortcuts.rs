@@ -60,6 +60,16 @@ impl AppWindow {
                     tr!("Undo"),
                     tr!("Undo the last file operation"),
                 ),
+                (
+                    "Menu <Shift>F10",
+                    tr!("Context menu"),
+                    tr!("The menu of the selected files, or of the folder"),
+                ),
+                (
+                    super::COPY_PATH_ACCEL,
+                    tr!("Copy the path"),
+                    tr!("Copy the paths of the selected files, or the folder's"),
+                ),
             ],
         ));
 

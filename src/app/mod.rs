@@ -12,6 +12,7 @@ pub(crate) mod copy_ops;
 pub(crate) mod history_window;
 pub(crate) mod preferences;
 pub(crate) mod column_chooser;
+pub(crate) mod context_menu;
 pub(crate) mod shortcuts;
 pub(crate) mod undo;
 
@@ -31,6 +32,9 @@ use crate::utils;
 
 /// What opens the history window.
 pub(crate) const HISTORY_ACCEL: &str = "<Control><Shift>h";
+
+/// What copies the selection's paths, or the folder's.
+pub(crate) const COPY_PATH_ACCEL: &str = "<Control><Shift>c";
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PanelSide {
@@ -154,6 +158,7 @@ impl AppWindow {
         crate::places::load(settings);
         crate::journal::load(settings);
         window.install_actions(app, settings);
+        window.install_context_actions(settings);
         window.install_help_overlay(app);
         window.open_home(settings);
 
@@ -189,6 +194,9 @@ impl AppWindow {
                 match key {
                     // Not while typing: in a text field Ctrl+Z takes back the typing.
                     _ if chord(gdk::Key::z, ctrl) && !window.typing() => window.undo_latest(),
+                    _ if chord(gdk::Key::c, ctrl | gdk::ModifierType::SHIFT_MASK) && !window.typing() => {
+                        window.copy_path()
+                    }
                     _ if chord(gdk::Key::h, ctrl) => window.toggle_hidden_files(),
                     // As in a browser and in Nautilus: both are there in muscle memory.
                     _ if chord(gdk::Key::l, ctrl) || chord(gdk::Key::d, alt) => {
@@ -267,6 +275,17 @@ impl AppWindow {
                 #[weak(rename_to = window)]
                 self,
                 move |message: &str| window.show_toast(message)
+            ));
+        }
+
+        // The panel says what its menu is about and where it goes; what it offers is ours.
+        for panel in [imp.left_panel.get(), imp.right_panel.get()] {
+            panel.set_on_context_menu_callback(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[weak]
+                panel,
+                move |point, target| window.show_context_menu(&panel, point, target)
             ));
         }
 

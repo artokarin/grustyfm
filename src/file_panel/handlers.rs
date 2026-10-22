@@ -77,6 +77,33 @@ impl FilePanel {
         );
     }
 
+    /// Opens a row as Enter and a double click do, and as "Open" in its menu does: a folder
+    /// is walked into, an archive is mounted and walked into, and anything else goes to the
+    /// application the desktop has for it.
+    pub fn open_entry(&self, entry: &FileEntry) {
+        if entry.is_broken() {
+            warn!(path = %entry.path().display(), "Broken link, nothing to open");
+            return;
+        }
+
+        if entry.is_dir() {
+            self.navigate_to(&entry.path());
+        } else if crate::archive::is_archive(&entry.path()) {
+            self.open_archive(&entry.path());
+        } else {
+            // Nothing opened it and nothing was said: that used to be an `error!` and no
+            // more.
+            crate::open_with::open_file(
+                &entry.path(),
+                glib::clone!(
+                    #[weak(rename_to = panel)]
+                    self,
+                    move |message: String| panel.report_error(&message)
+                ),
+            );
+        }
+    }
+
     /// A right click or a long press on back or forward lists where that button leads, as
     /// in a browser and in Nautilus.
     fn connect_history_menus(&self) {
@@ -213,6 +240,8 @@ impl FilePanel {
 
             if let Some(list_item) = list_item.downcast_ref::<ListItem>() {
                 list_item.set_child(Some(&box_widget));
+                // What a right click on the row is traced back by.
+                super::context_menu::tag_name_cell(box_widget.upcast_ref(), list_item);
             }
         });
 
@@ -302,32 +331,10 @@ impl FilePanel {
             self,
             move |_, position| {
                 // A position in the view, so in the sorted list.
-                let Some(entry) =
+                if let Some(entry) =
                     panel.imp().selection_model().item(position).and_downcast::<FileEntry>()
-                else {
-                    return;
-                };
-
-                if entry.is_broken() {
-                    warn!(path = %entry.path().display(), "Broken link, nothing to open");
-                    return;
-                }
-
-                if entry.is_dir() {
-                    panel.navigate_to(&entry.path());
-                } else if crate::archive::is_archive(&entry.path()) {
-                    panel.open_archive(&entry.path());
-                } else {
-                    // Nothing opened it and nothing was said: that used to be an
-                    // `error!` and no more.
-                    crate::open_with::open_file(
-                        &entry.path(),
-                        glib::clone!(
-                            #[weak]
-                            panel,
-                            move |message: String| panel.report_error(&message)
-                        ),
-                    );
+                {
+                    panel.open_entry(&entry);
                 }
             }
         ));
@@ -371,6 +378,15 @@ impl FilePanel {
                         return glib::Propagation::Stop;
                     }
                 }
+                // GNOME's keys for a context menu. Here rather than in the window's
+                // controller: in the path entry Shift+F10 is the entry's own menu.
+                let held = modifier & gtk::accelerator_get_default_mod_mask();
+                if (key == Key::Menu && held.is_empty())
+                    || (key == Key::F10 && held == ModifierType::SHIFT_MASK)
+                {
+                    panel.context_menu_from_keyboard();
+                    return glib::Propagation::Stop;
+                }
                 if modifier.contains(ModifierType::ALT_MASK) && key == Key::Left {
                     panel.navigate_back();
                     return glib::Propagation::Stop;
@@ -399,5 +415,7 @@ impl FilePanel {
             }
         ));
         imp.column_view.add_controller(mouse_controller);
+
+        self.connect_context_menu();
     }
 }

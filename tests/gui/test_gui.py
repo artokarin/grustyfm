@@ -368,7 +368,9 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
     assert before < size, "the copy was over before the pause landed"
 
     app.click("Продолжить", root=progress)
-    _wait_for_copy_to_close_itself(app, timeout=90)
+    # The file has been there since the first byte, so it is the window that says when the
+    # copy is over — and 3 GB take a while on a disk that is busy with something else.
+    app.wait_for_dialog_closed("Копирование файлов", timeout=90)
     assert os.path.getsize(app.path("subdir", "gamma.log")) == size
 
 
@@ -1186,21 +1188,25 @@ def _open_the_share(app, side=0):
 
 
 @NEEDS_GVFS
-def test_the_network_menu_opens_a_server(app_on_a_share):
+def test_the_network_menu_opens_a_server():
     """One click on a remembered server mounts it and shows what is on it.
 
     The share is /tmp, which is where the temporary home of this very test lives — so
-    finding that home in the listing is proof the panel is really reading the share.
+    finding that home in the listing is proof the panel is really reading the share. The
+    panel is sorted newest first: /tmp holds whatever else the machine keeps there, and by
+    name enough folders came before the home to push it below the rows the list realizes.
     """
-    app = app_on_a_share
-    _open_the_share(app)
+    with App(
+        settings={"recent-servers": f"['{SHARE}']", "sort-left": "('modified', true)"},
+    ) as app:
+        _open_the_share(app)
 
-    home = os.path.basename(app.home)
-    for _ in range(20):
-        time.sleep(0.5)
-        if home in app.panel_files(0, timeout=1):
-            return
-    raise AssertionError(f"the share does not show {home}: {app.panel_files(0)[:10]}")
+        home = os.path.basename(app.home)
+        for _ in range(20):
+            time.sleep(0.5)
+            if home in app.panel_files(0, timeout=1):
+                return
+        raise AssertionError(f"the share does not show {home}: {app.panel_files(0)[:10]}")
 
 
 @NEEDS_GVFS
@@ -2486,3 +2492,162 @@ def test_a_file_whose_name_says_nothing_is_typed_by_what_it_holds():
         else:
             raise AssertionError(f"aruba.cfg is typed {app.row_cells('aruba.cfg')[1]!r}")
         assert app.row_cells("notes")[1] == ""
+
+
+# --- the context menu -------------------------------------------------------------
+
+# What the menu of one file offers, in order. The keys beside the items are not part of
+# their text.
+FILE_MENU = [
+    "Открыть",
+    "Открыть с помощью",
+    "Просмотреть",
+    "Править",
+    "Копировать в другую панель…",
+    "Переместить в другую панель",
+    "Переименовать…",
+    "Удалить",
+    "Копировать путь",
+]
+FOLDER_MENU = ["Новая папка…", "Копировать путь", "Показывать скрытые файлы"]
+
+# An application of the test's own, which opens text and writes down what it was given.
+FAKE_VIEWER = {"fake": {"name": "Fake Viewer", "types": ["text/plain"], "default": True}}
+
+
+def _open_menu_on(app, name):
+    app.focus_row(name)
+    return app.open_context_menu()
+
+
+@NEEDS_KEYBOARD
+def test_the_menu_key_and_shift_f10_open_the_menu_of_the_file_under_the_cursor(app):
+    """The cursor's row joins the selection, as a right click on it would select it: a
+    menu shown over one row must not act on another."""
+    assert [item.text for item in _open_menu_on(app, "alpha.txt")] == FILE_MENU
+    app.press("Escape")
+    app.wait_for_menu_closed()
+    assert [item.text for item in app.open_context_menu("F10", mods=["shift"])] == FILE_MENU
+    app.press("Escape")
+    # The row was selected by the menu: F5 now has something to copy.
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
+    _wait_until(lambda: app.panel_path(1).endswith("/subdir"), "the right panel never moved")
+    app.press("Tab")
+    app.focus_row("alpha.txt")
+    app.open_context_menu()
+    app.click_menu_item("Копировать в другую панель…")
+    app.click("Отмена", root=app.wait_for_dialog("Копировать файлы"))
+
+
+@NEEDS_KEYBOARD
+def test_a_folders_menu_opens_it_in_the_other_panel_and_does_not_view_it(app):
+    texts = [item.text for item in _open_menu_on(app, "subdir")]
+    assert "Открыть в другой панели" in texts
+    assert "Просмотреть" not in texts and "Править" not in texts
+    app.click_menu_item("Открыть в другой панели")
+    _wait_until(lambda: app.panel_path(1).endswith("/subdir"), "the right panel never moved")
+    assert not app.panel_path(0).endswith("/subdir")
+
+
+@NEEDS_KEYBOARD
+def test_with_nothing_selected_the_menu_is_the_folders_and_shows_hidden_files(app):
+    """On ".." the menu is about the folder the panel stands in; its hidden-files item is a
+    check item that follows the setting."""
+    app.press("Home")
+    items = app.open_context_menu()
+    assert [item.text for item in items] == FOLDER_MENU
+    assert not items[2].checked
+    assert ".hidden" not in app.panel_files()
+    app.click_menu_item("Показывать скрытые файлы")
+    app.wait_for_file_in_panel(".hidden")
+    assert app.get_setting("show-hidden-files") == "true"
+    app.press("Home")
+    assert app.open_context_menu()[2].checked
+
+
+@NEEDS_KEYBOARD
+def test_the_menus_items_are_wired(app):
+    """As with the toolbar, every item is pressed for real: an action that names the wrong
+    handler, or none, would only show when someone used it."""
+    _right_panel_into_subdir(app)
+    for item, title in [
+        ("Переименовать…", "Переименовать файл"),
+        ("Копировать в другую панель…", "Копировать файлы"),
+    ]:
+        _open_menu_on(app, "gamma.log")
+        app.click_menu_item(item)
+        app.click("Отмена", root=app.wait_for_dialog(title))
+        app.wait_for_dialog_closed(title)
+
+    app.press("Home")
+    app.open_context_menu()
+    app.click_menu_item("Новая папка…")
+    app.click("Отмена", root=app.wait_for_dialog("Создать новую папку"))
+    app.wait_for_dialog_closed("Создать новую папку")
+
+    _open_menu_on(app, "gamma.log")
+    app.click_menu_item("Удалить")
+    app.click("Отмена", root=app.app_root())
+    time.sleep(1)
+    assert app.exists("gamma.log"), "the deletion was cancelled — the file must survive"
+
+    _open_menu_on(app, "gamma.log")
+    app.click_menu_item("Переместить в другую панель")
+    _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
+
+
+@NEEDS_KEYBOARD
+def test_open_and_open_with_hand_the_file_to_an_application():
+    with App(files=["a.txt"], apps=FAKE_VIEWER) as app:
+        _open_menu_on(app, "a.txt")
+        app.click_menu_item("Открыть")
+        assert app.wait_for_opened("fake") == [app.path("a.txt")]
+
+        _open_menu_on(app, "a.txt")
+        app.click_menu_item("Открыть с помощью")
+        _wait_until(lambda: "Fake Viewer" in app.menu_texts(), "the submenu never opened")
+        assert "Другое приложение…" in app.menu_texts()
+        app.click_menu_item("Fake Viewer")
+        _wait_until(
+            lambda: app.wait_for_opened("fake") == [app.path("a.txt")] * 2,
+            "Fake Viewer was not handed the file a second time",
+        )
+
+
+@NEEDS_KEYBOARD
+def test_copying_the_path_puts_it_on_the_clipboard(app):
+    """Ctrl+Shift+C, or the item, and the path is what Ctrl+V gives in the path entry. With
+    nothing selected it is the folder's own."""
+    # The last row, so that Shift+Down selects it alone.
+    app.focus_row("gamma.log")
+    app.select_current_row()
+    app.press("c", mods=["ctrl", "shift"])
+    app.press("l", mods=["ctrl"])
+    app.press("v", mods=["ctrl"])
+    _wait_until(lambda: app.panel_path() == app.path("gamma.log"), "the path was not copied")
+    app.press("Escape")
+
+    app.press("Home")
+    app.open_context_menu()
+    app.click_menu_item("Копировать путь")
+    app.wait_for_menu_closed()
+    app.press("l", mods=["ctrl"])
+    app.press("v", mods=["ctrl"])
+    _wait_until(lambda: app.panel_path() == app.home, "the folder's path was not copied")
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_inside_an_archive_the_items_that_write_are_greyed_out(app_with_archive):
+    """Offered, so it is plain that they exist, and greyed out, since an archive is opened
+    read-only; copying out of it is still possible."""
+    app = app_with_archive
+    _enter_the_archive(app)
+    sensitive = {item.text: item.sensitive for item in _open_menu_on(app, "top.txt")}
+    assert not sensitive["Переименовать…"]
+    assert not sensitive["Удалить"]
+    assert not sensitive["Переместить в другую панель"]
+    assert sensitive["Копировать в другую панель…"]
+

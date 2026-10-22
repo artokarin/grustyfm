@@ -31,6 +31,7 @@ src/
     history_window.rs — the history window: visits and file operations, one timeline
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
+    context_menu.rs  — the file list's context menu: what it offers, the actions behind it
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -42,6 +43,7 @@ src/
     completion.rs    — completing what is typed into the path entry
     columns.rs       — the file list's columns after the name: what each shows, their order
     sorting.rs       — the order of a panel's list: by which column, how entries compare
+    context_menu.rs  — which row a right click is about, the selection, showing the menu
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -111,7 +113,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~9 min → 111 passed.
+# GUI tests — full set, ~10 min → 118 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -175,7 +177,13 @@ column, and `panel_columns` for the headers), find widgets by role/label, click
 buttons, type into entries, send keys (`press`), wait for dialogs by title, assert
 against the filesystem (`exists`, and `lexists` for symlinks). `links` targets need
 not exist, which is how broken symlinks are set up; `files` may be `{name: contents}`,
-and `mtimes` and `modes` set what the date and permissions columns show.
+and `mtimes` and `modes` set what the date and permissions columns show. The context
+menu is opened from the keyboard (`open_context_menu`, the Menu key or Shift+F10), read
+(`menu_items`: text, sensitive, checked) and clicked by its items' text
+(`click_menu_item`). `apps={id: {"name", "types", "default"}}` installs applications into
+the temporary HOME — scripts that write the paths they are handed to `opened(id)`
+(`wait_for_opened`) — and the driver pins `XDG_DATA_HOME` and `XDG_CONFIG_HOME` there, so
+GIO finds them and a developer's own applications and defaults stay out.
 
 Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
 `wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
@@ -413,12 +421,17 @@ share that is already mounted there) does.
   interface. The window is opened with `Ctrl+?`, i.e. `press("question",
   mods=["ctrl", "shift"])`; `?` is a shifted key.
 - **Items in a `GtkPopoverMenu` have no accessible name** in GTK 4.14 — the main
-  menu's three entries are all `menu item ''`, so a test cannot click one by its
-  label. That the menu's actions exist and are enabled can be read off the bus
-  instead: `gdbus call --session --dest com.github.grustyfm --object-path
-  /com/github/grustyfm/window/1 --method org.gtk.Actions.DescribeAll`. And the application's
-  own actions — `history`, `preferences` — are run the same way, with
-  `org.gtk.Actions.Activate` on `/com/github/grustyfm`: `App.activate_action(name)`.
+  menu's entries are all `menu item ''` — **but they can be read and clicked all the
+  same.** Each has a `click` action and a `labelled-by` relation, and the label at the
+  other end gives the item's text through the Text interface (role `invalid`, no name);
+  a greyed item reports no `SENSITIVE`, a check item is role `check menu item`. That is
+  `App.menu_items`/`click_menu_item`, and why the context menu could be a real menu. Only
+  items that are `SHOWING` count: a submenu's page sits in the tree while the main page is
+  up. The menu's actions can also be read off the bus: `gdbus call --session --dest
+  com.github.grustyfm --object-path /com/github/grustyfm/window/1 --method
+  org.gtk.Actions.DescribeAll`. And the application's own actions — `history`,
+  `preferences` — are run with `org.gtk.Actions.Activate` on `/com/github/grustyfm`:
+  `App.activate_action(name)`.
 - **A `GtkSearchEntry` is role `entry`**, not `text` like a `GtkEntry` — that is how the
   history window's search is found.
 - **Letters are typed through XTEST one key at a time when the cursor matters.**
@@ -780,9 +793,12 @@ share that is already mounted there) does.
 - **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F8, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
   of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
-  `Ctrl+L`/`Alt+D`, `Ctrl+Z` and `Tab`; the
-  panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history
-  and `/` or `~` typed in the list, which start a path; the path entry's
+  `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z) and
+  `Tab`; the
+  panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
+  `/` or `~` typed in the list, which start a path, and the Menu key and Shift+F10 —
+  there and not in the window's, since in the path entry Shift+F10 is the entry's own
+  menu; the path entry's
   ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
   Tab, the arrows and Enter for the completion's list. The window's `match` ends in
   `Propagation::Proceed`, which is what lets the others' keys through it — and **Tab is
@@ -1261,6 +1277,41 @@ share that is already mounted there) does.
   Total Commander does (names and types A to Z, dates and sizes newest and largest first)
   and turn the one already in use round; a header click is GTK's, ascending first. All of
   this was checked with real XTEST clicks on the headers, which AT-SPI cannot reach.
+- **The context menu is split where the knowledge is.** The panel
+  ([file_panel/context_menu.rs](src/file_panel/context_menu.rs)) works out what a right
+  click, the Menu key or Shift+F10 is about and shows the menu; the window
+  ([app/context_menu.rs](src/app/context_menu.rs)) decides what it offers, through a
+  callback like "open in the other panel". Its items are `win.*` actions that act on the
+  active panel's selection as the F-keys do — the panel the menu came from has just been
+  made active — so the toolbar, the keys and the menu share one path. What it holds is
+  `sections`, a pure function of the selection (files, folders, inside an archive), so
+  every case is a unit test; inside an archive the writing items are greyed, not hidden.
+  A right click on a row not yet selected selects it alone, one inside the selection keeps
+  it, empty space and ".." clear it and get the folder's menu — Nautilus's rules, and
+  Total Commander's default. Four things here were measured, not assumed:
+  - **The row under the pointer is found by its widgets**, since `GtkColumnView` has no
+    "row at this point": up from the picked widget to the child of the `GtkListView` inside
+    the view, which is the row, then across its cells to the name cell's widget, which the
+    factory's `setup` tagged with its `ListItem` (`set_data`, under a private key). A click
+    on a cell's padding finds the row too, and no private GTK type is named; a tree
+    arranged otherwise reads as empty space — the folder's menu, not a wrong row.
+  - **The menu opens on the release, not the press.** It takes the pointer as soon as it
+    is up, so the release went to it and the row stayed `:active` — grey until clicked
+    again (read back from its state flags). The press is claimed in the capture phase.
+  - **One popover per panel, for the panel's life, with a new model each time.** One made
+    per menu and unparented on close crashed GTK 4.14 with SIGSEGV in
+    `gdk_surface_request_motion`: it opens under the pointer, the pointer was on its
+    surface when that was destroyed, and the next frame asked the dead surface for motion
+    (right click, Escape, Shift+Down). The breadcrumb and history menus open beside the
+    pointer, and the same sequence leaves them alone.
+  - **It hangs from the panel, not from the column view.** Parented to the column view it
+    came out a section short, the last one cut off whatever it held; parented to the panel
+    — a plain box — it is whole.
+
+  "Open with" lists the desktop's default for the type first, then the rest that handle
+  every selected type; its last item is the desktop's own chooser (`gtk::FileLauncher`
+  with `always_ask`, i.e. the portal). The type is the one the column shows, a type learnt
+  from the contents included, and a folder's is `inode/directory`.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -1380,5 +1431,6 @@ into a GPLv3 program.
   Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
-  (Total Commander's; again to turn the order round),
+  (Total Commander's; again to turn the order round), Menu or Shift+F10=the context
+  menu, Ctrl+Shift+C=copy the paths of the selection (or the folder's),
   Ctrl+?=the shortcuts window (GTK's own action, see below)

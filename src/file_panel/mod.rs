@@ -8,6 +8,7 @@
 //! [`columns`] — the columns after the name, [`sorting`] — the list's order,
 //! [`directory`] — reading a directory into the model,
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
+//! [`context_menu`] — what a right click is about, and showing the menu,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
 //! The submodules extend `impl FilePanel` and reach private fields through `imp()`.
 
@@ -30,6 +31,7 @@ mod breadcrumbs;
 pub mod columns;
 mod completion;
 mod connect;
+mod context_menu;
 mod directory;
 mod handlers;
 mod history;
@@ -41,6 +43,7 @@ use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::NavigationHistory;
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
+pub use context_menu::MenuTarget;
 use volumes::VolumeItem;
 
 mod imp {
@@ -57,6 +60,8 @@ mod imp {
 
     /// Reports a message the panel cannot show itself.
     type ErrorCallback = std::boxed::Box<dyn Fn(&str)>;
+    /// Asks for the context menu: where it points, and what it is about.
+    type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle, super::MenuTarget)>;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
@@ -166,6 +171,10 @@ mod imp {
         /// A breadcrumb's menu, while it is up: parented to its button by hand.
         pub crumb_popover: RefCell<Option<gtk::Popover>>,
         pub on_open_in_other_panel_callback: RefCell<Option<std::boxed::Box<dyn Fn(&Path)>>>,
+        pub on_context_menu_callback: RefCell<Option<ContextMenuCallback>>,
+        /// The context menu, made the first time it is wanted and kept: parented to the
+        /// panel by hand, so unparented by hand in `dispose`.
+        pub context_popover: RefCell<Option<gtk::PopoverMenu>>,
         /// The view's columns after the name, one per `columns::Column`, in the order of
         /// `Column::ALL` — not the order on screen, which the settings decide.
         pub(in crate::file_panel) columns: RefCell<Vec<(super::columns::Column, gtk::ColumnViewColumn)>>,
@@ -233,6 +242,9 @@ mod imp {
                 popover.unparent();
             }
             if let Some(popover) = self.crumb_popover.take() {
+                popover.unparent();
+            }
+            if let Some(popover) = self.context_popover.take() {
                 popover.unparent();
             }
             self.obj().drop_completion();

@@ -53,6 +53,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import typing
 import zipfile
 
 import gi
@@ -96,6 +97,11 @@ SEARCH_DEPTH = 12
 # What a popover's own contents need. A menu item is around a dozen nodes down as it is,
 # and a row that holds two widgets — an item and the button that removes it — is one more.
 POPOVER_DEPTH = 20
+# How deep a context menu's items are: the menu hangs from the file list, itself deep in
+# the window, and each item sits in a stack, a box and a section of its own.
+MENU_DEPTH = 40
+# What a menu's items are called, by kind: a plain item, a check item (a setting's switch).
+MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
 
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
@@ -103,6 +109,7 @@ KEY = {
     "F5": 0xFFC2, "F6": 0xFFC3, "F7": 0xFFC4, "F8": 0xFFC5,
     "Tab": 0xFF09, "Return": 0xFF0D, "Escape": 0xFF1B,
     "Up": 0xFF52, "Down": 0xFF54, "Left": 0xFF51, "Right": 0xFF53,
+    "F9": 0xFFC6, "F10": 0xFFC7, "Menu": 0xFF67, "Home": 0xFF50, "End": 0xFF57,
     "space": 0x0020, "Insert": 0xFF63, "Delete": 0xFFFF,
     "BackSpace": 0xFF08,
     "slash": 0x002F, "asciitilde": 0x007E,
@@ -248,6 +255,7 @@ class App:
         journal=None,
         mtimes=None,
         modes=None,
+        apps=None,
     ):
         """files is names, each written with its own name for contents, or {name: contents}.
 
@@ -274,6 +282,12 @@ class App:
 
         mtimes is {name: unix seconds} and modes is {name: permission bits}, applied to
         what files and dirs made, for the columns to show.
+
+        apps is {id: {"name": …, "types": [MIME types], "default": bool}}: applications
+        installed into the temporary HOME, each a script that writes the paths it is
+        handed to ``opened(id)``. With "default" it is what the desktop opens those types
+        with. GIO reads them when the application starts, from ``.local/share`` and
+        ``.config`` — the XDG directories are pinned there for that.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -302,6 +316,7 @@ class App:
             os.utime(os.path.join(self.home, name), (at, at))
         for name, target in (links or {}).items():
             os.symlink(target, os.path.join(self.home, name))
+        self._install_apps(apps or {})
         for name, members in (archives or {}).items():
             with zipfile.ZipFile(os.path.join(self.home, name), "w") as archive:
                 for member, contents in members.items():
@@ -321,6 +336,10 @@ class App:
             XDG_STATE_HOME=self.state,
             GDK_BACKEND="x11",
             GSETTINGS_BACKEND="keyfile",
+            # Where GIO looks for applications and for which one opens a type; pinned so
+            # that a developer's own cannot leak in, and so that `apps` lands there.
+            XDG_DATA_HOME=os.path.join(self.home, ".local", "share"),
+            XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
         )
         env.pop("WAYLAND_DISPLAY", None)
         # LANGUAGE would be ignored anyway whenever the locale is C or C.UTF-8, so the
@@ -376,6 +395,42 @@ class App:
             text=True,
         )
         return result.stdout.strip()
+
+    def _install_apps(self, apps):
+        applications = os.path.join(self.home, ".local", "share", "applications")
+        defaults = []
+        for app_id, spec in apps.items():
+            os.makedirs(applications, exist_ok=True)
+            script = os.path.join(self.state, f"{app_id}.sh")
+            with open(script, "w") as fh:
+                fh.write(f'#!/bin/sh\nfor f; do printf "%s\\n" "$f" >> "{self.opened(app_id)}"; done\n')
+            os.chmod(script, 0o755)
+            with open(os.path.join(applications, f"{app_id}.desktop"), "w") as fh:
+                fh.write(
+                    "[Desktop Entry]\nType=Application\n"
+                    f"Name={spec['name']}\nExec={script} %F\n"
+                    f"MimeType={';'.join(spec['types'])};\n"
+                )
+            if spec.get("default"):
+                defaults += [f"{t}={app_id}.desktop" for t in spec["types"]]
+        if defaults:
+            os.makedirs(os.path.join(self.home, ".config"), exist_ok=True)
+            with open(os.path.join(self.home, ".config", "mimeapps.list"), "w") as fh:
+                fh.write("[Default Applications]\n" + "\n".join(defaults) + "\n")
+
+    def opened(self, app_id):
+        """The file an application from ``apps`` writes the paths it was handed to."""
+        return os.path.join(self.state, f"{app_id}.opened")
+
+    def wait_for_opened(self, app_id, timeout=ACTION_TIMEOUT):
+        """The paths an application from ``apps`` was handed, once it has been."""
+        for _ in _deadline(timeout):
+            if os.path.exists(self.opened(app_id)):
+                with open(self.opened(app_id)) as fh:
+                    lines = fh.read().splitlines()
+                if lines:
+                    return lines
+        raise Timeout(f"{app_id} was never started")
 
     def history_file(self):
         """Where the application keeps the history of visited folders."""
@@ -1000,6 +1055,63 @@ class App:
         """Drops a server from the menu, through the button on its row."""
         self.click(self.FORGET_ITEM.format(label), root=self.app_root(), depth=POPOVER_DEPTH)
 
+    # --- the context menu ---
+
+    def open_context_menu(self, key="Menu", mods=()):
+        """Opens the file list's context menu from the keyboard and hands back its items.
+
+        A right click cannot be sent over AT-SPI — the rows report no coordinates — but the
+        Menu key and Shift+F10 open the same menu, under the cursor's row.
+        """
+        self.press(key, mods=mods)
+        for _ in _deadline(ACTION_TIMEOUT):
+            items = self.menu_items()
+            if items:
+                return items
+        raise Timeout("the context menu never opened")
+
+    def menu_items(self):
+        """The items of the menu that is open, in order, as ``MenuItem``s.
+
+        An item of a ``GtkPopoverMenu`` has no accessible name in GTK 4.14. It does have a
+        ``labelled-by`` relation, and the label at the other end gives the text through
+        the Text interface — measured. Only items that are showing count: a submenu's page
+        is in the tree while the main page is up, and a closed menu can linger in it.
+        """
+        found = []
+        _collect_roles(self.app_root(), MENU_ITEM_ROLES, found, limit=MENU_DEPTH)
+        items = []
+        for node in found:
+            states = node.get_state_set()
+            if not states.contains(Atspi.StateType.SHOWING):
+                continue
+            items.append(MenuItem(
+                _menu_text(node),
+                states.contains(Atspi.StateType.SENSITIVE),
+                states.contains(Atspi.StateType.CHECKED),
+                node,
+            ))
+        return items
+
+    def menu_texts(self):
+        """The text of each item of the open menu."""
+        return [item.text for item in self.menu_items()]
+
+    def click_menu_item(self, text):
+        """Activates the open menu's item with this text — a submenu's opens it."""
+        for item in self.menu_items():
+            if item.text == text:
+                if not item.node.do_action(0):
+                    raise AssertionError(f"could not click {text!r}")
+                return
+        raise AssertionError(f"no menu item {text!r} in {self.menu_texts()}")
+
+    def wait_for_menu_closed(self):
+        for _ in _deadline(ACTION_TIMEOUT):
+            if not self.menu_items():
+                return
+        raise Timeout("the menu never closed")
+
     def wait_for_file_in_panel(self, name, side=0, timeout=ACTION_TIMEOUT):
         """Waits for the name to show up in the list — a panel refreshes asynchronously."""
         for _ in _deadline(timeout):
@@ -1040,6 +1152,36 @@ def _cells(row):
         if child is not None and child.get_role_name() == "table cell":
             cells.append(child.get_name())
     return cells
+
+
+class MenuItem(typing.NamedTuple):
+    text: str
+    sensitive: bool
+    checked: bool
+    node: object
+
+
+def _menu_text(item):
+    """A menu item's text, off the label it is labelled by."""
+    for relation in item.get_relation_set():
+        if relation.get_relation_type() != Atspi.RelationType.LABELLED_BY:
+            continue
+        for i in range(relation.get_n_targets()):
+            try:
+                return Atspi.Text.get_text(relation.get_target(i), 0, -1)
+            except Exception:
+                continue
+    return item.get_name()
+
+
+def _collect_roles(node, roles, out, depth=0, limit=SEARCH_DEPTH):
+    """Like _collect, for several roles at once, in the order of the tree."""
+    if node.get_role_name() in roles:
+        out.append(node)
+    if depth >= limit:
+        return
+    for child in _children(node):
+        _collect_roles(child, roles, out, depth + 1, limit)
 
 
 def _collect(node, role, out, depth=0, limit=SEARCH_DEPTH):

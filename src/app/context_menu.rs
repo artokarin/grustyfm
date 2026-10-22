@@ -1,0 +1,524 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The file list's context menu: what it offers, and the window actions behind it.
+//!
+//! The panel works out what a right click, the Menu key or Shift+F10 is about and where
+//! the menu goes ([`crate::file_panel::MenuTarget`]); the window builds the menu, since its
+//! items are the window's operations. They are `win.*` actions that act on the active
+//! panel's selection exactly as the F-keys do — the panel the menu came from has just been
+//! made the active one — so the F-keys, the toolbar and the menu share one code path.
+//!
+//! It is a real `GtkPopoverMenu`, not a box of flat buttons like the network menu: sections,
+//! a submenu, the keys shown beside the items. Its items have no accessible name in GTK
+//! 4.14, but each has a `click` action and a `labelled-by` relation whose target gives the
+//! text — which is how the GUI tests find them (see the driver).
+//!
+//! What the menu holds is decided by [`sections`], a pure function of [`Subject`], so every
+//! case is a unit test; the `gio::Menu` is only built from its answer.
+
+use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
+use std::path::PathBuf;
+use tr::tr;
+use tracing::debug;
+
+use super::AppWindow;
+use crate::file_entry::FileEntry;
+use crate::file_panel::{FilePanel, MenuTarget};
+use crate::utils;
+
+/// The window's actions the menu is made of, without the `win.` prefix.
+mod action {
+    pub const OPEN: &str = "open";
+    pub const OPEN_WITH: &str = "open-with";
+    pub const OPEN_WITH_OTHER: &str = "open-with-other";
+    pub const OPEN_IN_OTHER_PANEL: &str = "open-in-other-panel";
+    pub const VIEW: &str = "view";
+    pub const EDIT: &str = "edit";
+    pub const COPY_TO_OTHER: &str = "copy-to-other";
+    pub const MOVE_TO_OTHER: &str = "move-to-other";
+    pub const RENAME: &str = "rename";
+    pub const DELETE: &str = "delete";
+    pub const NEW_FOLDER: &str = "new-folder";
+    pub const COPY_PATH: &str = "copy-path";
+    /// Made by `gio::Settings::create_action`, so it is named after its key.
+    pub const SHOW_HIDDEN: &str = "show-hidden-files";
+}
+
+/// The actions that write into the folder, which an archive refuses.
+const WRITING: [&str; 4] = [
+    action::RENAME,
+    action::MOVE_TO_OTHER,
+    action::DELETE,
+    action::NEW_FOLDER,
+];
+
+/// What the menu is about, as far as what it offers goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Subject {
+    /// Selected rows that are not folders.
+    pub files: usize,
+    /// Selected folders.
+    pub folders: usize,
+    /// The panel stands inside an archive, where nothing can be written.
+    pub in_archive: bool,
+}
+
+impl Subject {
+    /// Nothing selected: the menu is the folder's own.
+    fn is_folder_itself(&self) -> bool {
+        self.files + self.folders == 0
+    }
+}
+
+/// One line of the menu.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Item {
+    /// One of the window's actions, with its label and the key shown beside it — shown,
+    /// not bound: the keys are the window's key controller's.
+    Action {
+        action: &'static str,
+        label: String,
+        accel: Option<&'static str>,
+    },
+    /// "Open with", whose contents depend on what is installed.
+    OpenWith,
+}
+
+fn item(action: &'static str, label: String, accel: Option<&'static str>) -> Item {
+    Item::Action { action, label, accel }
+}
+
+/// What the menu offers, section by section.
+pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
+    if subject.is_folder_itself() {
+        return vec![
+            vec![item(action::NEW_FOLDER, tr!("New folder…"), Some("F7"))],
+            vec![item(action::COPY_PATH, tr!("Copy the path"), None)],
+            vec![item(action::SHOW_HIDDEN, tr!("Show hidden files"), Some("<Control>h"))],
+        ];
+    }
+
+    let mut opening = vec![item(action::OPEN, tr!("Open"), None), Item::OpenWith];
+    if subject.folders == 1 && subject.files == 0 {
+        opening.push(item(action::OPEN_IN_OTHER_PANEL, tr!("Open in the other panel"), None));
+    }
+
+    let mut menu = vec![opening];
+    if subject.files > 0 {
+        menu.push(vec![
+            item(action::VIEW, tr!("context menu item" => "View"), Some("F3")),
+            item(action::EDIT, tr!("context menu item" => "Edit"), Some("F4")),
+        ]);
+    }
+    menu.push(vec![
+        item(action::COPY_TO_OTHER, tr!("Copy to the other panel…"), Some("F5")),
+        item(action::MOVE_TO_OTHER, tr!("Move to the other panel"), Some("F6")),
+        item(action::RENAME, tr!("Rename…"), Some("F2")),
+        item(action::DELETE, tr!("Delete"), Some("F8")),
+    ]);
+    menu.push(vec![item(
+        action::COPY_PATH,
+        tr!("Copy the path"),
+        Some(super::COPY_PATH_ACCEL),
+    )]);
+    menu
+}
+
+/// The ids of the applications that open every one of `lists`, in the first list's order.
+pub(crate) fn common_to_all(lists: &[Vec<String>]) -> Vec<String> {
+    let Some((first, rest)) = lists.split_first() else {
+        return Vec::new();
+    };
+    first
+        .iter()
+        .filter(|id| rest.iter().all(|list| list.contains(id)))
+        .cloned()
+        .collect()
+}
+
+/// The text "Copy the path" puts on the clipboard: one path a line.
+pub(crate) fn path_lines(paths: &[PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|path| utils::format_path_for_display(path))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The type an application has to open for a row to be offered to it.
+fn content_type_of(entry: &FileEntry) -> String {
+    if entry.is_dir() {
+        "inode/directory".to_string()
+    } else {
+        entry
+            .content_type()
+            .unwrap_or("application/octet-stream")
+            .to_string()
+    }
+}
+
+/// The applications for every row: the desktop's default for the first type first, then
+/// the rest that handle it, kept only if they handle the other types too.
+fn applications_for(entries: &[FileEntry]) -> Vec<gio::AppInfo> {
+    let mut types: Vec<String> = entries.iter().map(content_type_of).collect();
+    types.dedup();
+    types.sort();
+    types.dedup();
+    let Some(first_type) = entries.first().map(content_type_of) else {
+        return Vec::new();
+    };
+
+    let id_of = |app: &gio::AppInfo| app.id().map(|id| id.to_string());
+    let mut first = Vec::new();
+    if let Some(default) = gio::AppInfo::default_for_type(&first_type, false) {
+        first.push(default);
+    }
+    for app in gio::AppInfo::all_for_type(&first_type) {
+        if app.should_show() && !first.iter().any(|known| id_of(known) == id_of(&app)) {
+            first.push(app);
+        }
+    }
+
+    let mut lists = vec![first.iter().filter_map(id_of).collect::<Vec<_>>()];
+    for content_type in types.iter().filter(|t| **t != first_type) {
+        lists.push(
+            gio::AppInfo::all_for_type(content_type)
+                .iter()
+                .filter_map(id_of)
+                .collect(),
+        );
+    }
+    let common = common_to_all(&lists);
+    first
+        .into_iter()
+        .filter(|app| id_of(app).is_some_and(|id| common.contains(&id)))
+        .collect()
+}
+
+impl AppWindow {
+    /// The actions the menu's items stand for. From `AppWindow::new`: "show hidden files"
+    /// is made from the settings, which `constructed` does not have yet.
+    pub(super) fn install_context_actions(&self, settings: &gio::Settings) {
+        let simple = |name: &'static str, run: fn(&AppWindow)| {
+            gio::ActionEntry::builder(name)
+                .activate(move |window: &AppWindow, _, _| run(window))
+                .build()
+        };
+        let open_with = gio::ActionEntry::builder(action::OPEN_WITH)
+            .parameter_type(Some(&String::static_variant_type()))
+            .activate(|window: &AppWindow, _, id: Option<&glib::Variant>| {
+                if let Some(id) = id.and_then(|id| id.get::<String>()) {
+                    window.open_selection_with(&id);
+                }
+            })
+            .build();
+
+        self.add_action_entries([
+            simple(action::OPEN, Self::open_selection),
+            open_with,
+            simple(action::OPEN_WITH_OTHER, Self::open_selection_with_other),
+            simple(action::OPEN_IN_OTHER_PANEL, Self::open_in_other_panel),
+            simple(action::VIEW, Self::handle_view),
+            simple(action::EDIT, Self::handle_edit),
+            simple(action::COPY_TO_OTHER, Self::handle_copy),
+            simple(action::MOVE_TO_OTHER, Self::handle_move),
+            simple(action::RENAME, Self::handle_rename),
+            simple(action::DELETE, Self::handle_delete),
+            simple(action::NEW_FOLDER, Self::handle_create_dir),
+            simple(action::COPY_PATH, Self::copy_path),
+        ]);
+        // A check item that follows the setting, whoever changes it.
+        self.add_action(&settings.create_action("show-hidden-files"));
+    }
+
+    /// Builds the menu for `panel` and hands it back to be shown at `point`.
+    pub(super) fn show_context_menu(&self, panel: &FilePanel, point: gdk::Rectangle, target: MenuTarget) {
+        let entries = match target {
+            MenuTarget::Selection => panel.get_selected_entries(),
+            MenuTarget::Folder => Vec::new(),
+        };
+        let folders = entries.iter().filter(|entry| entry.is_dir()).count();
+        let subject = Subject {
+            files: entries.len() - folders,
+            folders,
+            in_archive: crate::archive::is_inside(&panel.current_path()),
+        };
+
+        for name in WRITING {
+            self.set_action_enabled(name, !subject.in_archive);
+        }
+        // The chooser takes one file.
+        self.set_action_enabled(action::OPEN_WITH_OTHER, entries.len() == 1);
+
+        let applications = applications_for(&entries);
+        let menu = gio::Menu::new();
+        for section in sections(&subject) {
+            let part = gio::Menu::new();
+            for line in section {
+                match line {
+                    Item::Action { action, label, accel } => {
+                        let item = gio::MenuItem::new(Some(&label), Some(&format!("win.{action}")));
+                        if let Some(accel) = accel {
+                            item.set_attribute_value("accel", Some(&accel.to_variant()));
+                        }
+                        part.append_item(&item);
+                    }
+                    Item::OpenWith => {
+                        part.append_submenu(Some(&tr!("Open with")), &open_with_menu(&applications));
+                    }
+                }
+            }
+            menu.append_section(None, &part);
+        }
+
+        panel.popup_context_menu(menu.upcast_ref(), point);
+    }
+
+    fn set_action_enabled(&self, name: &str, enabled: bool) {
+        if let Some(action) = self.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+            action.set_enabled(enabled);
+        }
+    }
+
+    /// "Open": one row as Enter opens it. Of several, the files — walking into several
+    /// folders at once is not a thing a panel can do.
+    fn open_selection(&self) {
+        let panel = self.active_panel();
+        match panel.get_selected_entries().as_slice() {
+            [one] => panel.open_entry(one),
+            many => {
+                for entry in many
+                    .iter()
+                    .filter(|entry| !entry.is_dir() && !crate::archive::is_archive(&entry.path()))
+                {
+                    panel.open_entry(entry);
+                }
+            }
+        }
+    }
+
+    /// Hands the selection to the application `id`, all of it in one launch: the
+    /// application decides whether that is one window or several.
+    fn open_selection_with(&self, id: &str) {
+        let Some(application) = gio::DesktopAppInfo::new(id) else {
+            debug!(id, "No such application");
+            return;
+        };
+        let files: Vec<gio::File> = self
+            .active_panel()
+            .get_selected_files()
+            .iter()
+            .map(|path| crate::gfile::file(path))
+            .collect();
+        let context = WidgetExt::display(self).app_launch_context();
+        if let Err(error) = application.launch(&files, Some(&context)) {
+            debug!(id, %error, "The application would not start");
+            self.show_toast(&tr!("Could not start {}", application.name()));
+        }
+    }
+
+    /// "Other application…": the desktop's own chooser, through the portal.
+    fn open_selection_with_other(&self) {
+        let Some(path) = self.active_panel().get_selected_file() else { return };
+        let launcher = gtk::FileLauncher::new(Some(&crate::gfile::file(&path)));
+        launcher.set_always_ask(true);
+        launcher.launch(
+            Some(self),
+            gio::Cancellable::NONE,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |result| {
+                    // Closing the chooser is an answer, not a failure.
+                    if let Err(error) = result {
+                        let dismissed = error.matches(gtk::DialogError::Dismissed)
+                            || error.matches(gtk::DialogError::Cancelled)
+                            || error.matches(gio::IOErrorEnum::Cancelled);
+                        if !dismissed {
+                            debug!(%error, "The chooser would not open the file");
+                            window.show_toast(&tr!("Could not open the file"));
+                        }
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Shows the selected folder in the other panel.
+    fn open_in_other_panel(&self) {
+        let (active, other) = self.panels();
+        if let [folder] = active.get_selected_entries().as_slice() {
+            if folder.is_dir() {
+                other.navigate_to(&folder.path());
+            }
+        }
+    }
+
+    /// Puts the selection's paths on the clipboard as the panel shows them — a share as its
+    /// address, a folder in an archive through the archive — or, with nothing selected,
+    /// the folder's own.
+    pub(super) fn copy_path(&self) {
+        let panel = self.active_panel();
+        let mut paths = panel.get_selected_files();
+        if paths.is_empty() {
+            paths.push(panel.current_path());
+        }
+        WidgetExt::clipboard(self).set_text(&path_lines(&paths));
+    }
+}
+
+/// The "Open with" submenu: the applications, then the chooser.
+fn open_with_menu(applications: &[gio::AppInfo]) -> gio::Menu {
+    let menu = gio::Menu::new();
+
+    let listed = gio::Menu::new();
+    for application in applications {
+        let Some(id) = application.id() else { continue };
+        let item = gio::MenuItem::new(Some(&application.name()), None);
+        item.set_action_and_target_value(
+            Some(&format!("win.{}", action::OPEN_WITH)),
+            Some(&id.to_variant()),
+        );
+        if let Some(icon) = application.icon() {
+            item.set_icon(&icon);
+        }
+        listed.append_item(&item);
+    }
+    menu.append_section(None, &listed);
+
+    let other = gio::Menu::new();
+    other.append(
+        Some(&tr!("Other application…")),
+        Some(&format!("win.{}", action::OPEN_WITH_OTHER)),
+    );
+    menu.append_section(None, &other);
+    menu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The actions of each section, which is what a test can say without the labels'
+    /// translation getting in the way.
+    fn actions(subject: Subject) -> Vec<Vec<&'static str>> {
+        sections(&subject)
+            .into_iter()
+            .map(|section| {
+                section
+                    .into_iter()
+                    .map(|line| match line {
+                        Item::Action { action, .. } => action,
+                        Item::OpenWith => "<open with>",
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_file_is_opened_viewed_transferred_and_named() {
+        assert_eq!(
+            actions(Subject { files: 1, ..Subject::default() }),
+            vec![
+                vec!["open", "<open with>"],
+                vec!["view", "edit"],
+                vec!["copy-to-other", "move-to-other", "rename", "delete"],
+                vec!["copy-path"],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_opens_in_the_other_panel_and_is_not_viewed() {
+        assert_eq!(
+            actions(Subject { folders: 1, ..Subject::default() }),
+            vec![
+                vec!["open", "<open with>", "open-in-other-panel"],
+                vec!["copy-to-other", "move-to-other", "rename", "delete"],
+                vec!["copy-path"],
+            ]
+        );
+    }
+
+    #[test]
+    fn two_folders_are_not_opened_in_the_other_panel() {
+        let menu = actions(Subject { folders: 2, ..Subject::default() });
+        assert!(!menu.concat().contains(&"open-in-other-panel"));
+    }
+
+    #[test]
+    fn files_and_folders_together_can_still_be_viewed() {
+        let menu = actions(Subject { files: 1, folders: 1, ..Subject::default() });
+        assert!(menu.concat().contains(&"view"));
+        assert!(!menu.concat().contains(&"open-in-other-panel"));
+    }
+
+    #[test]
+    fn with_nothing_selected_the_menu_is_the_folders() {
+        assert_eq!(
+            actions(Subject::default()),
+            vec![vec!["new-folder"], vec!["copy-path"], vec!["show-hidden-files"]]
+        );
+    }
+
+    /// An archive changes what is enabled, not what is offered: a greyed item says the
+    /// operation exists and is refused here.
+    #[test]
+    fn an_archive_offers_the_same_items() {
+        let outside = Subject { files: 1, ..Subject::default() };
+        let inside = Subject { in_archive: true, ..outside };
+        assert_eq!(actions(inside), actions(outside));
+    }
+
+    #[test]
+    fn every_action_in_the_menu_is_one_the_window_installs() {
+        let installed = [
+            action::OPEN,
+            action::OPEN_IN_OTHER_PANEL,
+            action::VIEW,
+            action::EDIT,
+            action::COPY_TO_OTHER,
+            action::MOVE_TO_OTHER,
+            action::RENAME,
+            action::DELETE,
+            action::NEW_FOLDER,
+            action::COPY_PATH,
+            action::SHOW_HIDDEN,
+        ];
+        let subjects = [
+            Subject::default(),
+            Subject { files: 1, ..Subject::default() },
+            Subject { folders: 1, ..Subject::default() },
+        ];
+        for subject in subjects {
+            for name in actions(subject).concat() {
+                assert!(name == "<open with>" || installed.contains(&name), "{name} is not installed");
+            }
+        }
+    }
+
+    #[test]
+    fn only_applications_that_open_every_type_are_offered() {
+        let lists = vec![
+            vec!["editor".to_string(), "viewer".to_string(), "browser".to_string()],
+            vec!["browser".to_string(), "editor".to_string()],
+        ];
+        assert_eq!(common_to_all(&lists), vec!["editor", "browser"]);
+    }
+
+    #[test]
+    fn one_type_offers_all_of_its_applications_in_order() {
+        let lists = vec![vec!["b".to_string(), "a".to_string()]];
+        assert_eq!(common_to_all(&lists), vec!["b", "a"]);
+        assert!(common_to_all(&[]).is_empty());
+    }
+
+    #[test]
+    fn paths_go_one_a_line() {
+        let paths = [PathBuf::from("/home/u/a.txt"), PathBuf::from("/home/u/b c.txt")];
+        assert_eq!(path_lines(&paths), "/home/u/a.txt\n/home/u/b c.txt");
+        assert_eq!(path_lines(&paths[..1]), "/home/u/a.txt");
+    }
+}
