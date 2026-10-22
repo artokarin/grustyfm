@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 12:46+0300\n"
+"POT-Creation-Date: 2026-10-22 12:33+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -169,6 +169,65 @@ msgstr ""
 
 #: src/app/checksum.rs:422 src/progress_dialog.rs:536
 msgid "Close"
+msgstr ""
+
+#: src/app/column_chooser.rs:52
+msgctxt "preferences page"
+msgid "File List"
+msgstr ""
+
+#: src/app/column_chooser.rs:60
+msgctxt "preferences group"
+msgid "Columns"
+msgstr ""
+
+#: src/app/column_chooser.rs:63
+msgid "Restore Defaults"
+msgstr ""
+
+#: src/app/column_chooser.rs:125
+msgid "Full dates"
+msgstr ""
+
+#: src/app/column_chooser.rs:126
+msgid "Dates such as {} rather than \"Yesterday\""
+msgstr ""
+
+#: src/app/column_chooser.rs:132
+msgid "Sort only on Ctrl+click"
+msgstr ""
+
+#: src/app/column_chooser.rs:133
+msgid "A plain click on a column header leaves the order alone"
+msgstr ""
+
+#: src/app/column_chooser.rs:168 src/file_panel/file_panel.blp:182
+msgctxt "file list column"
+msgid "Name"
+msgstr ""
+
+#: src/app/column_chooser.rs:169
+msgid "Always shown, always first"
+msgstr ""
+
+#: src/app/column_chooser.rs:211
+msgid "Move to Top"
+msgstr ""
+
+#: src/app/column_chooser.rs:212
+msgid "Move Up"
+msgstr ""
+
+#: src/app/column_chooser.rs:213
+msgid "Move Down"
+msgstr ""
+
+#: src/app/column_chooser.rs:214
+msgid "Move to Bottom"
+msgstr ""
+
+#: src/app/column_chooser.rs:237
+msgid "Move the column \"{}\""
 msgstr ""
 
 #: src/app/copy_ops.rs:155
@@ -630,11 +689,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:435
+#: src/app/mod.rs:436
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:447
+#: src/app/mod.rs:448
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -747,11 +806,11 @@ msgid ""
 "history"
 msgstr ""
 
-#: src/app/preferences.rs:119
+#: src/app/preferences.rs:120
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:121
+#: src/app/preferences.rs:122
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1306,11 +1365,6 @@ msgstr ""
 
 #: src/file_panel/file_panel.blp:124 src/file_panel/file_panel.blp:128
 msgid "Forward"
-msgstr ""
-
-#: src/file_panel/file_panel.blp:182
-msgctxt "file list column"
-msgid "Name"
 msgstr ""
 
 #: src/file_panel/file_panel.blp:196

@@ -85,6 +85,7 @@ impl AppWindow {
         page.add(&history_group);
 
         prefs_window.add(&page);
+        prefs_window.add(&super::column_chooser::page(settings, &prefs_window));
         prefs_window.present();
 
         // Whether the previewer exists is answered by the bus, so the dialog goes up

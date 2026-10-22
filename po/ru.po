@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 12:46+0300\n"
+"POT-Creation-Date: 2026-10-22 12:33+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -172,6 +172,65 @@ msgstr "Целевой: "
 #: src/app/checksum.rs:422 src/progress_dialog.rs:536
 msgid "Close"
 msgstr "Закрыть"
+
+#: src/app/column_chooser.rs:52
+msgctxt "preferences page"
+msgid "File List"
+msgstr "Список файлов"
+
+#: src/app/column_chooser.rs:60
+msgctxt "preferences group"
+msgid "Columns"
+msgstr "Столбцы"
+
+#: src/app/column_chooser.rs:63
+msgid "Restore Defaults"
+msgstr "По умолчанию"
+
+#: src/app/column_chooser.rs:125
+msgid "Full dates"
+msgstr "Полные даты"
+
+#: src/app/column_chooser.rs:126
+msgid "Dates such as {} rather than \"Yesterday\""
+msgstr "Даты вида {} вместо «Вчера»"
+
+#: src/app/column_chooser.rs:132
+msgid "Sort only on Ctrl+click"
+msgstr "Сортировать только по Ctrl+щелчку"
+
+#: src/app/column_chooser.rs:133
+msgid "A plain click on a column header leaves the order alone"
+msgstr "Простой щелчок по заголовку столбца порядок не меняет"
+
+#: src/app/column_chooser.rs:168 src/file_panel/file_panel.blp:182
+msgctxt "file list column"
+msgid "Name"
+msgstr "Имя"
+
+#: src/app/column_chooser.rs:169
+msgid "Always shown, always first"
+msgstr "Всегда виден и всегда первый"
+
+#: src/app/column_chooser.rs:211
+msgid "Move to Top"
+msgstr "В начало"
+
+#: src/app/column_chooser.rs:212
+msgid "Move Up"
+msgstr "Выше"
+
+#: src/app/column_chooser.rs:213
+msgid "Move Down"
+msgstr "Ниже"
+
+#: src/app/column_chooser.rs:214
+msgid "Move to Bottom"
+msgstr "В конец"
+
+#: src/app/column_chooser.rs:237
+msgid "Move the column \"{}\""
+msgstr "Переместить столбец «{}»"
 
 #: src/app/copy_ops.rs:155
 msgid "Copy the folder \"{}\" to:"
@@ -679,11 +738,11 @@ msgstr "Сегодня"
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:435
+#: src/app/mod.rs:436
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:447
+#: src/app/mod.rs:448
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -809,11 +868,11 @@ msgid ""
 msgstr ""
 "Посещённые папки подсказываются в строке пути; выключение стирает историю"
 
-#: src/app/preferences.rs:119
+#: src/app/preferences.rs:120
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:121
+#: src/app/preferences.rs:122
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1390,11 +1449,6 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:182
-msgctxt "file list column"
-msgid "Name"
-msgstr "Имя"
-
 #: src/file_panel/file_panel.blp:196
 msgid "Reading the folder"
 msgstr "Чтение папки"
@@ -1602,3 +1656,51 @@ msgstr "ГБ"
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"
+
+#~ msgid "Drag a row, or use its menu, to change the order"
+#~ msgstr "Порядок меняется перетаскиванием строки или из её меню"
+
+#~ msgid "Clear the history of visited folders?"
+#~ msgstr "Очистить историю посещённых папок?"
+
+#~ msgid "{n} place will be forgotten."
+#~ msgid_plural "All {n} places will be forgotten."
+#~ msgstr[0] "Будет забыто {n} место."
+#~ msgstr[1] "Будут забыты все {n} места."
+#~ msgstr[2] "Будут забыты все {n} мест."
+
+#~ msgid "Forget every folder visited"
+#~ msgstr "Забыть все посещённые папки"
+
+#~ msgid "An entry in {}"
+#~ msgstr "Элемент в {}"
+
+#~ msgid "Copying finished"
+#~ msgstr "Копирование завершено"
+
+#~ msgid "Per-file progress"
+#~ msgstr "Прогресс по файлам"
+
+#~ msgid "Copying files ({n} file)"
+#~ msgid_plural "Copying files ({n} files)"
+#~ msgstr[0] "Копирование файлов ({n} файл)"
+#~ msgstr[1] "Копирование файлов ({n} файла)"
+#~ msgstr[2] "Копирование файлов ({n} файлов)"
+
+#~ msgid "Waiting..."
+#~ msgstr "Ожидание..."
+
+#~ msgid "🔍 Verifying the checksum..."
+#~ msgstr "🔍 Проверка контрольной суммы..."
+
+#~ msgid "✓ Done"
+#~ msgstr "✓ Завершено"
+
+#~ msgid "Copying... {} of {}"
+#~ msgstr "Копирование... {} из {}"
+
+#~ msgid "Copying is starting..."
+#~ msgstr "Начинается копирование..."
+
+#~ msgid "Copying..."
+#~ msgstr "Копируется..."

@@ -11,6 +11,7 @@ pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod history_window;
 pub(crate) mod preferences;
+pub(crate) mod column_chooser;
 pub(crate) mod shortcuts;
 pub(crate) mod undo;
 

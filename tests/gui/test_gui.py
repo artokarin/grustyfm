@@ -2389,3 +2389,73 @@ def test_each_panel_starts_in_the_order_it_was_left_in():
         assert app.panel_files(0) == ["..", "a.txt", "b.txt", "c.txt"]
         assert app.panel_files(1) == ["..", "b.txt", "a.txt", "c.txt"]
 
+
+# --- the preferences page of the file list ---------------------------------------
+
+
+def _open_list_preferences(app):
+    """The preferences window, on its "File List" page.
+
+    The window opens through its action — menu items have no accessible name — and the
+    page by the keyboard: its tab, like any in a view switcher, has no action over AT-SPI,
+    but it takes the focus with Tab and Space picks it. A page that is not showing has no
+    widgets in the tree at all.
+    """
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    app.activate_action("preferences")
+    window = app.wait_for_dialog("Настройки")
+    tab = app.find("page tab", "Список файлов", root=window, depth=30)
+    for _ in range(12):
+        if tab.get_state_set().contains(Atspi.StateType.FOCUSED):
+            break
+        app.press("Tab")
+    else:
+        raise AssertionError("the page's tab never took the focus")
+    app.press("space")
+    app.find("check box", "Владелец", root=window, depth=40)
+    return window
+
+
+@NEEDS_KEYBOARD
+def test_a_switch_in_the_preferences_shows_a_column_in_both_panels():
+    """A switch row's check box is named after the row: the column's title."""
+    with App(files=["a.txt"]) as app:
+        window = _open_list_preferences(app)
+        app.find("check box", "Владелец", root=window, depth=40).do_action(0)
+        _wait_for_columns(app, ["Имя", "Тип", "Размер", "Изменён", "Права", "Владелец"])
+        _wait_for_columns(app, ["Имя", "Тип", "Размер", "Изменён", "Права", "Владелец"], side=1)
+        assert app.get_setting("visible-columns") == (
+            "['type', 'size', 'modified', 'permissions', 'owner']"
+        )
+
+
+@NEEDS_KEYBOARD
+def test_a_column_is_moved_from_its_menu_and_put_back_by_the_defaults():
+    """The "⋮" is a box of flat buttons, and its button is named after its column — so a
+    test can reach it, and so can a screen reader."""
+    with App(files=["a.txt"]) as app:
+        window = _open_list_preferences(app)
+        menu = app.find("toggle button", "Переместить столбец «Права»", root=window, depth=40)
+        menu.do_action(0)
+        app.click("В начало", root=app.app_root(), depth=40)
+        _wait_for_columns(app, ["Имя", "Права", "Тип", "Размер", "Изменён"])
+        app.click("По умолчанию", root=window, depth=40)
+        _wait_for_columns(app, ["Имя", "Тип", "Размер", "Изменён", "Права"])
+
+
+@NEEDS_KEYBOARD
+def test_full_dates_are_switched_on_in_the_preferences():
+    long_ago = int(time.mktime((2024, 8, 2, 12, 0, 0, 0, 0, -1)))
+    with App(files=["a.txt"], mtimes={"a.txt": long_ago}) as app:
+        assert app.row_cells("a.txt")[3] == "2 авг 2024"
+        window = _open_list_preferences(app)
+        app.find("check box", "Полные даты", root=window, depth=40).do_action(0)
+        for _ in range(40):
+            if app.row_cells("a.txt")[3] == "02.08.2024 12:00":
+                break
+            time.sleep(0.25)
+        else:
+            raise AssertionError(f"the date still reads {app.row_cells('a.txt')[3]!r}")

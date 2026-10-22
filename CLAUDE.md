@@ -30,6 +30,7 @@ src/
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, as the help overlay)
     history_window.rs — the history window: visits and file operations, one timeline
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
+    column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -110,7 +111,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~9 min → 106 passed.
+# GUI tests — full set, ~9 min → 109 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -396,7 +397,12 @@ share that is already mounted there) does.
   window itself is an ordinary titled `frame`, so `wait_for_dialog` does find it — but
   reaching it needs `org.gtk.Actions.Activate` for `preferences` on
   `/com/github/grustyfm` (an **application** action, hence that path rather than the
-  window's), because the menu items that would open it have no accessible name.
+  window's), because the menu items that would open it have no accessible name. **A page
+  other than the first is not in the tree at all until it is shown**, and its tab — a
+  `page tab`, like every view switcher's and the About dialog's — has no action: it is
+  reached by pressing Tab until it is `FOCUSED` and then Space
+  (`_open_list_preferences`). Dragging a row there is checked by hand, with XTEST mouse
+  events at coordinates off a screenshot.
 - **The keyboard-shortcuts window is read through `App.secondary_window_labels()`**,
   and every part of that is forced by AT-SPI. A `GtkShortcutsWindow` appears as a
   **nameless `panel`**, not a titled `frame` — `wait_for_dialog` cannot find it, even
@@ -1209,6 +1215,16 @@ share that is already mounted there) does.
   `monospace` spread `rwx` out until it read as letters with gaps. Dates are relative by
   default, as in Nautilus, or in full with `full-dates`; every format is translatable, as
   the order of day and month is the language's.
+
+  **The preferences page writes the settings and nothing else**
+  ([column_chooser.rs](src/app/column_chooser.rs)); the panels follow them through
+  `changed::`, whoever wrote them. It is Nautilus's "Visible Columns": a switch per column,
+  the order changed by dragging a row (`DragSource`/`DropTarget` carrying the column's id)
+  or from the row's "⋮", and the rows built afresh whenever the order changes. The "⋮" is
+  a box of flat buttons rather than a `GtkPopoverMenu`, whose items have no accessible
+  name, and its button is named after its column — the network menu's two lessons. The
+  page's handlers on the shared `gio::Settings` are disconnected when the window is
+  destroyed, or each opening would leave a set behind.
 - **Each panel has an order of its own** ([sorting.rs](src/file_panel/sorting.rs)), kept in
   `sort-left`/`sort-right` as `(column id, descending)`, and **positions in the list are
   positions in the sorted model, never in the store**: the view shows a
