@@ -34,6 +34,9 @@ pub(super) struct DirectoryListing {
     /// a folder that really is empty. The two have to be distinguishable, so the reason
     /// travels back with the listing and the panel says it.
     pub error: Option<String>,
+    /// Whether the files whose names say nothing may be opened to tell their type: on a
+    /// disk of this machine only (see [`reading_is_local`]).
+    pub sniff: bool,
 }
 
 /// Reads the directory on a worker thread and updates the model on the main one.
@@ -53,7 +56,7 @@ pub(super) fn refresh_directory_async<F, G>(
     on_done: G,
 ) where
     F: Fn() -> bool + Send + 'static,
-    G: FnOnce(Option<String>) + Send + 'static,
+    G: FnOnce(Option<String>, bool) + Send + 'static,
 {
     let path = path.to_path_buf();
     let store = glib::thread_guard::ThreadGuard::new(store.clone());
@@ -68,6 +71,7 @@ pub(super) fn refresh_directory_async<F, G>(
                 return;
             }
             let error = listing.error.clone();
+            let sniff = listing.sniff;
             // A listing that failed is not applied: an empty model would wipe the rows
             // the panel is still rightly showing, and the caller is about to put the
             // panel back where it was. A directory that is genuinely empty *is* applied,
@@ -75,7 +79,7 @@ pub(super) fn refresh_directory_async<F, G>(
             if error.is_none() {
                 apply_listing(store.get_ref(), listing);
             }
-            on_done(error);
+            on_done(error, sniff);
         });
     });
 }
@@ -85,13 +89,18 @@ pub(super) fn refresh_directory_async<F, G>(
 /// Used for the very first load only, where the window is not up yet and the panels
 /// must hold their contents before focus is given to one of them: `grab_focus` on an
 /// empty list model leaves no focused row.
+///
+/// Says whether the files whose names say nothing may be opened to tell their type.
 pub(super) fn refresh_directory_blocking(
     store: &gio::ListStore,
     path: &Path,
     show_hidden: bool,
     order: SortOrder,
-) {
-    apply_listing(store, read_listing(path, show_hidden, order, gio::Cancellable::NONE));
+) -> bool {
+    let listing = read_listing(path, show_hidden, order, gio::Cancellable::NONE);
+    let sniff = listing.sniff;
+    apply_listing(store, listing);
+    sniff
 }
 
 /// Turns a listing into list items. Main thread only — these are GObjects.
@@ -125,15 +134,16 @@ fn read_listing(
     // The cancellable reaches the remote reader and nowhere else, which is where the
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
     // round trip that a dead server never answers.
-    let (mut entries, error) = if crate::remote::is_remote(path) {
+    let (mut entries, error, sniff) = if crate::remote::is_remote(path) {
         let (entries, error) = read_remote_entries(path, show_hidden, cancellable);
         // So that the path entry can name the folders on the way by their titles.
         if error.is_none() {
             crate::remote::complete_titles(path, cancellable);
         }
-        (entries, error)
+        (entries, error, false)
     } else {
-        read_local_entries(path, show_hidden)
+        let (entries, error) = read_local_entries(path, show_hidden);
+        (entries, error, reading_is_local(path))
     };
 
     // In the order the panel will show them, so that the model's own sort — a TimSort,
@@ -149,6 +159,7 @@ fn read_listing(
         entries,
         parent: crate::remote::parent_of(path),
         error,
+        sniff,
     }
 }
 
@@ -392,8 +403,8 @@ fn local_details(
     }
 }
 
-/// The MIME type a name suggests, if any does. The contents are never read: that would be
-/// an open and a read per file, and on a server a request per row.
+/// The MIME type a name suggests, if any does. The contents are not read here: a file
+/// whose name says nothing is opened later, by [`sniff_types_async`], where that is cheap.
 ///
 /// GIO's "uncertain" flag is no guide. It is set whenever more than one type claims the
 /// name — `*.json`, `*.png` and `*.crt` all have two — and the type given is still the
@@ -416,6 +427,101 @@ fn guess_content_type(name: &str) -> Option<String> {
         ))
     };
     (content_type != "application/octet-stream").then(|| content_type.to_string())
+}
+
+/// How much of a file is read to tell its type: GIO's own amount, when it sniffs a file it
+/// was asked the content type of.
+const SNIFF_SIZE: u64 = 4096;
+
+/// Finds out, from their first bytes, the types of `files` — `(path, name)` — on a worker,
+/// and hands what it found to `on_done` on the main thread.
+///
+/// Apart from the listing, and after it, because that is where the time goes: not in the
+/// reading (~3.5 µs a file) but in GIO's matching of the bytes against every type's
+/// magic — ~40 µs for a short text file, ~170 µs for an executable. `/usr/bin`, 3500 files
+/// with no extension, took 0.6 s, against a few milliseconds without; as a second pass its
+/// listing is on screen at once and the types fill in. A newer read cancels `cancellable`,
+/// and the rest is left unread. `on_done` reaches the main thread in any case — it may
+/// hold a `ThreadGuard`, which must not be dropped anywhere else — and is called only if
+/// nothing cancelled the work.
+pub(super) fn sniff_types_async<F>(
+    files: Vec<(PathBuf, String)>,
+    cancellable: gio::Cancellable,
+    on_done: F,
+) where
+    F: FnOnce(Vec<(PathBuf, String)>) + Send + 'static,
+{
+    crate::thread_pool::spawn(move || {
+        let mut found = Vec::new();
+        for (path, name) in files {
+            if cancellable.is_cancelled() {
+                break;
+            }
+            if let Some(content_type) = sniff_content_type(&name, &path) {
+                found.push((path, content_type));
+            }
+        }
+        glib::idle_add_once(move || {
+            if !cancellable.is_cancelled() {
+                on_done(found);
+            }
+        });
+    });
+}
+
+/// The type of a file whose name says nothing, from its first bytes: magic numbers, or
+/// whether it reads as text — `aruba.cfg` is `text/plain`, an ELF binary with no
+/// extension an executable, and what is neither `application/octet-stream`.
+///
+/// Opened with `O_NOATIME` where the file is ours, so that looking does not change the
+/// "Accessed" column; the kernel refuses the flag on anyone else's file, which is then
+/// opened as usual.
+fn sniff_content_type(name: &str, path: &Path) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOATIME)
+        .open(path)
+        .or_else(|_| std::fs::File::open(path))
+        .ok()?;
+    let mut start = Vec::with_capacity(SNIFF_SIZE as usize);
+    file.take(SNIFF_SIZE).read_to_end(&mut start).ok()?;
+    // Emptied since it was measured: an empty buffer reads as `application/x-zerosize`.
+    if start.is_empty() {
+        return None;
+    }
+    let (content_type, _) = gio::content_type_guess(Some(name), &start);
+    Some(content_type.to_string())
+}
+
+/// Whether opening a file in `dir` costs a read from a disk of this machine and nothing
+/// more. On FUSE — an archive, a gvfs share, rclone, sshfs — every open is a request to a
+/// daemon and often across the network, and NFS and SMB are the network outright: there
+/// the type is told by the name alone, as on a share listed through gvfs.
+fn reading_is_local(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+
+    const FUSE: u32 = 0x6573_5546;
+    const NFS: u32 = 0x6969;
+    const SMB: u32 = 0x517b;
+    const CIFS: u32 = 0xff53_4d42;
+    const SMB2: u32 = 0xfe53_4d42;
+
+    let Ok(dir) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: all zeroes is a valid statfs, and the call fills it in or fails.
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a NUL-terminated path and a live struct of the right type.
+    if unsafe { libc::statfs(dir.as_ptr(), &mut stat) } != 0 {
+        return false;
+    }
+    // The magic is 32 bits whatever the width of the field, which is signed on some
+    // architectures: CIFS's would come out negative there.
+    let magic = stat.f_type as u32;
+    ![FUSE, NFS, SMB, CIFS, SMB2].contains(&magic)
 }
 
 /// The names of users and groups, each looked up once per listing: a directory is
@@ -671,16 +777,50 @@ mod tests {
         assert!(details.modified.is_some());
     }
 
-    /// A name no type claims says nothing, and nothing is shown.
+    /// A name no type claims is told by what the file holds.
     #[test]
-    fn a_name_no_type_claims_has_no_type() {
+    fn a_name_that_says_nothing_is_told_by_the_contents() {
         let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::write(tmp.path().join("notes"), b"x").unwrap();
-        std::fs::write(tmp.path().join("aruba.unknown-extension"), b"x").unwrap();
+        let write = |name: &str, contents: &[u8]| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, contents).unwrap();
+            sniff_content_type(name, &path)
+        };
+        assert_eq!(write("aruba.cfg", b"hostname core-1\nvlan 10\n").as_deref(), Some("text/plain"));
+        assert_eq!(
+            write("picture", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").as_deref(),
+            Some("image/png")
+        );
+        assert_eq!(
+            write("blob", &[0, 1, 2, 0xff, 0xfe, 0, 7, 0x80]).as_deref(),
+            Some("application/octet-stream")
+        );
+    }
+
+    /// The listing itself reads names only, and says whether the rest may be opened:
+    /// here, on a local disk, yes — for the file with contents and no type, and for
+    /// neither the empty file nor the FIFO, which would block the open.
+    #[cfg(unix)]
+    #[test]
+    fn the_listing_says_what_may_be_opened_for_its_type() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("aruba.cfg"), b"hostname core-1\n").unwrap();
+        std::fs::write(tmp.path().join("notes"), b"").unwrap();
+        let fifo = tmp.path().join("pipe").into_os_string().into_encoded_bytes();
+        let fifo = std::ffi::CString::new(fifo).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
 
         let listing = read(tmp.path());
-        assert_eq!(entry(&listing, "notes").details.content_type, None);
-        assert_eq!(entry(&listing, "aruba.unknown-extension").details.content_type, None);
+        assert!(listing.sniff, "the test needs a local disk");
+        let wanted: Vec<&str> = listing
+            .entries
+            .iter()
+            .filter(|entry| entry.wants_sniffing())
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(wanted, ["aruba.cfg"]);
+        assert_eq!(entry(&listing, "aruba.cfg").details.content_type, None);
     }
 
     /// GIO calls these guesses uncertain, two types claiming each name; they are right all
@@ -753,3 +893,4 @@ mod tests {
         assert!(read(Path::new("/")).parent.is_none());
     }
 }
+

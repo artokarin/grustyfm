@@ -17,8 +17,11 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use tr::tr;
 
+use super::sorting::SortBy;
 use super::FilePanel;
-use crate::file_entry::{EntryData, FileEntry};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use crate::file_entry::{FileEntry, Row};
 
 pub const ORDER_KEY: &str = "column-order";
 pub const VISIBLE_KEY: &str = "visible-columns";
@@ -87,13 +90,13 @@ impl Column {
     }
 
     /// The cell's text. `now` and `full` decide how a date reads.
-    pub fn text(self, data: &EntryData, now: &glib::DateTime, full: bool) -> String {
+    pub fn text(self, row: &impl Row, now: &glib::DateTime, full: bool) -> String {
+        let data = row.data();
         let details = &data.details;
         let date = |at: Option<i64>| at.map(|at| format_date(at, now, full)).unwrap_or_default();
         match self {
-            Column::Type => details
-                .content_type
-                .as_deref()
+            Column::Type => row
+                .content_type()
                 .map(short_type)
                 .unwrap_or_default()
                 .to_string(),
@@ -107,7 +110,7 @@ impl Column {
             Column::Group => details.group.clone().unwrap_or_default(),
             Column::Accessed => date(details.accessed),
             Column::Created => date(details.created),
-            Column::MimeType => details.content_type.clone().unwrap_or_default(),
+            Column::MimeType => row.content_type().unwrap_or_default().to_string(),
         }
     }
 
@@ -306,16 +309,12 @@ impl FilePanel {
                     let Ok(now) = glib::DateTime::now_local() else {
                         return;
                     };
-                    let data = entry.data();
-                    label.set_text(&column.text(data, &now, panel.imp().full_dates.get()));
+                    label.set_text(&column.text(&entry, &now, panel.imp().full_dates.get()));
                     // The short type is a name for those who know it; the description is
                     // for everyone else.
                     if column == Column::Type {
-                        let description = data
-                            .details
-                            .content_type
-                            .as_deref()
-                            .map(gio::content_type_get_description);
+                        let description =
+                            entry.content_type().map(gio::content_type_get_description);
                         label.set_tooltip_text(description.as_deref());
                     }
                 }
@@ -357,7 +356,7 @@ impl FilePanel {
                 move |settings, key| {
                     panel.imp().full_dates.set(settings.boolean(key));
                     panel.size_columns();
-                    panel.redraw_date_columns();
+                    panel.redraw_columns(Column::is_date);
                 }
             ),
         );
@@ -408,12 +407,12 @@ impl FilePanel {
         }
     }
 
-    /// Binds the date columns' cells afresh, for a new way of writing dates. Setting the
-    /// factory again rebuilds that column's cells and touches nothing else — not the
-    /// selection, not the cursor.
-    fn redraw_date_columns(&self) {
+    /// Binds the cells of the columns `which` picks afresh: for a new way of writing dates,
+    /// or for types learnt from the contents. Setting the factory again rebuilds that
+    /// column's cells and touches nothing else — not the selection, not the cursor.
+    fn redraw_columns(&self, which: impl Fn(Column) -> bool) {
         for (column, view_column) in self.imp().columns.borrow().iter() {
-            if column.is_date() {
+            if which(*column) {
                 let factory = view_column.factory();
                 view_column.set_factory(None::<&gtk::ListItemFactory>);
                 view_column.set_factory(factory.as_ref());
@@ -422,10 +421,53 @@ impl FilePanel {
     }
 }
 
+impl FilePanel {
+    /// Finds out, from the contents, the types of the files whose names say nothing — once
+    /// the listing is on screen, which is the point: see `directory::sniff_types_async`.
+    /// What the next read cancels is the read just done, so going elsewhere stops it.
+    pub(super) fn learn_unclaimed_types(&self) {
+        let imp = self.imp();
+        let store = imp.store();
+        let files: Vec<(PathBuf, String)> = (0..store.n_items())
+            .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
+            .filter(|entry| !entry.is_parent() && entry.data().wants_sniffing())
+            .map(|entry| (entry.path(), entry.name()))
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        let cancellable = imp
+            .listing_cancellable
+            .borrow_mut()
+            .get_or_insert_with(gio::Cancellable::new)
+            .clone();
+        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
+        super::directory::sniff_types_async(files, cancellable, move |found| {
+            panel.get_ref().take_learnt_types(found);
+        });
+    }
+
+    fn take_learnt_types(&self, found: Vec<(PathBuf, String)>) {
+        let imp = self.imp();
+        let mut found: HashMap<PathBuf, String> = found.into_iter().collect();
+        let store = imp.store();
+        for entry in (0..store.n_items()).filter_map(|i| store.item(i).and_downcast::<FileEntry>()) {
+            if let Some(content_type) = found.remove(&entry.path()) {
+                entry.learn_type(content_type);
+            }
+        }
+        let is_type = |column| matches!(column, Column::Type | Column::MimeType);
+        if matches!(imp.sort_order.get().by, SortBy::Column(column) if is_type(column)) {
+            self.resort();
+        }
+        self.redraw_columns(is_type);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::file_entry::Details;
+    use crate::file_entry::{Details, EntryData};
 
     fn local(y: i32, mo: i32, d: i32, h: i32, mi: i32) -> glib::DateTime {
         glib::DateTime::from_local(y, mo, d, h, mi, 0.0).unwrap()

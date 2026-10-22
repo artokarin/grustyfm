@@ -46,8 +46,42 @@ pub struct Details {
     pub mode: Option<u32>,
     pub owner: Option<String>,
     pub group: Option<String>,
-    /// The MIME type, guessed from the name; files only.
+    /// The MIME type the name suggests; files only. Where it suggests none, a local file
+    /// is opened once the listing has landed ([`FileEntry::learn_type`]).
     pub content_type: Option<String>,
+}
+
+impl EntryData {
+    /// Whether the type is to be found out from the contents: a regular file with
+    /// something in it, whose name says nothing. Not a FIFO or a device — opening one
+    /// blocks or does worse — and not an empty file, which has nothing to tell by.
+    pub fn wants_sniffing(&self) -> bool {
+        let regular = self
+            .details
+            .mode
+            .is_some_and(|mode| mode & libc::S_IFMT == libc::S_IFREG);
+        self.details.content_type.is_none()
+            && !self.is_dir
+            && !self.is_broken
+            && regular
+            && self.details.size.is_some_and(|size| size > 0)
+    }
+}
+
+/// A row of the list as the columns and the sort see it: what was read, and the type, which
+/// a [`FileEntry`] may learn after the listing has landed.
+pub trait Row {
+    fn data(&self) -> &EntryData;
+
+    fn content_type(&self) -> Option<&str> {
+        self.data().details.content_type.as_deref()
+    }
+}
+
+impl Row for EntryData {
+    fn data(&self) -> &EntryData {
+        self
+    }
 }
 
 mod imp {
@@ -58,6 +92,8 @@ mod imp {
     pub struct FileEntry {
         pub data: OnceCell<EntryData>,
         pub is_parent: Cell<bool>,
+        /// The type found out from the contents, for a name that says nothing.
+        pub learned_type: OnceCell<String>,
     }
 
     #[glib::object_subclass]
@@ -130,6 +166,31 @@ impl FileEntry {
     pub fn is_parent(&self) -> bool {
         self.imp().is_parent.get()
     }
+
+    /// The MIME type: the one the name suggests, or the one learnt from the contents.
+    pub fn content_type(&self) -> Option<&str> {
+        self.data()
+            .details
+            .content_type
+            .as_deref()
+            .or_else(|| self.imp().learned_type.get().map(String::as_str))
+    }
+
+    /// Records the type found out from the contents. Once: a type does not change while
+    /// the row lives, and a new listing brings new rows.
+    pub fn learn_type(&self, content_type: String) {
+        let _ = self.imp().learned_type.set(content_type);
+    }
+}
+
+impl Row for FileEntry {
+    fn data(&self) -> &EntryData {
+        FileEntry::data(self)
+    }
+
+    fn content_type(&self) -> Option<&str> {
+        FileEntry::content_type(self)
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +223,31 @@ mod tests {
         assert!(entry.is_symlink());
         assert!(entry.is_broken());
         assert!(!entry.is_parent());
+    }
+
+    #[test]
+    fn a_learnt_type_stands_in_for_the_one_the_name_did_not_give() {
+        let entry = FileEntry::from_data(EntryData::default());
+        assert_eq!(entry.content_type(), None);
+        entry.learn_type("text/plain".to_string());
+        assert_eq!(entry.content_type(), Some("text/plain"));
+    }
+
+    #[test]
+    fn only_a_regular_file_with_contents_and_no_type_wants_sniffing() {
+        let file = |mode, size, content_type: Option<&str>| EntryData {
+            details: Details {
+                mode: Some(mode),
+                size,
+                content_type: content_type.map(String::from),
+                ..Details::default()
+            },
+            ..EntryData::default()
+        };
+        assert!(file(libc::S_IFREG | 0o644, Some(3), None).wants_sniffing());
+        assert!(!file(libc::S_IFREG | 0o644, Some(3), Some("text/plain")).wants_sniffing());
+        assert!(!file(libc::S_IFREG | 0o644, Some(0), None).wants_sniffing());
+        assert!(!file(libc::S_IFIFO | 0o644, Some(3), None).wants_sniffing());
     }
 
     #[test]

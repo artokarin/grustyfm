@@ -16,7 +16,7 @@ use std::cmp::Ordering;
 
 use super::columns::{short_type, Column};
 use super::FilePanel;
-use crate::file_entry::{EntryData, FileEntry};
+use crate::file_entry::{EntryData, FileEntry, Row};
 
 /// Where each panel keeps its order, as `(column id, descending)`.
 pub const LEFT_KEY: &str = "sort-left";
@@ -117,7 +117,7 @@ pub fn group(is_parent: bool, is_dir: bool) -> u8 {
 /// By the column's value, and by name where the values are equal — the name always A to
 /// Z, which is how a tie reads naturally. An entry with no value for the column (a folder
 /// has no size, WebDAV no modes) goes last whichever way round: it is not "smallest".
-pub fn compare(order: SortOrder, a: &EntryData, b: &EntryData) -> Ordering {
+pub fn compare<R: Row>(order: SortOrder, a: &R, b: &R) -> Ordering {
     let directed = |ordering: Ordering| {
         if order.descending {
             ordering.reverse()
@@ -126,9 +126,11 @@ pub fn compare(order: SortOrder, a: &EntryData, b: &EntryData) -> Ordering {
         }
     };
     let column = match order.by {
-        SortBy::Name => return directed(compare_names(a, b)),
+        SortBy::Name => return directed(compare_names(a.data(), b.data())),
         SortBy::Column(column) => column,
     };
+    let (a_row, b_row) = (a, b);
+    let (a, b) = (a.data(), b.data());
     let by_value = match column {
         Column::Size => values(a.details.size, b.details.size),
         Column::Modified => values(a.details.modified, b.details.modified),
@@ -142,18 +144,15 @@ pub fn compare(order: SortOrder, a: &EntryData, b: &EntryData) -> Ordering {
         Column::Group => texts(a.details.group.as_deref(), b.details.group.as_deref()),
         // By what the cell shows, so the column reads in order.
         Column::Type => texts(
-            a.details.content_type.as_deref().map(short_type),
-            b.details.content_type.as_deref().map(short_type),
+            a_row.content_type().map(short_type),
+            b_row.content_type().map(short_type),
         ),
-        Column::MimeType => texts(
-            a.details.content_type.as_deref(),
-            b.details.content_type.as_deref(),
-        ),
+        Column::MimeType => texts(a_row.content_type(), b_row.content_type()),
     };
     match by_value {
         Some(ordering) => directed(ordering).then_with(|| compare_names(a, b)),
         // One has no value: it goes after the other, in either direction.
-        None => match (has_value(column, a), has_value(column, b)) {
+        None => match (has_value(column, a_row), has_value(column, b_row)) {
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
             _ => compare_names(a, b),
@@ -172,8 +171,8 @@ fn texts(a: Option<&str>, b: Option<&str>) -> Option<Ordering> {
     Some(natural_cmp(a?, b?))
 }
 
-fn has_value(column: Column, entry: &EntryData) -> bool {
-    let details = &entry.details;
+fn has_value(column: Column, row: &impl Row) -> bool {
+    let details = &row.data().details;
     match column {
         Column::Size => details.size.is_some(),
         Column::Modified => details.modified.is_some(),
@@ -182,7 +181,7 @@ fn has_value(column: Column, entry: &EntryData) -> bool {
         Column::Permissions => details.mode.is_some(),
         Column::Owner => details.owner.is_some(),
         Column::Group => details.group.is_some(),
-        Column::Type | Column::MimeType => details.content_type.is_some(),
+        Column::Type | Column::MimeType => row.content_type().is_some(),
     }
 }
 
@@ -248,7 +247,7 @@ impl FilePanel {
             };
             group(a.is_parent(), a.is_dir())
                 .cmp(&group(b.is_parent(), b.is_dir()))
-                .then_with(|| compare(order.get(), a.data(), b.data()))
+                .then_with(|| compare(order.get(), a, b))
                 .into()
         });
         let sort_model = gtk::SortListModel::new(Some(imp.store().clone()), Some(sorter));
@@ -340,10 +339,16 @@ impl FilePanel {
                 tracing::warn!(%error, setting, "The sort order could not be saved");
             }
         }
-        if let Some(sorter) = imp.sort_model.get().and_then(|model| model.sorter()) {
+        self.resort();
+        self.show_sort_in_header();
+    }
+
+    /// Sorts the list again, in the order it has: after the order changed, or after the
+    /// rows learnt what they are sorted by.
+    pub(super) fn resort(&self) {
+        if let Some(sorter) = self.imp().sort_model.get().and_then(|model| model.sorter()) {
             sorter.changed(gtk::SorterChange::Different);
         }
-        self.show_sort_in_header();
     }
 
     /// Puts the arrow in the header of the column the panel is sorted by.

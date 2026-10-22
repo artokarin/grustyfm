@@ -308,7 +308,11 @@ impl FilePanel {
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
-        refresh_directory_blocking(imp.store(), &initial_path, show_hidden, imp.sort_order.get());
+        let sniff =
+            refresh_directory_blocking(imp.store(), &initial_path, show_hidden, imp.sort_order.get());
+        if sniff {
+            self.learn_unclaimed_types();
+        }
 
         // Once the panel knows where it is: the buttons are built for that place.
         self.connect_breadcrumbs();
@@ -367,7 +371,7 @@ impl FilePanel {
             imp.sort_order.get(),
             cancellable,
             move || for_check.get_ref().imp().listing_generation.get() == generation,
-            move |error| {
+            move |error, sniff| {
                 let panel = for_done.get_ref();
                 panel.imp().finished_generation.set(generation);
                 panel.set_loading(false);
@@ -396,6 +400,9 @@ impl FilePanel {
                     }
                     // The crumbs take their titles from the same place.
                     panel.rebuild_crumbs();
+                    if sniff {
+                        panel.learn_unclaimed_types();
+                    }
                 }
             },
         );

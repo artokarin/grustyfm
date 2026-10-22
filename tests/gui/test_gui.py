@@ -2459,3 +2459,16 @@ def test_full_dates_are_switched_on_in_the_preferences():
             time.sleep(0.25)
         else:
             raise AssertionError(f"the date still reads {app.row_cells('a.txt')[3]!r}")
+
+
+def test_a_file_whose_name_says_nothing_is_typed_by_what_it_holds():
+    """No type claims `.cfg`, so the file is opened, once the listing is on screen, and
+    found to be text. An empty file has nothing to tell by and stays without a type."""
+    with App(files={"aruba.cfg": "hostname core-1\nvlan 10\n", "notes": ""}) as app:
+        for _ in range(40):
+            if app.row_cells("aruba.cfg")[1] == "text":
+                break
+            time.sleep(0.25)
+        else:
+            raise AssertionError(f"aruba.cfg is typed {app.row_cells('aruba.cfg')[1]!r}")
+        assert app.row_cells("notes")[1] == ""

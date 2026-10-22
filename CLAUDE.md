@@ -111,7 +111,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~9 min → 109 passed.
+# GUI tests — full set, ~9 min → 110 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -1204,13 +1204,23 @@ share that is already mounted there) does.
   up once per id — and on gvfs from the same enumeration, each attribute asked after with
   `has_attribute` first, since GLib ≥ 2.76 complains about a getter for one the info does
   not hold and backends differ (WebDAV keeps no modes). The type is **guessed from the
-  name only**: sniffing is an open and a read per file, on a server a request per row.
+  name first**, and from the contents only where the name says nothing — a regular,
+  non-empty file, on a disk of this machine (`reading_is_local`: not FUSE, so not an
+  archive, gvfs, rclone or sshfs, and not NFS or SMB, where an open is a round trip). That
+  is a **second pass**, after the listing has landed (`sniff_types_async`): the time goes
+  not into reading 4 KB (~3.5 µs a file, `O_NOATIME` so the "Accessed" column stays put)
+  but into GIO matching the bytes against every type's magic, ~40–170 µs a file, and
+  `/usr/bin` — 3500 files with no extension — took 0.6 s in one pass and now shows in
+  0.23 s with the types filling in. A `FileEntry` keeps the learnt type beside its
+  immutable data (`learn_type`); the columns and the sort read either through
+  `file_entry::Row`, and a list sorted by type is sorted again when they arrive. The next
+  read cancels the pass, through the read's own `Cancellable`. For the name alone,
   `g_content_type_guess` is called through the FFI with a `NULL` buffer — the binding
   passes `&[]` as a pointer to no bytes, and GIO answers that with
   `application/x-zerosize` for every name. GIO's "uncertain" flag is **not** "unknown":
   it is set whenever two types claim the name — `*.json`, `*.png`, `*.crt` — and the type
-  given is still the likeliest; only `application/octet-stream`, the fallback, means no
-  type, and the cell stays empty. Each column has a **fixed width**, measured from a wide
+  given is still the likeliest; only `application/octet-stream`, the fallback, means the
+  name says nothing. Each column has a **fixed width**, measured from a wide
   sample of its kind and its title with the sort arrow — left to GTK, a column takes the
   width of the cells realized so far and changes as rows scroll in. The secondary columns
   are `dim-label`, so the name is what the eye finds first; permissions are in the text
