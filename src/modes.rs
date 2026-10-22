@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Unix permissions, owners and groups: what a change asks of whoever makes it, and the
+//! walk that gives a folder's contents new permissions.
+//!
+//! Everything is a GIO attribute — `unix::mode`, `unix::uid`, `unix::gid` — set on a
+//! `gio::File`, which is either the path's own or its `admin://` twin
+//! ([`crate::admin`]); nothing here runs `chmod` or `chown` itself.
+
+use gio::prelude::*;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+
+/// The permission bits, set-id and sticky included; the rest of `st_mode` is the kind.
+pub const PERMISSION_BITS: u32 = 0o7777;
+
+/// "644", "0755", "4755": the permissions as `chmod` takes them, or `None` for anything
+/// else.
+pub fn parse_octal(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if !(3..=4).contains(&text.len()) || !text.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+        return None;
+    }
+    u32::from_str_radix(text, 8).ok()
+}
+
+/// How one bit stands across several files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bit {
+    Set,
+    Clear,
+    /// Set on some and clear on others: a check box's in-between state.
+    Mixed,
+}
+
+pub fn bit_state(modes: &[u32], bit: u32) -> Bit {
+    let set = modes.iter().filter(|&&mode| mode & bit != 0).count();
+    match set {
+        0 => Bit::Clear,
+        n if n == modes.len() => Bit::Set,
+        _ => Bit::Mixed,
+    }
+}
+
+/// `mode`'s permissions with `bit` set or cleared, and every other bit as it was: what a
+/// check box does to each of several files.
+pub fn with_bit(mode: u32, bit: u32, on: bool) -> u32 {
+    let mode = mode & PERMISSION_BITS;
+    if on {
+        mode | bit
+    } else {
+        mode & !bit
+    }
+}
+
+/// One change to one file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// New permission bits.
+    Mode(u32),
+    Owner(u32),
+    Group(u32),
+}
+
+impl Change {
+    /// The GIO attribute that makes it, and its value.
+    pub fn attribute(&self) -> (&'static str, u32) {
+        match *self {
+            Change::Mode(mode) => ("unix::mode", mode & PERMISSION_BITS),
+            Change::Owner(uid) => ("unix::uid", uid),
+            Change::Group(gid) => ("unix::gid", gid),
+        }
+    }
+}
+
+/// Who this process is, as far as permission to change a file goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Me {
+    pub uid: u32,
+    /// The primary group and the supplementary ones.
+    pub groups: Vec<u32>,
+}
+
+impl Me {
+    pub fn now() -> Self {
+        // SAFETY: plain system calls; the buffer is sized by the first call.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+        let mut groups = vec![0; count.max(0) as usize];
+        let written = unsafe { libc::getgroups(count, groups.as_mut_ptr()) };
+        groups.truncate(written.max(0) as usize);
+        groups.push(gid);
+        Me { uid, groups }
+    }
+}
+
+/// Every user the system knows, `(uid, name)` by name — whatever NSS serves, so a
+/// directory service's users too. Blocking, and not reentrant: one caller at a time.
+pub fn all_users() -> Vec<(u32, String)> {
+    let mut users = Vec::new();
+    // SAFETY: the passwd database's own iteration; each entry is copied out before the next
+    // call reuses its memory.
+    unsafe {
+        libc::setpwent();
+        loop {
+            let entry = libc::getpwent();
+            if entry.is_null() {
+                break;
+            }
+            let name = std::ffi::CStr::from_ptr((*entry).pw_name).to_string_lossy().into_owned();
+            users.push(((*entry).pw_uid, name));
+        }
+        libc::endpwent();
+    }
+    sorted(users)
+}
+
+/// Every group the system knows, `(gid, name)` by name. As [`all_users`].
+pub fn all_groups() -> Vec<(u32, String)> {
+    let mut groups = Vec::new();
+    // SAFETY: as in `all_users`.
+    unsafe {
+        libc::setgrent();
+        loop {
+            let entry = libc::getgrent();
+            if entry.is_null() {
+                break;
+            }
+            let name = std::ffi::CStr::from_ptr((*entry).gr_name).to_string_lossy().into_owned();
+            groups.push(((*entry).gr_gid, name));
+        }
+        libc::endgrent();
+    }
+    sorted(groups)
+}
+
+/// By name, each id once: NSS can serve one from two sources.
+fn sorted(mut named: Vec<(u32, String)>) -> Vec<(u32, String)> {
+    named.sort_by(|a, b| a.1.cmp(&b.1));
+    named.dedup_by_key(|(id, _)| *id);
+    named
+}
+
+/// Whether making `change` to a file owned by `file_uid` takes the administrator: only
+/// the owner may change permissions, only the owner may give a file to one of their own
+/// groups, and only root may give it to someone else. A change that changes nothing needs
+/// no one.
+pub fn needs_admin(me: &Me, file_uid: u32, file_gid: u32, change: Change) -> bool {
+    if me.uid == 0 {
+        return false;
+    }
+    match change {
+        Change::Mode(_) => file_uid != me.uid,
+        Change::Owner(uid) => uid != file_uid,
+        Change::Group(gid) => gid != file_gid && (file_uid != me.uid || !me.groups.contains(&gid)),
+    }
+}
+
+/// What a folder's new permissions do to its contents: the folders get one set, the files
+/// another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForContents {
+    pub folders: u32,
+    pub files: u32,
+}
+
+impl ForContents {
+    /// What the dialog starts from: the folder's own permissions for the folders, and the
+    /// same without `x` for the files — a file made executable by a folder's permissions
+    /// would be a surprise.
+    pub fn from_folder(mode: u32) -> Self {
+        let mode = mode & 0o777;
+        ForContents { folders: mode, files: mode & !0o111 }
+    }
+}
+
+/// How the walk over a folder's contents is going.
+#[derive(Debug, Default)]
+pub struct Walk {
+    pub changed: AtomicU64,
+    pub failed: AtomicU64,
+    pub done: AtomicBool,
+    /// The first few failures, with the reason, for the dialog to show.
+    pub errors: Mutex<Vec<(PathBuf, String)>>,
+}
+
+/// How many failures the walk keeps the reasons of.
+const KEPT_ERRORS: usize = 5;
+
+impl Walk {
+    fn fail(&self, path: &Path, error: &glib::Error) {
+        self.failed.fetch_add(1, Ordering::Relaxed);
+        let mut errors = self.errors.lock().unwrap_or_else(|poison| poison.into_inner());
+        if errors.len() < KEPT_ERRORS {
+            errors.push((path.to_path_buf(), error.message().to_string()));
+        }
+    }
+}
+
+/// Gives everything under `root` — not `root` itself — its new permissions, then marks the
+/// walk done. Links are passed over: `chmod` on a link changes what it points at. Devices,
+/// sockets and fifos too: they are not what a folder's permissions are about.
+///
+/// `file_of` turns a path into the file to change: its own, or its `admin://` twin. A
+/// folder that gives its owner reading and entry is changed before it is entered, any
+/// other after — a folder made unreadable first could not be walked. Blocking, and
+/// possibly for a long time — over `admin://` each call can wait on polkit — so this runs
+/// on a thread of its own, not in the shared pool.
+pub fn apply_to_contents(
+    root: &Path,
+    modes: ForContents,
+    file_of: &dyn Fn(&Path) -> gio::File,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) {
+    walk_folder(root, modes, file_of, walk, cancellable);
+    walk.done.store(true, Ordering::Release);
+}
+
+fn walk_folder(
+    dir: &Path,
+    modes: ForContents,
+    file_of: &dyn Fn(&Path) -> gio::File,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) {
+    let children = file_of(dir).enumerate_children(
+        "standard::name,standard::type",
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        Some(cancellable),
+    );
+    let children = match children {
+        Ok(children) => children,
+        Err(error) => {
+            if !cancellable.is_cancelled() {
+                walk.fail(dir, &error);
+            }
+            return;
+        }
+    };
+
+    let mut entries = Vec::new();
+    loop {
+        match children.next_file(Some(cancellable)) {
+            Ok(Some(info)) => entries.push((dir.join(info.name()), info.file_type())),
+            Ok(None) => break,
+            Err(error) => {
+                if !cancellable.is_cancelled() {
+                    walk.fail(dir, &error);
+                }
+                break;
+            }
+        }
+    }
+    drop(children);
+
+    for (path, kind) in entries {
+        if cancellable.is_cancelled() {
+            return;
+        }
+        match kind {
+            gio::FileType::Directory => {
+                let enterable = modes.folders & 0o500 == 0o500;
+                if enterable {
+                    set_mode(&path, modes.folders, file_of, walk, cancellable);
+                }
+                walk_folder(&path, modes, file_of, walk, cancellable);
+                if !enterable {
+                    set_mode(&path, modes.folders, file_of, walk, cancellable);
+                }
+            }
+            gio::FileType::Regular => set_mode(&path, modes.files, file_of, walk, cancellable),
+            _ => {}
+        }
+    }
+}
+
+fn set_mode(
+    path: &Path,
+    mode: u32,
+    file_of: &dyn Fn(&Path) -> gio::File,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) {
+    let (attribute, value) = Change::Mode(mode).attribute();
+    match file_of(path).set_attribute_uint32(
+        attribute,
+        value,
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        Some(cancellable),
+    ) {
+        Ok(()) => {
+            walk.changed.fetch_add(1, Ordering::Relaxed);
+        }
+        Err(error) => {
+            if !cancellable.is_cancelled() {
+                walk.fail(path, &error);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn three_or_four_octal_digits_are_permissions() {
+        assert_eq!(parse_octal("644"), Some(0o644));
+        assert_eq!(parse_octal(" 0755 "), Some(0o755));
+        assert_eq!(parse_octal("4755"), Some(0o4755));
+        for wrong in ["", "64", "648", "77777", "rwx", "-644", "6 4"] {
+            assert_eq!(parse_octal(wrong), None, "{wrong:?} was taken");
+        }
+    }
+
+    #[test]
+    fn a_bit_set_on_some_files_only_is_mixed() {
+        assert_eq!(bit_state(&[0o644, 0o664], 0o020), Bit::Mixed);
+        assert_eq!(bit_state(&[0o664, 0o664], 0o020), Bit::Set);
+        assert_eq!(bit_state(&[0o644, 0o600], 0o020), Bit::Clear);
+    }
+
+    /// A check box changes its own bit in each file and leaves the others as each file
+    /// had them.
+    #[test]
+    fn setting_a_bit_keeps_every_other_bit_of_each_file() {
+        assert_eq!(with_bit(0o100644, 0o020, true), 0o664);
+        assert_eq!(with_bit(0o600, 0o020, true), 0o620);
+        assert_eq!(with_bit(0o4755, 0o4000, false), 0o755);
+    }
+
+    fn me() -> Me {
+        Me { uid: 1000, groups: vec![1000, 27] }
+    }
+
+    #[test]
+    fn the_owner_changes_permissions_alone() {
+        assert!(!needs_admin(&me(), 1000, 1000, Change::Mode(0o600)));
+        assert!(needs_admin(&me(), 0, 0, Change::Mode(0o600)));
+    }
+
+    #[test]
+    fn a_group_of_ones_own_needs_no_one_else() {
+        assert!(!needs_admin(&me(), 1000, 1000, Change::Group(27)));
+        assert!(needs_admin(&me(), 1000, 1000, Change::Group(4)), "not one of mine");
+        assert!(needs_admin(&me(), 0, 0, Change::Group(27)), "not my file");
+        assert!(!needs_admin(&me(), 0, 27, Change::Group(27)), "no change at all");
+    }
+
+    #[test]
+    fn only_root_gives_a_file_away() {
+        assert!(needs_admin(&me(), 1000, 1000, Change::Owner(1001)));
+        assert!(!needs_admin(&me(), 1000, 1000, Change::Owner(1000)));
+        let root = Me { uid: 0, groups: vec![0] };
+        assert!(!needs_admin(&root, 1000, 1000, Change::Owner(1001)));
+    }
+
+    #[test]
+    fn files_start_from_the_folders_permissions_without_execution() {
+        assert_eq!(
+            ForContents::from_folder(0o40755),
+            ForContents { folders: 0o755, files: 0o644 }
+        );
+    }
+
+    fn mode_of(path: &Path) -> u32 {
+        fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    fn apply(root: &Path, modes: ForContents) -> Walk {
+        let walk = Walk::default();
+        apply_to_contents(root, modes, &|path| gio::File::for_path(path), &walk, &gio::Cancellable::new());
+        assert!(walk.done.load(Ordering::Acquire));
+        walk
+    }
+
+    #[test]
+    fn folders_and_files_get_their_own_permissions_and_links_none() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("sub/deeper")).unwrap();
+        fs::write(root.join("a"), b"").unwrap();
+        fs::write(root.join("sub/deeper/b"), b"").unwrap();
+        fs::write(root.join("target"), b"").unwrap();
+        fs::set_permissions(root.join("target"), fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(root.join("target"), root.join("sub/link")).unwrap();
+        let before = mode_of(root);
+
+        let walk = apply(root, ForContents { folders: 0o750, files: 0o640 });
+
+        assert_eq!(mode_of(root), before, "the folder itself is not its contents");
+        assert_eq!(mode_of(&root.join("sub")), 0o750);
+        assert_eq!(mode_of(&root.join("sub/deeper")), 0o750);
+        assert_eq!(mode_of(&root.join("a")), 0o640);
+        assert_eq!(mode_of(&root.join("sub/deeper/b")), 0o640);
+        assert_eq!(mode_of(&root.join("target")), 0o640, "changed as a file of the folder");
+        // a, sub, deeper, b, target: the link is not one of them.
+        assert_eq!(walk.changed.load(Ordering::Relaxed), 5);
+        assert_eq!(walk.failed.load(Ordering::Relaxed), 0);
+    }
+
+    /// A folder that is to be closed to its owner is walked first and closed after, or its
+    /// contents would be out of reach.
+    #[test]
+    fn a_folder_closed_to_its_owner_is_closed_last() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::create_dir(tmp.path().join("sub")).unwrap();
+        fs::write(tmp.path().join("sub/a"), b"").unwrap();
+
+        let walk = apply(tmp.path(), ForContents { folders: 0o300, files: 0o600 });
+        let sub = tmp.path().join("sub");
+        let closed = mode_of(&sub);
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(closed, 0o300);
+        assert_eq!(mode_of(&sub.join("a")), 0o600);
+        assert_eq!(walk.failed.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_cancelled_walk_changes_nothing_and_reports_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::write(tmp.path().join("a"), b"").unwrap();
+        fs::set_permissions(tmp.path().join("a"), fs::Permissions::from_mode(0o600)).unwrap();
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+        let walk = Walk::default();
+        apply_to_contents(
+            tmp.path(),
+            ForContents { folders: 0o700, files: 0o644 },
+            &|path| gio::File::for_path(path),
+            &walk,
+            &cancellable,
+        );
+        assert!(walk.done.load(Ordering::Acquire));
+        assert_eq!(mode_of(&tmp.path().join("a")), 0o600);
+        assert_eq!(walk.failed.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn the_system_knows_root_and_this_user() {
+        let users = all_users();
+        assert!(users.iter().any(|(uid, name)| *uid == 0 && name == "root"));
+        assert!(users.iter().any(|(uid, _)| *uid == Me::now().uid));
+        assert!(all_groups().iter().any(|(gid, _)| *gid == 0));
+        assert!(users.windows(2).all(|pair| pair[0].1 <= pair[1].1), "not by name");
+    }
+
+    #[test]
+    fn a_change_is_the_attribute_that_makes_it() {
+        assert_eq!(Change::Mode(0o100644).attribute(), ("unix::mode", 0o644));
+        assert_eq!(Change::Owner(1001).attribute(), ("unix::uid", 1001));
+        assert_eq!(Change::Group(27).attribute(), ("unix::gid", 27));
+    }
+}

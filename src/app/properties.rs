@@ -81,6 +81,9 @@ impl AppWindow {
         page.add(&header(&items));
         let rows = adw::PreferencesGroup::new();
         page.add(&rows);
+        let toasts = adw::ToastOverlay::new();
+        // Permissions, owner and group, changeable — or, for a link alone, nothing to change.
+        let editor = super::permissions::groups(self, &window, &toasts, &items);
 
         // Whatever is still being asked for stops when the window goes.
         let cancellable = gio::Cancellable::new();
@@ -94,13 +97,18 @@ impl AppWindow {
         ));
 
         match items.as_slice() {
-            [one] => fill_one(&rows, one, &cancellable),
+            [one] => fill_one(&rows, one, &cancellable, editor.is_none()),
             several => fill_several(&rows, several, &cancellable),
         }
+        if let Some((ownership, access)) = editor {
+            page.add(&ownership);
+            page.add(&access);
+        }
 
+        toasts.set_child(Some(&page));
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::new());
-        toolbar.set_content(Some(&page));
+        toolbar.set_content(Some(&toasts));
         window.set_content(Some(&toolbar));
 
         let escape = gtk::ShortcutController::new();
@@ -197,7 +205,14 @@ fn property(title: &str, value: &str) -> adw::ActionRow {
     row
 }
 
-fn fill_one(rows: &adw::PreferencesGroup, item: &EntryData, cancellable: &gio::Cancellable) {
+/// The rows about one item. `access` asks for its owner, group and permissions too, where
+/// the editor will not show them.
+fn fill_one(
+    rows: &adw::PreferencesGroup,
+    item: &EntryData,
+    cancellable: &gio::Cancellable,
+    access: bool,
+) {
     let details = &item.details;
 
     if !item.is_broken {
@@ -229,13 +244,13 @@ fn fill_one(rows: &adw::PreferencesGroup, item: &EntryData, cancellable: &gio::C
         }
     }
 
-    if let Some(owner) = &details.owner {
+    if let Some(owner) = details.owner.as_ref().filter(|_| access) {
         rows.add(&property(&tr!("Owner"), owner));
     }
-    if let Some(group) = &details.group {
+    if let Some(group) = details.group.as_ref().filter(|_| access) {
         rows.add(&property(&tr!("Group"), group));
     }
-    if let Some(mode) = details.mode {
+    if let Some(mode) = details.mode.filter(|_| access) {
         rows.add(&property(
             &tr!("Permissions"),
             &format!(

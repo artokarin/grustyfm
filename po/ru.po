@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 17:07+0300\n"
+"POT-Creation-Date: 2026-10-22 17:19+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -169,7 +169,8 @@ msgstr "Исходный:"
 msgid "Target:"
 msgstr "Целевой: "
 
-#: src/app/checksum.rs:422 src/progress_dialog.rs:536
+#: src/app/checksum.rs:422 src/app/permissions.rs:684
+#: src/app/permissions.rs:728 src/progress_dialog.rs:536
 msgid "Close"
 msgstr "Закрыть"
 
@@ -390,9 +391,9 @@ msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
-#: src/app/history_window.rs:397 src/app/replace_dialog.rs:167
-#: src/app/undo.rs:178 src/file_panel/connect.rs:276
-#: src/file_panel/volumes.rs:985
+#: src/app/history_window.rs:397 src/app/permissions.rs:597
+#: src/app/replace_dialog.rs:167 src/app/undo.rs:178
+#: src/file_panel/connect.rs:276 src/file_panel/volumes.rs:985
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -818,11 +819,11 @@ msgstr "Сегодня"
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:464
+#: src/app/mod.rs:476
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:476
+#: src/app/mod.rs:488
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -891,6 +892,144 @@ msgstr "Ничего не перемещено"
 #: src/app/move_ops.rs:862
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
+
+#: src/app/permissions.rs:111
+msgid "For others"
+msgstr "Для остальных"
+
+#: src/app/permissions.rs:111
+msgid "For the group"
+msgstr "Для группы"
+
+#: src/app/permissions.rs:111
+msgid "For the owner"
+msgstr "Для владельца"
+
+#: src/app/permissions.rs:113
+msgctxt "permission"
+msgid "Read"
+msgstr "Чтение"
+
+#: src/app/permissions.rs:114
+msgctxt "permission"
+msgid "Write"
+msgstr "Запись"
+
+#: src/app/permissions.rs:142
+msgctxt "permission of a folder"
+msgid "Enter"
+msgstr "Вход"
+
+#: src/app/permissions.rs:144
+msgctxt "permission"
+msgid "Run"
+msgstr "Выполнение"
+
+#: src/app/permissions.rs:190
+msgctxt "preferences group"
+msgid "Ownership"
+msgstr "Владение"
+
+#: src/app/permissions.rs:192 src/app/properties.rs:248
+msgid "Owner"
+msgstr "Владелец"
+
+#: src/app/permissions.rs:193 src/app/properties.rs:251
+msgid "Group"
+msgstr "Группа"
+
+#: src/app/permissions.rs:198
+msgctxt "preferences group"
+msgid "Access"
+msgstr "Права доступа"
+
+#: src/app/permissions.rs:204
+msgid "Special"
+msgstr "Особые"
+
+#: src/app/permissions.rs:206
+msgid "Runs as its owner, whoever starts it"
+msgstr "Запускается от имени владельца, кто бы его ни запустил"
+
+#: src/app/permissions.rs:207
+msgid "Runs as its group; in a folder, new files take the folder's group"
+msgstr "Запускается от имени группы; в папке новые файлы получают группу папки"
+
+#: src/app/permissions.rs:208
+msgid "In a folder, only a file's owner may delete or rename it"
+msgstr "В папке удалить или переименовать файл может только его владелец"
+
+#: src/app/permissions.rs:218
+msgid "As a number"
+msgstr "Числом"
+
+#: src/app/permissions.rs:251
+msgid "To the contents…"
+msgstr "К содержимому…"
+
+#: src/app/permissions.rs:252
+msgid "Give the files and folders inside permissions of their own"
+msgstr "Задать права вложенным файлам и папкам"
+
+#: src/app/permissions.rs:308
+msgid "\"{}\" is not a set of permissions, such as 644"
+msgstr "«{}» — не права; нужно что-то вроде 644"
+
+#: src/app/permissions.rs:420
+msgid "Where these files are, permissions cannot be changed"
+msgstr "Там, где лежат эти файлы, права не меняются"
+
+#: src/app/permissions.rs:422
+msgid "This takes the administrator, and gvfs's admin backend is not installed"
+msgstr "Нужны права администратора, а бэкенд admin из gvfs не установлен"
+
+#: src/app/permissions.rs:444
+msgid "\"{}\" cannot be changed here"
+msgstr "«{}» здесь не изменить"
+
+#: src/app/permissions.rs:463 src/app/permissions.rs:683
+msgid "Could not act as the administrator: {}"
+msgstr "Не удалось получить права администратора: {}"
+
+#: src/app/permissions.rs:485
+msgid "Could not change \"{}\": {}"
+msgstr "Не удалось изменить «{}»: {}"
+
+#: src/app/permissions.rs:517
+msgid "(different)"
+msgstr "(разные)"
+
+#: src/app/permissions.rs:557
+msgid "Permissions of the contents of \"{}\""
+msgstr "Права содержимого «{}»"
+
+#: src/app/permissions.rs:566
+msgid "Folders inside"
+msgstr "Вложенные папки"
+
+#: src/app/permissions.rs:567
+msgid "Files inside"
+msgstr "Вложенные файлы"
+
+#: src/app/permissions.rs:586
+msgid "Retry as the administrator"
+msgstr "Повторить от имени администратора"
+
+#: src/app/permissions.rs:598
+msgid "Apply"
+msgstr "Применить"
+
+#: src/app/permissions.rs:675
+msgid "Changing…"
+msgstr "Изменение…"
+
+#: src/app/permissions.rs:708
+msgid "Changed so far: {}"
+msgstr "Изменено пока: {}"
+
+#: src/app/permissions.rs:720
+msgid "Changed: {}. Failed: {}."
+msgstr "Изменено: {}. Не удалось: {}."
 
 #: src/app/preferences.rs:21
 msgctxt "preferences page"
@@ -986,85 +1125,77 @@ msgstr[0] "Свойства: {n} объект"
 msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
-#: src/app/properties.rs:126 src/app/properties.rs:315
+#: src/app/properties.rs:134 src/app/properties.rs:330
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
 msgstr[1] "{n} объекта"
 msgstr[2] "{n} объектов"
 
-#: src/app/properties.rs:171
+#: src/app/properties.rs:179
 msgid "Broken link"
 msgstr "Битая ссылка"
 
-#: src/app/properties.rs:205
+#: src/app/properties.rs:220
 msgid "Type"
 msgstr "Тип"
 
-#: src/app/properties.rs:212
+#: src/app/properties.rs:227
 msgid "Size"
 msgstr "Размер"
 
-#: src/app/properties.rs:215 src/app/properties.rs:264
+#: src/app/properties.rs:230 src/app/properties.rs:279
 msgid "Location"
 msgstr "Расположение"
 
-#: src/app/properties.rs:223
+#: src/app/properties.rs:238
 msgid "Modified"
 msgstr "Изменён"
 
-#: src/app/properties.rs:224
+#: src/app/properties.rs:239
 msgid "Accessed"
 msgstr "Открыт"
 
-#: src/app/properties.rs:225
+#: src/app/properties.rs:240
 msgid "Created"
 msgstr "Создан"
 
-#: src/app/properties.rs:233
-msgid "Owner"
-msgstr "Владелец"
-
-#: src/app/properties.rs:236
-msgid "Group"
-msgstr "Группа"
-
-#: src/app/properties.rs:240
+#: src/app/properties.rs:255
 msgid "Permissions"
 msgstr "Права"
 
-#: src/app/properties.rs:251
+#: src/app/properties.rs:266
 msgid "Opens with"
 msgstr "Открывается в"
 
-#: src/app/properties.rs:273
+#: src/app/properties.rs:288
 msgid "{n} byte"
 msgid_plural "{n} bytes"
 msgstr[0] "{n} байт"
 msgstr[1] "{n} байта"
 msgstr[2] "{n} байт"
 
-#: src/app/properties.rs:279
+#: src/app/properties.rs:294
 msgid "Contents"
 msgstr "Содержимое"
 
-#: src/app/properties.rs:279
+#: src/app/properties.rs:294
 msgid "Counting…"
 msgstr "Подсчёт…"
 
-#: src/app/properties.rs:322
+#: src/app/properties.rs:337
 msgid "{} — not every folder could be read"
 msgstr "{} — не все папки удалось прочитать"
 
-#: src/app/properties.rs:329
+#: src/app/properties.rs:344
 msgid "Link to"
 msgstr "Ссылка на"
 
-#: src/app/properties.rs:359
+#: src/app/properties.rs:374
 msgid "Free space"
 msgstr "Свободно на диске"
 
-#: src/app/properties.rs:378
+#: src/app/properties.rs:393
 msgid "{} of {}"
 msgstr "{} из {}"
 
@@ -1725,7 +1856,7 @@ msgstr "Это не отменить: копия заменила то, что �
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr "Ничего из этого не было сделано, отменять нечего"
 
-#: src/main.rs:52
+#: src/main.rs:54
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 

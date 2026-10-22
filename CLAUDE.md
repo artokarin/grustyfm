@@ -33,6 +33,7 @@ src/
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
     properties.rs    — the properties window: what is known of the selection, a folder counted
+    permissions.rs   — changing permissions, owner and group there; a folder's contents too
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
@@ -52,6 +53,8 @@ src/
   open_with.rs       — opening a file in the system app or an editor
   terminal.rs        — opening a terminal in a folder: which one, and started there
   folder_size.rs     — how much there is under a folder: the walk the properties window shows
+  modes.rs           — permissions, owners, groups: what a change needs, the walk over contents
+  admin.rs           — acting as root on local files through gvfs's admin:// (polkit asks)
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
@@ -116,7 +119,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~10 min → 123 passed.
+# GUI tests — full set, ~11 min → 126 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -435,6 +438,14 @@ share that is already mounted there) does.
   org.gtk.Actions.DescribeAll`. And the application's own actions — `history`,
   `preferences` — are run with `org.gtk.Actions.Activate` on `/com/github/grustyfm`:
   `App.activate_action(name)`.
+- **A `GtkCheckButton` offers no action over AT-SPI in GTK 4.14** ("No action with index
+  0"), unlike a `GtkSwitch`; it reports `CHECKED`, and `INDETERMINATE` when half-set. An
+  `AdwEntryRow` is a `list item` named by its title twice ("Числом Числом") holding a
+  `text`, and its apply button shows only for text *typed* into it — text set over AT-SPI
+  does not count. Both are reached the way the preferences' page tab is: `App.tab_to(node)`
+  presses Tab until the node is `FOCUSED`, then Space ticks a box and keys type. An
+  `AdwComboRow`'s list is a popover of its own and is not driven by any test; changing the
+  group is covered by the unit tests of `modes::needs_admin` and by hand.
 - **A `GtkSearchEntry` is role `entry`**, not `text` like a `GtkEntry` — that is how the
   history window's search is found.
 - **Letters are typed through XTEST one key at a time when the cursor matters.**
@@ -1343,6 +1354,37 @@ share that is already mounted there) does.
   Escape closes it. The rows carry libadwaita's `property` class (the value in front, its
   name small above it), and the name in the header is not selectable: a selectable label
   took the window's first focus and came up with all its text selected.
+- **Permissions, owner and group change in the properties window, and at once**
+  ([permissions.rs](src/app/permissions.rs)), as in Nautilus: a check box is a `chmod`, a
+  pick in a list a `chown`. Everything is a GIO attribute — `unix::mode`, `unix::uid`,
+  `unix::gid` — set with `set_attributes_future`, so no thread of ours waits and no
+  `chmod` binary runs. While a change is under way the controls are greyed, so quick
+  clicks queue up in the user's hand rather than race on the disk; afterwards the files
+  are read again and the controls show what the disk says — a refused change springs back,
+  with a toast in the window. Several files change together: a box sets or clears its bit
+  in each and leaves the rest of each file's permissions alone, and a bit they differ in
+  is shown half-set. Links are left out (`chmod` on a link changes its target), and a link
+  alone keeps the read-only rows. "To the contents…" walks a folder on a thread of its
+  own (`modes::apply_to_contents`) — folders get one set, files another, starting from the
+  folder's without `x` — changing a folder before entering it when the new permissions let
+  its owner in, after when they do not.
+
+  **What this process may not do goes through `admin://`** ([admin.rs](src/admin.rs)),
+  decided per file by `modes::needs_admin`: only the owner may change permissions or give a
+  file to one of their own groups, only root may give it away. `gvfsd-admin` (gvfs-backends)
+  serves the local filesystem as root; mounting `admin:///` starts it through pkexec, so
+  polkit asks for the password then; each process gets an instance of its own
+  (`MountPerClient=true`); and every operation is checked with polkit again for the
+  process asking, under `auth_admin_keep`. It implements `g_file_set_attribute` (checked
+  against the installed daemon's symbols), so the change is the same GIO call on the
+  file's `admin://` twin, escaped as its `file://` URI is. Only this machine's files can go
+  that way — a server's or a phone's are their backends' — and what a backend refuses
+  outright (`query_settable_attributes`: WebDAV keeps no modes, an archive is read-only)
+  is greyed with a word on why. Over `admin://` a call may wait on the polkit dialog for as
+  long as the user likes, which is why the contents walk has a thread of its own and not
+  one of the shared pool. Nothing of this is in the journal: Ctrl+Z does not undo it. The
+  admin path cannot be tested here — under `dbus-run-session` pkexec would still ask the
+  developer's own desktop — and has to be checked by hand, on a live session.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject

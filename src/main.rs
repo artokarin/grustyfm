@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+mod admin;
 mod app;
 mod archive;
 mod errors;
@@ -10,6 +11,7 @@ mod gfile;
 mod i18n;
 mod journal;
 mod location;
+mod modes;
 mod utils;
 mod progress_dialog;
 mod copy_manager;

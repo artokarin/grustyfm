@@ -2723,7 +2723,14 @@ def test_alt_enter_shows_the_properties_of_a_file():
         title = "Свойства «a.txt»"
         assert _property(app, title, "Размер") == "5 Б (5 байт)"
         assert _property(app, title, "Тип").endswith("(text/plain)")
-        assert _property(app, title, "Права") == "-rw-r----- (640)"
+        # The permissions are the editor's, which shows them as a number too.
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+
+        window = app.wait_for_dialog(title)
+        number = app.find("text", root=app.find("list item", "Числом Числом", root=window, depth=40))
+        _wait_until(lambda: Atspi.Text.get_text(number, 0, -1) == "640", "the number is not 640")
         assert _property(app, title, "Расположение") == app.home
         app.press("Escape")
         app.wait_for_dialog_closed(title)
@@ -2758,3 +2765,88 @@ def test_with_nothing_selected_the_properties_are_the_folders():
             lambda: _property(app, title, "Содержимое") == "1 объект, 5 Б",
             "the folder's own contents were not counted",
         )
+
+
+# --- changing permissions in the properties window ----------------------------------
+
+
+def _mode(app, *parts):
+    return os.stat(app.path(*parts)).st_mode & 0o7777
+
+
+def _permission_box(app, window, row, label):
+    """A check box of the permission grid: in the row for a class, by what it allows."""
+    return app.find("check box", label, root=app.find("list item", row, root=window, depth=40), depth=6)
+
+
+@NEEDS_KEYBOARD
+def test_the_properties_change_permissions_by_box_and_by_number():
+    """A check box is a chmod there and then, and the panel's column follows; so is a
+    number typed in and Enter. The boxes are reached by Tab and ticked by Space: a
+    GtkCheckButton offers no action over AT-SPI in GTK 4.14."""
+    with App(files=["a.txt"], modes={"a.txt": 0o640}) as app:
+        app.focus_row("a.txt")
+        app.select_current_row()
+        app.press("Return", mods=["alt"])
+        window = app.wait_for_dialog("Свойства «a.txt»")
+
+        app.tab_to(_permission_box(app, window, "Для группы", "Запись"))
+        app.press("space")
+        _wait_until(lambda: _mode(app, "a.txt") == 0o660, f"the mode is {oct(_mode(app, 'a.txt'))}")
+        _wait_until(lambda: app.row_cells("a.txt")[4] == "-rw-rw----", "the panel did not follow")
+
+        number = app.find("text", root=app.find("list item", "Числом Числом", root=window, depth=40))
+        app.tab_to(number)
+        app.press("BackSpace", times=3)
+        for digit in "600":
+            app.press(digit)
+        app.press("Return")
+        _wait_until(lambda: _mode(app, "a.txt") == 0o600, f"the mode is {oct(_mode(app, 'a.txt'))}")
+
+
+@NEEDS_KEYBOARD
+def test_a_bit_two_files_differ_in_is_half_set_and_one_click_evens_it_out():
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    with App(files=["a.txt", "b.txt"], modes={"a.txt": 0o640, "b.txt": 0o660}) as app:
+        app.focus_row("a.txt")
+        app.select_current_row()
+        app.press("Return", mods=["alt"])
+        window = app.wait_for_dialog("Свойства: 2 объекта")
+        box = _permission_box(app, window, "Для группы", "Запись")
+        _wait_until(
+            lambda: box.get_state_set().contains(Atspi.StateType.INDETERMINATE),
+            "the box is not half-set",
+        )
+        app.tab_to(box)
+        app.press("space")
+        _wait_until(
+            lambda: (_mode(app, "a.txt"), _mode(app, "b.txt")) == (0o660, 0o660),
+            f"the modes are {oct(_mode(app, 'a.txt'))} and {oct(_mode(app, 'b.txt'))}",
+        )
+
+
+@NEEDS_KEYBOARD
+def test_a_folders_contents_get_permissions_of_their_own():
+    """Folders get the folder's permissions, files the same without x; the folder itself
+    keeps its own."""
+    with App(
+        files=["box/f", "box/inner/g"],
+        modes={"box": 0o750, "box/inner": 0o700, "box/f": 0o600, "box/inner/g": 0o600},
+    ) as app:
+        _open_menu_on(app, "box")
+        app.click_menu_item("Свойства")
+        window = app.wait_for_dialog("Свойства «box»")
+        app.click("К содержимому…", root=window, depth=40)
+        dialog = app.wait_for_dialog("Права содержимого «box»")
+        app.click("Применить", root=dialog, depth=20)
+        _wait_until(
+            lambda: "Изменено: 3. Не удалось: 0." in app.secondary_window_labels(depth=40),
+            f"the dialog says {app.secondary_window_labels(depth=40)}",
+        )
+        assert _mode(app, "box") == 0o750
+        assert _mode(app, "box", "inner") == 0o750
+        assert _mode(app, "box", "f") == 0o640
+        assert _mode(app, "box", "inner", "g") == 0o640

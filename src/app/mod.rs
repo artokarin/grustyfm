@@ -10,6 +10,7 @@ pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod history_window;
+pub(crate) mod permissions;
 pub(crate) mod preferences;
 pub(crate) mod properties;
 pub(crate) mod column_chooser;
@@ -439,6 +440,17 @@ impl AppWindow {
         match imp.active_panel.get() {
             PanelSide::Left => (imp.left_panel.get(), imp.right_panel.get()),
             PanelSide::Right => (imp.right_panel.get(), imp.left_panel.get()),
+        }
+    }
+
+    /// Reads again every panel standing in `dir` or below it, so that what was changed there
+    /// shows.
+    pub(crate) fn refresh_panels_under(&self, dir: &Path) {
+        let imp = self.imp();
+        for panel in [imp.left_panel.get(), imp.right_panel.get()] {
+            if panel.current_path().starts_with(dir) {
+                panel.refresh();
+            }
         }
     }
 

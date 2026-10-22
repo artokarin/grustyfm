@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 17:07+0300\n"
+"POT-Creation-Date: 2026-10-22 17:26+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -167,7 +167,8 @@ msgstr ""
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:422 src/progress_dialog.rs:536
+#: src/app/checksum.rs:422 src/app/permissions.rs:684
+#: src/app/permissions.rs:728 src/progress_dialog.rs:536
 msgid "Close"
 msgstr ""
 
@@ -385,9 +386,9 @@ msgstr ""
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
-#: src/app/history_window.rs:397 src/app/replace_dialog.rs:167
-#: src/app/undo.rs:178 src/file_panel/connect.rs:276
-#: src/file_panel/volumes.rs:985
+#: src/app/history_window.rs:397 src/app/permissions.rs:597
+#: src/app/replace_dialog.rs:167 src/app/undo.rs:178
+#: src/file_panel/connect.rs:276 src/file_panel/volumes.rs:985
 msgid "Cancel"
 msgstr ""
 
@@ -769,11 +770,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:464
+#: src/app/mod.rs:476
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:476
+#: src/app/mod.rs:488
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -830,6 +831,144 @@ msgstr ""
 #. Every failure has its own reason, and each is already in the log
 #: src/app/move_ops.rs:862
 msgid "Moved {} of {}"
+msgstr ""
+
+#: src/app/permissions.rs:111
+msgid "For others"
+msgstr ""
+
+#: src/app/permissions.rs:111
+msgid "For the group"
+msgstr ""
+
+#: src/app/permissions.rs:111
+msgid "For the owner"
+msgstr ""
+
+#: src/app/permissions.rs:113
+msgctxt "permission"
+msgid "Read"
+msgstr ""
+
+#: src/app/permissions.rs:114
+msgctxt "permission"
+msgid "Write"
+msgstr ""
+
+#: src/app/permissions.rs:142
+msgctxt "permission of a folder"
+msgid "Enter"
+msgstr ""
+
+#: src/app/permissions.rs:144
+msgctxt "permission"
+msgid "Run"
+msgstr ""
+
+#: src/app/permissions.rs:190
+msgctxt "preferences group"
+msgid "Ownership"
+msgstr ""
+
+#: src/app/permissions.rs:192 src/app/properties.rs:248
+msgid "Owner"
+msgstr ""
+
+#: src/app/permissions.rs:193 src/app/properties.rs:251
+msgid "Group"
+msgstr ""
+
+#: src/app/permissions.rs:198
+msgctxt "preferences group"
+msgid "Access"
+msgstr ""
+
+#: src/app/permissions.rs:204
+msgid "Special"
+msgstr ""
+
+#: src/app/permissions.rs:206
+msgid "Runs as its owner, whoever starts it"
+msgstr ""
+
+#: src/app/permissions.rs:207
+msgid "Runs as its group; in a folder, new files take the folder's group"
+msgstr ""
+
+#: src/app/permissions.rs:208
+msgid "In a folder, only a file's owner may delete or rename it"
+msgstr ""
+
+#: src/app/permissions.rs:218
+msgid "As a number"
+msgstr ""
+
+#: src/app/permissions.rs:251
+msgid "To the contents…"
+msgstr ""
+
+#: src/app/permissions.rs:252
+msgid "Give the files and folders inside permissions of their own"
+msgstr ""
+
+#: src/app/permissions.rs:308
+msgid "\"{}\" is not a set of permissions, such as 644"
+msgstr ""
+
+#: src/app/permissions.rs:420
+msgid "Where these files are, permissions cannot be changed"
+msgstr ""
+
+#: src/app/permissions.rs:422
+msgid "This takes the administrator, and gvfs's admin backend is not installed"
+msgstr ""
+
+#: src/app/permissions.rs:444
+msgid "\"{}\" cannot be changed here"
+msgstr ""
+
+#: src/app/permissions.rs:463 src/app/permissions.rs:683
+msgid "Could not act as the administrator: {}"
+msgstr ""
+
+#: src/app/permissions.rs:485
+msgid "Could not change \"{}\": {}"
+msgstr ""
+
+#: src/app/permissions.rs:517
+msgid "(different)"
+msgstr ""
+
+#: src/app/permissions.rs:557
+msgid "Permissions of the contents of \"{}\""
+msgstr ""
+
+#: src/app/permissions.rs:566
+msgid "Folders inside"
+msgstr ""
+
+#: src/app/permissions.rs:567
+msgid "Files inside"
+msgstr ""
+
+#: src/app/permissions.rs:586
+msgid "Retry as the administrator"
+msgstr ""
+
+#: src/app/permissions.rs:598
+msgid "Apply"
+msgstr ""
+
+#: src/app/permissions.rs:675
+msgid "Changing…"
+msgstr ""
+
+#: src/app/permissions.rs:708
+msgid "Changed so far: {}"
+msgstr ""
+
+#: src/app/permissions.rs:720
+msgid "Changed: {}. Failed: {}."
 msgstr ""
 
 #: src/app/preferences.rs:21
@@ -922,83 +1061,75 @@ msgid_plural "Properties of {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:126 src/app/properties.rs:315
+#: src/app/properties.rs:134 src/app/properties.rs:330
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:171
+#: src/app/properties.rs:179
 msgid "Broken link"
 msgstr ""
 
-#: src/app/properties.rs:205
+#: src/app/properties.rs:220
 msgid "Type"
 msgstr ""
 
-#: src/app/properties.rs:212
+#: src/app/properties.rs:227
 msgid "Size"
 msgstr ""
 
-#: src/app/properties.rs:215 src/app/properties.rs:264
+#: src/app/properties.rs:230 src/app/properties.rs:279
 msgid "Location"
 msgstr ""
 
-#: src/app/properties.rs:223
+#: src/app/properties.rs:238
 msgid "Modified"
 msgstr ""
 
-#: src/app/properties.rs:224
+#: src/app/properties.rs:239
 msgid "Accessed"
 msgstr ""
 
-#: src/app/properties.rs:225
+#: src/app/properties.rs:240
 msgid "Created"
 msgstr ""
 
-#: src/app/properties.rs:233
-msgid "Owner"
-msgstr ""
-
-#: src/app/properties.rs:236
-msgid "Group"
-msgstr ""
-
-#: src/app/properties.rs:240
+#: src/app/properties.rs:255
 msgid "Permissions"
 msgstr ""
 
-#: src/app/properties.rs:251
+#: src/app/properties.rs:266
 msgid "Opens with"
 msgstr ""
 
-#: src/app/properties.rs:273
+#: src/app/properties.rs:288
 msgid "{n} byte"
 msgid_plural "{n} bytes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:279
+#: src/app/properties.rs:294
 msgid "Contents"
 msgstr ""
 
-#: src/app/properties.rs:279
+#: src/app/properties.rs:294
 msgid "Counting…"
 msgstr ""
 
-#: src/app/properties.rs:322
+#: src/app/properties.rs:337
 msgid "{} — not every folder could be read"
 msgstr ""
 
-#: src/app/properties.rs:329
+#: src/app/properties.rs:344
 msgid "Link to"
 msgstr ""
 
-#: src/app/properties.rs:359
+#: src/app/properties.rs:374
 msgid "Free space"
 msgstr ""
 
-#: src/app/properties.rs:378
+#: src/app/properties.rs:393
 msgid "{} of {}"
 msgstr ""
 
@@ -1640,7 +1771,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:52
+#: src/main.rs:54
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 

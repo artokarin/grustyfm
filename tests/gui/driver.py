@@ -116,8 +116,8 @@ KEY = {
     # "?" is a shifted key on the usual layouts, so it goes with mods=["ctrl", "shift"]
     "question": 0x003F,
 }
-# Every lower-case letter is its own keysym, which is its code point.
-KEY.update({letter: ord(letter) for letter in "abcdefghijklmnopqrstuvwxyz"})
+# Every lower-case letter and every digit is its own keysym, which is its code point.
+KEY.update({char: ord(char) for char in "abcdefghijklmnopqrstuvwxyz0123456789"})
 
 MODIFIER = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
 
@@ -838,6 +838,19 @@ class App:
             for code in reversed(mod_codes):
                 send(X.KeyRelease, code)
             time.sleep(0.3)
+
+    def tab_to(self, node, limit=60):
+        """Presses Tab until `node` has the keyboard.
+
+        For what AT-SPI cannot press: a `GtkCheckButton` offers no action in GTK 4.14, and
+        an `AdwEntryRow` shows its apply button only for text typed into it, not for text
+        set over AT-SPI. With the focus there, Space ticks a box and keys type.
+        """
+        for _ in range(limit):
+            if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                return
+            self.press("Tab")
+        raise Timeout(f"Tab never reached {node.get_role_name()} {node.get_name()!r}")
 
     def select_current_row(self):
         """Selects the row under the cursor.
