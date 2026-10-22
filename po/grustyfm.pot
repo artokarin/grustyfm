@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 12:33+0300\n"
+"POT-Creation-Date: 2026-10-22 14:24+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -171,62 +171,70 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/app/column_chooser.rs:52
+#: src/app/column_chooser.rs:54
 msgctxt "preferences page"
 msgid "File List"
 msgstr ""
 
-#: src/app/column_chooser.rs:60
+#: src/app/column_chooser.rs:62
 msgctxt "preferences group"
 msgid "Columns"
 msgstr ""
 
-#: src/app/column_chooser.rs:63
+#: src/app/column_chooser.rs:65
 msgid "Restore Defaults"
 msgstr ""
 
-#: src/app/column_chooser.rs:125
+#: src/app/column_chooser.rs:127
 msgid "Full dates"
 msgstr ""
 
-#: src/app/column_chooser.rs:126
+#: src/app/column_chooser.rs:128
 msgid "Dates such as {} rather than \"Yesterday\""
 msgstr ""
 
-#: src/app/column_chooser.rs:132
+#: src/app/column_chooser.rs:134
+msgid "Numeric permissions"
+msgstr ""
+
+#: src/app/column_chooser.rs:135
+msgid "Permissions such as 644 rather than -rw-r--r--"
+msgstr ""
+
+#: src/app/column_chooser.rs:141
 msgid "Sort only on Ctrl+click"
 msgstr ""
 
-#: src/app/column_chooser.rs:133
+#: src/app/column_chooser.rs:142
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:168 src/file_panel/file_panel.blp:182
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:182
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/app/column_chooser.rs:169
+#: src/app/column_chooser.rs:178
 msgid "Always shown, always first"
 msgstr ""
 
-#: src/app/column_chooser.rs:211
+#: src/app/column_chooser.rs:220
 msgid "Move to Top"
 msgstr ""
 
-#: src/app/column_chooser.rs:212
+#: src/app/column_chooser.rs:221
 msgid "Move Up"
 msgstr ""
 
-#: src/app/column_chooser.rs:213
+#: src/app/column_chooser.rs:222
 msgid "Move Down"
 msgstr ""
 
-#: src/app/column_chooser.rs:214
+#: src/app/column_chooser.rs:223
 msgid "Move to Bottom"
 msgstr ""
 
-#: src/app/column_chooser.rs:237
+#: src/app/column_chooser.rs:246
 msgid "Move the column \"{}\""
 msgstr ""
 
@@ -685,7 +693,7 @@ msgstr ""
 msgid "Today"
 msgstr ""
 
-#: src/app/history_window.rs:651 src/file_panel/columns.rs:198
+#: src/app/history_window.rs:651 src/file_panel/columns.rs:223
 msgid "Yesterday"
 msgstr ""
 
@@ -1254,67 +1262,67 @@ msgstr ""
 msgid "Copy the path"
 msgstr ""
 
-#: src/file_panel/columns.rs:77
+#: src/file_panel/columns.rs:89
 msgctxt "file list column"
 msgid "Type"
 msgstr ""
 
-#: src/file_panel/columns.rs:78
+#: src/file_panel/columns.rs:90
 msgctxt "file list column"
 msgid "Size"
 msgstr ""
 
-#: src/file_panel/columns.rs:79
+#: src/file_panel/columns.rs:91
 msgctxt "file list column"
 msgid "Modified"
 msgstr ""
 
-#: src/file_panel/columns.rs:80
+#: src/file_panel/columns.rs:92
 msgctxt "file list column"
 msgid "Permissions"
 msgstr ""
 
-#: src/file_panel/columns.rs:81
+#: src/file_panel/columns.rs:93
 msgctxt "file list column"
 msgid "Owner"
 msgstr ""
 
-#: src/file_panel/columns.rs:82
+#: src/file_panel/columns.rs:94
 msgctxt "file list column"
 msgid "Group"
 msgstr ""
 
-#: src/file_panel/columns.rs:83
+#: src/file_panel/columns.rs:95
 msgctxt "file list column"
 msgid "Accessed"
 msgstr ""
 
-#: src/file_panel/columns.rs:84
+#: src/file_panel/columns.rs:96
 msgctxt "file list column"
 msgid "Created"
 msgstr ""
 
-#: src/file_panel/columns.rs:85
+#: src/file_panel/columns.rs:97
 msgctxt "file list column"
 msgid "Detailed Type"
 msgstr ""
 
-#: src/file_panel/columns.rs:194
+#: src/file_panel/columns.rs:219
 msgctxt "file list date, full"
 msgid "%Y-%m-%d %R"
 msgstr ""
 
-#: src/file_panel/columns.rs:196
+#: src/file_panel/columns.rs:221
 msgctxt "file list date, today"
 msgid "%R"
 msgstr ""
 
-#: src/file_panel/columns.rs:200
+#: src/file_panel/columns.rs:225
 msgctxt "file list date, this year"
 msgid "%b %-d"
 msgstr ""
 
-#: src/file_panel/columns.rs:202
+#: src/file_panel/columns.rs:227
 msgctxt "file list date, an earlier year"
 msgid "%b %-d %Y"
 msgstr ""
@@ -1339,7 +1347,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:163 src/file_panel/directory.rs:250
+#: src/file_panel/directory.rs:174 src/file_panel/directory.rs:261
 msgid "Could not open the folder: {}"
 msgstr ""
 

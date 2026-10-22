@@ -26,6 +26,15 @@ use crate::file_entry::{FileEntry, Row};
 pub const ORDER_KEY: &str = "column-order";
 pub const VISIBLE_KEY: &str = "visible-columns";
 pub const FULL_DATES_KEY: &str = "full-dates";
+pub const NUMERIC_PERMISSIONS_KEY: &str = "numeric-permissions";
+
+/// How the cells write what they show: the settings that change it, and the time now,
+/// which a relative date is relative to.
+pub struct Formats {
+    pub now: glib::DateTime,
+    pub full_dates: bool,
+    pub numeric_permissions: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -89,11 +98,14 @@ impl Column {
         }
     }
 
-    /// The cell's text. `now` and `full` decide how a date reads.
-    pub fn text(self, row: &impl Row, now: &glib::DateTime, full: bool) -> String {
+    /// The cell's text.
+    pub fn text(self, row: &impl Row, formats: &Formats) -> String {
         let data = row.data();
         let details = &data.details;
-        let date = |at: Option<i64>| at.map(|at| format_date(at, now, full)).unwrap_or_default();
+        let date = |at: Option<i64>| {
+            at.map(|at| format_date(at, &formats.now, formats.full_dates))
+                .unwrap_or_default()
+        };
         match self {
             Column::Type => row
                 .content_type()
@@ -104,7 +116,13 @@ impl Column {
             Column::Modified => date(details.modified),
             Column::Permissions => details
                 .mode
-                .map(|mode| permissions(mode, data.is_dir))
+                .map(|mode| {
+                    if formats.numeric_permissions {
+                        permission_digits(mode)
+                    } else {
+                        permissions(mode, data.is_dir)
+                    }
+                })
                 .unwrap_or_default(),
             Column::Owner => details.owner.clone().unwrap_or_default(),
             Column::Group => details.group.clone().unwrap_or_default(),
@@ -129,19 +147,22 @@ impl Column {
 
     /// The style classes of the cell's label: dimmed, so that the name is what the eye
     /// finds first, as in Nautilus; and digits of one width where they are compared down
-    /// the column.
+    /// the column — permissions included, which can be digits too.
     pub fn style(self) -> &'static [&'static str] {
         match self {
-            Column::Size | Column::Modified | Column::Accessed | Column::Created => {
-                &["dim-label", "numeric"]
-            }
+            Column::Size
+            | Column::Modified
+            | Column::Accessed
+            | Column::Created
+            | Column::Permissions => &["dim-label", "numeric"],
             _ => &["dim-label"],
         }
     }
 
     /// What the column is measured by: a wide value of the kind it holds. The width is
     /// fixed, so that it does not change as rows scroll into view and are measured.
-    pub fn sample(self, now: &glib::DateTime, full: bool) -> String {
+    pub fn sample(self, formats: &Formats) -> String {
+        let now = &formats.now;
         match self {
             Column::Type => "opendocument".to_string(),
             // "1023.9 MB": four digits and a decimal, the widest a size gets.
@@ -151,8 +172,9 @@ impl Column {
                 let sample = glib::DateTime::from_local(now.year() - 1, 12, 28, 23, 58, 0.0)
                     .map(|at| at.to_unix())
                     .unwrap_or_default();
-                format_date(sample, now, full)
+                format_date(sample, now, formats.full_dates)
             }
+            Column::Permissions if formats.numeric_permissions => "7777".to_string(),
             Column::Permissions => "drwxrwxrwx".to_string(),
             Column::Owner | Column::Group => "username".to_string(),
             Column::MimeType => "application/octet-stream".to_string(),
@@ -248,6 +270,17 @@ pub fn permissions(mode: u32, is_dir: bool) -> String {
     .collect()
 }
 
+/// The permissions as `chmod` takes them: `644`, and four digits where a set-id or the
+/// sticky bit is set — `4755`, `1777`.
+pub fn permission_digits(mode: u32) -> String {
+    let bits = mode & 0o7777;
+    if bits > 0o777 {
+        format!("{bits:04o}")
+    } else {
+        format!("{bits:03o}")
+    }
+}
+
 /// A MIME type shortened to what tells it apart: the subtype, without the `x-` of an
 /// unregistered type, a vendor tree's `vnd.` and vendor, or a structured-syntax suffix.
 /// `text/plain` is plain text, and says so. The whole type is the "Detailed Type" column.
@@ -306,10 +339,10 @@ impl FilePanel {
                     ) else {
                         return;
                     };
-                    let Ok(now) = glib::DateTime::now_local() else {
+                    let Some(formats) = panel.formats() else {
                         return;
                     };
-                    label.set_text(&column.text(&entry, &now, panel.imp().full_dates.get()));
+                    label.set_text(&column.text(&entry, &formats));
                     // The short type is a name for those who know it; the description is
                     // for everyone else.
                     if column == Column::Type {
@@ -334,7 +367,9 @@ impl FilePanel {
 
     /// Puts the columns as the settings say, and keeps them so.
     pub(super) fn connect_columns(&self, settings: &gio::Settings) {
-        self.imp().full_dates.set(settings.boolean(FULL_DATES_KEY));
+        let imp = self.imp();
+        imp.full_dates.set(settings.boolean(FULL_DATES_KEY));
+        imp.numeric_permissions.set(settings.boolean(NUMERIC_PERMISSIONS_KEY));
         self.apply_column_layout();
         self.size_columns();
 
@@ -360,6 +395,28 @@ impl FilePanel {
                 }
             ),
         );
+        settings.connect_changed(
+            Some(NUMERIC_PERMISSIONS_KEY),
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |settings, key| {
+                    panel.imp().numeric_permissions.set(settings.boolean(key));
+                    panel.size_columns();
+                    panel.redraw_columns(|column| column == Column::Permissions);
+                }
+            ),
+        );
+    }
+
+    /// How the cells are to write what they show, as of now.
+    fn formats(&self) -> Option<Formats> {
+        let imp = self.imp();
+        Some(Formats {
+            now: glib::DateTime::now_local().ok()?,
+            full_dates: imp.full_dates.get(),
+            numeric_permissions: imp.numeric_permissions.get(),
+        })
     }
 
     /// Orders the columns after the name as `column-order` says and shows those
@@ -390,7 +447,7 @@ impl FilePanel {
         const ARROW: i32 = 22;
 
         let imp = self.imp();
-        let Ok(now) = glib::DateTime::now_local() else {
+        let Some(formats) = self.formats() else {
             return;
         };
         let width_of = |text: &str, classes: &[&str]| {
@@ -401,7 +458,7 @@ impl FilePanel {
             label.measure(gtk::Orientation::Horizontal, -1).1
         };
         for (column, view_column) in imp.columns.borrow().iter() {
-            let sample = width_of(&column.sample(&now, imp.full_dates.get()), column.style());
+            let sample = width_of(&column.sample(&formats), column.style());
             let title = width_of(&column.title(), &[]) + ARROW;
             view_column.set_fixed_width(sample.max(title) + CELL_PADDING);
         }
@@ -521,6 +578,16 @@ mod tests {
     }
 
     #[test]
+    fn permissions_read_as_chmod_takes_them_when_asked_for_numbers() {
+        assert_eq!(permission_digits(libc::S_IFREG | 0o644), "644");
+        assert_eq!(permission_digits(libc::S_IFDIR | 0o750), "750");
+        assert_eq!(permission_digits(0o600), "600");
+        assert_eq!(permission_digits(libc::S_IFREG | 0o4755), "4755");
+        assert_eq!(permission_digits(libc::S_IFDIR | 0o1777), "1777");
+        assert_eq!(permission_digits(0), "000");
+    }
+
+    #[test]
     fn a_type_is_shortened_to_what_tells_it_apart() {
         for (full, short) in [
             ("application/pdf", "pdf"),
@@ -563,7 +630,11 @@ mod tests {
 
     #[test]
     fn a_folder_shows_neither_size_nor_type() {
-        let now = local(2026, 10, 21, 15, 0);
+        let formats = |numeric_permissions| Formats {
+            now: local(2026, 10, 21, 15, 0),
+            full_dates: false,
+            numeric_permissions,
+        };
         let folder = EntryData {
             is_dir: true,
             details: Details {
@@ -572,8 +643,9 @@ mod tests {
             },
             ..EntryData::default()
         };
-        assert_eq!(Column::Size.text(&folder, &now, false), "");
-        assert_eq!(Column::Type.text(&folder, &now, false), "");
-        assert_eq!(Column::Permissions.text(&folder, &now, false), "drwxr-xr-x");
+        assert_eq!(Column::Size.text(&folder, &formats(false)), "");
+        assert_eq!(Column::Type.text(&folder, &formats(false)), "");
+        assert_eq!(Column::Permissions.text(&folder, &formats(false)), "drwxr-xr-x");
+        assert_eq!(Column::Permissions.text(&folder, &formats(true)), "755");
     }
 }

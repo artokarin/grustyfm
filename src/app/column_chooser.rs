@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The preferences page of the file list: how dates read, whether a header click needs
-//! Ctrl, and which columns are shown in what order — Nautilus's "Visible Columns", with a
+//! The preferences page of the file list: how dates and permissions read, whether a
+//! header click needs Ctrl, and which columns are shown in what order — Nautilus's "Visible Columns", with a
 //! switch per column and the order changed by dragging a row or from its menu.
 //!
 //! The page writes the settings and nothing else; the panels follow them on their own
@@ -15,7 +15,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use tr::tr;
 
-use crate::file_panel::columns::{self, layout, Column, FULL_DATES_KEY, ORDER_KEY, VISIBLE_KEY};
+use crate::file_panel::columns::{
+    self, layout, Column, FULL_DATES_KEY, NUMERIC_PERMISSIONS_KEY, ORDER_KEY, VISIBLE_KEY,
+};
 use crate::file_panel::sorting::NEEDS_CTRL_KEY;
 
 /// Where a column goes from the menu of its row.
@@ -109,7 +111,7 @@ pub(super) fn page(settings: &gio::Settings, window: &adw::PreferencesWindow) ->
     page
 }
 
-/// Full dates, and whether a header click needs Ctrl.
+/// Full dates, numeric permissions, and whether a header click needs Ctrl.
 fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
 
@@ -127,6 +129,13 @@ fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .build();
     settings.bind(FULL_DATES_KEY, &full_dates, "active").build();
     group.add(&full_dates);
+
+    let numeric = adw::SwitchRow::builder()
+        .title(tr!("Numeric permissions"))
+        .subtitle(tr!("Permissions such as 644 rather than -rw-r--r--"))
+        .build();
+    settings.bind(NUMERIC_PERMISSIONS_KEY, &numeric, "active").build();
+    group.add(&numeric);
 
     let needs_ctrl = adw::SwitchRow::builder()
         .title(tr!("Sort only on Ctrl+click"))

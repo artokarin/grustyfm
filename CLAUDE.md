@@ -111,7 +111,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~9 min → 110 passed.
+# GUI tests — full set, ~9 min → 111 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -1226,7 +1226,9 @@ share that is already mounted there) does.
   are `dim-label`, so the name is what the eye finds first; permissions are in the text
   font, since `monospace` spread `rwx` out until it read as letters with gaps. Dates are
   relative by default, as in Nautilus, or in full with `full-dates`; every format is
-  translatable, as the order of day and month is the language's.
+  translatable, as the order of day and month is the language's. Permissions are `ls`'s
+  `-rw-r--r--`, or `chmod`'s `644` with `numeric-permissions` (four digits where a set-id
+  or the sticky bit is set).
 
   **The preferences page writes the settings and nothing else**
   ([column_chooser.rs](src/app/column_chooser.rs)); the panels follow them through

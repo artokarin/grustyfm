@@ -171,6 +171,8 @@ mod imp {
         pub(in crate::file_panel) columns: RefCell<Vec<(super::columns::Column, gtk::ColumnViewColumn)>>,
         /// Dates in full rather than relative to today: the `full-dates` setting.
         pub full_dates: Cell<bool>,
+        /// Permissions as `644` rather than `-rw-r--r--`: `numeric-permissions`.
+        pub numeric_permissions: Cell<bool>,
         /// The panel's order. Shared with the model's sorter, which reads it in every
         /// comparison — an `Rc` rather than a weak reference to the panel, which would be
         /// upgraded and dropped as often.

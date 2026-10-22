@@ -2447,6 +2447,20 @@ def test_a_column_is_moved_from_its_menu_and_put_back_by_the_defaults():
 
 
 @NEEDS_KEYBOARD
+def test_numeric_permissions_are_switched_on_in_the_preferences():
+    with App(files=["a.txt"], modes={"a.txt": 0o640}) as app:
+        assert app.row_cells("a.txt")[4] == "-rw-r-----"
+        window = _open_list_preferences(app)
+        app.find("check box", "Права числами", root=window, depth=40).do_action(0)
+        for _ in range(40):
+            if app.row_cells("a.txt")[4] == "640":
+                break
+            time.sleep(0.25)
+        else:
+            raise AssertionError(f"the permissions still read {app.row_cells('a.txt')[4]!r}")
+
+
+@NEEDS_KEYBOARD
 def test_full_dates_are_switched_on_in_the_preferences():
     long_ago = int(time.mktime((2024, 8, 2, 12, 0, 0, 0, 0, -1)))
     with App(files=["a.txt"], mtimes={"a.txt": long_ago}) as app:
