@@ -22,7 +22,7 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use tr::tr;
@@ -90,11 +90,36 @@ impl DropAction {
 /// what to do.
 pub(super) type DropCallback = Box<dyn Fn(Vec<PathBuf>, Vec<String>, PathBuf, DropAction)>;
 
+/// A drop waiting for the menu's answer: the files, their names, where they go.
+pub(super) type PendingDrop = (Vec<PathBuf>, Vec<String>, PathBuf);
+
+/// What a drop at some place comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    Act(DropAction),
+    /// A menu asks: dragged with the right button. Either may be ruled out there.
+    Ask {
+        copy: bool,
+        r#move: bool,
+    },
+}
+
 thread_local! {
     /// The rows a drag of ours carries, `(path, name)`, from its start to its end: a drop
     /// onto the other panel names them as the rows did — a title on Google Drive, where
     /// the path ends in an id.
     static DRAGGED: RefCell<Vec<(PathBuf, String)>> = const { RefCell::new(Vec::new()) };
+    /// A drag of ours under way with the right button, which asks: whether it may move.
+    static ASKING: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Whether a drop asks what to do, and then whether moving is on offer. A drag of ours with
+/// the right button asks — decided by that, not by `offered`: over X11's XDND a source
+/// offers one suggested action at a time, a copy unless a key is held, and asking never
+/// shows. Another application's drag asks when asking is all it offers.
+fn asks(offered: gdk::DragAction, ours: Option<bool>) -> Option<bool> {
+    let acts = offered.intersects(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    ours.or_else(|| (offered.contains(gdk::DragAction::ASK) && !acts).then_some(true))
 }
 
 /// The action a drop takes. `offered` is what is left after the source and the keys had
@@ -165,22 +190,30 @@ impl FilePanel {
         let imp = self.imp();
         install_drop_css();
 
-        let source = gtk::DragSource::new();
-        source.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
-        source.connect_prepare(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            #[upgrade_or]
-            None,
-            move |source, x, y| panel.drag_prepare(source, x, y)
-        ));
-        source.connect_drag_begin(|_, drag| drag_icon(drag));
-        source.connect_drag_end(|_, _, _| DRAGGED.with_borrow_mut(Vec::clear));
-        imp.column_view.add_controller(source);
+        // The left button drags; the right one too, and asks on the drop what to do.
+        for button in [gdk::BUTTON_PRIMARY, gdk::BUTTON_SECONDARY] {
+            let asking = button == gdk::BUTTON_SECONDARY;
+            let source = gtk::DragSource::new();
+            source.set_button(button);
+            source.connect_prepare(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[upgrade_or]
+                None,
+                move |source, x, y| panel.drag_prepare(source, x, y, asking)
+            ));
+            source.connect_drag_begin(|_, drag| drag_icon(drag));
+            source.connect_drag_end(|_, _, _| {
+                DRAGGED.with_borrow_mut(Vec::clear);
+                ASKING.set(None);
+            });
+            imp.column_view.add_controller(source);
+        }
+        self.install_drop_menu_actions();
 
         let target = gtk::DropTarget::new(
             gdk::FileList::static_type(),
-            gdk::DragAction::COPY | gdk::DragAction::MOVE,
+            gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::ASK,
         );
         // Read as soon as the drag comes over the list, so that a place it may not go is
         // refused while it hovers, not after it was let go.
@@ -217,12 +250,13 @@ impl FilePanel {
 
     /// A drag starting at `(x, y)`: the selection, if the row is in it, or else the row
     /// alone, selected — as a click would have — as in Nautilus and Total Commander. ".."
-    /// and empty space start nothing.
+    /// and empty space start nothing. `asking`: the right button's, whose drop asks.
     fn drag_prepare(
         &self,
         source: &gtk::DragSource,
         x: f64,
         y: f64,
+        asking: bool,
     ) -> Option<gdk::ContentProvider> {
         let imp = self.imp();
         let Spot::Row(position) = self.spot_at(x, y) else {
@@ -244,7 +278,7 @@ impl FilePanel {
             return None;
         }
         // Nothing leaves an archive but as a copy: it is read-only.
-        let actions = if entries
+        let mut actions = if entries
             .iter()
             .any(|entry| crate::archive::is_inside(&entry.path()))
         {
@@ -252,7 +286,11 @@ impl FilePanel {
         } else {
             gdk::DragAction::COPY | gdk::DragAction::MOVE
         };
+        if asking {
+            actions |= gdk::DragAction::ASK;
+        }
         source.set_actions(actions);
+        ASKING.set(asking.then_some(actions.contains(gdk::DragAction::MOVE)));
 
         let files: Vec<gio::File> = entries
             .iter()
@@ -288,15 +326,25 @@ impl FilePanel {
         }
     }
 
-    /// The action a drop of `sources` at `place` takes, or none where it may not go: into
+    /// What a drop of `sources` at `place` comes to, or nothing where it may not go: into
     /// itself, where the files already are, into an archive.
     fn drop_decision(
         &self,
         target: &gtk::DropTarget,
         sources: &[PathBuf],
         place: &Path,
-    ) -> Option<DropAction> {
+    ) -> Option<Decision> {
         let offered = target.current_drop()?.actions();
+        let allowed = |action: DropAction| {
+            utils::transfer_block_reason(sources, place).is_none()
+                && crate::archive::transfer_block_reason(sources, place, action == DropAction::Move)
+                    .is_none()
+        };
+        if let Some(may_move) = asks(offered, ASKING.get()) {
+            let copy = allowed(DropAction::Copy);
+            let r#move = may_move && allowed(DropAction::Move);
+            return (copy || r#move).then_some(Decision::Ask { copy, r#move });
+        }
         let mode = self
             .imp()
             .settings
@@ -308,10 +356,7 @@ impl FilePanel {
             .first()
             .is_some_and(|first| same_place(first, place));
         let action = drop_action(offered, mode, same)?;
-        let blocked = utils::transfer_block_reason(sources, place).is_some()
-            || crate::archive::transfer_block_reason(sources, place, action == DropAction::Move)
-                .is_some();
-        (!blocked).then_some(action)
+        allowed(action).then_some(Decision::Act(action))
     }
 
     fn drop_motion(&self, target: &gtk::DropTarget, x: f64, y: f64) -> gdk::DragAction {
@@ -321,9 +366,13 @@ impl FilePanel {
             self.mark_drop_place(row.as_ref(), true);
             return gdk::DragAction::COPY;
         };
-        let action = self.drop_decision(target, &paths_of(&value), &place);
-        self.mark_drop_place(row.as_ref(), action.is_some());
-        action.map_or(gdk::DragAction::empty(), DropAction::as_gdk)
+        let decision = self.drop_decision(target, &paths_of(&value), &place);
+        self.mark_drop_place(row.as_ref(), decision.is_some());
+        match decision {
+            Some(Decision::Act(action)) => action.as_gdk(),
+            Some(Decision::Ask { .. }) => gdk::DragAction::ASK,
+            None => gdk::DragAction::empty(),
+        }
     }
 
     fn drop_files(&self, target: &gtk::DropTarget, value: &glib::Value, x: f64, y: f64) -> bool {
@@ -333,7 +382,7 @@ impl FilePanel {
             return false;
         }
         let (place, _) = self.drop_place(x, y);
-        let Some(action) = self.drop_decision(target, &sources, &place) else {
+        let Some(decision) = self.drop_decision(target, &sources, &place) else {
             return false;
         };
         let names = DRAGGED.with_borrow(|dragged| {
@@ -352,10 +401,82 @@ impl FilePanel {
                 })
                 .collect()
         });
+        match decision {
+            Decision::Act(action) => self.carry_out_drop(sources, names, place, action),
+            Decision::Ask { copy, r#move } => {
+                self.imp()
+                    .pending_drop
+                    .replace(Some((sources, names, place)));
+                self.ask_about_drop(copy, r#move, x, y);
+            }
+        }
+        true
+    }
+
+    fn carry_out_drop(
+        &self,
+        sources: Vec<PathBuf>,
+        names: Vec<String>,
+        place: PathBuf,
+        action: DropAction,
+    ) {
         if let Some(callback) = self.imp().on_drop_callback.borrow().as_ref() {
             callback(sources, names, place, action);
         }
-        true
+    }
+
+    /// The menu's actions: `dnd.copy` and `dnd.move` carry the waiting drop out, `dnd.cancel`
+    /// forgets it. On the panel, which the menu's popover hangs from.
+    fn install_drop_menu_actions(&self) {
+        let group = gio::SimpleActionGroup::new();
+        for (name, action) in [
+            ("copy", Some(DropAction::Copy)),
+            ("move", Some(DropAction::Move)),
+            ("cancel", None),
+        ] {
+            let entry = gio::SimpleAction::new(name, None);
+            entry.connect_activate(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_, _| {
+                    let pending = panel.imp().pending_drop.take();
+                    if let (Some((sources, names, place)), Some(action)) = (pending, action) {
+                        panel.carry_out_drop(sources, names, place, action);
+                    }
+                }
+            ));
+            group.add_action(&entry);
+        }
+        self.insert_action_group("dnd", Some(&group));
+        let _ = self.imp().drop_actions.set(group);
+    }
+
+    /// Asks at `(x, y)` whether to copy or to move what was dropped there, as Total
+    /// Commander and Nautilus once did for the right button. What may not happen there is
+    /// greyed.
+    fn ask_about_drop(&self, copy: bool, r#move: bool, x: f64, y: f64) {
+        if let Some(group) = self.imp().drop_actions.get() {
+            for (name, enabled) in [("copy", copy), ("move", r#move)] {
+                if let Some(action) = group
+                    .lookup_action(name)
+                    .and_downcast::<gio::SimpleAction>()
+                {
+                    action.set_enabled(enabled);
+                }
+            }
+        }
+        let menu = gio::Menu::new();
+        let choices = gio::Menu::new();
+        choices.append(Some(&tr!("Copy here")), Some("dnd.copy"));
+        choices.append(Some(&tr!("Move here")), Some("dnd.move"));
+        menu.append_section(None, &choices);
+        let cancel = gio::Menu::new();
+        cancel.append(Some(&tr!("Cancel")), Some("dnd.cancel"));
+        menu.append_section(None, &cancel);
+        self.popup_context_menu(
+            menu.upcast_ref(),
+            gdk::Rectangle::new(x as i32, y as i32, 1, 1),
+        );
     }
 
     /// Marks where a drop would go: a folder's row, or — `row` being none — the list
@@ -469,6 +590,31 @@ mod tests {
         assert_eq!(
             drop_action(BOTH, DropMode::ByLocation, false),
             Some(DropAction::Copy)
+        );
+    }
+
+    #[test]
+    fn a_right_button_drag_of_ours_asks_whatever_comes_through() {
+        // XDND brings one suggested action: a copy.
+        assert_eq!(asks(gdk::DragAction::COPY, Some(true)), Some(true));
+        assert_eq!(
+            asks(gdk::DragAction::COPY, Some(false)),
+            Some(false),
+            "out of an archive"
+        );
+        assert_eq!(
+            asks(BOTH | gdk::DragAction::ASK, None),
+            None,
+            "the left button acts"
+        );
+        assert_eq!(
+            asks(gdk::DragAction::ASK, None),
+            Some(true),
+            "a source that only asks"
+        );
+        assert_eq!(
+            asks(gdk::DragAction::COPY | gdk::DragAction::ASK, None),
+            None
         );
     }
 

@@ -981,6 +981,20 @@ class App:
         x, top, height, width = geometry
         return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
 
+    def mouse_click(self, point, button=1):
+        """Presses and releases a mouse button at a screen point, through XTEST."""
+        from Xlib import X
+        from Xlib.ext import xtest
+
+        self._ensure_x_focus()
+        self._keycode(KEY["Escape"])  # makes sure the X connection is open
+        d = self._xdisplay
+        for event, detail in ((X.MotionNotify, 0), (X.ButtonPress, button), (X.ButtonRelease, button)):
+            xtest.fake_input(d, event, detail, x=point[0], y=point[1])
+            d.sync()
+            time.sleep(0.1)
+        time.sleep(0.3)
+
     def drag(self, start, end, button=1, mods=()):
         """Drags with the mouse from `start` to `end`, screen points, through XTEST: down,
         across in steps past GTK's threshold, a moment over the target, up. `mods` are held

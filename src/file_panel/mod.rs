@@ -219,6 +219,10 @@ mod imp {
         /// The folder row marked as where a drag over the list would drop.
         pub(in crate::file_panel) drop_row: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
         pub(in crate::file_panel) on_drop_callback: RefCell<Option<super::dnd::DropCallback>>,
+        /// A drop made with the right button, waiting for its menu's answer.
+        pub(in crate::file_panel) pending_drop: RefCell<Option<super::dnd::PendingDrop>>,
+        /// `dnd.copy`, `dnd.move` and `dnd.cancel`, the menu's.
+        pub(in crate::file_panel) drop_actions: OnceCell<gio::SimpleActionGroup>,
     }
 
     impl FilePanel {

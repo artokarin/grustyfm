@@ -123,7 +123,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~12 min → 140 passed.
+# GUI tests — full set, ~12 min → 142 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -1339,7 +1339,12 @@ share that is already mounted there) does.
     arranged otherwise reads as empty space — the folder's menu, not a wrong row.
   - **The menu opens on the release, not the press.** It takes the pointer as soon as it
     is up, so the release went to it and the row stayed `:active` — grey until clicked
-    again (read back from its state flags). The press is claimed in the capture phase.
+    again (read back from its state flags). The click is claimed in the capture phase —
+    on the release, so that the row's own gesture, which takes any button, is called off.
+    It used to be claimed on the press, which left no press for a drag with the right
+    button; moved past the threshold, the click now gives up by itself and the drag has
+    it. A right click then a left click elsewhere leaves no row grey (checked on screen),
+    and `test_a_right_click_with_the_mouse_opens_the_menu` clicks for real.
   - **One popover per panel, for the panel's life, with a new model each time.** One made
     per menu and unparented on close crashed GTK 4.14 with SIGSEGV in
     `gdk_surface_request_motion`: it opens under the pointer, the pointer was on its
@@ -1409,6 +1414,13 @@ share that is already mounted there) does.
     on the press. GTK scrolls the list itself while a drag is held at its edge (measured).
   - The dragged rows' names travel in a `thread_local!` from the drag's start to its end, so
     a copy dialog names them as the rows did (titles on Drive).
+  - **The right button drags too, and the drop asks**: "Copy here", "Move here", "Cancel",
+    the panel's context popover with a model of its own and a `dnd` action group, the move
+    greyed out of an archive. Whether to ask is decided by the drag being *ours* and the
+    right button's (`ASKING`), not by the actions the drop reports: over X11's XDND a source
+    sends one suggested action at a time — a copy, with no key held — and asking never
+    comes through (measured: the right-button drag simply copied). Another application's
+    drag asks only when asking is all it offers.
 - **A terminal is handed the folder as its working directory, and nothing else**
   ([terminal.rs](src/terminal.rs)). Every terminal starts its shell where it was started,
   while each spells "start in this folder" its own way (`--working-directory`, `--workdir`,

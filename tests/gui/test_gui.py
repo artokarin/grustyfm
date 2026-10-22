@@ -3114,7 +3114,44 @@ def test_an_archive_takes_no_drop_and_gives_copies():
         time.sleep(1.5)
         assert "alpha.txt" not in app.panel_files(1)
 
+        # Asked with the right button, it offers no move: an archive is read-only.
+        app.drag(
+            app.row_point(geometry, "top.txt", side=1), app.empty_point(geometry, side=0), button=3
+        )
+        assert [(item.text, item.sensitive) for item in app.menu_items()] == DROP_MENU_OUT_OF_ARCHIVE
+        app.click_menu_item("Отмена")
+        app.wait_for_menu_closed()
+        assert not os.path.exists(os.path.join(app.home, "top.txt"))
+
         app.drag(app.row_point(geometry, "top.txt", side=1), app.empty_point(geometry, side=0))
         _wait_until(
             lambda: os.path.exists(os.path.join(app.home, "top.txt")), "nothing came out of the archive"
         )
+
+
+DROP_MENU = [("Копировать сюда", True), ("Переместить сюда", True), ("Отмена", True)]
+DROP_MENU_OUT_OF_ARCHIVE = [("Копировать сюда", True), ("Переместить сюда", False), ("Отмена", True)]
+
+
+@NEEDS_KEYBOARD
+def test_a_right_click_with_the_mouse_opens_the_menu():
+    """The menu opens on the release, and the press is no longer claimed — a drag may
+    have it — so this is the click itself, through XTEST, not the Menu key."""
+    with App(**DND_LISTING) as app:
+        geometry = app.row_geometry("box", "alpha.txt")
+        app.mouse_click(app.row_point(geometry, "gamma.log"), button=3)
+        assert [item.text for item in app.menu_items()] == FILE_MENU
+        app.press("Escape")
+        app.wait_for_menu_closed()
+        assert app.focused_row() == "gamma.log"
+
+
+@NEEDS_KEYBOARD
+def test_a_right_button_drag_asks_what_to_do():
+    with App(**DND_LISTING) as app:
+        geometry = _measure_and_open_dest(app)
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1), button=3)
+        assert [(item.text, item.sensitive) for item in app.menu_items()] == DROP_MENU
+        app.click_menu_item("Переместить сюда")
+        _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
+        assert not os.path.exists(os.path.join(app.home, "alpha.txt"))

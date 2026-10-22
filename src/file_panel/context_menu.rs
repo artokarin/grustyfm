@@ -102,26 +102,26 @@ impl FilePanel {
     ///
     /// Not on the press. The menu takes the pointer the moment it is up, so the release
     /// went to it and not to the window, and the row pressed stayed `:active`: grey, until
-    /// it was next clicked (seen on screen, read back from its state flags). The press is
-    /// still claimed, in the capture phase, so that the row's own gesture, which takes
-    /// any button, does nothing with it.
+    /// it was next clicked (seen on screen, read back from its state flags).
+    ///
+    /// The click is claimed on the release, in the capture phase, so that the row's own
+    /// gesture, which takes any button, is called off and does nothing with it. Not on the
+    /// press, as it used to be: a press claimed there is a press no drag can have, and the
+    /// right button drags too (dnd.rs). Moved past the threshold, this gesture gives up by
+    /// itself and the drag takes the press.
     pub(super) fn connect_context_menu(&self) {
         let click = gtk::GestureClick::new();
         click.set_button(gdk::BUTTON_SECONDARY);
         click.set_propagation_phase(gtk::PropagationPhase::Capture);
-        click.connect_pressed(glib::clone!(
+        click.connect_released(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             move |gesture, _n_press, x, y| {
                 if panel.spot_at(x, y) != Spot::Elsewhere {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
                 }
+                panel.context_menu_at(x, y)
             }
-        ));
-        click.connect_released(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |_, _n_press, x, y| panel.context_menu_at(x, y)
         ));
         self.imp().column_view.add_controller(click);
     }

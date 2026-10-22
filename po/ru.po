@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 22:30+0300\n"
+"POT-Creation-Date: 2026-10-22 22:50+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -393,7 +393,8 @@ msgstr "Символические ссылки"
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:397 src/app/permissions.rs:597
 #: src/app/replace_dialog.rs:167 src/app/undo.rs:177
-#: src/file_panel/connect.rs:276 src/file_panel/volumes.rs:985
+#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:460
+#: src/file_panel/volumes.rs:985
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1090,46 +1091,47 @@ msgstr "Перетаскивание"
 
 #: src/app/preferences.rs:124
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
-msgstr "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
+msgstr ""
+"С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
 
 #: src/app/preferences.rs:130
 msgid "Move within a disk, copy onto another"
 msgstr "Перемещать в пределах диска, на другой — копировать"
 
-#: src/app/preferences.rs:133
+#: src/app/preferences.rs:134
 msgid "Dropping files"
 msgstr "При перетаскивании"
 
-#: src/app/preferences.rs:151
+#: src/app/preferences.rs:153
 msgid "Ask before copying, as F5 does"
 msgstr "Спрашивать перед копированием, как F5"
 
-#: src/app/preferences.rs:152
+#: src/app/preferences.rs:154
 msgid "A move starts at once either way, as F6 does"
 msgstr "Перемещение начинается сразу в любом случае, как F6"
 
-#: src/app/preferences.rs:166
+#: src/app/preferences.rs:168
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:167
+#: src/app/preferences.rs:169
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:170
+#: src/app/preferences.rs:172
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:174
+#: src/app/preferences.rs:176
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:188
+#: src/app/preferences.rs:190
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:190
+#: src/app/preferences.rs:192
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1151,7 +1153,7 @@ msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
 #: src/app/properties.rs:134 src/app/properties.rs:330
-#: src/file_panel/dnd.rs:368
+#: src/file_panel/dnd.rs:505
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
@@ -1787,6 +1789,14 @@ msgstr "Подключиться"
 #: src/file_panel/directory.rs:174 src/file_panel/directory.rs:261
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
+
+#: src/file_panel/dnd.rs:456
+msgid "Copy here"
+msgstr "Копировать сюда"
+
+#: src/file_panel/dnd.rs:457
+msgid "Move here"
+msgstr "Переместить сюда"
 
 #: src/file_panel/file_panel.blp:24
 msgid "Choose a volume to browse"
