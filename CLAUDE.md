@@ -49,6 +49,7 @@ src/
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
+  terminal.rs        — opening a terminal in a folder: which one, and started there
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
@@ -113,7 +114,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~10 min → 118 passed.
+# GUI tests — full set, ~10 min → 120 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -791,7 +792,7 @@ share that is already mounted there) does.
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
 - **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F8, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
+  `Capture`, so it runs first) takes F2–F9, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
   of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z) and
   `Tab`; the
@@ -1312,6 +1313,18 @@ share that is already mounted there) does.
   every selected type; its last item is the desktop's own chooser (`gtk::FileLauncher`
   with `always_ask`, i.e. the portal). The type is the one the column shows, a type learnt
   from the contents included, and a folder's is `inode/directory`.
+- **A terminal is handed the folder as its working directory, and nothing else**
+  ([terminal.rs](src/terminal.rs)). Every terminal starts its shell where it was started,
+  while each spells "start in this folder" its own way (`--working-directory`, `--workdir`,
+  `-d`, `start --cwd`) — and a launcher may pass no arguments on at all: Debian's
+  `x-terminal-emulator` can be a wrapper script, and on the machine this was written on it
+  runs a Flatpak with a fixed command line. So the `terminal` setting is a command line run
+  as it is, in the folder (`glib::shell_parse_argv`, then `GSubprocessLauncher::set_cwd`),
+  and an empty one means the first found of `xdg-terminal-exec` (the freedesktop proposal),
+  `x-terminal-emulator` (Debian's alternative — a choice someone made) and the terminals
+  themselves, GNOME's first; the preferences say which. A folder on a server opens through
+  its gvfs mount, the path the panel holds: a shell on this machine, not an ssh session.
+  F9 is the folder the panel stands in; a folder's menu has its own item for that folder.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -1427,8 +1440,8 @@ into a GPLv3 program.
   `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
   they need a display.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
-  F8=Delete; Tab=switch panel, Ctrl+H=hidden files, Alt+←/→=history,
-  Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
+  F8=Delete, F9=a terminal in the panel's folder (Double Commander's); Tab=switch panel,
+  Ctrl+H=hidden files, Alt+←/→=history, Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
   (Total Commander's; again to turn the order round), Menu or Shift+F10=the context

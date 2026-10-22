@@ -19,6 +19,7 @@ mod previewer;
 mod remote;
 mod settings;
 mod state_file;
+mod terminal;
 mod thread_pool;
 mod trash;
 mod ui;

@@ -84,6 +84,8 @@ impl AppWindow {
         history_group.add(&history_row);
         page.add(&history_group);
 
+        page.add(&terminal_group(settings));
+
         prefs_window.add(&page);
         prefs_window.add(&super::column_chooser::page(settings, &prefs_window));
         prefs_window.present();
@@ -110,6 +112,29 @@ impl AppWindow {
             None => mark_previewer_missing(&viewing_group, &previewer_row),
         }
     }
+}
+
+/// The terminal F9 opens: a command of the user's, or the one found.
+///
+/// Bound to the setting as it is typed — it is read when a terminal is opened, not before —
+/// and the group says which terminal an empty line stands for.
+fn terminal_group(settings: &gio::Settings) -> adw::PreferencesGroup {
+    let found = match crate::terminal::detected() {
+        Some(name) => tr!("Started in the panel's folder. Leave it empty for the one found: {}", name),
+        None => tr!("Started in the panel's folder. No terminal was found, so name one here."),
+    };
+    let group = adw::PreferencesGroup::builder()
+        .title(tr!("preferences group" => "Terminal"))
+        .description(found)
+        .build();
+    let row = adw::EntryRow::builder()
+        .title(tr!("Terminal command"))
+        .build();
+    settings
+        .bind(crate::terminal::TERMINAL_KEY, &row, "text")
+        .build();
+    group.add(&row);
+    group
 }
 
 /// Disables the switch and says why.

@@ -57,6 +57,11 @@
       <summary>Sort only on Ctrl+click</summary>
       <description>Whether a click on a column's header changes the order only with Ctrl held, so that a plain click does not re-sort the list.</description>
     </key>
+    <key name="terminal" type="s">
+      <default>''</default>
+      <summary>The terminal to open</summary>
+      <description>The command F9 and "Open a terminal here" run, started in the panel's folder. Empty means the first found of xdg-terminal-exec, x-terminal-emulator and the usual terminals.</description>
+    </key>
     <key name="recent-servers" type="as">
       <default>[]</default>
       <summary>Recently visited servers</summary>

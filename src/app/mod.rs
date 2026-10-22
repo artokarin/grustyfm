@@ -221,6 +221,7 @@ impl AppWindow {
                     gdk::Key::F6 => window.handle_move(),
                     gdk::Key::F7 => window.handle_create_dir(),
                     gdk::Key::F8 => window.handle_delete(),
+                    gdk::Key::F9 => window.open_terminal_here(),
                     // While a path is being typed, Tab completes it: the entry has it.
                     gdk::Key::Tab
                         if window.imp().left_panel.address_has_focus()

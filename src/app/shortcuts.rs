@@ -116,6 +116,11 @@ impl AppWindow {
                     tr!("History"),
                     tr!("Show the folders visited"),
                 ),
+                (
+                    "F9",
+                    tr!("Terminal"),
+                    tr!("Open a terminal in the panel's folder"),
+                ),
             ],
         ));
 

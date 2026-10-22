@@ -2509,7 +2509,12 @@ FILE_MENU = [
     "Удалить",
     "Копировать путь",
 ]
-FOLDER_MENU = ["Новая папка…", "Копировать путь", "Показывать скрытые файлы"]
+FOLDER_MENU = [
+    "Новая папка…",
+    "Открыть терминал здесь",
+    "Копировать путь",
+    "Показывать скрытые файлы",
+]
 
 # An application of the test's own, which opens text and writes down what it was given.
 FAKE_VIEWER = {"fake": {"name": "Fake Viewer", "types": ["text/plain"], "default": True}}
@@ -2545,6 +2550,7 @@ def test_the_menu_key_and_shift_f10_open_the_menu_of_the_file_under_the_cursor(a
 def test_a_folders_menu_opens_it_in_the_other_panel_and_does_not_view_it(app):
     texts = [item.text for item in _open_menu_on(app, "subdir")]
     assert "Открыть в другой панели" in texts
+    assert "Открыть в терминале" in texts
     assert "Просмотреть" not in texts and "Править" not in texts
     app.click_menu_item("Открыть в другой панели")
     _wait_until(lambda: app.panel_path(1).endswith("/subdir"), "the right panel never moved")
@@ -2558,13 +2564,13 @@ def test_with_nothing_selected_the_menu_is_the_folders_and_shows_hidden_files(ap
     app.press("Home")
     items = app.open_context_menu()
     assert [item.text for item in items] == FOLDER_MENU
-    assert not items[2].checked
+    assert not items[3].checked
     assert ".hidden" not in app.panel_files()
     app.click_menu_item("Показывать скрытые файлы")
     app.wait_for_file_in_panel(".hidden")
     assert app.get_setting("show-hidden-files") == "true"
     app.press("Home")
-    assert app.open_context_menu()[2].checked
+    assert app.open_context_menu()[3].checked
 
 
 @NEEDS_KEYBOARD
@@ -2650,4 +2656,44 @@ def test_inside_an_archive_the_items_that_write_are_greyed_out(app_with_archive)
     assert not sensitive["Удалить"]
     assert not sensitive["Переместить в другую панель"]
     assert sensitive["Копировать в другую панель…"]
+
+
+def _fake_terminal(tmp_path):
+    """A terminal of the test's own: it writes down the folder it was started in."""
+    script = tmp_path / "fake-terminal"
+    ran_in = tmp_path / "ran-in"
+    script.write_text(f'#!/bin/sh\npwd >> "{ran_in}"\n')
+    script.chmod(0o755)
+    return script, ran_in
+
+
+@NEEDS_KEYBOARD
+def test_f9_and_the_menu_open_a_terminal_in_the_folder(tmp_path):
+    """F9 is the folder the panel stands in, as in Double Commander; the menu of a folder
+    opens one in that folder. The folder is the terminal's working directory and nothing
+    is passed to it — which is what lets any command line work."""
+    script, ran_in = _fake_terminal(tmp_path)
+    with App(dirs=["sub"], settings={"terminal": f"'{script}'"}) as app:
+        app.press("F9")
+        _wait_until(ran_in.exists, "the terminal never ran")
+        _open_menu_on(app, "sub")
+        app.click_menu_item("Открыть в терминале")
+        _wait_until(
+            lambda: ran_in.read_text().splitlines() == [app.home, app.path("sub")],
+            f"the terminal ran in {ran_in.read_text().splitlines()}",
+        )
+
+
+@NEEDS_KEYBOARD
+def test_a_terminal_that_cannot_start_is_reported():
+    """A toast says so, with GLib's own reason after the colon."""
+    with App(settings={"terminal": "'/nonexistent/terminal'"}) as app:
+        app.press("F9")
+        _wait_until(
+            lambda: any(
+                label.get_name().startswith("Не удалось запустить терминал: ")
+                for label in app.find_all("label")
+            ),
+            "no toast said the terminal would not start",
+        )
 

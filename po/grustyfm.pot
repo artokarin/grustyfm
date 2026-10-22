@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 16:46+0300\n"
+"POT-Creation-Date: 2026-10-22 16:55+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -20,7 +20,7 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:152 src/app/shortcuts.rs:161
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:157 src/app/shortcuts.rs:166
 msgid "Keyboard Shortcuts"
 msgstr ""
 
@@ -238,67 +238,75 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:96
+#: src/app/context_menu.rs:101
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:97 src/app/context_menu.rs:122
+#: src/app/context_menu.rs:103
+msgid "Open a terminal here"
+msgstr ""
+
+#: src/app/context_menu.rs:104 src/app/context_menu.rs:130
 #: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:330
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:98 src/app/preferences.rs:32
+#: src/app/context_menu.rs:106 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:102
+#: src/app/context_menu.rs:110
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:104 src/file_panel/breadcrumbs.rs:314
+#: src/app/context_menu.rs:112 src/file_panel/breadcrumbs.rs:314
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:110
+#: src/app/context_menu.rs:118
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:111
+#: src/app/context_menu.rs:119
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:115
+#: src/app/context_menu.rs:123
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:116
+#: src/app/context_menu.rs:124
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:117
+#: src/app/context_menu.rs:125
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:118 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:126 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:178
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:268
+#: src/app/context_menu.rs:134
+msgid "Open in a terminal"
+msgstr ""
+
+#: src/app/context_menu.rs:282
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:317
+#: src/app/context_menu.rs:331
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:340
+#: src/app/context_menu.rs:354
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:392
+#: src/app/context_menu.rs:432
 msgid "Other application…"
 msgstr ""
 
@@ -757,11 +765,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:455
+#: src/app/mod.rs:456
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:467
+#: src/app/mod.rs:468
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -870,11 +878,28 @@ msgid ""
 "history"
 msgstr ""
 
-#: src/app/preferences.rs:120
+#: src/app/preferences.rs:123
+msgid "Started in the panel's folder. Leave it empty for the one found: {}"
+msgstr ""
+
+#: src/app/preferences.rs:124
+msgid "Started in the panel's folder. No terminal was found, so name one here."
+msgstr ""
+
+#: src/app/preferences.rs:127
+msgctxt "preferences group"
+msgid "Terminal"
+msgstr ""
+
+#: src/app/preferences.rs:131
+msgid "Terminal command"
+msgstr ""
+
+#: src/app/preferences.rs:145
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:122
+#: src/app/preferences.rs:147
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1075,47 +1100,55 @@ msgstr ""
 msgid "Show the folders visited"
 msgstr ""
 
-#: src/app/shortcuts.rs:123
-msgid "Sorting"
+#: src/app/shortcuts.rs:121
+msgid "Terminal"
 msgstr ""
 
-#: src/app/shortcuts.rs:127
-msgid "By name"
+#: src/app/shortcuts.rs:122
+msgid "Open a terminal in the panel's folder"
 msgstr ""
 
 #: src/app/shortcuts.rs:128
-msgid "Sort the panel by name; again to turn the order round"
+msgid "Sorting"
 msgstr ""
 
 #: src/app/shortcuts.rs:132
-msgid "By type"
+msgid "By name"
 msgstr ""
 
 #: src/app/shortcuts.rs:133
-msgid "Sort the panel by type; again to turn the order round"
+msgid "Sort the panel by name; again to turn the order round"
 msgstr ""
 
 #: src/app/shortcuts.rs:137
-msgid "By date"
+msgid "By type"
 msgstr ""
 
 #: src/app/shortcuts.rs:138
-msgid "Sort the panel by date, newest first; again to turn the order round"
+msgid "Sort the panel by type; again to turn the order round"
 msgstr ""
 
 #: src/app/shortcuts.rs:142
-msgid "By size"
+msgid "By date"
 msgstr ""
 
 #: src/app/shortcuts.rs:143
+msgid "Sort the panel by date, newest first; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:147
+msgid "By size"
+msgstr ""
+
+#: src/app/shortcuts.rs:148
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:149
+#: src/app/shortcuts.rs:154
 msgid "General"
 msgstr ""
 
-#: src/app/shortcuts.rs:153
+#: src/app/shortcuts.rs:158
 msgid "Show this window"
 msgstr ""
 
@@ -1505,7 +1538,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:50
+#: src/main.rs:51
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -1596,6 +1629,18 @@ msgstr ""
 msgid ""
 "The GSettings schema \"{}\" is not installed.\n"
 "Install the application: sudo make install"
+msgstr ""
+
+#: src/terminal.rs:80
+msgid "No terminal was found; name one in the preferences"
+msgstr ""
+
+#: src/terminal.rs:81
+msgid "The terminal command cannot be read: {}"
+msgstr ""
+
+#: src/terminal.rs:94
+msgid "Could not start the terminal: {}"
 msgstr ""
 
 #: src/trash.rs:50

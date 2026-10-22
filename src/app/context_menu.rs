@@ -16,6 +16,7 @@
 //! What the menu holds is decided by [`sections`], a pure function of [`Subject`], so every
 //! case is a unit test; the `gio::Menu` is only built from its answer.
 
+use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::path::PathBuf;
@@ -41,6 +42,10 @@ mod action {
     pub const DELETE: &str = "delete";
     pub const NEW_FOLDER: &str = "new-folder";
     pub const COPY_PATH: &str = "copy-path";
+    /// A terminal in the folder the panel stands in: F9, and the folder's menu.
+    pub const TERMINAL_HERE: &str = "terminal-here";
+    /// A terminal in the selected folder.
+    pub const TERMINAL_IN_FOLDER: &str = "terminal-in-folder";
     /// Made by `gio::Settings::create_action`, so it is named after its key.
     pub const SHOW_HIDDEN: &str = "show-hidden-files";
 }
@@ -94,7 +99,10 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     if subject.is_folder_itself() {
         return vec![
             vec![item(action::NEW_FOLDER, tr!("New folder…"), Some("F7"))],
-            vec![item(action::COPY_PATH, tr!("Copy the path"), None)],
+            vec![
+                item(action::TERMINAL_HERE, tr!("Open a terminal here"), Some("F9")),
+                item(action::COPY_PATH, tr!("Copy the path"), None),
+            ],
             vec![item(action::SHOW_HIDDEN, tr!("Show hidden files"), Some("<Control>h"))],
         ];
     }
@@ -117,11 +125,15 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
         item(action::RENAME, tr!("Rename…"), Some("F2")),
         item(action::DELETE, tr!("Delete"), Some("F8")),
     ]);
-    menu.push(vec![item(
+    let mut paths = vec![item(
         action::COPY_PATH,
         tr!("Copy the path"),
         Some(super::COPY_PATH_ACCEL),
-    )]);
+    )];
+    if subject.folders == 1 && subject.files == 0 {
+        paths.push(item(action::TERMINAL_IN_FOLDER, tr!("Open in a terminal"), None));
+    }
+    menu.push(paths);
     menu
 }
 
@@ -227,6 +239,8 @@ impl AppWindow {
             simple(action::DELETE, Self::handle_delete),
             simple(action::NEW_FOLDER, Self::handle_create_dir),
             simple(action::COPY_PATH, Self::copy_path),
+            simple(action::TERMINAL_HERE, Self::open_terminal_here),
+            simple(action::TERMINAL_IN_FOLDER, Self::open_terminal_in_selection),
         ]);
         // A check item that follows the setting, whoever changes it.
         self.add_action(&settings.create_action("show-hidden-files"));
@@ -355,6 +369,32 @@ impl AppWindow {
         }
     }
 
+    /// A terminal in the folder the panel stands in.
+    pub(super) fn open_terminal_here(&self) {
+        self.open_terminal_in(&self.active_panel().current_path());
+    }
+
+    /// A terminal in the one selected folder.
+    fn open_terminal_in_selection(&self) {
+        if let [folder] = self.active_panel().get_selected_entries().as_slice() {
+            if folder.is_dir() {
+                self.open_terminal_in(&folder.path());
+            }
+        }
+    }
+
+    fn open_terminal_in(&self, dir: &std::path::Path) {
+        let setting = self
+            .imp()
+            .settings
+            .get()
+            .map(|settings| settings.string(crate::terminal::TERMINAL_KEY).to_string())
+            .unwrap_or_default();
+        if let Err(message) = crate::terminal::open_in(dir, &setting) {
+            self.show_toast(&message);
+        }
+    }
+
     /// Puts the selection's paths on the clipboard as the panel shows them — a share as its
     /// address, a folder in an archive through the archive — or, with nothing selected,
     /// the folder's own.
@@ -437,15 +477,16 @@ mod tests {
             vec![
                 vec!["open", "<open with>", "open-in-other-panel"],
                 vec!["copy-to-other", "move-to-other", "rename", "delete"],
-                vec!["copy-path"],
+                vec!["copy-path", "terminal-in-folder"],
             ]
         );
     }
 
     #[test]
-    fn two_folders_are_not_opened_in_the_other_panel() {
+    fn two_folders_are_not_opened_in_the_other_panel_or_a_terminal() {
         let menu = actions(Subject { folders: 2, ..Subject::default() });
         assert!(!menu.concat().contains(&"open-in-other-panel"));
+        assert!(!menu.concat().contains(&"terminal-in-folder"));
     }
 
     #[test]
@@ -459,7 +500,11 @@ mod tests {
     fn with_nothing_selected_the_menu_is_the_folders() {
         assert_eq!(
             actions(Subject::default()),
-            vec![vec!["new-folder"], vec!["copy-path"], vec!["show-hidden-files"]]
+            vec![
+                vec!["new-folder"],
+                vec!["terminal-here", "copy-path"],
+                vec!["show-hidden-files"],
+            ]
         );
     }
 
@@ -485,6 +530,8 @@ mod tests {
             action::DELETE,
             action::NEW_FOLDER,
             action::COPY_PATH,
+            action::TERMINAL_HERE,
+            action::TERMINAL_IN_FOLDER,
             action::SHOW_HIDDEN,
         ];
         let subjects = [
