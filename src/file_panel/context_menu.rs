@@ -187,17 +187,7 @@ impl FilePanel {
     pub(super) fn context_menu_from_keyboard(&self) {
         let imp = self.imp();
         let column_view = imp.column_view.get();
-        let focus = self.root().and_then(|root| root.focus());
-        let row = focus.as_ref().and_then(|widget| {
-            let mut current = widget.clone();
-            loop {
-                let parent = current.parent()?;
-                if parent.is::<gtk::ListView>() {
-                    return Some(current);
-                }
-                current = parent;
-            }
-        });
+        let row = self.cursor_row();
         let position = row.as_ref().and_then(row_position);
 
         let target = match position {
@@ -230,6 +220,26 @@ impl FilePanel {
             });
         self.announce_activation();
         self.request_context_menu(point, target);
+    }
+
+    /// The row the keyboard is on, while it is in this panel's list. GTK keeps the cursor
+    /// to itself; the focused widget is in the row, so up from it to the list's child.
+    fn cursor_row(&self) -> Option<gtk::Widget> {
+        let column_view = self.imp().column_view.get();
+        let focus = self.root().and_then(|root| root.focus())?;
+        let mut current = focus;
+        loop {
+            let parent = current.parent()?;
+            if parent.is::<gtk::ListView>() {
+                return current.is_ancestor(&column_view).then_some(current);
+            }
+            current = parent;
+        }
+    }
+
+    /// The position of the row the keyboard is on, while it is in this panel's list.
+    pub(super) fn cursor_position(&self) -> Option<u32> {
+        self.cursor_row().as_ref().and_then(row_position)
     }
 
     /// Shows `model` as a menu pointing at `point`, in the column view's coordinates.

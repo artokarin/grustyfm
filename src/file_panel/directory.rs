@@ -122,7 +122,7 @@ fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
 /// The ".." row does not come from `Path::parent` but from [`crate::archive::parent_of`]:
 /// at the top of a mounted archive the real parent is the gvfs mount directory, which
 /// lists every mount in the session and is not where the user came from.
-fn read_listing(
+pub(super) fn read_listing(
     path: &Path,
     show_hidden: bool,
     order: SortOrder,

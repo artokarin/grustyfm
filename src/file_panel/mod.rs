@@ -10,6 +10,7 @@
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`context_menu`] — what a right click is about, and showing the menu,
 //! [`quick_search`] — finding a name by typing it in the list,
+//! [`watch`] — following what other programs change in the panel's folder,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
 //! The submodules extend `impl FilePanel` and reach private fields through `imp()`.
 
@@ -40,6 +41,7 @@ mod mount_state;
 mod quick_search;
 pub mod sorting;
 mod volumes;
+mod watch;
 
 use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::NavigationHistory;
@@ -203,6 +205,12 @@ mod imp {
         pub quick_search: RefCell<String>,
         /// The row the search last went to.
         pub(in crate::file_panel) quick_search_at: RefCell<Option<FileEntry>>,
+        /// The folder being watched for changes made elsewhere, and its monitor.
+        pub(in crate::file_panel) watch: RefCell<Option<(PathBuf, gio::FileMonitor)>>,
+        /// A reading of the watched folder is due.
+        pub(in crate::file_panel) watch_timer: RefCell<Option<glib::SourceId>>,
+        /// When the watched folder was last read for a change.
+        pub(in crate::file_panel) watch_read_at: Cell<Option<std::time::Instant>>,
     }
 
     impl FilePanel {
@@ -257,6 +265,7 @@ mod imp {
                 popover.unparent();
             }
             self.obj().drop_completion();
+            self.obj().stop_watching();
             // Otherwise GTK complains about template children left attached
             self.dispose_template();
         }
@@ -336,6 +345,7 @@ impl FilePanel {
         if sniff {
             self.learn_unclaimed_types();
         }
+        self.watch_folder(&initial_path);
 
         // Once the panel knows where it is: the buttons are built for that place.
         self.connect_breadcrumbs();
@@ -410,6 +420,9 @@ impl FilePanel {
                     if let Some(place) = visit {
                         crate::places::record(&place);
                     }
+                    // Only now: a folder that would not open leaves the old one watched,
+                    // which is where the panel goes back to.
+                    panel.watch_folder(&panel.current_path());
                     if let Some(target) = pending_focus {
                         panel.focus_row_of(&target);
                     }

@@ -487,7 +487,10 @@ impl FilePanel {
         let store = imp.store();
         let files: Vec<(PathBuf, String)> = (0..store.n_items())
             .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
-            .filter(|entry| !entry.is_parent() && entry.data().wants_sniffing())
+            // A row the folder's watch kept has learnt its type already.
+            .filter(|entry| {
+                !entry.is_parent() && entry.data().wants_sniffing() && entry.content_type().is_none()
+            })
             .map(|entry| (entry.path(), entry.name()))
             .collect();
         if files.is_empty() {

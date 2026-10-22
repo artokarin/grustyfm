@@ -47,6 +47,7 @@ src/
     sorting.rs       — the order of a panel's list: by which column, how entries compare
     context_menu.rs  — which row a right click is about, the selection, showing the menu
     quick_search.rs  — finding a name by typing it in the list (Total Commander's quick search)
+    watch.rs         — following what other programs change in the panel's folder: merged, not replaced
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -120,7 +121,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~11 min → 131 passed.
+# GUI tests — full set, ~11 min → 134 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -1060,7 +1061,8 @@ share that is already mounted there) does.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
-- **Panel refresh**: happens in those completion callbacks, never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
+- **Panel refresh**: happens in those completion callbacks, and when the folder's watch
+  reports a change (see below) — never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
 - **Sequencing**: file operations are asynchronous, so the loop over a selection continues from the completion callback (`MoveContinuation` in `move_ops.rs`) — never right after launching one
 - **Copy buffer**: 1 MB
 - **One plan, one walk**: [copy_plan.rs](src/copy_plan.rs) walks the source tree once
@@ -1430,6 +1432,26 @@ share that is already mounted there) does.
   the main thread. Reads finish in whatever order the disk gives them back, so each
   carries a generation number and a stale one is discarded — otherwise walking quickly
   through directories could leave the panel showing one the user had already left.
+- **The panel's folder is watched** ([watch.rs](src/file_panel/watch.rs)), so that what
+  other programs do there shows: a download arriving, files another manager moved away
+  (dragged out of this one, say). A `GFileMonitor` is set once a folder has been read, and
+  a change reads it again 300 ms later, at most once a second while events keep coming.
+  That reading is **merged, not applied**: applying replaces every row, and the selection,
+  the cursor and the scroll went with them — a download would have taken them once a
+  second. `changes` (a pure function) keeps every row whose entry is equal in every detail
+  as the very object it was, so GTK has nothing to move; only rows gone or changed are
+  taken out, in runs, and the new ones appended (the sort model puts them in place).
+  Measured: a file arriving above the cursor, far down a long list, moved neither it nor
+  the scroll. A *changed* row is a new object, and GTK put the cursor on the first row
+  when its row went — so a replaced row gets its selection back, and the cursor too while
+  the list has the keyboard (putting it back takes the focus). The reading neither bumps
+  the generation — it would call off a navigation under way — nor runs while one is in
+  flight, and shows no spinner. A folder gone from under the panel leads it up to the
+  nearest one still there, with a toast. Refreshes after the application's own operations
+  still replace the list, as before. **Only this machine's folders are watched**: on a gvfs
+  mount, making a monitor is a synchronous D-Bus call to the backend — a hung server would
+  hold the main thread — and `gio::FileMonitor` is not `Send`, so it cannot be made on a
+  worker and handed over without `unsafe`.
 
 ## Internationalisation
 

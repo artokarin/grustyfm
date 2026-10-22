@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 21:01+0300\n"
+"POT-Creation-Date: 2026-10-22 22:03+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1843,6 +1843,10 @@ msgstr "Вы хотите принудительно отключить его?"
 #: src/file_panel/volumes.rs:985
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
+
+#: src/file_panel/watch.rs:190
+msgid "The folder \"{}\" is no longer there"
+msgstr "Папки \"{}\" больше нет"
 
 #: src/journal.rs:185
 msgid "It has been undone already"

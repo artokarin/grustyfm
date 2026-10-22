@@ -7,6 +7,7 @@ Requires a built debug binary and a real display (see driver.py).
 """
 
 import os
+import shutil
 import subprocess
 import time
 
@@ -2946,3 +2947,56 @@ def test_leaving_the_list_ends_the_search_and_a_slash_starts_a_path():
         app.press("slash")
         _wait_for_path(app, "/")
         assert app.quick_search() is None
+
+
+# --- watching the folder ------------------------------------------------------------
+
+
+def test_a_file_made_elsewhere_appears_and_a_deleted_one_goes(app):
+    """Both panels stand in the folder, and both follow it."""
+    with open(os.path.join(app.home, "aaa.txt"), "w") as made:
+        made.write("made by somebody else")
+    _wait_until(lambda: "aaa.txt" in app.panel_files(0), f"the left panel has {app.panel_files(0)}")
+    _wait_until(lambda: "aaa.txt" in app.panel_files(1), f"the right panel has {app.panel_files(1)}")
+    os.remove(os.path.join(app.home, "gamma.log"))
+    _wait_until(lambda: "gamma.log" not in app.panel_files(0), f"the left panel has {app.panel_files(0)}")
+    assert ".hidden" not in app.panel_files(0)
+
+
+@NEEDS_KEYBOARD
+def test_the_cursor_and_the_selection_stay_through_changes_made_elsewhere(app):
+    """A row above coming in shifts nothing; the selected row itself changing — a file
+    being written — comes back selected and with the cursor, not on ".."."""
+    app.press("b")
+    app.press("e")
+    app.press("Escape")
+    _no_search(app)
+    with open(os.path.join(app.home, "aaa.txt"), "w") as made:
+        made.write("x")
+    _wait_until(lambda: "aaa.txt" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
+    assert app.focused_row() == "beta.txt"
+    assert app.selection_active()
+
+    size = app.row_cells("beta.txt")[2]
+    with open(os.path.join(app.home, "beta.txt"), "a") as grown:
+        grown.write("a good deal longer than it was")
+
+    # The replaced row reaches AT-SPI with the next layout: between the two, it is not there.
+    def new_size():
+        sizes = [cells[2] for cells in app.panel_rows(0) if cells[0] == "beta.txt"]
+        return sizes[0] if sizes else None
+
+    _wait_until(lambda: new_size() not in (None, size), "the size never changed")
+    _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
+    assert app.selection_active()
+
+
+@NEEDS_KEYBOARD
+def test_a_folder_deleted_under_the_panel_leads_up_to_where_it_was():
+    with App(dirs=["sub/inner"]) as app:
+        app.focus_row("sub")
+        app.press("Return")
+        _wait_for_path(app, os.path.join(app.home, "sub"))
+        shutil.rmtree(os.path.join(app.home, "sub"))
+        _wait_for_path(app, app.home)
+        assert app.find("label", 'Папки "sub" больше нет') is not None

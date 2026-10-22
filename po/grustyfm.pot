@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 21:01+0300\n"
+"POT-Creation-Date: 2026-10-22 22:03+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1757,6 +1757,10 @@ msgstr ""
 
 #: src/file_panel/volumes.rs:985
 msgid "Disconnect by force"
+msgstr ""
+
+#: src/file_panel/watch.rs:190
+msgid "The folder \"{}\" is no longer there"
 msgstr ""
 
 #: src/journal.rs:185
