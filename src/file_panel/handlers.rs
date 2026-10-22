@@ -418,5 +418,6 @@ impl FilePanel {
 
         self.connect_context_menu();
         self.connect_quick_search();
+        self.connect_dnd();
     }
 }

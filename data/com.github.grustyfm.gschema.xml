@@ -62,6 +62,20 @@
       <summary>The terminal to open</summary>
       <description>The command F9 and "Open a terminal here" run, started in the panel's folder. Empty means the first found of xdg-terminal-exec, x-terminal-emulator and the usual terminals.</description>
     </key>
+    <key name="drop-action" type="s">
+      <choices>
+        <choice value="copy"/>
+        <choice value="by-location"/>
+      </choices>
+      <default>'copy'</default>
+      <summary>What dropping files does</summary>
+      <description>With no key held: "copy" always copies, as Total Commander does; "by-location" moves within one disk and copies onto another, as Nautilus does. Ctrl copies and Shift moves either way.</description>
+    </key>
+    <key name="drop-asks" type="b">
+      <default>false</default>
+      <summary>Ask before copying dropped files</summary>
+      <description>Whether a drop that copies opens the copy dialog, as F5 does, rather than starting at once. A move starts at once either way, as F6 does.</description>
+    </key>
     <key name="recent-servers" type="as">
       <default>[]</default>
       <summary>Recently visited servers</summary>

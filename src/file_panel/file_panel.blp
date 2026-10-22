@@ -165,7 +165,8 @@ template $GrustyFmFilePanel : Gtk.Box {
   Gtk.Overlay {
     vexpand: true;
 
-    Gtk.ScrolledWindow {
+    // Outlined while a drop over the list would go into the panel's folder (dnd.rs).
+    Gtk.ScrolledWindow list_scroller {
       hscrollbar-policy: automatic;
       vscrollbar-policy: automatic;
       vexpand: true;

@@ -11,6 +11,7 @@
 //! [`context_menu`] — what a right click is about, and showing the menu,
 //! [`quick_search`] — finding a name by typing it in the list,
 //! [`watch`] — following what other programs change in the panel's folder,
+//! [`dnd`] — dragging files out of the list and dropping them onto it,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
 //! The submodules extend `impl FilePanel` and reach private fields through `imp()`.
 
@@ -35,6 +36,7 @@ mod completion;
 mod connect;
 mod context_menu;
 mod directory;
+mod dnd;
 mod handlers;
 mod history;
 mod mount_state;
@@ -49,6 +51,7 @@ use history::NavigationHistory;
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
 pub use context_menu::MenuTarget;
+pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
 use volumes::VolumeItem;
 
 mod imp {
@@ -110,6 +113,8 @@ mod imp {
         pub loading_spinner: TemplateChild<gtk::Spinner>,
         #[template_child]
         pub quick_search_field: TemplateChild<Entry>,
+        #[template_child]
+        pub list_scroller: TemplateChild<gtk::ScrolledWindow>,
 
         // --- models ---
         // Created lazily: ListStore and VolumeMonitor have no Default, which
@@ -211,6 +216,9 @@ mod imp {
         pub(in crate::file_panel) watch_timer: RefCell<Option<glib::SourceId>>,
         /// When the watched folder was last read for a change.
         pub(in crate::file_panel) watch_read_at: Cell<Option<std::time::Instant>>,
+        /// The folder row marked as where a drag over the list would drop.
+        pub(in crate::file_panel) drop_row: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
+        pub(in crate::file_panel) on_drop_callback: RefCell<Option<super::dnd::DropCallback>>,
     }
 
     impl FilePanel {

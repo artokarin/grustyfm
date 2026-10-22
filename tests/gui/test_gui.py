@@ -3000,3 +3000,121 @@ def test_a_folder_deleted_under_the_panel_leads_up_to_where_it_was():
         shutil.rmtree(os.path.join(app.home, "sub"))
         _wait_for_path(app, app.home)
         assert app.find("label", 'Папки "sub" больше нет') is not None
+
+
+# --- drag and drop ------------------------------------------------------------------
+#
+# Real drags, through XTEST: AT-SPI has no coordinates to give, so `row_geometry` measures
+# the rows off the screen. GTK drags between widgets of one application on X11 as it does
+# under Wayland between applications; how Mutter narrows the actions down is the half
+# only a live session shows.
+
+DND_LISTING = dict(
+    files=["alpha.txt", "beta.txt", "gamma.log", "box/x", "dest/inner/y", "dest/note.txt"]
+)
+
+
+def _measure_and_open_dest(app):
+    """The rows' geometry, and the right panel in `dest`, the left one active."""
+    geometry = app.row_geometry("box", "alpha.txt")
+    app.press("Tab")
+    app.press("d")
+    app.press("e")
+    app.press("Return")
+    _wait_for_path(app, os.path.join(app.home, "dest"), side=1)
+    app.press("Tab")
+    return geometry
+
+
+def _in_dest(app, *names):
+    return all(os.path.exists(os.path.join(app.home, "dest", name)) for name in names)
+
+
+@NEEDS_KEYBOARD
+def test_files_dragged_to_the_other_panel_are_copied():
+    """The selection goes, both files of it, though only one row was pressed."""
+    with App(**DND_LISTING) as app:
+        geometry = _measure_and_open_dest(app)
+        app.press("a")
+        app.press("l")
+        app.press("Escape")
+        app.press("Down", mods=["shift"])
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
+        _wait_until(lambda: _in_dest(app, "alpha.txt", "beta.txt"), "nothing was copied")
+        assert os.path.exists(os.path.join(app.home, "alpha.txt"))
+        _wait_until(lambda: "beta.txt" in app.panel_files(1), f"the panel has {app.panel_files(1)}")
+
+
+@NEEDS_KEYBOARD
+def test_shift_moves_and_a_folders_row_takes_the_drop():
+    with App(**DND_LISTING) as app:
+        geometry = _measure_and_open_dest(app)
+        app.drag(
+            app.row_point(geometry, "alpha.txt"),
+            app.row_point(geometry, "inner", side=1),
+            mods=["shift"],
+        )
+        _wait_until(lambda: _in_dest(app, "inner/alpha.txt"), "nothing reached the folder")
+        assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
+        _wait_until(lambda: "alpha.txt" not in app.panel_files(0), "the left panel kept it")
+
+
+@NEEDS_KEYBOARD
+def test_the_setting_moves_a_drop_within_a_disk():
+    with App(**DND_LISTING, settings={"drop-action": "'by-location'"}) as app:
+        geometry = _measure_and_open_dest(app)
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
+        _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
+        assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
+
+
+@NEEDS_KEYBOARD
+def test_the_setting_asks_before_copying_as_f5_does():
+    with App(**DND_LISTING, settings={"drop-asks": "true"}) as app:
+        geometry = _measure_and_open_dest(app)
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Отмена", root=dialog)
+        app.wait_for_dialog_closed("Копировать файлы")
+        assert not _in_dest(app, "alpha.txt")
+
+
+@NEEDS_KEYBOARD
+def test_a_drop_where_the_files_already_are_does_nothing():
+    """Onto its own panel's folder, and onto the other panel's "..", which is that folder
+    too: no copy, no question about a conflict."""
+    with App(**DND_LISTING) as app:
+        geometry = _measure_and_open_dest(app)
+        before = sorted(os.listdir(app.home))
+        windows = app.window_titles()
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=0))
+        app.drag(app.row_point(geometry, "alpha.txt"), app.row_point(geometry, "..", side=1))
+        time.sleep(1.5)
+        assert sorted(os.listdir(app.home)) == before
+        assert app.window_titles() == windows
+        assert not _in_dest(app, "alpha.txt")
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_an_archive_takes_no_drop_and_gives_copies():
+    with App(
+        files=["alpha.txt", "beta.txt"],
+        archives={"backup.zip": {"top.txt": "hello from the archive"}},
+    ) as app:
+        geometry = app.row_geometry("alpha.txt", "beta.txt")
+        app.press("Tab")
+        app.press("b")
+        app.press("a")
+        app.press("Return")
+        _wait_until(lambda: "top.txt" in app.panel_files(1), f"the archive shows {app.panel_files(1)}")
+        app.press("Tab")
+
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
+        time.sleep(1.5)
+        assert "alpha.txt" not in app.panel_files(1)
+
+        app.drag(app.row_point(geometry, "top.txt", side=1), app.empty_point(geometry, side=0))
+        _wait_until(
+            lambda: os.path.exists(os.path.join(app.home, "top.txt")), "nothing came out of the archive"
+        )

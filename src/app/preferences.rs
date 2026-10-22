@@ -84,6 +84,7 @@ impl AppWindow {
         history_group.add(&history_row);
         page.add(&history_group);
 
+        page.add(&drop_group(settings));
         page.add(&terminal_group(settings));
 
         prefs_window.add(&page);
@@ -112,6 +113,50 @@ impl AppWindow {
             None => mark_previewer_missing(&viewing_group, &previewer_row),
         }
     }
+}
+
+/// What dropping files does: the action with no key held, and whether a copy asks first.
+fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
+    use crate::file_panel::{DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
+
+    let group = adw::PreferencesGroup::builder()
+        .title(tr!("preferences group" => "Drag and drop"))
+        .description(tr!("Ctrl copies and Shift moves, whatever is chosen here"))
+        .build();
+
+    // In the order of DropMode::ALL.
+    let choices = gtk::StringList::new(&[
+        &tr!("Copy"),
+        &tr!("Move within a disk, copy onto another"),
+    ]);
+    // The choice as the subtitle, under the title: beside it the second one was cut short.
+    let action_row = adw::ComboRow::builder()
+        .title(tr!("Dropping files"))
+        .model(&choices)
+        .use_subtitle(true)
+        .build();
+    settings
+        .bind(DROP_ACTION_KEY, &action_row, "selected")
+        .mapping(|variant, _| {
+            let mode = DropMode::from_setting(&variant.get::<String>()?);
+            let index = DropMode::ALL.iter().position(|&each| each == mode)?;
+            Some((index as u32).to_value())
+        })
+        .set_mapping(|value, _| {
+            let mode = DropMode::ALL.get(value.get::<u32>().ok()? as usize)?;
+            Some(mode.setting().to_variant())
+        })
+        .build();
+    group.add(&action_row);
+
+    let asks_row = adw::SwitchRow::builder()
+        .title(tr!("Ask before copying, as F5 does"))
+        .subtitle(tr!("A move starts at once either way, as F6 does"))
+        .build();
+    settings.bind(DROP_ASKS_KEY, &asks_row, "active").build();
+    group.add(&asks_row);
+
+    group
 }
 
 /// The terminal F9 opens: a command of the user's, or the one found.

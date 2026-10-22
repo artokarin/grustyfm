@@ -323,7 +323,7 @@ impl AppWindow {
     // Copying happens in one batch: a single progress dialog covers the whole set. So
     // the user is asked about every conflict first, one after another, and only then is
     // the copy launched — once, over the approved set.
-    fn check_file_conflicts_and_copy(
+    pub(super) fn check_file_conflicts_and_copy(
         source_paths: &[PathBuf],
         target_dir: &Path,
         target_panel: &FilePanel,

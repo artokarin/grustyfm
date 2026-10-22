@@ -27,7 +27,6 @@ use libadwaita::Toast;
 use std::path::{Path, PathBuf};
 use tr::tr;
 
-use crate::file_panel::FilePanel;
 use crate::journal::{self, Item, Journalled, Kind, Operation};
 
 use super::AppWindow;
@@ -192,15 +191,6 @@ impl AppWindow {
         let (active, other) = self.panels();
         active.refresh();
         other.refresh();
-    }
-
-    /// The panel standing in `dir`, or else the active one.
-    fn panel_showing(&self, dir: Option<&Path>) -> FilePanel {
-        let (active, other) = self.panels();
-        match dir {
-            Some(dir) if other.current_path() == dir && active.current_path() != dir => other,
-            _ => active,
-        }
     }
 }
 

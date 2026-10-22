@@ -43,7 +43,7 @@ pub(super) fn tag_name_cell(widget: &gtk::Widget, list_item: &gtk::ListItem) {
 
 /// What a widget inside the file list stands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Spot {
+pub(super) enum Spot {
     /// A row, by its position in the sorted list.
     Row(u32),
     /// The list itself, below the last row.
@@ -126,11 +126,25 @@ impl FilePanel {
         self.imp().column_view.add_controller(click);
     }
 
-    fn spot_at(&self, x: f64, y: f64) -> Spot {
+    pub(super) fn spot_at(&self, x: f64, y: f64) -> Spot {
         let column_view = self.imp().column_view.get();
         column_view
             .pick(x, y, gtk::PickFlags::DEFAULT)
             .map_or(Spot::Elsewhere, |widget| spot_of(&widget, &column_view))
+    }
+
+    /// The row's own widget at `(x, y)` in the column view, to be marked: the child of the
+    /// list that `spot_of` climbs to.
+    pub(super) fn row_widget_at(&self, x: f64, y: f64) -> Option<gtk::Widget> {
+        let column_view = self.imp().column_view.get();
+        let mut current = column_view.pick(x, y, gtk::PickFlags::DEFAULT)?;
+        loop {
+            let parent = current.parent()?;
+            if parent.is::<gtk::ListView>() {
+                return current.is_ancestor(&column_view).then_some(current);
+            }
+            current = parent;
+        }
     }
 
     /// Who builds the menu: the window, which owns what it offers.
@@ -283,7 +297,7 @@ impl FilePanel {
         popover.popup();
     }
 
-    fn is_parent_row(&self, position: u32) -> bool {
+    pub(super) fn is_parent_row(&self, position: u32) -> bool {
         self.imp()
             .selection_model()
             .item(position)

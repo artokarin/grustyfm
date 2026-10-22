@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 22:03+0300\n"
+"POT-Creation-Date: 2026-10-22 22:30+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/app_window.blp:15 src/app/shortcuts.rs:60 src/app/undo.rs:39
+#: src/app/app_window.blp:15 src/app/shortcuts.rs:60 src/app/undo.rs:38
 msgid "Undo"
 msgstr ""
 
@@ -210,7 +210,7 @@ msgstr ""
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:182
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:183
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
@@ -287,7 +287,7 @@ msgid "Rename…"
 msgstr ""
 
 #: src/app/context_menu.rs:129 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
-#: src/app/undo.rs:178
+#: src/app/undo.rs:177
 msgid "Delete"
 msgstr ""
 
@@ -387,12 +387,12 @@ msgstr ""
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/undo.rs:178
+#: src/app/replace_dialog.rs:167 src/app/undo.rs:177
 #: src/file_panel/connect.rs:276 src/file_panel/volumes.rs:985
 msgid "Cancel"
 msgstr ""
 
-#: src/app/copy_ops.rs:264 src/app/shortcuts.rs:54
+#: src/app/copy_ops.rs:264 src/app/preferences.rs:129 src/app/shortcuts.rs:54
 msgid "Copy"
 msgstr ""
 
@@ -770,11 +770,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:476
+#: src/app/mod.rs:499
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:488
+#: src/app/mod.rs:511
 msgid "A folder cannot be edited"
 msgstr ""
 
@@ -1022,27 +1022,52 @@ msgid ""
 msgstr ""
 
 #: src/app/preferences.rs:123
-msgid "Started in the panel's folder. Leave it empty for the one found: {}"
+msgctxt "preferences group"
+msgid "Drag and drop"
 msgstr ""
 
 #: src/app/preferences.rs:124
+msgid "Ctrl copies and Shift moves, whatever is chosen here"
+msgstr ""
+
+#: src/app/preferences.rs:130
+msgid "Move within a disk, copy onto another"
+msgstr ""
+
+#: src/app/preferences.rs:133
+msgid "Dropping files"
+msgstr ""
+
+#: src/app/preferences.rs:151
+msgid "Ask before copying, as F5 does"
+msgstr ""
+
+#: src/app/preferences.rs:152
+msgid "A move starts at once either way, as F6 does"
+msgstr ""
+
+#: src/app/preferences.rs:166
+msgid "Started in the panel's folder. Leave it empty for the one found: {}"
+msgstr ""
+
+#: src/app/preferences.rs:167
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:127
+#: src/app/preferences.rs:170
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:131
+#: src/app/preferences.rs:174
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:145
+#: src/app/preferences.rs:188
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:147
+#: src/app/preferences.rs:190
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1062,6 +1087,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:134 src/app/properties.rs:330
+#: src/file_panel/dnd.rs:368
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -1385,59 +1411,59 @@ msgstr ""
 msgid "Show this window"
 msgstr ""
 
-#: src/app/undo.rs:56
+#: src/app/undo.rs:55
 msgid "Nothing to undo"
 msgstr ""
 
-#: src/app/undo.rs:74
+#: src/app/undo.rs:73
 msgid "Another undo is still running"
 msgstr ""
 
-#: src/app/undo.rs:78
+#: src/app/undo.rs:77
 msgid "Rename undone"
 msgstr ""
 
-#: src/app/undo.rs:80
+#: src/app/undo.rs:79
 msgid "The new folder is removed"
 msgstr ""
 
-#: src/app/undo.rs:89
+#: src/app/undo.rs:88
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:123
+#: src/app/undo.rs:122
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:174
+#: src/app/undo.rs:173
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:176
+#: src/app/undo.rs:175
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:210 src/app/undo.rs:224
+#: src/app/undo.rs:200 src/app/undo.rs:214
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:213 src/app/undo.rs:233
+#: src/app/undo.rs:203 src/app/undo.rs:223
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:216 src/trash.rs:51
+#: src/app/undo.rs:206 src/trash.rs:51
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:230
+#: src/app/undo.rs:220
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:242
+#: src/app/undo.rs:232
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -1701,11 +1727,11 @@ msgstr ""
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:196
+#: src/file_panel/file_panel.blp:197
 msgid "Reading the folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:211
+#: src/file_panel/file_panel.blp:212
 msgid "Quick search"
 msgstr ""
 
@@ -1759,7 +1785,7 @@ msgstr ""
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/file_panel/watch.rs:190
+#: src/file_panel/watch.rs:201
 msgid "The folder \"{}\" is no longer there"
 msgstr ""
 

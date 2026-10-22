@@ -32,6 +32,7 @@ src/
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
+    dnd.rs           — carrying out a drop: the F5 and F6 paths, with or without the dialog
     properties.rs    — the properties window: what is known of the selection, a folder counted
     permissions.rs   — changing permissions, owner and group there; a folder's contents too
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
@@ -48,6 +49,7 @@ src/
     context_menu.rs  — which row a right click is about, the selection, showing the menu
     quick_search.rs  — finding a name by typing it in the list (Total Commander's quick search)
     watch.rs         — following what other programs change in the panel's folder: merged, not replaced
+    dnd.rs           — dragging files out of the list and dropping them onto it: where, and which action
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -121,7 +123,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~11 min → 134 passed.
+# GUI tests — full set, ~12 min → 140 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -462,6 +464,16 @@ share that is already mounted there) does.
   entries have no name, and `App.path_entry` leaves it out by that. While hidden it is not
   in the tree at all; `App.quick_search()` reads it as `(text, found)`, nothing found being
   `INVALID_ENTRY`, which the field sets along with its red.
+- **Drag and drop is driven by real mouse events through XTEST** (`App.drag`), and GTK on
+  X11 drags between two widgets of one application from them as from a hand — measured,
+  every case passed first time. The coordinates come off the screen, since AT-SPI has none:
+  `App.row_geometry(first, second)` selects two rows of the left panel with a row between
+  them through the quick search, takes a picture of the window each time (Xlib's
+  `get_image`, no imaging library), and the two lowest bands of lines that changed are those
+  rows — the toolbar above changes too, its F3 button following the selection. Their middles
+  give the row height and the top; the right panel's rows are half a window across.
+  `row_point` and `empty_point` turn a name or "below the last row" into a screen point.
+  Pick the two rows by names the quick search can type: Latin ones, see above.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
@@ -1047,7 +1059,7 @@ share that is already mounted there) does.
   rests on `GtkFilterListModel` and `GtkSingleSelection` — what `GtkDropDown` wraps a
   model in — both implementing `GtkSectionModel`, checked in GTK's sources. Positions
   handed to `set_selected` index that sectioned model, which is why `dropdown_items()`
-  reads it and not the store. One of the **two CSS providers in the application** belongs
+  reads it and not the store. One of the **three CSS providers in the application** belongs
   to this (`install_dropdown_css`, matched by the `volumes-dropdown` style class the markup puts on
   the widget), and both rules in it are the same lesson — the theme sizes a widget for
   what it usually holds, and these hold something smaller. The header is sized for text
@@ -1366,6 +1378,37 @@ share that is already mounted there) does.
   - **The row the search is on is held as its `FileEntry`, not its position**: a list
     sorted by type is sorted again when the types learnt from the contents arrive, and
     that can happen mid-search.
+- **Drag and drop is split as the context menu is**: the panel
+  ([file_panel/dnd.rs](src/file_panel/dnd.rs)) decides where a drop goes and which action
+  it takes, the window ([app/dnd.rs](src/app/dnd.rs)) carries it out — through
+  `check_file_conflicts_and_copy` (or the F5 dialog, with `drop-asks`) and
+  `move_files_multiple`, so a drop asks about conflicts, shows progress, is journalled and
+  is undone by Ctrl+Z like F5 and F6. What it rests on:
+  - **A `GdkFileList` of files that exist**, out and in. GTK offers it as `text/uri-list`
+    and through the document portal; the receiver reads the files itself. File Roller gave
+    drag-out up because a file to be extracted does not exist until the drop lands, and
+    only X11's XDS told a source where that was — every row here is a file already, an
+    archive's by its FUSE path. Out of an archive only a copy is offered. A file on a server
+    goes as its `sftp://` file, as Nautilus hands it over: GIO applications read it, a
+    browser does not.
+  - **The action is the source's and the compositor's to narrow down**: Ctrl leaves only
+    copying, Shift only moving — GTK does it on X11, Mutter on Wayland. With both left,
+    `drop-action` decides: `copy` (Total Commander's) or `by-location` (Nautilus's: move
+    within a disk). "Within a disk" asks no server: a gvfs mount by its directory (every
+    gvfs mount shares one `st_dev`), a local path by `lstat`. `drop_action` is pure.
+  - **Where**: a folder's row is that folder, ".." the parent, anything else the panel's
+    folder. The target preloads the list, so a place it may not go — into itself, where the
+    files already are, into an archive (`transfer_block_reason`s) — is refused while the
+    drag hovers, with the no-drop cursor and no mark.
+  - **The marks are classes of our own** (`install_drop_css`): libadwaita draws nothing for
+    `:drop(active)` on a list or a row, and GTK sets that flag on the column view itself.
+    The list is outlined in its scrolled window, so the mark stays on screen; a folder's row
+    is tinted and outlined. Outlines, because they are drawn over the contents.
+  - **A drag starting on a row not selected selects it alone**, as a click would; on a
+    selected one it takes the whole selection — measured, GTK does not narrow the selection
+    on the press. GTK scrolls the list itself while a drag is held at its edge (measured).
+  - The dragged rows' names travel in a `thread_local!` from the drag's start to its end, so
+    a copy dialog names them as the rows did (titles on Drive).
 - **A terminal is handed the folder as its working directory, and nothing else**
   ([terminal.rs](src/terminal.rs)). Every terminal starts its shell where it was started,
   while each spells "start in this folder" its own way (`--working-directory`, `--workdir`,

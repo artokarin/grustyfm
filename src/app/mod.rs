@@ -15,6 +15,7 @@ pub(crate) mod preferences;
 pub(crate) mod properties;
 pub(crate) mod column_chooser;
 pub(crate) mod context_menu;
+pub(crate) mod dnd;
 pub(crate) mod shortcuts;
 pub(crate) mod undo;
 
@@ -299,6 +300,19 @@ impl AppWindow {
             ));
         }
 
+        // A panel says what was dropped on it and where; copying and moving are ours.
+        for panel in [imp.left_panel.get(), imp.right_panel.get()] {
+            panel.set_on_drop_callback(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[weak]
+                panel,
+                move |sources, names, place, action| {
+                    window.handle_drop(&panel, sources, names, place, action)
+                }
+            ));
+        }
+
         // A breadcrumb's "open in the other panel": each panel's other is the window's to say.
         for (panel, other) in [
             (imp.left_panel.get(), imp.right_panel.get()),
@@ -440,6 +454,15 @@ impl AppWindow {
         match imp.active_panel.get() {
             PanelSide::Left => (imp.left_panel.get(), imp.right_panel.get()),
             PanelSide::Right => (imp.right_panel.get(), imp.left_panel.get()),
+        }
+    }
+
+    /// The panel standing in `dir`, or else the active one.
+    pub(super) fn panel_showing(&self, dir: Option<&Path>) -> FilePanel {
+        let (active, other) = self.panels();
+        match dir {
+            Some(dir) if other.current_path() == dir && active.current_path() != dir => other,
+            _ => active,
         }
     }
 

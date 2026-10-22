@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 22:03+0300\n"
+"POT-Creation-Date: 2026-10-22 22:30+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: src/app/app_window.blp:15 src/app/shortcuts.rs:60 src/app/undo.rs:39
+#: src/app/app_window.blp:15 src/app/shortcuts.rs:60 src/app/undo.rs:38
 msgid "Undo"
 msgstr "Отменить"
 
@@ -212,7 +212,7 @@ msgstr "Сортировать только по Ctrl+щелчку"
 msgid "A plain click on a column header leaves the order alone"
 msgstr "Простой щелчок по заголовку столбца порядок не меняет"
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:182
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:183
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
@@ -289,7 +289,7 @@ msgid "Rename…"
 msgstr "Переименовать…"
 
 #: src/app/context_menu.rs:129 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
-#: src/app/undo.rs:178
+#: src/app/undo.rs:177
 msgid "Delete"
 msgstr "Удалить"
 
@@ -392,12 +392,12 @@ msgstr "Символические ссылки"
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/undo.rs:178
+#: src/app/replace_dialog.rs:167 src/app/undo.rs:177
 #: src/file_panel/connect.rs:276 src/file_panel/volumes.rs:985
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/app/copy_ops.rs:264 src/app/shortcuts.rs:54
+#: src/app/copy_ops.rs:264 src/app/preferences.rs:129 src/app/shortcuts.rs:54
 msgid "Copy"
 msgstr "Копировать"
 
@@ -819,11 +819,11 @@ msgstr "Сегодня"
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:476
+#: src/app/mod.rs:499
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:488
+#: src/app/mod.rs:511
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
@@ -1084,27 +1084,52 @@ msgstr ""
 "Посещённые папки подсказываются в строке пути; выключение стирает историю"
 
 #: src/app/preferences.rs:123
+msgctxt "preferences group"
+msgid "Drag and drop"
+msgstr "Перетаскивание"
+
+#: src/app/preferences.rs:124
+msgid "Ctrl copies and Shift moves, whatever is chosen here"
+msgstr "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
+
+#: src/app/preferences.rs:130
+msgid "Move within a disk, copy onto another"
+msgstr "Перемещать в пределах диска, на другой — копировать"
+
+#: src/app/preferences.rs:133
+msgid "Dropping files"
+msgstr "При перетаскивании"
+
+#: src/app/preferences.rs:151
+msgid "Ask before copying, as F5 does"
+msgstr "Спрашивать перед копированием, как F5"
+
+#: src/app/preferences.rs:152
+msgid "A move starts at once either way, as F6 does"
+msgstr "Перемещение начинается сразу в любом случае, как F6"
+
+#: src/app/preferences.rs:166
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:124
+#: src/app/preferences.rs:167
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:127
+#: src/app/preferences.rs:170
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:131
+#: src/app/preferences.rs:174
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:145
+#: src/app/preferences.rs:188
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:147
+#: src/app/preferences.rs:190
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1126,6 +1151,7 @@ msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
 #: src/app/properties.rs:134 src/app/properties.rs:330
+#: src/file_panel/dnd.rs:368
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
@@ -1459,61 +1485,61 @@ msgstr "Общие"
 msgid "Show this window"
 msgstr "Показать это окно"
 
-#: src/app/undo.rs:56
+#: src/app/undo.rs:55
 msgid "Nothing to undo"
 msgstr "Отменять нечего"
 
-#: src/app/undo.rs:74
+#: src/app/undo.rs:73
 msgid "Another undo is still running"
 msgstr "Предыдущая отмена ещё не закончилась"
 
-#: src/app/undo.rs:78
+#: src/app/undo.rs:77
 msgid "Rename undone"
 msgstr "Переименование отменено"
 
-#: src/app/undo.rs:80
+#: src/app/undo.rs:79
 msgid "The new folder is removed"
 msgstr "Созданная папка удалена"
 
-#: src/app/undo.rs:89
+#: src/app/undo.rs:88
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] "Из корзины возвращён {n} объект"
 msgstr[1] "Из корзины возвращено {n} объекта"
 msgstr[2] "Из корзины возвращено {n} объектов"
 
-#: src/app/undo.rs:123
+#: src/app/undo.rs:122
 msgid "Undo error"
 msgstr "Ошибка отмены"
 
-#: src/app/undo.rs:174
+#: src/app/undo.rs:173
 msgid "Undo the copy?"
 msgstr "Отменить копирование?"
 
-#: src/app/undo.rs:176
+#: src/app/undo.rs:175
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
-#: src/app/undo.rs:210 src/app/undo.rs:224
+#: src/app/undo.rs:200 src/app/undo.rs:214
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:213 src/app/undo.rs:233
+#: src/app/undo.rs:203 src/app/undo.rs:223
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:216 src/trash.rs:51
+#: src/app/undo.rs:206 src/trash.rs:51
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
-#: src/app/undo.rs:230
+#: src/app/undo.rs:220
 msgid "The folder \"{}\" is not empty any more"
 msgstr "Папка \"{}\" уже не пуста"
 
-#: src/app/undo.rs:242
+#: src/app/undo.rs:232
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
 
@@ -1786,11 +1812,11 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:196
+#: src/file_panel/file_panel.blp:197
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
-#: src/file_panel/file_panel.blp:211
+#: src/file_panel/file_panel.blp:212
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
@@ -1844,7 +1870,7 @@ msgstr "Вы хотите принудительно отключить его?"
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
-#: src/file_panel/watch.rs:190
+#: src/file_panel/watch.rs:201
 msgid "The folder \"{}\" is no longer there"
 msgstr "Папки \"{}\" больше нет"
 

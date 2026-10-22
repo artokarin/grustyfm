@@ -885,6 +885,138 @@ class App:
             self.press("Down")
         raise Timeout(f"could not walk the cursor to {name!r}; it is at {self.focused_row()!r}")
 
+    # --- the mouse, where AT-SPI gives no coordinates ---
+
+    def _window_box(self):
+        """The main window's place on the screen: (x, y, width, height)."""
+        d, win, *_ = self._find_closable_window()
+        geometry = win.get_geometry()
+        origin = win.translate_coords(d.screen().root, 0, 0)
+        return -origin.x, -origin.y, geometry.width, geometry.height
+
+    def _snapshot(self, box):
+        """The pixels of `box` on the screen, a row of bytes per line."""
+        from Xlib import X, display as xdisplay
+
+        x, y, width, height = box
+        d = xdisplay.Display()
+        data = d.screen().root.get_image(x, y, width, height, X.ZPixmap, 0xFFFFFFFF).data
+        stride = len(data) // height
+        return [data[line * stride:(line + 1) * stride] for line in range(height)]
+
+    def _select_by_typing(self, name):
+        """Puts the cursor on `name` and selects it, through the quick search: its first
+        letters, as many as tell it from the rest, then Escape."""
+        others = [other for other in self.panel_files(0) if other != name]
+        for length in range(1, len(name) + 1):
+            prefix = name[:length].lower()
+            if not any(other.lower().startswith(prefix) for other in others):
+                break
+        for letter in prefix:
+            self.press(letter)
+        self.press("Escape")
+        if self.focused_row() != name:
+            raise AssertionError(f"typing {prefix!r} put the cursor on {self.focused_row()!r}")
+
+    def row_geometry(self, first, second):
+        """Where the rows of the file lists are: ``(x, top, height, width)`` — `x` a little
+        into the left panel's names, `top` the middle of its first row (".."), `height` a
+        row's, `width` the window's.
+
+        AT-SPI reports (0, 0) for every row, so it is measured off the screen. `first` and
+        `second` are two rows of the left panel with a row between them: each is selected
+        in turn through the quick search, and the lines of pixels that change between the
+        two pictures are those two rows — the first losing its highlight, the second gaining
+        it. Their middles and their places in the list give the rest. The rows of the right
+        panel line up with these, half a window across.
+        """
+        names = self.panel_files(0)
+        i, j = names.index(first), names.index(second)
+        if j - i < 2:
+            raise ValueError("the two rows must have a row between them")
+        box = self._window_box()
+        self._select_by_typing(first)
+        time.sleep(0.3)
+        before = self._snapshot(box)
+        self._select_by_typing(second)
+        time.sleep(0.3)
+        after = self._snapshot(box)
+
+        half = len(before[0]) // 2
+        changed = [line for line in range(len(before)) if before[line][:half] != after[line][:half]]
+        bands = []
+        for line in changed:
+            if bands and line == bands[-1][1] + 1:
+                bands[-1][1] = line
+            else:
+                bands.append([line, line])
+        # The rows are the lowest two: the toolbar above may change too, its F3 button
+        # following what is selected.
+        bands = [band for band in bands if band[1] - band[0] > 4][-2:]
+        if len(bands) != 2:
+            raise AssertionError(f"expected two rows to change, found the lines {bands}")
+        middles = [(start + end) / 2 for start, end in bands]
+        height = (middles[1] - middles[0]) / (j - i)
+        top = middles[0] - i * height
+        # The name sits a little in from the row's start; the row starts where the
+        # changed pixels of the first band do.
+        line = bands[0][0] + 2
+        pixel = 4
+        row_start = next(
+            column
+            for column in range(half // pixel)
+            if before[line][column * pixel:(column + 1) * pixel] != after[line][column * pixel:(column + 1) * pixel]
+        )
+        x0, y0, width, _ = box
+        return x0 + row_start + 40, y0 + top, height, width
+
+    def row_point(self, geometry, name, side=0):
+        """The screen point of the row of `name` in panel `side`, from `row_geometry`."""
+        x, top, height, width = geometry
+        index = self.panel_files(side).index(name)
+        return int(x + side * width / 2), int(top + index * height)
+
+    def empty_point(self, geometry, side=0):
+        """A screen point below the last row of panel `side`: its folder, for a drop."""
+        x, top, height, width = geometry
+        return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
+
+    def drag(self, start, end, button=1, mods=()):
+        """Drags with the mouse from `start` to `end`, screen points, through XTEST: down,
+        across in steps past GTK's threshold, a moment over the target, up. `mods` are held
+        throughout, as a user holds Shift to move."""
+        from Xlib import X
+        from Xlib.ext import xtest
+
+        self._ensure_x_focus()
+        self._keycode(KEY["Escape"])  # makes sure the X connection is open
+        d = self._xdisplay
+
+        def send(event, detail=0, x=0, y=0):
+            xtest.fake_input(d, event, detail, x=x, y=y)
+            d.sync()
+
+        mod_codes = [self._keycode(MODIFIER[mod]) for mod in mods]
+        send(X.MotionNotify, x=start[0], y=start[1])
+        time.sleep(0.2)
+        for code in mod_codes:
+            send(X.KeyPress, code)
+        send(X.ButtonPress, button)
+        time.sleep(0.1)
+        steps = 20
+        for step in range(1, steps + 1):
+            send(
+                X.MotionNotify,
+                x=int(start[0] + (end[0] - start[0]) * step / steps),
+                y=int(start[1] + (end[1] - start[1]) * step / steps),
+            )
+            time.sleep(0.03)
+        time.sleep(0.5)
+        send(X.ButtonRelease, button)
+        for code in reversed(mod_codes):
+            send(X.KeyRelease, code)
+        time.sleep(0.3)
+
     def selection_active(self):
         """Whether the "F3 Просмотр" button is enabled.
 
