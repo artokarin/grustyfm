@@ -46,6 +46,7 @@ src/
     columns.rs       — the file list's columns after the name: what each shows, their order
     sorting.rs       — the order of a panel's list: by which column, how entries compare
     context_menu.rs  — which row a right click is about, the selection, showing the menu
+    quick_search.rs  — finding a name by typing it in the list (Total Commander's quick search)
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -119,7 +120,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~11 min → 126 passed.
+# GUI tests — full set, ~11 min → 131 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -335,7 +336,9 @@ share that is already mounted there) does.
   button, which `update_button_states` disables for directories. To check that the app
   really sees a selection, press `F5` and assert the copy dialog opens — but first move
   one panel elsewhere: both panels start in the same directory, and a transfer into the
-  folder the files already live in is refused with a toast, so F5 opens nothing.
+  folder the files already live in is refused with a toast, so F5 opens nothing. It reads
+  `SENSITIVE`: until the quick search it read `ENABLED`, which GTK 4 never sets, so it
+  answered False whatever was selected — and the tests that used it asserted only that.
 - **A file-list row's accessible name is every cell's text run together** —
   `'a.txt text 5 Б 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
   which is the name's (`_cells` in the driver; `focused_row` too). The header is a
@@ -451,7 +454,13 @@ share that is already mounted there) does.
 - **Letters are typed through XTEST one key at a time when the cursor matters.**
   `type_into` sets the whole text over AT-SPI, which leaves the cursor at the *start*, and
   a folder is written out after what was typed only with the cursor at the end — so the
-  tests of that press letters (`KEY` holds all of them).
+  tests of that press letters (`KEY` holds all of them). Latin ones only: Xvfb's keymap is
+  US, and XTEST has no key to send for a Cyrillic keysym, so the quick search's case
+  folding of Cyrillic is the unit tests'.
+- **The quick search's field is a `text` as well**, named «Быстрый поиск» — the path
+  entries have no name, and `App.path_entry` leaves it out by that. While hidden it is not
+  in the tree at all; `App.quick_search()` reads it as `(text, found)`, nothing found being
+  `INVALID_ENTRY`, which the field sets along with its red.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
@@ -804,13 +813,18 @@ share that is already mounted there) does.
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
-- **Three key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
+- **Four key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F9, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
   of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
-  `Alt+Enter`/`Ctrl+I` and `Tab`; the
+  `Alt+Enter`/`Ctrl+I` and `Tab`; the quick search's
+  ([quick_search.rs](src/file_panel/quick_search.rs), `Capture` on the list — the list
+  view takes the arrows and Enter in the bubble phase, before a controller on the column
+  view would see them) takes a character typed in the list, and while a search is on
+  Backspace, ↑, ↓ and Escape; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
-  `/` or `~` typed in the list, which start a path, and the Menu key and Shift+F10 —
+  `/` or `~` typed in the list, which start a path (the quick search lets `/` through, and
+  `~` too unless a name is under way), and the Menu key and Shift+F10 —
   there and not in the window's, since in the path entry Shift+F10 is the entry's own
   menu; the path entry's
   ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
@@ -1326,6 +1340,30 @@ share that is already mounted there) does.
   every selected type; its last item is the desktop's own chooser (`gtk::FileLauncher`
   with `always_ask`, i.e. the portal). The type is the one the column shows, a type learnt
   from the contents included, and a folder's is `inode/directory`.
+- **A name is found by typing it in the list** ([quick_search.rs](src/file_panel/quick_search.rs)),
+  as Total Commander's quick search does it: `GtkColumnView` has no type-ahead of its own,
+  `GtkTreeView`'s interactive search having stayed behind with it. The first row whose name
+  begins with what was typed, case aside — compared by `sort_key`, the sort's own lower
+  case of the *shown* name, so a title on Drive — then ↓ and ↑ to the next and the previous
+  match, not wrapping round; Escape ends the search, Enter ends it and opens the row, any
+  other key ends it and does what it does, and so do a click, the focus leaving the list
+  and a navigation. Which row comes is `find`, a pure function. Four things decided:
+  - **The row found is selected as well as focused.** Here the arrows move only the cursor
+    and the operations act on the selection, so "type the name, press F5" would otherwise
+    copy nothing, or something else.
+  - **What was typed shows in a field *under* the list** — a `GtkEntry` that takes neither
+    the focus nor a click, red (`error`, and `INVALID` for AT-SPI) while nothing matches,
+    the cursor staying put. Over the list it would cover the bottom row, which is exactly
+    where a row scrolled to from below lands.
+  - **The keyboard never leaves the list**, or the row found would lose its focus ring. The
+    cost is that no input method takes part: a character is its key's own, as for `/` and
+    `~`, so dead keys and IMEs compose nothing here. A key that only modifies — Shift on
+    the way to a capital, a switch of layout halfway through a name — passes without ending
+    the search: `gdk::KeyEvent::is_modifier`, and the ISO group keys by name, since how a
+    backend flags those varies.
+  - **The row the search is on is held as its `FileEntry`, not its position**: a list
+    sorted by type is sorted again when the types learnt from the contents arrive, and
+    that can happen mid-search.
 - **A terminal is handed the folder as its working directory, and nothing else**
   ([terminal.rs](src/terminal.rs)). Every terminal starts its shell where it was started,
   while each spells "start in this folder" its own way (`--working-directory`, `--workdir`,
@@ -1506,5 +1544,6 @@ into a GPLv3 program.
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
   (Total Commander's; again to turn the order round), Menu or Shift+F10=the context
   menu, Ctrl+Shift+C=copy the paths of the selection (or the folder's), Alt+Enter or
-  Ctrl+I=properties (Total Commander's and Nautilus's),
+  Ctrl+I=properties (Total Commander's and Nautilus's), letters in the list=quick search
+  (↑/↓ the other matches, Escape ends it, Enter opens what it found),
   Ctrl+?=the shortcuts window (GTK's own action, see below)

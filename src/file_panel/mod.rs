@@ -9,6 +9,7 @@
 //! [`directory`] — reading a directory into the model,
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`context_menu`] — what a right click is about, and showing the menu,
+//! [`quick_search`] — finding a name by typing it in the list,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
 //! The submodules extend `impl FilePanel` and reach private fields through `imp()`.
 
@@ -36,6 +37,7 @@ mod directory;
 mod handlers;
 mod history;
 mod mount_state;
+mod quick_search;
 pub mod sorting;
 mod volumes;
 
@@ -104,6 +106,8 @@ mod imp {
         pub name_factory: TemplateChild<SignalListItemFactory>,
         #[template_child]
         pub loading_spinner: TemplateChild<gtk::Spinner>,
+        #[template_child]
+        pub quick_search_field: TemplateChild<Entry>,
 
         // --- models ---
         // Created lazily: ListStore and VolumeMonitor have no Default, which
@@ -195,6 +199,10 @@ mod imp {
         /// Whether Ctrl was held when the list was last pressed — which, for a header,
         /// says whether its click may sort (`sort-needs-ctrl`).
         pub(in crate::file_panel) pressed_with_ctrl: Cell<bool>,
+        /// What has been typed in the list to find a name: empty while no search is on.
+        pub quick_search: RefCell<String>,
+        /// The row the search last went to.
+        pub(in crate::file_panel) quick_search_at: RefCell<Option<FileEntry>>,
     }
 
     impl FilePanel {
@@ -654,6 +662,7 @@ impl FilePanel {
         // Whatever a typed path was still waiting for is no longer wanted.
         imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
+        self.end_quick_search();
         let previous = imp.current_path.replace(new_path.to_path_buf());
         self.show_where_it_stands(new_path);
         self.remember_if_remote(new_path);

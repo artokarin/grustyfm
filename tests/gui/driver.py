@@ -102,6 +102,8 @@ POPOVER_DEPTH = 20
 MENU_DEPTH = 40
 # What a menu's items are called, by kind: a plain item, a check item (a setting's switch).
 MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
+# The accessible name of the field under a list that shows what a quick search has typed.
+QUICK_SEARCH = "Быстрый поиск"
 
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
@@ -888,9 +890,11 @@ class App:
 
         This is not "is anything selected" but "is a viewable object selected":
         update_button_states (app/helpers.rs) greys the button out for directories.
+        GTK 4 reports a greyed widget by the absence of ``SENSITIVE``; ``ENABLED``, which
+        this used to read, it never sets — so this answered False whatever was selected.
         """
         button = self.find("push button", "F3 Просмотр")
-        return button.get_state_set().contains(Atspi.StateType.ENABLED)
+        return button.get_state_set().contains(Atspi.StateType.SENSITIVE)
 
     # --- panel contents ---
 
@@ -966,9 +970,14 @@ class App:
         The panels hold the only ``text`` widgets in the main window, in the order they
         are laid out, so the side is the index — the same way `panel_files` finds its
         table. A dialog's entry is not among them: a dialog is a window of its own, and
-        `find_all` searches from the main window down.
+        `find_all` searches from the main window down. Neither is the quick search's
+        field, told apart by its name, the path entry having none.
         """
-        entries = self.find_all("text", root=self.main_window())
+        entries = [
+            entry
+            for entry in self.find_all("text", root=self.main_window())
+            if entry.get_name() != QUICK_SEARCH
+        ]
         if len(entries) <= side:
             raise AssertionError(f"panel {side} has no path entry")
         return entries[side]
@@ -977,6 +986,20 @@ class App:
         """What a panel's path entry says — a path, or the address of a server."""
         entry = self.path_entry(side)
         return Atspi.Text.get_text(entry, 0, Atspi.Text.get_character_count(entry))
+
+    def quick_search(self):
+        """The quick search under the list, while one is on: ``(text, found)``, or None.
+
+        A hidden field is not in the tree at all, and only the panel with the keyboard can
+        be searching — leaving a list ends its search — so the one field there is the one.
+        Nothing found is ``INVALID_ENTRY``, which the field sets along with its red.
+        """
+        for field in self.find_all("text", root=self.main_window()):
+            if field.get_name() == QUICK_SEARCH:
+                text = Atspi.Text.get_text(field, 0, Atspi.Text.get_character_count(field))
+                found = not field.get_state_set().contains(Atspi.StateType.INVALID_ENTRY)
+                return text, found
+        return None
 
     def go_to(self, text):
         """Types a line into the active panel's path entry and presses Enter.

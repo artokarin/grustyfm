@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 17:19+0300\n"
+"POT-Creation-Date: 2026-10-22 21:01+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1789,6 +1789,10 @@ msgstr "Вперед"
 #: src/file_panel/file_panel.blp:196
 msgid "Reading the folder"
 msgstr "Чтение папки"
+
+#: src/file_panel/file_panel.blp:211
+msgid "Quick search"
+msgstr "Быстрый поиск"
 
 #: src/file_panel/volumes.rs:699
 msgid "Could not mount the volume \"{}\""

@@ -2850,3 +2850,99 @@ def test_a_folders_contents_get_permissions_of_their_own():
         assert _mode(app, "box", "inner") == 0o750
         assert _mode(app, "box", "f") == 0o640
         assert _mode(app, "box", "inner", "g") == 0o640
+
+
+# --- quick search -------------------------------------------------------------------
+
+QUICK_SEARCH_LISTING = dict(
+    files=["alpha.txt", "beta.txt", "Beta2.log", "gamma.log"], dirs=["bin", "box"]
+)
+
+
+def _searched(app, text, found=True):
+    _wait_until(
+        lambda: app.quick_search() == (text, found),
+        f"the quick search shows {app.quick_search()}, not {(text, found)}",
+    )
+
+
+def _no_search(app):
+    _wait_until(lambda: app.quick_search() is None, f"the quick search stayed: {app.quick_search()}")
+
+
+@NEEDS_KEYBOARD
+def test_typing_a_name_puts_the_cursor_on_it_and_selects_it():
+    """The first name that begins so, in the list's order — folders first — and selected,
+    so that F3 and the rest act on it."""
+    with App(**QUICK_SEARCH_LISTING) as app:
+        assert app.quick_search() is None
+        app.press("b")
+        _searched(app, "b")
+        assert app.focused_row() == "bin"
+        assert not app.selection_active(), "a folder is not for viewing"
+        app.press("e")
+        _searched(app, "be")
+        assert app.focused_row() == "beta.txt"
+        assert app.selection_active(), "the file found is not selected"
+
+
+@NEEDS_KEYBOARD
+def test_down_and_up_walk_the_matches_and_escape_ends_the_search():
+    """Case aside, and no wrapping round past the last; after Escape an arrow is an arrow."""
+    with App(**QUICK_SEARCH_LISTING) as app:
+        app.press("b")
+        _searched(app, "b")
+        walk = []
+        for _ in range(4):
+            app.press("Down")
+            walk.append(app.focused_row())
+        assert walk == ["box", "beta.txt", "Beta2.log", "Beta2.log"]
+        app.press("Up")
+        assert app.focused_row() == "beta.txt"
+
+        app.press("Escape")
+        _no_search(app)
+        assert app.focused_row() == "beta.txt"
+        app.press("Up")
+        assert app.focused_row() == "alpha.txt", "Up went to a match, not to the row above"
+
+
+@NEEDS_KEYBOARD
+def test_a_name_nothing_begins_with_is_marked_and_backspace_takes_it_back():
+    with App(**QUICK_SEARCH_LISTING) as app:
+        app.press("b")
+        app.press("z")
+        _searched(app, "bz", found=False)
+        assert app.focused_row() == "bin", "the cursor moved for a name that is not there"
+        app.press("BackSpace")
+        _searched(app, "b")
+        app.press("BackSpace")
+        _no_search(app)
+        assert app.focused_row() == "bin"
+
+
+@NEEDS_KEYBOARD
+def test_enter_opens_what_was_found():
+    with App(**QUICK_SEARCH_LISTING) as app:
+        app.press("b")
+        app.press("o")
+        _searched(app, "bo")
+        app.press("Return")
+        _wait_for_path(app, os.path.join(app.home, "box"))
+        assert app.quick_search() is None
+
+
+@NEEDS_KEYBOARD
+def test_leaving_the_list_ends_the_search_and_a_slash_starts_a_path():
+    with App(**QUICK_SEARCH_LISTING) as app:
+        app.press("b")
+        _searched(app, "b")
+        app.press("Tab")
+        _no_search(app)
+
+        app.press("Tab")
+        app.press("a")
+        _searched(app, "a")
+        app.press("slash")
+        _wait_for_path(app, "/")
+        assert app.quick_search() is None

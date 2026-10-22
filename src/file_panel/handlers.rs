@@ -417,5 +417,6 @@ impl FilePanel {
         imp.column_view.add_controller(mouse_controller);
 
         self.connect_context_menu();
+        self.connect_quick_search();
     }
 }

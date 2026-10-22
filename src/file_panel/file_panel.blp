@@ -196,4 +196,19 @@ template $GrustyFmFilePanel : Gtk.Box {
       tooltip-text: _("Reading the folder");
     }
   }
+
+  // What has been typed to find a name, while a quick search is on (quick_search.rs).
+  // Under the list rather than over it, so the row found is never the one it covers; and
+  // never focused, so the keyboard stays in the list and the found row keeps its ring.
+  Gtk.Entry quick_search_field {
+    visible: false;
+    can-focus: false;
+    can-target: false;
+    editable: false;
+    primary-icon-name: "system-search-symbolic";
+
+    accessibility {
+      label: _("Quick search");
+    }
+  }
 }
