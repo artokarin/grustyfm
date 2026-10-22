@@ -361,14 +361,18 @@ impl FilePanel {
 
     fn drop_motion(&self, target: &gtk::DropTarget, x: f64, y: f64) -> gdk::DragAction {
         let (place, row) = self.drop_place(x, y);
-        // Still being read: a copy, for now, until it is known what comes.
+        let action = self.hover_action(target, &place);
+        self.mark_drop_place(row.as_ref(), !action.is_empty());
+        action
+    }
+
+    /// The action a drag over `target` would take at `place`, to show while it hovers: a
+    /// copy, for now, while what it carries is still being read; none where it may not go.
+    fn hover_action(&self, target: &gtk::DropTarget, place: &Path) -> gdk::DragAction {
         let Some(value) = target.value() else {
-            self.mark_drop_place(row.as_ref(), true);
             return gdk::DragAction::COPY;
         };
-        let decision = self.drop_decision(target, &paths_of(&value), &place);
-        self.mark_drop_place(row.as_ref(), decision.is_some());
-        match decision {
+        match self.drop_decision(target, &paths_of(&value), place) {
             Some(Decision::Act(action)) => action.as_gdk(),
             Some(Decision::Ask { .. }) => gdk::DragAction::ASK,
             None => gdk::DragAction::empty(),
@@ -377,11 +381,86 @@ impl FilePanel {
 
     fn drop_files(&self, target: &gtk::DropTarget, value: &glib::Value, x: f64, y: f64) -> bool {
         self.mark_drop_place(None, false);
+        let (place, _) = self.drop_place(x, y);
+        self.deliver_drop(target, value, place, (x, y))
+    }
+
+    /// A breadcrumb as a place for drops: into its folder, the button marked while a drop
+    /// would go there.
+    pub(super) fn crumb_drop_target(
+        &self,
+        button: &gtk::Button,
+        place: PathBuf,
+    ) -> gtk::DropTarget {
+        let target = gtk::DropTarget::new(
+            gdk::FileList::static_type(),
+            gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::ASK,
+        );
+        target.set_preload(true);
+        target.connect_motion(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            button,
+            #[strong]
+            place,
+            #[upgrade_or]
+            gdk::DragAction::empty(),
+            move |target, _, _| {
+                let action = panel.hover_action(target, &place);
+                if action.is_empty() {
+                    button.remove_css_class(DROP_INTO);
+                } else {
+                    button.add_css_class(DROP_INTO);
+                }
+                action
+            }
+        ));
+        target.connect_leave(glib::clone!(
+            #[weak]
+            button,
+            move |_| button.remove_css_class(DROP_INTO)
+        ));
+        target.connect_drop(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            button,
+            #[strong]
+            place,
+            #[upgrade_or]
+            false,
+            move |target, value, _, _| {
+                button.remove_css_class(DROP_INTO);
+                // Under the button, should the drop ask: the menu's point is the list's.
+                let column_view = panel.imp().column_view.get();
+                let at = button
+                    .compute_bounds(&column_view)
+                    .map_or((0.0, 0.0), |bounds| {
+                        (
+                            f64::from(bounds.x() + bounds.width() / 2.0),
+                            f64::from(bounds.y() + bounds.height()),
+                        )
+                    });
+                panel.deliver_drop(target, value, place.clone(), at)
+            }
+        ));
+        target
+    }
+
+    /// Carries a drop of `value` into `place` out, or asks at `at` (in the column view's
+    /// coordinates) what to do with it.
+    fn deliver_drop(
+        &self,
+        target: &gtk::DropTarget,
+        value: &glib::Value,
+        place: PathBuf,
+        at: (f64, f64),
+    ) -> bool {
         let sources = paths_of(value);
         if sources.is_empty() {
             return false;
         }
-        let (place, _) = self.drop_place(x, y);
         let Some(decision) = self.drop_decision(target, &sources, &place) else {
             return false;
         };
@@ -407,7 +486,7 @@ impl FilePanel {
                 self.imp()
                     .pending_drop
                     .replace(Some((sources, names, place)));
-                self.ask_about_drop(copy, r#move, x, y);
+                self.ask_about_drop(copy, r#move, at.0, at.1);
             }
         }
         true
@@ -539,8 +618,9 @@ fn install_drop_css() {
         let provider = gtk::CssProvider::new();
         provider.load_from_string(
             "scrolledwindow.drop-here { outline: 2px solid @accent_bg_color; outline-offset: -2px; }
-             columnview row.drop-into { background-color: alpha(@accent_bg_color, .25);
-                                        outline: 2px solid @accent_bg_color; outline-offset: -2px; }
+             columnview row.drop-into, .path-bar button.drop-into {
+                 background-color: alpha(@accent_bg_color, .25);
+                 outline: 2px solid @accent_bg_color; outline-offset: -2px; }
              .drag-label { padding: 6px 10px; border-radius: 8px; }",
         );
         gtk::style_context_add_provider_for_display(

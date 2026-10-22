@@ -1402,13 +1402,15 @@ share that is already mounted there) does.
     within a disk). "Within a disk" asks no server: a gvfs mount by its directory (every
     gvfs mount shares one `st_dev`), a local path by `lstat`. `drop_action` is pure.
   - **Where**: a folder's row is that folder, ".." the parent, anything else the panel's
-    folder. The target preloads the list, so a place it may not go — into itself, where the
+    folder — and a breadcrumb is its own folder (`crumb_drop_target`, the same decision and
+    the same mark; checked on screen, as a breadcrumb's place cannot be measured as a
+    row's). The target preloads the list, so a place it may not go — into itself, where the
     files already are, into an archive (`transfer_block_reason`s) — is refused while the
     drag hovers, with the no-drop cursor and no mark.
   - **The marks are classes of our own** (`install_drop_css`): libadwaita draws nothing for
     `:drop(active)` on a list or a row, and GTK sets that flag on the column view itself.
     The list is outlined in its scrolled window, so the mark stays on screen; a folder's row
-    is tinted and outlined. Outlines, because they are drawn over the contents.
+    and a breadcrumb are tinted and outlined. Outlines, because they are drawn over the contents.
   - **A drag starting on a row not selected selects it alone**, as a click would; on a
     selected one it takes the whole selection — measured, GTK does not narrow the selection
     on the press. GTK scrolls the list itself while a drag is held at its edge (measured).

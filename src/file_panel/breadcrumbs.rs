@@ -297,6 +297,9 @@ impl FilePanel {
         ));
         button.add_controller(menu);
 
+        // A drop on it goes into its folder.
+        button.add_controller(self.crumb_drop_target(&button, crumb.path.clone()));
+
         button
     }
 
