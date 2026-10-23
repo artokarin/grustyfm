@@ -37,6 +37,7 @@ use crate::search::{self, Fields, Query, TextMatcher};
 use crate::utils;
 
 use super::directory::{self, Owners};
+use super::history::Place;
 use super::FilePanel;
 
 /// How often what the search found is taken into the list.
@@ -496,8 +497,16 @@ impl FilePanel {
 
     /// Searches the tree under the query's root and shows what is found here, as it is
     /// found.
+    ///
+    /// One search at a time in a panel: one still going in its history — the panel having
+    /// gone into a folder it found — is stopped, what it found kept.
     pub fn search(&self, fields: Fields, query: Query) {
-        self.show_results(Run::start(fields, query));
+        for place in self.imp().history.borrow().entries() {
+            if let Place::Results(run) = place {
+                run.stop();
+            }
+        }
+        self.show_results(Run::start(fields, query), true);
         self.grab_focus();
     }
 
@@ -528,8 +537,9 @@ impl FilePanel {
         }
     }
 
-    /// Puts the results of `run` where the folder's listing was.
-    pub(super) fn show_results(&self, run: Rc<Run>) {
+    /// Puts the results of `run` where the folder's listing was — a step of the history
+    /// when `record`, a new search; not for one the history already holds.
+    pub(super) fn show_results(&self, run: Rc<Run>, record: bool) {
         let imp = self.imp();
         imp.address_generation
             .set(imp.address_generation.get().wrapping_add(1));
@@ -550,8 +560,8 @@ impl FilePanel {
         self.set_loading(false);
 
         let root = run.root().to_path_buf();
-        if self.current_path() != root {
-            imp.history.borrow_mut().add(&root);
+        if record {
+            imp.history.borrow_mut().add(Place::Results(Rc::clone(&run)));
         }
         self.show_where_it_stands(&root);
         imp.results.replace(Some(Rc::clone(&run)));
@@ -620,6 +630,7 @@ impl FilePanel {
         };
         imp.results_taken.set(taken + arrivals.len());
         imp.store().extend_from_slice(&arrivals);
+        self.take_pending_focus();
         let more = running || left > 0;
 
         let at = below_root(run.root(), &run.progress.at.lock().unwrap());
@@ -641,6 +652,23 @@ impl FilePanel {
             self.learn_unclaimed_types();
         }
         more
+    }
+
+    /// Puts the cursor on the row the panel is waiting to, once the results hold it: the
+    /// folder the panel came back from.
+    pub(super) fn take_pending_focus(&self) {
+        let imp = self.imp();
+        let Some(path) = imp.pending_focus.borrow().clone() else {
+            return;
+        };
+        let store = imp.store();
+        let there = (0..store.n_items())
+            .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
+            .any(|row| !row.is_parent() && row.path() == path);
+        if there {
+            imp.pending_focus.take();
+            self.focus_row_of(&path);
+        }
     }
 
     /// Back to showing folders: the folder column and the results' line go. Called by every

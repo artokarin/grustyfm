@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-23 17:03+0300\n"
+"POT-Creation-Date: 2026-10-23 17:53+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -25,12 +25,12 @@ msgstr "Найти файлы…"
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/app/app_window.blp:33 src/app/shortcuts.rs:178 src/app/shortcuts.rs:187
+#: src/app/app_window.blp:33 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
 #: src/app/app_window.blp:40 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:121
+#: src/app/shortcuts.rs:139
 msgid "History"
 msgstr "История"
 
@@ -400,7 +400,7 @@ msgstr "Символические ссылки"
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:316
+#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:328
 #: src/app/undo.rs:177 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:560
 #: src/file_panel/volumes.rs:985
 msgid "Cancel"
@@ -1180,7 +1180,7 @@ msgstr "Битая ссылка"
 msgid "Type"
 msgstr "Тип"
 
-#: src/app/properties.rs:227 src/app/search_dialog.rs:271
+#: src/app/properties.rs:227 src/app/search_dialog.rs:276
 msgid "Size"
 msgstr "Размер"
 
@@ -1188,7 +1188,7 @@ msgstr "Размер"
 msgid "Location"
 msgstr "Расположение"
 
-#: src/app/properties.rs:238 src/app/search_dialog.rs:284
+#: src/app/properties.rs:238 src/app/search_dialog.rs:289
 msgid "Modified"
 msgstr "Изменён"
 
@@ -1317,82 +1317,82 @@ msgstr "Заменить все"
 msgid "Any day"
 msgstr "Любой день"
 
-#: src/app/search_dialog.rs:161
+#: src/app/search_dialog.rs:163
 msgid "any day"
 msgstr "любой день"
 
-#: src/app/search_dialog.rs:174
+#: src/app/search_dialog.rs:176
 msgid "0 is no limit"
 msgstr "0 — без ограничения"
 
-#: src/app/search_dialog.rs:179 src/app/search_dialog.rs:295
+#: src/app/search_dialog.rs:181 src/app/search_dialog.rs:303
 msgid "Unit"
 msgstr "Единица"
 
-#: src/app/search_dialog.rs:221
+#: src/app/search_dialog.rs:223
 msgid "Find Files"
 msgstr "Поиск файлов"
 
-#: src/app/search_dialog.rs:240
+#: src/app/search_dialog.rs:242
 msgid ""
 "Masks are separated by \";\", as in *.rs; *.toml. Without * or ? a part of "
 "the name is looked for."
 msgstr ""
 "Маски разделяются «;», например *.rs; *.toml. Без * и ? ищется часть имени."
 
-#: src/app/search_dialog.rs:244
+#: src/app/search_dialog.rs:246
 msgid "Look in"
 msgstr "Искать в"
 
-#: src/app/search_dialog.rs:247
+#: src/app/search_dialog.rs:250
 msgid "Name"
 msgstr "Имя"
 
-#: src/app/search_dialog.rs:249
+#: src/app/search_dialog.rs:254
 msgid "Text inside"
 msgstr "Текст внутри"
 
-#: src/app/search_dialog.rs:253
+#: src/app/search_dialog.rs:258
 msgid "Match case in the text"
 msgstr "Учитывать регистр в тексте"
 
-#: src/app/search_dialog.rs:257
+#: src/app/search_dialog.rs:262
 msgid "Hidden files and folders"
 msgstr "Скрытые файлы и папки"
 
-#: src/app/search_dialog.rs:276
+#: src/app/search_dialog.rs:281
 msgid "At least"
 msgstr "Не меньше"
 
-#: src/app/search_dialog.rs:277
+#: src/app/search_dialog.rs:282
 msgid "At most"
 msgstr "Не больше"
 
-#: src/app/search_dialog.rs:289
+#: src/app/search_dialog.rs:294
 msgid "Between dates"
 msgstr "Между датами"
 
-#: src/app/search_dialog.rs:289
+#: src/app/search_dialog.rs:294
 msgid "Recently"
 msgstr "Недавно"
 
-#: src/app/search_dialog.rs:290
+#: src/app/search_dialog.rs:296
 msgid "When"
 msgstr "Когда"
 
-#: src/app/search_dialog.rs:292
+#: src/app/search_dialog.rs:300
 msgid "Not older than"
 msgstr "Не старше"
 
-#: src/app/search_dialog.rs:304
+#: src/app/search_dialog.rs:316
 msgid "From"
 msgstr "С"
 
-#: src/app/search_dialog.rs:305
+#: src/app/search_dialog.rs:317
 msgid "To"
 msgstr "По"
 
-#: src/app/search_dialog.rs:317
+#: src/app/search_dialog.rs:329
 msgid "Find"
 msgstr "Найти"
 
@@ -1464,141 +1464,141 @@ msgstr "Скопировать пути выделенных файлов или
 msgid "The properties of the selected files, or of the folder"
 msgstr "Свойства выделенных файлов или самой папки"
 
-#: src/app/shortcuts.rs:82
-msgid "Navigation"
-msgstr "Навигация"
-
-#: src/app/shortcuts.rs:86
-msgid "Switch panel"
-msgstr "Переключение панели"
-
-#: src/app/shortcuts.rs:87
-msgid "Switch between the left and right panels"
-msgstr "Переключиться между левой и правой панелями"
-
-#: src/app/shortcuts.rs:91
-msgid "Hidden files"
-msgstr "Скрытые файлы"
-
-#: src/app/shortcuts.rs:92
-msgid "Show or hide hidden files"
-msgstr "Показать/скрыть скрытые файлы"
-
-#: src/app/shortcuts.rs:96
-msgid "Back in history"
-msgstr "Назад по истории"
-
-#: src/app/shortcuts.rs:97
-msgid "Go to the previous folder in the navigation history"
-msgstr "Перейти к предыдущей папке в истории навигации"
-
-#: src/app/shortcuts.rs:101
-msgid "Forward in history"
-msgstr "Вперед по истории"
-
-#: src/app/shortcuts.rs:102
-msgid "Go to the next folder in the navigation history"
-msgstr "Перейти к следующей папке в истории навигации"
-
-#: src/app/shortcuts.rs:106
-msgid "Go to a location"
-msgstr "Перейти по адресу"
-
-#: src/app/shortcuts.rs:107
-msgid "Type a path or a server address into the path entry"
-msgstr "Ввести путь или адрес сервера в адресную строку"
-
-#: src/app/shortcuts.rs:111
-msgid "Start a path"
-msgstr "Начать ввод пути"
-
-#: src/app/shortcuts.rs:112
-msgid "Typed in the file list, starts a path in the path entry"
-msgstr "Набранный в списке файлов, начинает путь в адресной строке"
-
-#: src/app/shortcuts.rs:116
-msgid "Leave the path entry"
-msgstr "Выйти из адресной строки"
-
-#: src/app/shortcuts.rs:117
-msgid "Show where the panel is again and return to the file list"
-msgstr "Снова показать, где стоит панель, и вернуться к списку файлов"
-
-#: src/app/shortcuts.rs:122
-msgid "Show the folders visited"
-msgstr "Показать посещённые папки"
-
-#: src/app/shortcuts.rs:126
-msgid "Terminal"
-msgstr "Терминал"
-
-#: src/app/shortcuts.rs:127
-msgid "Open a terminal in the panel's folder"
-msgstr "Открыть терминал в папке панели"
-
-#: src/app/shortcuts.rs:133
+#: src/app/shortcuts.rs:84
 msgid "Search"
 msgstr "Поиск"
 
-#: src/app/shortcuts.rs:137 src/file_panel/file_panel.blp:43
+#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:43
 msgid "Find files"
 msgstr "Найти файлы"
 
-#: src/app/shortcuts.rs:138
+#: src/app/shortcuts.rs:89
 msgid "Search the tree under the panel's folder, the results in the panel"
 msgstr "Искать по дереву под папкой панели, результаты — в панели"
 
-#: src/app/shortcuts.rs:142
+#: src/app/shortcuts.rs:93
 msgid "Stop the search"
 msgstr "Остановить поиск"
 
-#: src/app/shortcuts.rs:143
+#: src/app/shortcuts.rs:94
 msgid "Stop a search under way, keeping what it has found"
 msgstr "Остановить идущий поиск, оставив найденное"
 
-#: src/app/shortcuts.rs:149
+#: src/app/shortcuts.rs:100
+msgid "Navigation"
+msgstr "Навигация"
+
+#: src/app/shortcuts.rs:104
+msgid "Switch panel"
+msgstr "Переключение панели"
+
+#: src/app/shortcuts.rs:105
+msgid "Switch between the left and right panels"
+msgstr "Переключиться между левой и правой панелями"
+
+#: src/app/shortcuts.rs:109
+msgid "Hidden files"
+msgstr "Скрытые файлы"
+
+#: src/app/shortcuts.rs:110
+msgid "Show or hide hidden files"
+msgstr "Показать/скрыть скрытые файлы"
+
+#: src/app/shortcuts.rs:114
+msgid "Back in history"
+msgstr "Назад по истории"
+
+#: src/app/shortcuts.rs:115
+msgid "Go to the previous folder in the navigation history"
+msgstr "Перейти к предыдущей папке в истории навигации"
+
+#: src/app/shortcuts.rs:119
+msgid "Forward in history"
+msgstr "Вперед по истории"
+
+#: src/app/shortcuts.rs:120
+msgid "Go to the next folder in the navigation history"
+msgstr "Перейти к следующей папке в истории навигации"
+
+#: src/app/shortcuts.rs:124
+msgid "Go to a location"
+msgstr "Перейти по адресу"
+
+#: src/app/shortcuts.rs:125
+msgid "Type a path or a server address into the path entry"
+msgstr "Ввести путь или адрес сервера в адресную строку"
+
+#: src/app/shortcuts.rs:129
+msgid "Start a path"
+msgstr "Начать ввод пути"
+
+#: src/app/shortcuts.rs:130
+msgid "Typed in the file list, starts a path in the path entry"
+msgstr "Набранный в списке файлов, начинает путь в адресной строке"
+
+#: src/app/shortcuts.rs:134
+msgid "Leave the path entry"
+msgstr "Выйти из адресной строки"
+
+#: src/app/shortcuts.rs:135
+msgid "Show where the panel is again and return to the file list"
+msgstr "Снова показать, где стоит панель, и вернуться к списку файлов"
+
+#: src/app/shortcuts.rs:140
+msgid "Show the folders visited"
+msgstr "Показать посещённые папки"
+
+#: src/app/shortcuts.rs:144
+msgid "Terminal"
+msgstr "Терминал"
+
+#: src/app/shortcuts.rs:145
+msgid "Open a terminal in the panel's folder"
+msgstr "Открыть терминал в папке панели"
+
+#: src/app/shortcuts.rs:151
 msgid "Sorting"
 msgstr "Сортировка"
 
-#: src/app/shortcuts.rs:153
+#: src/app/shortcuts.rs:155
 msgid "By name"
 msgstr "По имени"
 
-#: src/app/shortcuts.rs:154
+#: src/app/shortcuts.rs:156
 msgid "Sort the panel by name; again to turn the order round"
 msgstr "Сортировать панель по имени; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:158
+#: src/app/shortcuts.rs:160
 msgid "By type"
 msgstr "По типу"
 
-#: src/app/shortcuts.rs:159
+#: src/app/shortcuts.rs:161
 msgid "Sort the panel by type; again to turn the order round"
 msgstr "Сортировать панель по типу; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:163
+#: src/app/shortcuts.rs:165
 msgid "By date"
 msgstr "По дате"
 
-#: src/app/shortcuts.rs:164
+#: src/app/shortcuts.rs:166
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 "Сортировать панель по дате, новые сверху; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:168
+#: src/app/shortcuts.rs:170
 msgid "By size"
 msgstr "По размеру"
 
-#: src/app/shortcuts.rs:169
+#: src/app/shortcuts.rs:171
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 "Сортировать панель по размеру, крупные сверху; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:175
+#: src/app/shortcuts.rs:177
 msgid "General"
 msgstr "Общие"
 
-#: src/app/shortcuts.rs:179
+#: src/app/shortcuts.rs:181
 msgid "Show this window"
 msgstr "Показать это окно"
 
@@ -1784,7 +1784,7 @@ msgstr "Источник и цель — один и тот же файл: {}"
 
 #: src/file_panel/address.rs:68 src/file_panel/address.rs:310
 #: src/file_panel/address.rs:329 src/file_panel/address.rs:360
-#: src/file_panel/search.rs:670
+#: src/file_panel/search.rs:790
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -1975,34 +1975,38 @@ msgstr "Закрыть результаты"
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
-#: src/file_panel/search.rs:335
+#: src/file_panel/handlers.rs:179
+msgid "Search: {}"
+msgstr "Поиск: {}"
+
+#: src/file_panel/search.rs:405
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:338
+#: src/file_panel/search.rs:408
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:340
+#: src/file_panel/search.rs:410
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:343
+#: src/file_panel/search.rs:413
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:347
+#: src/file_panel/search.rs:417
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:657
+#: src/file_panel/search.rs:777
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:669
+#: src/file_panel/search.rs:789
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
@@ -2164,22 +2168,22 @@ msgstr ""
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 
-#: src/search.rs:49 src/utils.rs:166
+#: src/search.rs:53 src/utils.rs:166
 msgctxt "file size unit"
 msgid "kB"
 msgstr "КБ"
 
-#: src/search.rs:50 src/utils.rs:167
+#: src/search.rs:54 src/utils.rs:167
 msgctxt "file size unit"
 msgid "MB"
 msgstr "МБ"
 
-#: src/search.rs:51 src/utils.rs:168
+#: src/search.rs:55 src/utils.rs:168
 msgctxt "file size unit"
 msgid "GB"
 msgstr "ГБ"
 
-#: src/search.rs:82
+#: src/search.rs:86
 msgctxt "not older than"
 msgid "minute"
 msgid_plural "minutes"
@@ -2187,7 +2191,7 @@ msgstr[0] "минуты"
 msgstr[1] "минут"
 msgstr[2] "минут"
 
-#: src/search.rs:83
+#: src/search.rs:87
 msgctxt "not older than"
 msgid "hour"
 msgid_plural "hours"
@@ -2195,7 +2199,7 @@ msgstr[0] "часа"
 msgstr[1] "часов"
 msgstr[2] "часов"
 
-#: src/search.rs:84
+#: src/search.rs:88
 msgctxt "not older than"
 msgid "day"
 msgid_plural "days"
@@ -2203,7 +2207,7 @@ msgstr[0] "дня"
 msgstr[1] "дней"
 msgstr[2] "дней"
 
-#: src/search.rs:85
+#: src/search.rs:89
 msgctxt "not older than"
 msgid "week"
 msgid_plural "weeks"
@@ -2211,7 +2215,7 @@ msgstr[0] "недели"
 msgstr[1] "недель"
 msgstr[2] "недель"
 
-#: src/search.rs:86
+#: src/search.rs:90
 msgctxt "not older than"
 msgid "month"
 msgid_plural "months"
@@ -2219,7 +2223,7 @@ msgstr[0] "месяца"
 msgstr[1] "месяцев"
 msgstr[2] "месяцев"
 
-#: src/search.rs:87
+#: src/search.rs:91
 msgctxt "not older than"
 msgid "year"
 msgid_plural "years"
@@ -2227,27 +2231,27 @@ msgstr[0] "года"
 msgstr[1] "лет"
 msgstr[2] "лет"
 
-#: src/search.rs:156
+#: src/search.rs:166
 msgid "containing \"{}\""
 msgstr "с текстом «{}»"
 
-#: src/search.rs:157
+#: src/search.rs:167
 msgid "{} containing \"{}\""
 msgstr "{} с текстом «{}»"
 
-#: src/search.rs:158
+#: src/search.rs:168
 msgid "all files"
 msgstr "все файлы"
 
-#: src/search.rs:172
+#: src/search.rs:182
 msgid "The smallest size is larger than the largest"
 msgstr "Наименьший размер больше наибольшего"
 
-#: src/search.rs:181
+#: src/search.rs:191
 msgid "The date is out of range"
 msgstr "Дата вне допустимого диапазона"
 
-#: src/search.rs:187
+#: src/search.rs:197
 msgid "The first date is after the last"
 msgstr "Первая дата позже последней"
 

@@ -12,6 +12,7 @@ use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use gtk::{Box, EventControllerKey, GestureClick, Image, Label, ListItem};
 use std::path::Path;
+use tr::tr;
 use tracing::warn;
 
 use crate::file_entry::FileEntry;
@@ -153,14 +154,14 @@ impl FilePanel {
             previous.unparent();
         }
 
-        let places: Vec<std::path::PathBuf> = {
+        let places: Vec<super::history::Place> = {
             let history = imp.history.borrow();
-            let places: std::boxed::Box<dyn Iterator<Item = &Path>> = if forward {
+            let places: std::boxed::Box<dyn Iterator<Item = &super::history::Place>> = if forward {
                 std::boxed::Box::new(history.forward_entries())
             } else {
                 std::boxed::Box::new(history.back_entries())
             };
-            places.take(HISTORY_MENU_LENGTH).map(Path::to_path_buf).collect()
+            places.take(HISTORY_MENU_LENGTH).cloned().collect()
         };
         if places.is_empty() {
             return;
@@ -173,8 +174,12 @@ impl FilePanel {
             let steps = index as isize + 1;
             let offset = if forward { steps } else { -steps };
 
+            let text = match place {
+                super::history::Place::Folder(path) => utils::format_path_for_display(path),
+                super::history::Place::Results(run) => tr!("Search: {}", run.fields.describe()),
+            };
             let label = Label::builder()
-                .label(utils::format_path_for_display(place))
+                .label(text)
                 .xalign(0.0)
                 // The end of a path is the part that tells two places apart.
                 .ellipsize(gtk::pango::EllipsizeMode::Start)
@@ -190,8 +195,8 @@ impl FilePanel {
                 move |_| {
                     popover.popdown();
                     let target = panel.imp().history.borrow_mut().jump(offset);
-                    if let Some(path) = target {
-                        panel.navigate_to_path_no_history(&path);
+                    if let Some(place) = target {
+                        panel.go_to_place(place);
                     }
                 }
             ));

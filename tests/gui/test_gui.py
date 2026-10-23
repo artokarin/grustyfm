@@ -3321,3 +3321,26 @@ def test_a_found_file_is_shown_in_its_folder_from_the_menu():
         _wait_for_path(app, os.path.join(app.home, "src", "app"))
         _wait_until(lambda: app.focused_row() == "notes.txt", f"the cursor is on {app.focused_row()}")
         assert app.search_statuses() == []
+
+
+@NEEDS_KEYBOARD
+def test_back_from_a_found_folder_brings_the_results_back_as_they_were():
+    """The results are a step of the history: Alt+← shows them again, without searching,
+    the cursor on the folder just left; once more, the folder the search began in."""
+    with App(**SEARCH_TREE) as app:
+        app.search("ap")
+        assert _names(app) == ["..", "app"]
+        app.focus_row("app")
+        app.press("Return")
+        _wait_for_path(app, os.path.join(app.home, "src", "app"))
+        assert app.search_statuses() == []
+        app.press("Left", mods=["alt"])
+        _wait_until(lambda: app.search_statuses() != [], "the results never came back")
+        assert _names(app) == ["..", "app"]
+        _wait_until(lambda: app.focused_row() == "app", f"the cursor is on {app.focused_row()}")
+        app.press("Left", mods=["alt"])
+        _wait_until(lambda: "src" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
+        assert app.search_statuses() == []
+        app.press("Right", mods=["alt"])
+        _wait_until(lambda: app.search_statuses() != [], "forward never led to the results")
+        assert _names(app) == ["..", "app"]

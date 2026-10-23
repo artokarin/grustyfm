@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-23 17:03+0300\n"
+"POT-Creation-Date: 2026-10-23 17:53+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -24,12 +24,12 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:33 src/app/shortcuts.rs:178 src/app/shortcuts.rs:187
+#: src/app/app_window.blp:33 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/app/app_window.blp:40 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:121
+#: src/app/shortcuts.rs:139
 msgid "History"
 msgstr ""
 
@@ -395,7 +395,7 @@ msgstr ""
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:316
+#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:328
 #: src/app/undo.rs:177 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:560
 #: src/file_panel/volumes.rs:985
 msgid "Cancel"
@@ -1114,7 +1114,7 @@ msgstr ""
 msgid "Type"
 msgstr ""
 
-#: src/app/properties.rs:227 src/app/search_dialog.rs:271
+#: src/app/properties.rs:227 src/app/search_dialog.rs:276
 msgid "Size"
 msgstr ""
 
@@ -1122,7 +1122,7 @@ msgstr ""
 msgid "Location"
 msgstr ""
 
-#: src/app/properties.rs:238 src/app/search_dialog.rs:284
+#: src/app/properties.rs:238 src/app/search_dialog.rs:289
 msgid "Modified"
 msgstr ""
 
@@ -1244,81 +1244,81 @@ msgstr ""
 msgid "Any day"
 msgstr ""
 
-#: src/app/search_dialog.rs:161
+#: src/app/search_dialog.rs:163
 msgid "any day"
 msgstr ""
 
-#: src/app/search_dialog.rs:174
+#: src/app/search_dialog.rs:176
 msgid "0 is no limit"
 msgstr ""
 
-#: src/app/search_dialog.rs:179 src/app/search_dialog.rs:295
+#: src/app/search_dialog.rs:181 src/app/search_dialog.rs:303
 msgid "Unit"
 msgstr ""
 
-#: src/app/search_dialog.rs:221
+#: src/app/search_dialog.rs:223
 msgid "Find Files"
 msgstr ""
 
-#: src/app/search_dialog.rs:240
+#: src/app/search_dialog.rs:242
 msgid ""
 "Masks are separated by \";\", as in *.rs; *.toml. Without * or ? a part of "
 "the name is looked for."
 msgstr ""
 
-#: src/app/search_dialog.rs:244
+#: src/app/search_dialog.rs:246
 msgid "Look in"
 msgstr ""
 
-#: src/app/search_dialog.rs:247
+#: src/app/search_dialog.rs:250
 msgid "Name"
 msgstr ""
 
-#: src/app/search_dialog.rs:249
+#: src/app/search_dialog.rs:254
 msgid "Text inside"
 msgstr ""
 
-#: src/app/search_dialog.rs:253
+#: src/app/search_dialog.rs:258
 msgid "Match case in the text"
 msgstr ""
 
-#: src/app/search_dialog.rs:257
+#: src/app/search_dialog.rs:262
 msgid "Hidden files and folders"
 msgstr ""
 
-#: src/app/search_dialog.rs:276
+#: src/app/search_dialog.rs:281
 msgid "At least"
 msgstr ""
 
-#: src/app/search_dialog.rs:277
+#: src/app/search_dialog.rs:282
 msgid "At most"
 msgstr ""
 
-#: src/app/search_dialog.rs:289
+#: src/app/search_dialog.rs:294
 msgid "Between dates"
 msgstr ""
 
-#: src/app/search_dialog.rs:289
+#: src/app/search_dialog.rs:294
 msgid "Recently"
 msgstr ""
 
-#: src/app/search_dialog.rs:290
+#: src/app/search_dialog.rs:296
 msgid "When"
 msgstr ""
 
-#: src/app/search_dialog.rs:292
+#: src/app/search_dialog.rs:300
 msgid "Not older than"
 msgstr ""
 
-#: src/app/search_dialog.rs:304
+#: src/app/search_dialog.rs:316
 msgid "From"
 msgstr ""
 
-#: src/app/search_dialog.rs:305
+#: src/app/search_dialog.rs:317
 msgid "To"
 msgstr ""
 
-#: src/app/search_dialog.rs:317
+#: src/app/search_dialog.rs:329
 msgid "Find"
 msgstr ""
 
@@ -1390,139 +1390,139 @@ msgstr ""
 msgid "The properties of the selected files, or of the folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:82
-msgid "Navigation"
-msgstr ""
-
-#: src/app/shortcuts.rs:86
-msgid "Switch panel"
-msgstr ""
-
-#: src/app/shortcuts.rs:87
-msgid "Switch between the left and right panels"
-msgstr ""
-
-#: src/app/shortcuts.rs:91
-msgid "Hidden files"
-msgstr ""
-
-#: src/app/shortcuts.rs:92
-msgid "Show or hide hidden files"
-msgstr ""
-
-#: src/app/shortcuts.rs:96
-msgid "Back in history"
-msgstr ""
-
-#: src/app/shortcuts.rs:97
-msgid "Go to the previous folder in the navigation history"
-msgstr ""
-
-#: src/app/shortcuts.rs:101
-msgid "Forward in history"
-msgstr ""
-
-#: src/app/shortcuts.rs:102
-msgid "Go to the next folder in the navigation history"
-msgstr ""
-
-#: src/app/shortcuts.rs:106
-msgid "Go to a location"
-msgstr ""
-
-#: src/app/shortcuts.rs:107
-msgid "Type a path or a server address into the path entry"
-msgstr ""
-
-#: src/app/shortcuts.rs:111
-msgid "Start a path"
-msgstr ""
-
-#: src/app/shortcuts.rs:112
-msgid "Typed in the file list, starts a path in the path entry"
-msgstr ""
-
-#: src/app/shortcuts.rs:116
-msgid "Leave the path entry"
-msgstr ""
-
-#: src/app/shortcuts.rs:117
-msgid "Show where the panel is again and return to the file list"
-msgstr ""
-
-#: src/app/shortcuts.rs:122
-msgid "Show the folders visited"
-msgstr ""
-
-#: src/app/shortcuts.rs:126
-msgid "Terminal"
-msgstr ""
-
-#: src/app/shortcuts.rs:127
-msgid "Open a terminal in the panel's folder"
-msgstr ""
-
-#: src/app/shortcuts.rs:133
+#: src/app/shortcuts.rs:84
 msgid "Search"
 msgstr ""
 
-#: src/app/shortcuts.rs:137 src/file_panel/file_panel.blp:43
+#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:43
 msgid "Find files"
 msgstr ""
 
-#: src/app/shortcuts.rs:138
+#: src/app/shortcuts.rs:89
 msgid "Search the tree under the panel's folder, the results in the panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:142
+#: src/app/shortcuts.rs:93
 msgid "Stop the search"
 msgstr ""
 
-#: src/app/shortcuts.rs:143
+#: src/app/shortcuts.rs:94
 msgid "Stop a search under way, keeping what it has found"
 msgstr ""
 
-#: src/app/shortcuts.rs:149
+#: src/app/shortcuts.rs:100
+msgid "Navigation"
+msgstr ""
+
+#: src/app/shortcuts.rs:104
+msgid "Switch panel"
+msgstr ""
+
+#: src/app/shortcuts.rs:105
+msgid "Switch between the left and right panels"
+msgstr ""
+
+#: src/app/shortcuts.rs:109
+msgid "Hidden files"
+msgstr ""
+
+#: src/app/shortcuts.rs:110
+msgid "Show or hide hidden files"
+msgstr ""
+
+#: src/app/shortcuts.rs:114
+msgid "Back in history"
+msgstr ""
+
+#: src/app/shortcuts.rs:115
+msgid "Go to the previous folder in the navigation history"
+msgstr ""
+
+#: src/app/shortcuts.rs:119
+msgid "Forward in history"
+msgstr ""
+
+#: src/app/shortcuts.rs:120
+msgid "Go to the next folder in the navigation history"
+msgstr ""
+
+#: src/app/shortcuts.rs:124
+msgid "Go to a location"
+msgstr ""
+
+#: src/app/shortcuts.rs:125
+msgid "Type a path or a server address into the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:129
+msgid "Start a path"
+msgstr ""
+
+#: src/app/shortcuts.rs:130
+msgid "Typed in the file list, starts a path in the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:134
+msgid "Leave the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:135
+msgid "Show where the panel is again and return to the file list"
+msgstr ""
+
+#: src/app/shortcuts.rs:140
+msgid "Show the folders visited"
+msgstr ""
+
+#: src/app/shortcuts.rs:144
+msgid "Terminal"
+msgstr ""
+
+#: src/app/shortcuts.rs:145
+msgid "Open a terminal in the panel's folder"
+msgstr ""
+
+#: src/app/shortcuts.rs:151
 msgid "Sorting"
 msgstr ""
 
-#: src/app/shortcuts.rs:153
+#: src/app/shortcuts.rs:155
 msgid "By name"
 msgstr ""
 
-#: src/app/shortcuts.rs:154
+#: src/app/shortcuts.rs:156
 msgid "Sort the panel by name; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:158
+#: src/app/shortcuts.rs:160
 msgid "By type"
 msgstr ""
 
-#: src/app/shortcuts.rs:159
+#: src/app/shortcuts.rs:161
 msgid "Sort the panel by type; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:163
+#: src/app/shortcuts.rs:165
 msgid "By date"
 msgstr ""
 
-#: src/app/shortcuts.rs:164
+#: src/app/shortcuts.rs:166
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:168
+#: src/app/shortcuts.rs:170
 msgid "By size"
 msgstr ""
 
-#: src/app/shortcuts.rs:169
+#: src/app/shortcuts.rs:171
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:175
+#: src/app/shortcuts.rs:177
 msgid "General"
 msgstr ""
 
-#: src/app/shortcuts.rs:179
+#: src/app/shortcuts.rs:181
 msgid "Show this window"
 msgstr ""
 
@@ -1697,7 +1697,7 @@ msgstr ""
 
 #: src/file_panel/address.rs:68 src/file_panel/address.rs:310
 #: src/file_panel/address.rs:329 src/file_panel/address.rs:360
-#: src/file_panel/search.rs:670
+#: src/file_panel/search.rs:790
 msgid "Not found: {}"
 msgstr ""
 
@@ -1888,33 +1888,37 @@ msgstr ""
 msgid "Quick search"
 msgstr ""
 
-#: src/file_panel/search.rs:335
+#: src/file_panel/handlers.rs:179
+msgid "Search: {}"
+msgstr ""
+
+#: src/file_panel/search.rs:405
 msgid "Found: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:338
+#: src/file_panel/search.rs:408
 msgid "searching…"
 msgstr ""
 
-#: src/file_panel/search.rs:340
+#: src/file_panel/search.rs:410
 msgid "searching in {}…"
 msgstr ""
 
-#: src/file_panel/search.rs:343
+#: src/file_panel/search.rs:413
 msgid "stopped"
 msgstr ""
 
-#: src/file_panel/search.rs:347
+#: src/file_panel/search.rs:417
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:657
+#: src/file_panel/search.rs:777
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:669
+#: src/file_panel/search.rs:789
 msgid "Not a folder: {}"
 msgstr ""
 
@@ -2074,84 +2078,84 @@ msgstr ""
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 
-#: src/search.rs:49 src/utils.rs:166
+#: src/search.rs:53 src/utils.rs:166
 msgctxt "file size unit"
 msgid "kB"
 msgstr ""
 
-#: src/search.rs:50 src/utils.rs:167
+#: src/search.rs:54 src/utils.rs:167
 msgctxt "file size unit"
 msgid "MB"
 msgstr ""
 
-#: src/search.rs:51 src/utils.rs:168
+#: src/search.rs:55 src/utils.rs:168
 msgctxt "file size unit"
 msgid "GB"
 msgstr ""
 
-#: src/search.rs:82
+#: src/search.rs:86
 msgctxt "not older than"
 msgid "minute"
 msgid_plural "minutes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:83
+#: src/search.rs:87
 msgctxt "not older than"
 msgid "hour"
 msgid_plural "hours"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:84
+#: src/search.rs:88
 msgctxt "not older than"
 msgid "day"
 msgid_plural "days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:85
+#: src/search.rs:89
 msgctxt "not older than"
 msgid "week"
 msgid_plural "weeks"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:86
+#: src/search.rs:90
 msgctxt "not older than"
 msgid "month"
 msgid_plural "months"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:87
+#: src/search.rs:91
 msgctxt "not older than"
 msgid "year"
 msgid_plural "years"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:156
+#: src/search.rs:166
 msgid "containing \"{}\""
 msgstr ""
 
-#: src/search.rs:157
+#: src/search.rs:167
 msgid "{} containing \"{}\""
 msgstr ""
 
-#: src/search.rs:158
+#: src/search.rs:168
 msgid "all files"
 msgstr ""
 
-#: src/search.rs:172
+#: src/search.rs:182
 msgid "The smallest size is larger than the largest"
 msgstr ""
 
-#: src/search.rs:181
+#: src/search.rs:191
 msgid "The date is out of range"
 msgstr ""
 
-#: src/search.rs:187
+#: src/search.rs:197
 msgid "The first date is after the last"
 msgstr ""
 

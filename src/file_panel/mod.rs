@@ -48,7 +48,7 @@ mod volumes;
 mod watch;
 
 use directory::{refresh_directory_async, refresh_directory_blocking};
-use history::NavigationHistory;
+use history::{NavigationHistory, Place};
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
@@ -377,7 +377,7 @@ impl FilePanel {
         }
 
         *imp.current_path.borrow_mut() = initial_path.clone();
-        *imp.history.borrow_mut() = NavigationHistory::new(initial_path.clone());
+        *imp.history.borrow_mut() = NavigationHistory::new(Place::Folder(initial_path.clone()));
         self.set_address_text(&utils::format_path_for_display(&initial_path));
         self.sync_volume_selection();
 
@@ -467,7 +467,7 @@ impl FilePanel {
                         panel.show_where_it_stands(&previous);
                     }
                     if let Some(run) = results.into_inner() {
-                        panel.show_results(run);
+                        panel.show_results(run, false);
                     }
                 } else {
                     if let Some(place) = visit {
@@ -712,23 +712,38 @@ impl FilePanel {
     /// The history entry is made either way, as a browser's is: a path that would not open
     /// is still somewhere the user asked to go, and back and forward stay coherent.
     pub fn navigate_to(&self, new_path: &Path) {
-        self.imp().history.borrow_mut().add(new_path);
+        self.imp().history.borrow_mut().add(Place::Folder(new_path.to_path_buf()));
         self.navigate_to_path_no_history(new_path);
     }
 
     /// Navigates back through the history.
     pub fn navigate_back(&self) {
         let previous = self.imp().history.borrow_mut().back();
-        if let Some(new_path) = previous {
-            self.navigate_to_path_no_history(&new_path);
+        if let Some(place) = previous {
+            self.go_to_place(place);
         }
     }
 
     /// Navigates forward through the history.
     pub fn navigate_forward(&self) {
         let next = self.imp().history.borrow_mut().forward();
-        if let Some(new_path) = next {
-            self.navigate_to_path_no_history(&new_path);
+        if let Some(place) = next {
+            self.go_to_place(place);
+        }
+    }
+
+    /// Goes to a place the history already holds: a folder is read again, the results of a
+    /// search are shown as they were — with the cursor on the folder just left, when they
+    /// hold it, which is how one goes through what was found.
+    fn go_to_place(&self, place: Place) {
+        match place {
+            Place::Folder(path) => self.navigate_to_path_no_history(&path),
+            Place::Results(run) => {
+                let left = self.current_path();
+                self.show_results(run, false);
+                self.imp().pending_focus.replace(Some(left));
+                self.take_pending_focus();
+            }
         }
     }
 

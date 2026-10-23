@@ -1,42 +1,74 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The panel's directory navigation history.
+//! The panel's navigation history: folders, and the results of searches.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use super::search::Run;
 
 /// The maximum number of entries; the oldest ones are evicted.
 pub(super) const MAX_HISTORY_ENTRIES: usize = 100;
 
-/// Navigation history over directories.
-pub(super) struct NavigationHistory {
-    entries: Vec<PathBuf>,
+/// A step of the panel's history.
+#[derive(Clone)]
+pub(super) enum Place {
+    Folder(PathBuf),
+    /// The results of a search, kept as they were: going back shows them again rather than
+    /// searching again, and a search still going goes on while the panel is elsewhere. The
+    /// entry is the last to hold it, once the panel has left — so the search stops when the
+    /// entry goes.
+    Results(Rc<Run>),
+}
+
+/// The same folder, or the very same search: searching the same again is a step of its own.
+impl PartialEq for Place {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Place::Folder(a), Place::Folder(b)) => a == b,
+            (Place::Results(a), Place::Results(b)) => Rc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Place::Folder(PathBuf::new())
+    }
+}
+
+/// Navigation history over places — folders and searches in the panel, any `P` in the
+/// tests, which need no search to run.
+pub(super) struct NavigationHistory<P = Place> {
+    entries: Vec<P>,
     current_index: usize,
 }
 
 /// The list is never empty — the arithmetic in `add` relies on that, so the default
 /// value also holds one (empty) entry.
-impl Default for NavigationHistory {
+impl<P: Default + Clone + PartialEq> Default for NavigationHistory<P> {
     fn default() -> Self {
-        Self::new(PathBuf::new())
+        Self::new(P::default())
     }
 }
 
-impl NavigationHistory {
-    pub(super) fn new(initial_path: PathBuf) -> Self {
+impl<P: Clone + PartialEq> NavigationHistory<P> {
+    pub(super) fn new(initial: P) -> Self {
         Self {
-            entries: vec![initial_path],
+            entries: vec![initial],
             current_index: 0,
         }
     }
 
-    pub(super) fn add(&mut self, path: &Path) {
+    pub(super) fn add(&mut self, place: P) {
         // Drop everything after the current entry
         if self.current_index < self.entries.len() - 1 {
             self.entries.drain((self.current_index + 1)..);
         }
         // Do not add a duplicate
-        if self.entries.last().is_none_or(|last| last != path) {
-            self.entries.push(path.to_path_buf());
+        if self.entries.last().is_none_or(|last| *last != place) {
+            self.entries.push(place);
             self.current_index = self.entries.len() - 1;
             // Keep the history bounded
             if self.entries.len() > MAX_HISTORY_ENTRIES {
@@ -46,7 +78,7 @@ impl NavigationHistory {
         }
     }
 
-    pub(super) fn back(&mut self) -> Option<PathBuf> {
+    pub(super) fn back(&mut self) -> Option<P> {
         if self.current_index > 0 {
             self.current_index -= 1;
             Some(self.entries[self.current_index].clone())
@@ -55,7 +87,7 @@ impl NavigationHistory {
         }
     }
 
-    pub(super) fn forward(&mut self) -> Option<PathBuf> {
+    pub(super) fn forward(&mut self) -> Option<P> {
         if self.current_index < self.entries.len() - 1 {
             self.current_index += 1;
             Some(self.entries[self.current_index].clone())
@@ -66,22 +98,27 @@ impl NavigationHistory {
 
     /// The places behind the current one, nearest first: what the back button's menu
     /// offers. The first is one step back, the second two, and so on.
-    pub(super) fn back_entries(&self) -> impl Iterator<Item = &Path> {
-        self.entries[..self.current_index].iter().rev().map(PathBuf::as_path)
+    pub(super) fn back_entries(&self) -> impl Iterator<Item = &P> {
+        self.entries[..self.current_index].iter().rev()
     }
 
     /// The places ahead of the current one, nearest first.
-    pub(super) fn forward_entries(&self) -> impl Iterator<Item = &Path> {
-        self.entries[self.current_index + 1..].iter().map(PathBuf::as_path)
+    pub(super) fn forward_entries(&self) -> impl Iterator<Item = &P> {
+        self.entries[self.current_index + 1..].iter()
+    }
+
+    /// Every place it holds, the current one too.
+    pub(super) fn entries(&self) -> impl Iterator<Item = &P> {
+        self.entries.iter()
     }
 
     /// Moves `offset` steps through the history — back when negative — as that many
     /// presses of back or forward would. `None`, and no move, past either end.
-    pub(super) fn jump(&mut self, offset: isize) -> Option<PathBuf> {
+    pub(super) fn jump(&mut self, offset: isize) -> Option<P> {
         let index = self.current_index.checked_add_signed(offset)?;
-        let path = self.entries.get(index)?.clone();
+        let place = self.entries.get(index)?.clone();
         self.current_index = index;
-        Some(path)
+        Some(place)
     }
 
     pub(super) fn can_go_back(&self) -> bool {
@@ -96,73 +133,74 @@ impl NavigationHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn nav_new_has_initial_path() {
-        let h = NavigationHistory::new(PathBuf::from("/home"));
+        let h = NavigationHistory::<PathBuf>::new(PathBuf::from("/home"));
         assert!(!h.can_go_back());
         assert!(!h.can_go_forward());
     }
 
     #[test]
     fn nav_add_enables_back() {
-        let mut h = NavigationHistory::new(PathBuf::from("/home"));
-        h.add(Path::new("/tmp"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/home"));
+        h.add(PathBuf::from("/tmp"));
         assert!(h.can_go_back());
         assert!(!h.can_go_forward());
     }
 
     #[test]
     fn nav_add_duplicate_ignored() {
-        let mut h = NavigationHistory::new(PathBuf::from("/home"));
-        h.add(Path::new("/home"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/home"));
+        h.add(PathBuf::from("/home"));
         assert!(!h.can_go_back());
     }
 
     #[test]
     fn nav_back_returns_previous() {
-        let mut h = NavigationHistory::new(PathBuf::from("/a"));
-        h.add(Path::new("/b"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/a"));
+        h.add(PathBuf::from("/b"));
         assert_eq!(h.back(), Some(PathBuf::from("/a")));
         assert!(h.can_go_forward());
     }
 
     #[test]
     fn nav_back_at_start_returns_none() {
-        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/a"));
         assert_eq!(h.back(), None);
     }
 
     #[test]
     fn nav_forward_returns_next() {
-        let mut h = NavigationHistory::new(PathBuf::from("/a"));
-        h.add(Path::new("/b"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/a"));
+        h.add(PathBuf::from("/b"));
         h.back();
         assert_eq!(h.forward(), Some(PathBuf::from("/b")));
     }
 
     #[test]
     fn nav_forward_at_end_returns_none() {
-        let mut h = NavigationHistory::new(PathBuf::from("/a"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/a"));
         assert_eq!(h.forward(), None);
     }
 
     #[test]
     fn nav_add_after_back_truncates_forward() {
-        let mut h = NavigationHistory::new(PathBuf::from("/a"));
-        h.add(Path::new("/b"));
-        h.add(Path::new("/c"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/a"));
+        h.add(PathBuf::from("/b"));
+        h.add(PathBuf::from("/c"));
         h.back(); // -> /b
-        h.add(Path::new("/d"));
+        h.add(PathBuf::from("/d"));
         assert!(!h.can_go_forward());
         assert_eq!(h.back(), Some(PathBuf::from("/b")));
     }
 
     #[test]
     fn nav_full_sequence() {
-        let mut h = NavigationHistory::new(PathBuf::from("/1"));
-        h.add(Path::new("/2"));
-        h.add(Path::new("/3"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/1"));
+        h.add(PathBuf::from("/2"));
+        h.add(PathBuf::from("/3"));
         assert_eq!(h.back(), Some(PathBuf::from("/2")));
         assert_eq!(h.back(), Some(PathBuf::from("/1")));
         assert_eq!(h.back(), None);
@@ -171,10 +209,10 @@ mod tests {
         assert_eq!(h.forward(), None);
     }
 
-    fn history_of(paths: &[&str]) -> NavigationHistory {
-        let mut h = NavigationHistory::new(PathBuf::from(paths[0]));
+    fn history_of(paths: &[&str]) -> NavigationHistory<PathBuf> {
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from(paths[0]));
         for path in &paths[1..] {
-            h.add(Path::new(path));
+            h.add(PathBuf::from(path));
         }
         h
     }
@@ -183,15 +221,15 @@ mod tests {
     fn nav_entries_either_side_nearest_first() {
         let mut h = history_of(&["/1", "/2", "/3", "/4"]);
         h.back(); // -> /3
-        assert_eq!(h.back_entries().collect::<Vec<_>>(), [Path::new("/2"), Path::new("/1")]);
-        assert_eq!(h.forward_entries().collect::<Vec<_>>(), [Path::new("/4")]);
+        assert_eq!(h.back_entries().map(PathBuf::as_path).collect::<Vec<_>>(), [Path::new("/2"), Path::new("/1")]);
+        assert_eq!(h.forward_entries().map(PathBuf::as_path).collect::<Vec<_>>(), [Path::new("/4")]);
     }
 
     #[test]
     fn nav_jump_is_that_many_steps() {
         let mut h = history_of(&["/1", "/2", "/3", "/4"]);
         assert_eq!(h.jump(-2), Some(PathBuf::from("/2")));
-        assert_eq!(h.back_entries().collect::<Vec<_>>(), [Path::new("/1")]);
+        assert_eq!(h.back_entries().map(PathBuf::as_path).collect::<Vec<_>>(), [Path::new("/1")]);
         assert_eq!(h.jump(2), Some(PathBuf::from("/4")));
         assert!(!h.can_go_forward());
     }
@@ -208,9 +246,9 @@ mod tests {
 
     #[test]
     fn nav_history_limit_enforced() {
-        let mut h = NavigationHistory::new(PathBuf::from("/start"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/start"));
         for i in 1..=110 {
-            h.add(Path::new(&format!("/{}", i)));
+            h.add(PathBuf::from(&format!("/{}", i)));
         }
         // 1 (initial) + 110 additions = 111, but the limit is 100
         assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
@@ -225,18 +263,27 @@ mod tests {
 
     #[test]
     fn nav_history_limit_after_back_and_add() {
-        let mut h = NavigationHistory::new(PathBuf::from("/start"));
+        let mut h = NavigationHistory::<PathBuf>::new(PathBuf::from("/start"));
         // Fill up to the limit
         for i in 1..=99 {
-            h.add(Path::new(&format!("/{}", i)));
+            h.add(PathBuf::from(&format!("/{}", i)));
         }
         assert_eq!(h.entries.len(), MAX_HISTORY_ENTRIES);
         // Step back
         h.back();
         h.back();
         // Add a new path (truncates forward and re-checks the limit)
-        h.add(Path::new("/new"));
+        h.add(PathBuf::from("/new"));
         assert!(h.entries.len() <= MAX_HISTORY_ENTRIES);
         assert_eq!(*h.entries.last().unwrap(), PathBuf::from("/new"));
+    }
+
+    #[test]
+    fn a_folder_is_a_folder_once_and_each_search_a_step_of_its_own() {
+        let mut h = NavigationHistory::<Place>::new(Place::Folder(PathBuf::from("/a")));
+        h.add(Place::Folder(PathBuf::from("/a")));
+        assert!(!h.can_go_back());
+        h.add(Place::Folder(PathBuf::from("/b")));
+        assert!(matches!(h.back(), Some(Place::Folder(path)) if path == Path::new("/a")));
     }
 }

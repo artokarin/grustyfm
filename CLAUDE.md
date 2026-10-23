@@ -126,7 +126,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~13 min → 152 passed.
+# GUI tests — full set, ~13 min → 153 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -1541,8 +1541,14 @@ share that is already mounted there) does.
     answer as the folder's watch does (`merge_entries`, the rows of other folders left out
     of it), so the selection stays: what F8 and F6 took goes, what F2 renamed stays if it
     still answers; a file known to hold the text is not read again while it is as it was.
-  - **A navigation away from the results stops the search**, unless it fails — the folder
-    gone — and the results come back (`read_directory_into_model`'s `results`).
+  - **The results are a step of the panel's history** (`history::Place::Results`, beside
+    `Folder`): Alt+← from a folder opened out of them shows them again as they were —
+    nothing searched again — with the cursor on that folder, once the rows hold it
+    (`pending_focus`, taken up as the rows stream in). The entry holds the search, so one
+    still going goes on while the panel is elsewhere, and stops when its entry goes: cut off
+    by a navigation from further back, pushed out past a hundred, or a new search in the
+    panel, which stops every search its history holds. A navigation from the results that
+    fails — the folder gone — puts them back (`read_directory_into_model`'s `results`).
 - **The panel's folder is watched** ([watch.rs](src/file_panel/watch.rs)), so that what
   other programs do there shows: a download arriving, files another manager moved away
   (dragged out of this one, say). A `GFileMonitor` is set once a folder has been read, and
