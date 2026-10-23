@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from driver import App, C_LOCALE, POPOVER_DEPTH, gvfs_dir, keyboard_supported
+from driver import App, C_LOCALE, DIALOG_DEPTH, POPOVER_DEPTH, gvfs_dir, keyboard_supported
 
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
@@ -251,6 +251,7 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
         assert key in labels, f"{key} is missing from the window: {labels}"
     assert "Копировать в противоположную панель" in labels
     assert "Сортировка" in labels and "По размеру" in labels
+    assert "Поиск" in labels and "Найти файлы" in labels
     # GTK renders the accelerators itself, and only if it could parse them
     assert "←" in labels, f"<Alt>Left never became a key label: {labels}"
 
@@ -3155,3 +3156,168 @@ def test_a_right_button_drag_asks_what_to_do():
         app.click_menu_item("Переместить сюда")
         _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
         assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
+
+
+# --- searching the tree -------------------------------------------------------------
+#
+# The dialog is driven over AT-SPI as it stands: its rows are `list item`s holding a `text`,
+# a switch is a `check box` with a "toggle" action — a filter's included — and a number a
+# `spin button` that takes a value. The dates' calendar is not driven; "between dates" is
+# the unit tests' (`search::tests`).
+
+SEARCH_TREE = dict(
+    files={
+        "top.txt": "nothing much",
+        "notes.md": "a needle in here",
+        "src/app/notes.txt": "a NEEDLE in capitals",
+        "src/app/mod.rs": "fn main() {}",
+        "src/deep/er/old.txt": "",
+        "zeta.log": "z",
+    },
+    mtimes={"src/deep/er/old.txt": time.time() - 30 * 86400},
+)
+
+
+def _names(app, side=0):
+    return sorted(app.panel_files(side))
+
+
+def _pick(app, typed):
+    """Selects the row whose name begins with `typed`, alone, through the quick search."""
+    for letter in typed:
+        app.press(letter)
+    app.press("Escape")
+    _no_search(app)
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_f_and_alt_f7_open_the_search_in_the_panels_folder():
+    with App(**SEARCH_TREE) as app:
+        dialog = app.open_search()
+        assert app.field_text(app.search_field(dialog, "Искать в")) == app.home
+        app.click("Отмена", root=dialog, depth=DIALOG_DEPTH)
+        app.wait_for_dialog_closed("Поиск файлов")
+        # Under openbox nothing keeps Alt+F7; GNOME's window manager does.
+        dialog = app.open_search("F7", ("alt",))
+        app.press("Escape")
+        app.wait_for_dialog_closed("Поиск файлов")
+        assert "Папка" not in app.panel_columns(0)
+
+
+@NEEDS_KEYBOARD
+def test_names_are_found_below_and_the_folder_column_says_where():
+    with App(**SEARCH_TREE) as app:
+        status = app.search("*.txt")
+        assert status.startswith("*.txt · Найдено: 3"), status
+        assert app.panel_columns(0)[:2] == ["Имя", "Папка"]
+        assert _names(app) == ["..", "notes.txt", "old.txt", "top.txt"]
+        assert app.row_cells("notes.txt")[1] == "src/app"
+        assert app.row_cells("old.txt")[1] == "src/deep/er"
+        assert app.row_cells("top.txt")[1] == ""
+        # The path entry still names the folder the search began in.
+        assert app.panel_path(0) == app.home
+        # The other panel is a folder still.
+        assert "Папка" not in app.panel_columns(1)
+
+
+@NEEDS_KEYBOARD
+def test_text_inside_finds_the_files_that_hold_it_case_aside_unless_asked():
+    with App(**SEARCH_TREE) as app:
+        app.search("", text="needle")
+        assert _names(app) == ["..", "notes.md", "notes.txt"]
+        dialog = app.open_search()
+        app.search("", text="needle", switches=["Учитывать регистр в тексте"], dialog=dialog)
+        _wait_until(lambda: _names(app) == ["..", "notes.md"], f"the panel has {_names(app)}")
+
+
+@NEEDS_KEYBOARD
+def test_the_size_and_the_date_narrow_the_search():
+    with App(files={**SEARCH_TREE["files"], "big.bin": "x" * (2 << 20)}, mtimes=SEARCH_TREE["mtimes"]) as app:
+        app.search("*.txt", switches=["Изменён"])
+        # A month-old file is not of the last 7 days.
+        assert _names(app) == ["..", "notes.txt", "top.txt"], _names(app)
+        dialog = app.open_search()
+        app.search("", switches=["Изменён", "Размер"], numbers={"Не меньше": 1}, dialog=dialog)
+        _wait_until(lambda: _names(app) == ["..", "big.bin"], f"the panel has {_names(app)}")
+
+
+@NEEDS_KEYBOARD
+def test_a_panels_own_button_searches_in_that_panel():
+    with App(**SEARCH_TREE) as app:
+        app.press("Tab")
+        app.press("s")
+        app.press("Return")
+        _wait_for_path(app, os.path.join(app.home, "src"), side=1)
+        buttons = [b for b in app.find_all("push button") if b.get_name() == "Найти файлы"]
+        assert len(buttons) == 2
+        buttons[1].do_action(0)
+        dialog = app.wait_for_dialog("Поиск файлов")
+        assert app.field_text(app.search_field(dialog, "Искать в")) == os.path.join(app.home, "src")
+        app.search("*.rs", dialog=dialog)
+        assert _names(app, side=1) == ["..", "mod.rs"]
+        assert app.row_cells("mod.rs", side=1)[1] == "app"
+        assert "Папка" not in app.panel_columns(0)
+
+
+@NEEDS_KEYBOARD
+def test_a_folder_that_is_not_there_keeps_the_dialog_up():
+    with App(**SEARCH_TREE) as app:
+        dialog = app.open_search()
+        app.type_into(app.search_field(dialog, "Искать в"), os.path.join(app.home, "nowhere"))
+        app.click("Найти", root=dialog, depth=DIALOG_DEPTH)
+        assert app.find("label", f"Не найдено: {os.path.join(app.home, 'nowhere')}", root=dialog, depth=DIALOG_DEPTH)
+        assert "Поиск файлов" in app.window_titles()
+
+
+@NEEDS_KEYBOARD
+def test_dot_dot_and_the_close_button_lead_back_to_the_folder():
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        app.focus_row("..")
+        app.press("Return")
+        _wait_until(lambda: "src" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
+        assert "Папка" not in app.panel_columns(0)
+        assert app.search_statuses() == []
+        app.search("*.txt")
+        app.click("Закрыть результаты")
+        _wait_until(lambda: "src" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
+        assert app.search_statuses() == []
+
+
+@NEEDS_KEYBOARD
+def test_what_is_deleted_from_the_results_leaves_them():
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        _pick(app, "note")
+        app.press("F8")
+        app.click("Удалить", root=app.app_root())
+        _wait_until(lambda: not app.exists("src", "app", "notes.txt"), "the file is still there")
+        _wait_until(lambda: "notes.txt" not in app.panel_files(0), f"the panel has {app.panel_files(0)}")
+        assert _names(app) == ["..", "old.txt", "top.txt"]
+        assert "Папка" in app.panel_columns(0)
+
+
+@NEEDS_KEYBOARD
+def test_nothing_is_copied_or_made_into_the_results():
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        app.press("F7")
+        assert app.find("label", "Это результаты поиска, а не папка") is not None
+        assert "Создать новую папку" not in app.window_titles()
+        app.press("Tab")
+        _pick(app, "z")
+        app.press("F5")
+        time.sleep(1)
+        assert "Копировать файлы" not in app.window_titles()
+
+
+@NEEDS_KEYBOARD
+def test_a_found_file_is_shown_in_its_folder_from_the_menu():
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        _pick(app, "note")
+        app.open_context_menu()
+        app.click_menu_item("Показать в папке")
+        _wait_for_path(app, os.path.join(app.home, "src", "app"))
+        _wait_until(lambda: app.focused_row() == "notes.txt", f"the cursor is on {app.focused_row()}")
+        assert app.search_statuses() == []

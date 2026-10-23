@@ -387,6 +387,10 @@ impl FilePanel {
                     panel.context_menu_from_keyboard();
                     return glib::Propagation::Stop;
                 }
+                // After the quick search's: its Escape ends the typing first.
+                if key == Key::Escape && held.is_empty() && panel.stop_search() {
+                    return glib::Propagation::Stop;
+                }
                 if modifier.contains(ModifierType::ALT_MASK) && key == Key::Left {
                     panel.navigate_back();
                     return glib::Propagation::Stop;

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-22 22:50+0300\n"
+"POT-Creation-Date: 2026-10-23 17:03+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,80 +16,84 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/app_window.blp:15 src/app/shortcuts.rs:60 src/app/undo.rs:38
+#: src/app/app_window.blp:15
+msgid "Find Files…"
+msgstr ""
+
+#: src/app/app_window.blp:24 src/app/shortcuts.rs:60 src/app/undo.rs:38
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:162 src/app/shortcuts.rs:171
+#: src/app/app_window.blp:33 src/app/shortcuts.rs:178 src/app/shortcuts.rs:187
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/app/app_window.blp:31 src/app/history_window.rs:203
+#: src/app/app_window.blp:40 src/app/history_window.rs:203
 #: src/app/shortcuts.rs:121
 msgid "History"
 msgstr ""
 
-#: src/app/app_window.blp:36 src/app/preferences.rs:16
+#: src/app/app_window.blp:45 src/app/preferences.rs:16
 msgid "Preferences"
 msgstr ""
 
-#: src/app/app_window.blp:41
+#: src/app/app_window.blp:50
 msgid "About GrustyFM"
 msgstr ""
 
-#: src/app/app_window.blp:55
+#: src/app/app_window.blp:64
 msgid "F2 Rename"
 msgstr ""
 
-#: src/app/app_window.blp:56
+#: src/app/app_window.blp:65
 msgid "Rename the file or folder (F2)"
 msgstr ""
 
-#: src/app/app_window.blp:63
+#: src/app/app_window.blp:72
 msgid "F3 View"
 msgstr ""
 
-#: src/app/app_window.blp:64
+#: src/app/app_window.blp:73
 msgid "View the file (F3)"
 msgstr ""
 
-#: src/app/app_window.blp:71
+#: src/app/app_window.blp:80
 msgid "F4 Edit"
 msgstr ""
 
-#: src/app/app_window.blp:72
+#: src/app/app_window.blp:81
 msgid "Edit the file (F4)"
 msgstr ""
 
-#: src/app/app_window.blp:79
+#: src/app/app_window.blp:88
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:80
+#: src/app/app_window.blp:89
 msgid "Copy the file (F5)"
 msgstr ""
 
-#: src/app/app_window.blp:87
+#: src/app/app_window.blp:96
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:88
+#: src/app/app_window.blp:97
 msgid "Move the file (F6)"
 msgstr ""
 
-#: src/app/app_window.blp:95
+#: src/app/app_window.blp:104
 msgid "F7 Folder"
 msgstr ""
 
-#: src/app/app_window.blp:96
+#: src/app/app_window.blp:105
 msgid "Create a new folder (F7)"
 msgstr ""
 
-#: src/app/app_window.blp:103
+#: src/app/app_window.blp:112
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:104
+#: src/app/app_window.blp:113
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -210,7 +214,7 @@ msgstr ""
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:183
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:194
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
@@ -239,79 +243,83 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:103
+#: src/app/context_menu.rs:107
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:105
+#: src/app/context_menu.rs:109
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:106 src/app/context_menu.rs:133
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:330
+#: src/app/context_menu.rs:110 src/app/context_menu.rs:140
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:333
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:108 src/app/preferences.rs:32
+#: src/app/context_menu.rs:112 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:113
+#: src/app/context_menu.rs:117
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:115 src/file_panel/breadcrumbs.rs:314
+#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:317
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:121
+#: src/app/context_menu.rs:122
+msgid "Show in its folder"
+msgstr ""
+
+#: src/app/context_menu.rs:128
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:122
+#: src/app/context_menu.rs:129
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:126
+#: src/app/context_menu.rs:133
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:127
+#: src/app/context_menu.rs:134
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:128
+#: src/app/context_menu.rs:135
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:129 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:136 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:177
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:137
+#: src/app/context_menu.rs:144
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:145 src/app/shortcuts.rs:75
+#: src/app/context_menu.rs:152 src/app/shortcuts.rs:75
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:291
+#: src/app/context_menu.rs:303
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:340
+#: src/app/context_menu.rs:352
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:363
+#: src/app/context_menu.rs:375
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:441
+#: src/app/context_menu.rs:461
 msgid "Other application…"
 msgstr ""
 
@@ -387,8 +395,8 @@ msgstr ""
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/undo.rs:177
-#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:460
+#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:316
+#: src/app/undo.rs:177 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:560
 #: src/file_panel/volumes.rs:985
 msgid "Cancel"
 msgstr ""
@@ -771,12 +779,16 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:499
+#: src/app/mod.rs:509
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:511
+#: src/app/mod.rs:521
 msgid "A folder cannot be edited"
+msgstr ""
+
+#: src/app/mod.rs:552
+msgid "These are search results, not a folder"
 msgstr ""
 
 #: src/app/move_ops.rs:117
@@ -1088,7 +1100,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:134 src/app/properties.rs:330
-#: src/file_panel/dnd.rs:505
+#: src/file_panel/dnd.rs:605
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -1102,7 +1114,7 @@ msgstr ""
 msgid "Type"
 msgstr ""
 
-#: src/app/properties.rs:227
+#: src/app/properties.rs:227 src/app/search_dialog.rs:271
 msgid "Size"
 msgstr ""
 
@@ -1110,7 +1122,7 @@ msgstr ""
 msgid "Location"
 msgstr ""
 
-#: src/app/properties.rs:238
+#: src/app/properties.rs:238 src/app/search_dialog.rs:284
 msgid "Modified"
 msgstr ""
 
@@ -1226,6 +1238,88 @@ msgstr ""
 
 #: src/app/replace_dialog.rs:191
 msgid "Replace all"
+msgstr ""
+
+#: src/app/search_dialog.rs:91 src/app/search_dialog.rs:96
+msgid "Any day"
+msgstr ""
+
+#: src/app/search_dialog.rs:161
+msgid "any day"
+msgstr ""
+
+#: src/app/search_dialog.rs:174
+msgid "0 is no limit"
+msgstr ""
+
+#: src/app/search_dialog.rs:179 src/app/search_dialog.rs:295
+msgid "Unit"
+msgstr ""
+
+#: src/app/search_dialog.rs:221
+msgid "Find Files"
+msgstr ""
+
+#: src/app/search_dialog.rs:240
+msgid ""
+"Masks are separated by \";\", as in *.rs; *.toml. Without * or ? a part of "
+"the name is looked for."
+msgstr ""
+
+#: src/app/search_dialog.rs:244
+msgid "Look in"
+msgstr ""
+
+#: src/app/search_dialog.rs:247
+msgid "Name"
+msgstr ""
+
+#: src/app/search_dialog.rs:249
+msgid "Text inside"
+msgstr ""
+
+#: src/app/search_dialog.rs:253
+msgid "Match case in the text"
+msgstr ""
+
+#: src/app/search_dialog.rs:257
+msgid "Hidden files and folders"
+msgstr ""
+
+#: src/app/search_dialog.rs:276
+msgid "At least"
+msgstr ""
+
+#: src/app/search_dialog.rs:277
+msgid "At most"
+msgstr ""
+
+#: src/app/search_dialog.rs:289
+msgid "Between dates"
+msgstr ""
+
+#: src/app/search_dialog.rs:289
+msgid "Recently"
+msgstr ""
+
+#: src/app/search_dialog.rs:290
+msgid "When"
+msgstr ""
+
+#: src/app/search_dialog.rs:292
+msgid "Not older than"
+msgstr ""
+
+#: src/app/search_dialog.rs:304
+msgid "From"
+msgstr ""
+
+#: src/app/search_dialog.rs:305
+msgid "To"
+msgstr ""
+
+#: src/app/search_dialog.rs:317
+msgid "Find"
 msgstr ""
 
 #: src/app/shortcuts.rs:45
@@ -1369,46 +1463,66 @@ msgid "Open a terminal in the panel's folder"
 msgstr ""
 
 #: src/app/shortcuts.rs:133
-msgid "Sorting"
+msgid "Search"
 msgstr ""
 
-#: src/app/shortcuts.rs:137
-msgid "By name"
+#: src/app/shortcuts.rs:137 src/file_panel/file_panel.blp:43
+msgid "Find files"
 msgstr ""
 
 #: src/app/shortcuts.rs:138
-msgid "Sort the panel by name; again to turn the order round"
+msgid "Search the tree under the panel's folder, the results in the panel"
 msgstr ""
 
 #: src/app/shortcuts.rs:142
-msgid "By type"
+msgid "Stop the search"
 msgstr ""
 
 #: src/app/shortcuts.rs:143
-msgid "Sort the panel by type; again to turn the order round"
+msgid "Stop a search under way, keeping what it has found"
 msgstr ""
 
-#: src/app/shortcuts.rs:147
-msgid "By date"
-msgstr ""
-
-#: src/app/shortcuts.rs:148
-msgid "Sort the panel by date, newest first; again to turn the order round"
-msgstr ""
-
-#: src/app/shortcuts.rs:152
-msgid "By size"
+#: src/app/shortcuts.rs:149
+msgid "Sorting"
 msgstr ""
 
 #: src/app/shortcuts.rs:153
-msgid "Sort the panel by size, largest first; again to turn the order round"
+msgid "By name"
+msgstr ""
+
+#: src/app/shortcuts.rs:154
+msgid "Sort the panel by name; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:158
+msgid "By type"
 msgstr ""
 
 #: src/app/shortcuts.rs:159
-msgid "General"
+msgid "Sort the panel by type; again to turn the order round"
 msgstr ""
 
 #: src/app/shortcuts.rs:163
+msgid "By date"
+msgstr ""
+
+#: src/app/shortcuts.rs:164
+msgid "Sort the panel by date, newest first; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:168
+msgid "By size"
+msgstr ""
+
+#: src/app/shortcuts.rs:169
+msgid "Sort the panel by size, largest first; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:175
+msgid "General"
+msgstr ""
+
+#: src/app/shortcuts.rs:179
 msgid "Show this window"
 msgstr ""
 
@@ -1583,6 +1697,7 @@ msgstr ""
 
 #: src/file_panel/address.rs:68 src/file_panel/address.rs:310
 #: src/file_panel/address.rs:329 src/file_panel/address.rs:360
+#: src/file_panel/search.rs:670
 msgid "Not found: {}"
 msgstr ""
 
@@ -1704,11 +1819,11 @@ msgstr ""
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:456
+#: src/file_panel/dnd.rs:556
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:457
+#: src/file_panel/dnd.rs:557
 msgid "Move here"
 msgstr ""
 
@@ -1716,32 +1831,91 @@ msgstr ""
 msgid "Choose a volume to browse"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:42 src/file_panel/file_panel.blp:49
+#: src/file_panel/file_panel.blp:40
+msgid "Find files (Ctrl+F)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:53 src/file_panel/file_panel.blp:60
 msgid "Network locations"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:76
+#: src/file_panel/file_panel.blp:87
 msgid "Bookmarks"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:100
+#: src/file_panel/file_panel.blp:111
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:114 src/file_panel/file_panel.blp:118
+#: src/file_panel/file_panel.blp:125 src/file_panel/file_panel.blp:129
 msgid "Back"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:124 src/file_panel/file_panel.blp:128
+#: src/file_panel/file_panel.blp:135 src/file_panel/file_panel.blp:139
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:197
+#: src/file_panel/file_panel.blp:202
+msgctxt "file list column"
+msgid "Folder"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:218
 msgid "Reading the folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:212
+#: src/file_panel/file_panel.blp:243
+msgid "Change…"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:244
+msgid "Change the search (Ctrl+F)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:249
+msgid "Stop"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:250
+msgid "Stop searching (Escape)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:256 src/file_panel/file_panel.blp:260
+msgid "Close the results"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:276
 msgid "Quick search"
+msgstr ""
+
+#: src/file_panel/search.rs:335
+msgid "Found: {}"
+msgstr ""
+
+#: src/file_panel/search.rs:338
+msgid "searching…"
+msgstr ""
+
+#: src/file_panel/search.rs:340
+msgid "searching in {}…"
+msgstr ""
+
+#: src/file_panel/search.rs:343
+msgid "stopped"
+msgstr ""
+
+#: src/file_panel/search.rs:347
+msgid "{n} folder could not be read"
+msgid_plural "{n} folders could not be read"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/file_panel/search.rs:657
+msgid "Connect to \"{}\" first"
+msgstr ""
+
+#: src/file_panel/search.rs:669
+msgid "Not a folder: {}"
 msgstr ""
 
 #: src/file_panel/volumes.rs:699
@@ -1794,7 +1968,7 @@ msgstr ""
 msgid "Disconnect by force"
 msgstr ""
 
-#: src/file_panel/watch.rs:201
+#: src/file_panel/watch.rs:203
 msgid "The folder \"{}\" is no longer there"
 msgstr ""
 
@@ -1814,7 +1988,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:54
+#: src/main.rs:55
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -1900,6 +2074,87 @@ msgstr ""
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 
+#: src/search.rs:49 src/utils.rs:166
+msgctxt "file size unit"
+msgid "kB"
+msgstr ""
+
+#: src/search.rs:50 src/utils.rs:167
+msgctxt "file size unit"
+msgid "MB"
+msgstr ""
+
+#: src/search.rs:51 src/utils.rs:168
+msgctxt "file size unit"
+msgid "GB"
+msgstr ""
+
+#: src/search.rs:82
+msgctxt "not older than"
+msgid "minute"
+msgid_plural "minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/search.rs:83
+msgctxt "not older than"
+msgid "hour"
+msgid_plural "hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/search.rs:84
+msgctxt "not older than"
+msgid "day"
+msgid_plural "days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/search.rs:85
+msgctxt "not older than"
+msgid "week"
+msgid_plural "weeks"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/search.rs:86
+msgctxt "not older than"
+msgid "month"
+msgid_plural "months"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/search.rs:87
+msgctxt "not older than"
+msgid "year"
+msgid_plural "years"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/search.rs:156
+msgid "containing \"{}\""
+msgstr ""
+
+#: src/search.rs:157
+msgid "{} containing \"{}\""
+msgstr ""
+
+#: src/search.rs:158
+msgid "all files"
+msgstr ""
+
+#: src/search.rs:172
+msgid "The smallest size is larger than the largest"
+msgstr ""
+
+#: src/search.rs:181
+msgid "The date is out of range"
+msgstr ""
+
+#: src/search.rs:187
+msgid "The first date is after the last"
+msgstr ""
+
 #. The line break separates the diagnosis from what to do about it; keep it.
 #: src/settings.rs:56
 msgid ""
@@ -1938,21 +2193,6 @@ msgstr ""
 #: src/utils.rs:165
 msgctxt "file size unit"
 msgid "B"
-msgstr ""
-
-#: src/utils.rs:166
-msgctxt "file size unit"
-msgid "kB"
-msgstr ""
-
-#: src/utils.rs:167
-msgctxt "file size unit"
-msgid "MB"
-msgstr ""
-
-#: src/utils.rs:168
-msgctxt "file size unit"
-msgid "GB"
 msgstr ""
 
 #: src/utils.rs:169

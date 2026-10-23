@@ -12,6 +12,15 @@ using Adw 1;
 menu app_menu {
   section {
     item {
+      label: _("Find Files…");
+      action: "win.find-files";
+      // Shown, not bound, as Undo's below: Ctrl+F and Alt+F7 are the key controller's.
+      accel: "<Control>f";
+    }
+  }
+
+  section {
+    item {
       label: _("Undo");
       action: "app.undo";
       // Shown, not bound: Ctrl+Z is the window's key controller's (see src/app/mod.rs).

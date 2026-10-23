@@ -20,6 +20,7 @@ mod open_with;
 mod places;
 mod previewer;
 mod remote;
+mod search;
 mod settings;
 mod state_file;
 mod terminal;

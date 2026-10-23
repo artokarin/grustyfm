@@ -10,6 +10,7 @@
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`context_menu`] — what a right click is about, and showing the menu,
 //! [`quick_search`] — finding a name by typing it in the list,
+//! [`search`] — searching the tree, and the results shown in the list,
 //! [`watch`] — following what other programs change in the panel's folder,
 //! [`dnd`] — dragging files out of the list and dropping them onto it,
 //! [`mount_state`] — tracking volumes being mounted, [`volumes`] — the volume list.
@@ -41,6 +42,7 @@ mod handlers;
 mod history;
 mod mount_state;
 mod quick_search;
+mod search;
 pub mod sorting;
 mod volumes;
 mod watch;
@@ -115,6 +117,26 @@ mod imp {
         pub quick_search_field: TemplateChild<Entry>,
         #[template_child]
         pub list_scroller: TemplateChild<gtk::ScrolledWindow>,
+        #[template_child]
+        pub search_button: TemplateChild<Button>,
+        #[template_child]
+        pub folder_column: TemplateChild<gtk::ColumnViewColumn>,
+        #[template_child]
+        pub folder_factory: TemplateChild<SignalListItemFactory>,
+        #[template_child]
+        pub results_bar: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub results_spinner: TemplateChild<gtk::Spinner>,
+        #[template_child]
+        pub results_icon: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub results_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub results_edit: TemplateChild<Button>,
+        #[template_child]
+        pub results_stop: TemplateChild<Button>,
+        #[template_child]
+        pub results_close: TemplateChild<Button>,
 
         // --- models ---
         // Created lazily: ListStore and VolumeMonitor have no Default, which
@@ -223,6 +245,14 @@ mod imp {
         pub(in crate::file_panel) pending_drop: RefCell<Option<super::dnd::PendingDrop>>,
         /// `dnd.copy`, `dnd.move` and `dnd.cancel`, the menu's.
         pub(in crate::file_panel) drop_actions: OnceCell<gio::SimpleActionGroup>,
+        /// The search whose results the list holds, while it holds them.
+        pub(in crate::file_panel) results: RefCell<Option<Rc<super::search::Run>>>,
+        /// How many of what the search found are in the list.
+        pub(in crate::file_panel) results_taken: Cell<usize>,
+        /// Takes what the search finds into the list while it goes on.
+        pub(in crate::file_panel) results_timer: RefCell<Option<glib::SourceId>>,
+        /// Opens the search dialog: the window's.
+        pub on_search_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
     }
 
     impl FilePanel {
@@ -318,6 +348,7 @@ impl FilePanel {
         self.connect_handlers();
         self.connect_address();
         self.setup_completion();
+        self.connect_results();
     }
 
     /// Sets the initial directory and whether hidden files are shown.
@@ -368,10 +399,14 @@ impl FilePanel {
     }
 
     pub fn refresh(&self) {
+        if self.showing_results() {
+            self.refresh_results();
+            return;
+        }
         let imp = self.imp();
         let path = self.current_path();
         // Nowhere to fall back to: this is already where the panel is.
-        self.read_directory_into_model(&path, imp.show_hidden.get(), None);
+        self.read_directory_into_model(&path, imp.show_hidden.get(), None, None);
     }
 
     /// Starts a directory read, discarding it if a later one has been asked for since.
@@ -380,11 +415,13 @@ impl FilePanel {
     /// navigation used to be gated by `exists()` and `is_dir()` on the main thread, which
     /// on a hung server mount is precisely the freeze the asynchronous read exists to
     /// avoid — so the question is put to the read itself, and the answer undoes the move.
+    /// `results` is the search the panel showed there, if it showed one: put back too.
     fn read_directory_into_model(
         &self,
         path: &Path,
         show_hidden: bool,
         revert_to: Option<PathBuf>,
+        results: Option<std::rc::Rc<search::Run>>,
     ) {
         let imp = self.imp();
         let generation = imp.listing_generation.get().wrapping_add(1);
@@ -408,6 +445,7 @@ impl FilePanel {
         // It is a visit once the read has succeeded, so a path that would not open is not
         // remembered.
         let visit = revert_to.is_some().then(|| path.to_path_buf());
+        let results = glib::thread_guard::ThreadGuard::new(results);
 
         refresh_directory_async(
             imp.store(),
@@ -427,6 +465,9 @@ impl FilePanel {
                     panel.report_error(&message);
                     if let Some(previous) = revert_to {
                         panel.show_where_it_stands(&previous);
+                    }
+                    if let Some(run) = results.into_inner() {
+                        panel.show_results(run);
                     }
                 } else {
                     if let Some(place) = visit {
@@ -511,8 +552,18 @@ impl FilePanel {
             imp.hidden_button.remove_css_class("suggested-action");
         }
 
+        // The results answer a search, which said whether it wanted hidden files: the
+        // setting is for the folder the panel goes to next.
+        if self.showing_results() {
+            return;
+        }
         let current_path = imp.current_path.borrow().clone();
-        self.read_directory_into_model(&current_path, show, None);
+        self.read_directory_into_model(&current_path, show, None, None);
+    }
+
+    /// Whether hidden files are shown: Ctrl+H, the eye button.
+    pub fn shows_hidden(&self) -> bool {
+        self.imp().show_hidden.get()
     }
 
     pub fn toggle_hidden_files(&self) {
@@ -688,10 +739,11 @@ impl FilePanel {
         imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
         self.end_quick_search();
+        let results = self.leave_results();
         let previous = imp.current_path.replace(new_path.to_path_buf());
         self.show_where_it_stands(new_path);
         self.remember_if_remote(new_path);
-        self.read_directory_into_model(new_path, imp.show_hidden.get(), Some(previous));
+        self.read_directory_into_model(new_path, imp.show_hidden.get(), Some(previous), results);
     }
 
     /// Points everything that names a location at `path`: the entry, the history buttons

@@ -48,6 +48,8 @@ mod action {
     pub const TERMINAL_IN_FOLDER: &str = "terminal-in-folder";
     /// Of the selection, or of the folder with nothing selected.
     pub const PROPERTIES: &str = "properties";
+    /// The folder a found row is in, with the cursor on it: the results of a search only.
+    pub const SHOW_IN_FOLDER: &str = "show-in-folder";
     /// Made by `gio::Settings::create_action`, so it is named after its key.
     pub const SHOW_HIDDEN: &str = "show-hidden-files";
 }
@@ -69,6 +71,8 @@ pub(crate) struct Subject {
     pub folders: usize,
     /// The panel stands inside an archive, where nothing can be written.
     pub in_archive: bool,
+    /// The list holds the results of a search, which are no folder to create one in.
+    pub in_results: bool,
 }
 
 impl Subject {
@@ -113,6 +117,9 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     let mut opening = vec![item(action::OPEN, tr!("Open"), None), Item::OpenWith];
     if subject.folders == 1 && subject.files == 0 {
         opening.push(item(action::OPEN_IN_OTHER_PANEL, tr!("Open in the other panel"), None));
+    }
+    if subject.in_results && subject.files + subject.folders == 1 {
+        opening.push(item(action::SHOW_IN_FOLDER, tr!("Show in its folder"), None));
     }
 
     let mut menu = vec![opening];
@@ -250,6 +257,7 @@ impl AppWindow {
             simple(action::TERMINAL_HERE, Self::open_terminal_here),
             simple(action::TERMINAL_IN_FOLDER, Self::open_terminal_in_selection),
             simple(action::PROPERTIES, Self::show_properties),
+            simple(action::SHOW_IN_FOLDER, Self::show_in_folder),
         ]);
         // A check item that follows the setting, whoever changes it.
         self.add_action(&settings.create_action("show-hidden-files"));
@@ -266,10 +274,14 @@ impl AppWindow {
             files: entries.len() - folders,
             folders,
             in_archive: crate::archive::is_inside(&panel.current_path()),
+            in_results: panel.showing_results(),
         };
 
         for name in WRITING {
             self.set_action_enabled(name, !subject.in_archive);
+        }
+        if subject.in_results {
+            self.set_action_enabled(action::NEW_FOLDER, false);
         }
         // The chooser takes one file.
         self.set_action_enabled(action::OPEN_WITH_OTHER, entries.len() == 1);
@@ -369,6 +381,14 @@ impl AppWindow {
     }
 
     /// Shows the selected folder in the other panel.
+    /// A found row in the folder it is in, the cursor on it.
+    fn show_in_folder(&self) {
+        let panel = self.active_panel();
+        if let [found] = panel.get_selected_entries().as_slice() {
+            panel.show_item(&found.path());
+        }
+    }
+
     fn open_in_other_panel(&self) {
         let (active, other) = self.panels();
         if let [folder] = active.get_selected_entries().as_slice() {
@@ -530,6 +550,17 @@ mod tests {
     }
 
     #[test]
+    fn a_found_row_is_shown_in_its_folder() {
+        let found = actions(Subject { files: 1, in_results: true, ..Subject::default() });
+        assert_eq!(found[0], vec!["open", "<open with>", "show-in-folder"]);
+        let folder = actions(Subject { folders: 1, in_results: true, ..Subject::default() });
+        assert_eq!(folder[0], vec!["open", "<open with>", "open-in-other-panel", "show-in-folder"]);
+        let two = actions(Subject { files: 2, in_results: true, ..Subject::default() });
+        assert!(!two.concat().contains(&"show-in-folder"));
+        assert!(!actions(Subject { files: 1, ..Subject::default() }).concat().contains(&"show-in-folder"));
+    }
+
+    #[test]
     fn every_action_in_the_menu_is_one_the_window_installs() {
         let installed = [
             action::OPEN,
@@ -546,11 +577,13 @@ mod tests {
             action::TERMINAL_IN_FOLDER,
             action::PROPERTIES,
             action::SHOW_HIDDEN,
+            action::SHOW_IN_FOLDER,
         ];
         let subjects = [
             Subject::default(),
             Subject { files: 1, ..Subject::default() },
             Subject { folders: 1, ..Subject::default() },
+            Subject { files: 1, in_results: true, ..Subject::default() },
         ];
         for subject in subjects {
             for name in actions(subject).concat() {

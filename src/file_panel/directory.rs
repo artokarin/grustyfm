@@ -199,7 +199,7 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option
 /// own — which is the whole point of doing it this way. The columns' share costs no round
 /// trip either: SFTP's readdir carries the attributes, and a backend that keeps no modes
 /// or owners simply leaves them out.
-const REMOTE_ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,\
+pub(super) const REMOTE_ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,\
      standard::is-symlink,standard::size,standard::content-type,time::modified,\
      time::access,time::created,unix::mode,unix::uid,unix::gid,owner::user,owner::group";
 
@@ -282,20 +282,7 @@ fn read_remote_entries(
             continue;
         }
 
-        let file_type = info.file_type();
-        let is_broken = file_type == gio::FileType::SymbolicLink;
-        let is_dir = file_type == gio::FileType::Directory;
-        let details = remote_details(&info, &display_name, is_dir, is_broken);
-
-        entries.push(EntryData {
-            sort_key: sorting::name_key(&display_name),
-            name: display_name,
-            path: entry_path,
-            is_dir,
-            is_symlink: info.is_symlink() || is_broken,
-            is_broken,
-            details,
-        });
+        entries.push(entry_from_info(entry_path, &info));
     }
 
     crate::remote::learn_titles(titles);
@@ -311,20 +298,27 @@ pub(crate) fn entry_of(path: &Path) -> std::io::Result<EntryData> {
     let info = gio::File::for_path(path)
         .query_info(REMOTE_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
         .map_err(crate::gfile::to_io)?;
+    Ok(entry_from_info(path.to_path_buf(), &info))
+}
+
+/// The row for what GIO says of the entry at `path`, a link followed: one that is still a
+/// link after following leads nowhere. Named by its display name — on Google Drive the
+/// title, the path ending in an id.
+pub(super) fn entry_from_info(path: PathBuf, info: &gio::FileInfo) -> EntryData {
     let display_name = info.display_name().to_string();
     let file_type = info.file_type();
     let is_broken = file_type == gio::FileType::SymbolicLink;
     let is_dir = file_type == gio::FileType::Directory;
-    let details = remote_details(&info, &display_name, is_dir, is_broken);
-    Ok(EntryData {
+    let details = remote_details(info, &display_name, is_dir, is_broken);
+    EntryData {
         sort_key: sorting::name_key(&display_name),
         name: display_name,
-        path: path.to_path_buf(),
+        path,
         is_dir,
         is_symlink: info.is_symlink() || is_broken,
         is_broken,
         details,
-    })
+    }
 }
 
 /// What the columns show of an entry on a server, as far as the backend says.
@@ -372,7 +366,7 @@ fn remote_details(info: &gio::FileInfo, name: &str, is_dir: bool, is_broken: boo
 ///
 /// The same lstat answers the columns. On a filesystem whose `readdir` gives no types —
 /// FUSE, so an archive — `file_type()` would have made it anyway.
-fn read_entry(entry: &std::fs::DirEntry, owners: &mut Owners) -> std::io::Result<EntryData> {
+pub(super) fn read_entry(entry: &std::fs::DirEntry, owners: &mut Owners) -> std::io::Result<EntryData> {
     let metadata = entry.metadata()?;
     let is_symlink = metadata.file_type().is_symlink();
     let path = entry.path();
@@ -525,7 +519,7 @@ fn sniff_content_type(name: &str, path: &Path) -> Option<String> {
 /// more. On FUSE — an archive, a gvfs share, rclone, sshfs — every open is a request to a
 /// daemon and often across the network, and NFS and SMB are the network outright: there
 /// the type is told by the name alone, as on a share listed through gvfs.
-fn reading_is_local(dir: &Path) -> bool {
+pub(super) fn reading_is_local(dir: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
 
     const FUSE: u32 = 0x6573_5546;
@@ -552,7 +546,7 @@ fn reading_is_local(dir: &Path) -> bool {
 /// The names of users and groups, each looked up once per listing: a directory is
 /// usually one owner's from top to bottom.
 #[derive(Default)]
-struct Owners {
+pub(super) struct Owners {
     users: HashMap<u32, String>,
     groups: HashMap<u32, String>,
 }

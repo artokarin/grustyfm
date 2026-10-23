@@ -308,8 +308,9 @@ impl FilePanel {
     }
 
     /// Where a drop at `(x, y)` puts the files, and the row to mark for it: a folder's row
-    /// is that folder, ".." the parent, anything else the panel's own folder (no row).
-    fn drop_place(&self, x: f64, y: f64) -> (PathBuf, Option<gtk::Widget>) {
+    /// is that folder, ".." the parent, anything else the panel's own folder (no row) —
+    /// unless the list holds the results of a search, which are no folder: nowhere, then.
+    fn drop_place(&self, x: f64, y: f64) -> Option<(PathBuf, Option<gtk::Widget>)> {
         let into_row = match self.spot_at(x, y) {
             Spot::Row(position) => self
                 .imp()
@@ -321,8 +322,9 @@ impl FilePanel {
             Spot::Empty | Spot::Elsewhere => None,
         };
         match into_row {
-            Some(folder) => (folder, self.row_widget_at(x, y)),
-            None => (self.current_path(), None),
+            Some(folder) => Some((folder, self.row_widget_at(x, y))),
+            None if self.showing_results() => None,
+            None => Some((self.current_path(), None)),
         }
     }
 
@@ -360,7 +362,10 @@ impl FilePanel {
     }
 
     fn drop_motion(&self, target: &gtk::DropTarget, x: f64, y: f64) -> gdk::DragAction {
-        let (place, row) = self.drop_place(x, y);
+        let Some((place, row)) = self.drop_place(x, y) else {
+            self.mark_drop_place(None, false);
+            return gdk::DragAction::empty();
+        };
         let action = self.hover_action(target, &place);
         self.mark_drop_place(row.as_ref(), !action.is_empty());
         action
@@ -381,7 +386,9 @@ impl FilePanel {
 
     fn drop_files(&self, target: &gtk::DropTarget, value: &glib::Value, x: f64, y: f64) -> bool {
         self.mark_drop_place(None, false);
-        let (place, _) = self.drop_place(x, y);
+        let Some((place, _)) = self.drop_place(x, y) else {
+            return false;
+        };
         self.deliver_drop(target, value, place, (x, y))
     }
 

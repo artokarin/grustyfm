@@ -41,6 +41,9 @@ tr = "0.1"
 # so they cannot be written down by hand. Already in the tree through glib; this only
 # makes the dependency explicit.
 libc = "0.2"
+# Text inside files for the search of the tree, case folded across alphabets. Already in
+# the tree through tracing-subscriber's env-filter; this only makes the dependency explicit.
+regex = "1"
 
 [dev-dependencies]
 tempfile = "3"

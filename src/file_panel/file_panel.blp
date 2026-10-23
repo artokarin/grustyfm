@@ -33,6 +33,17 @@ template $GrustyFmFilePanel : Gtk.Box {
       styles ["volumes-dropdown"]
     }
 
+    // Searching the tree under the panel's folder, the results shown in the panel
+    // (search.rs). The window opens the dialog: the panel only asks for it.
+    Gtk.Button search_button {
+      icon-name: "system-search-symbolic";
+      tooltip-text: _("Find files (Ctrl+F)");
+
+      accessibility {
+        label: _("Find files");
+      }
+    }
+
     Gtk.Label {
       hexpand: true;
     }
@@ -184,6 +195,16 @@ template $GrustyFmFilePanel : Gtk.Box {
           expand: true;
           factory: Gtk.SignalListItemFactory name_factory {};
         }
+
+        // Where a found row is, below the folder the search started in: shown with the
+        // results of a search only, and not among the columns the preferences choose.
+        Gtk.ColumnViewColumn folder_column {
+          title: C_("file list column", "Folder");
+          expand: true;
+          resizable: true;
+          visible: false;
+          factory: Gtk.SignalListItemFactory folder_factory {};
+        }
       }
     }
 
@@ -195,6 +216,49 @@ template $GrustyFmFilePanel : Gtk.Box {
       height-request: 32;
       visible: false;
       tooltip-text: _("Reading the folder");
+    }
+  }
+
+  // What a search has found and where it is, while the list shows its results (search.rs).
+  Gtk.Box results_bar {
+    orientation: horizontal;
+    spacing: 6;
+    visible: false;
+
+    Gtk.Spinner results_spinner {}
+
+    // In the spinner's place once the search has ended.
+    Gtk.Image results_icon {
+      icon-name: "system-search-symbolic";
+      visible: false;
+    }
+
+    Gtk.Label results_label {
+      hexpand: true;
+      xalign: 0;
+      ellipsize: middle;
+    }
+
+    Gtk.Button results_edit {
+      label: _("Change…");
+      tooltip-text: _("Change the search (Ctrl+F)");
+      styles ["flat"]
+    }
+
+    Gtk.Button results_stop {
+      label: _("Stop");
+      tooltip-text: _("Stop searching (Escape)");
+      styles ["flat"]
+    }
+
+    Gtk.Button results_close {
+      icon-name: "window-close-symbolic";
+      tooltip-text: _("Close the results");
+      styles ["flat"]
+
+      accessibility {
+        label: _("Close the results");
+      }
     }
   }
 

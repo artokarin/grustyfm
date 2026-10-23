@@ -433,8 +433,8 @@ impl FilePanel {
             let Some((_, view_column)) = columns.iter().find(|(built, _)| *built == column) else {
                 continue;
             };
-            // Moves it if it is there already. The name is at 0.
-            imp.column_view.insert_column(index as u32 + 1, view_column);
+            // Moves it if it is there already. The name is at 0, the search's folder at 1.
+            imp.column_view.insert_column(index as u32 + 2, view_column);
             view_column.set_visible(shown);
         }
     }

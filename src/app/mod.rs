@@ -16,6 +16,7 @@ pub(crate) mod properties;
 pub(crate) mod column_chooser;
 pub(crate) mod context_menu;
 pub(crate) mod dnd;
+pub(crate) mod search_dialog;
 pub(crate) mod shortcuts;
 pub(crate) mod undo;
 
@@ -85,6 +86,8 @@ mod imp {
         /// read a setting. `constructed()` runs before the application exists, so this
         /// is filled in by `AppWindow::new`.
         pub settings: OnceCell<gio::Settings>,
+        /// The search last asked for, which the dialog opens with next time.
+        pub last_search: std::cell::RefCell<Option<crate::search::Fields>>,
     }
 
     #[glib::object_subclass]
@@ -208,6 +211,11 @@ impl AppWindow {
                         window.show_properties()
                     }
                     _ if chord(gdk::Key::h, ctrl) => window.toggle_hidden_files(),
+                    // Total Commander's, ahead of F7, which takes no notice of modifiers;
+                    // and Nautilus's, since GNOME's window manager keeps Alt+F7 for itself.
+                    _ if chord(gdk::Key::F7, alt) || chord(gdk::Key::f, ctrl) => {
+                        window.find_files(&window.active_panel())
+                    }
                     // As in a browser and in Nautilus: both are there in muscle memory.
                     _ if chord(gdk::Key::l, ctrl) || chord(gdk::Key::d, alt) => {
                         window.active_panel().focus_address(None)
@@ -312,6 +320,8 @@ impl AppWindow {
                 }
             ));
         }
+
+        self.connect_search();
 
         // A breadcrumb's "open in the other panel": each panel's other is the window's to say.
         for (panel, other) in [
@@ -534,6 +544,17 @@ impl AppWindow {
         true
     }
 
+    /// Turns away what would put something into `panel` while it shows the results of a
+    /// search: they are no folder, and what landed in the one the search began in would
+    /// not be among them.
+    fn into_a_folder(&self, panel: &FilePanel) -> bool {
+        if panel.showing_results() {
+            self.show_toast(&tr!("These are search results, not a folder"));
+            return false;
+        }
+        true
+    }
+
     /// Turns away an operation that would write inside an archive.
     ///
     /// Returns whether the operation may go ahead, showing the reason when it may not.
@@ -554,7 +575,9 @@ impl AppWindow {
             let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
             let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
             let target_path = target.current_path();
-            if !self.transfer_allowed(&selected_files, &target_path, false) {
+            if !self.into_a_folder(&target)
+                || !self.transfer_allowed(&selected_files, &target_path, false)
+            {
                 return;
             }
             Self::show_copy_dialog_multiple(
@@ -573,7 +596,9 @@ impl AppWindow {
         let selected_files = active.get_selected_files();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
-            if !self.transfer_allowed(&selected_files, &target_path, true) {
+            if !self.into_a_folder(&target)
+                || !self.transfer_allowed(&selected_files, &target_path, true)
+            {
                 return;
             }
             Self::move_files_multiple(
@@ -607,7 +632,9 @@ impl AppWindow {
     fn handle_create_dir(&self) {
         let panel = self.active_panel();
         let current_dir = panel.current_path();
-        if !self.write_allowed(&current_dir, crate::archive::WriteBlock::CreateFolder) {
+        if !self.into_a_folder(&panel)
+            || !self.write_allowed(&current_dir, crate::archive::WriteBlock::CreateFolder)
+        {
             return;
         }
         Self::create_directory(

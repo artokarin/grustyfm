@@ -70,10 +70,16 @@ cat "$work/header.pot" "$work/rust.body" > "$work/rust.pot"
 # The one rule this imposes on the markup: string literals must use double quotes.
 # Blueprint also accepts 'single quotes', which the C scanner would read as a character
 # literal and choke on.
+#
+# Its own header is written and then cut off, rather than left out with --omit-header:
+# without one xgettext takes the output for ASCII and drops every character that is not,
+# so "Find Files…" came out as "Find Files". The header is the first entry, up to the
+# first blank line.
 mapfile -t blueprints < <(find src -name '*.blp' | sort)
-xgettext --language=C --from-code=UTF-8 --omit-header \
+xgettext --language=C --from-code=UTF-8 \
     --keyword=_ --keyword=C_:1c,2 \
-    -o "$work/blp.body" "${blueprints[@]}"
+    -o "$work/blp.full" "${blueprints[@]}"
+awk 'body { print } /^$/ { body = 1 }' "$work/blp.full" > "$work/blp.body"
 cat "$work/header.pot" "$work/blp.body" > "$work/blp.pot"
 
 msgcat --sort-by-file -o "$POT" "$work/rust.pot" "$work/blp.pot"

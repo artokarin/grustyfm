@@ -33,6 +33,7 @@ src/
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
     dnd.rs           — carrying out a drop: the F5 and F6 paths, with or without the dialog
+    search_dialog.rs — the search dialog: where to look and what for, handed to the panel
     properties.rs    — the properties window: what is known of the selection, a folder counted
     permissions.rs   — changing permissions, owner and group there; a folder's contents too
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
@@ -50,6 +51,7 @@ src/
     quick_search.rs  — finding a name by typing it in the list (Total Commander's quick search)
     watch.rs         — following what other programs change in the panel's folder: merged, not replaced
     dnd.rs           — dragging files out of the list and dropping them onto it: where, and which action
+    search.rs        — searching the tree under a folder, and the results shown in the list
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -57,6 +59,7 @@ src/
   open_with.rs       — opening a file in the system app or an editor
   terminal.rs        — opening a terminal in a folder: which one, and started there
   folder_size.rs     — how much there is under a folder: the walk the properties window shows
+  search.rs          — what a search of the tree asks for, and whether a file answers it
   modes.rs           — permissions, owners, groups: what a change needs, the walk over contents
   admin.rs           — acting as root on local files through gvfs's admin:// (polkit asks)
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
@@ -123,7 +126,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~12 min → 142 passed.
+# GUI tests — full set, ~13 min → 152 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -474,6 +477,16 @@ share that is already mounted there) does.
   give the row height and the top; the right panel's rows are half a window across.
   `row_point` and `empty_point` turn a name or "below the last row" into a screen point.
   Pick the two rows by names the quick search can type: Latin ones, see above.
+- **The search dialog is driven over AT-SPI as it stands** (`App.search`), deeper than a
+  popover (`DIALOG_DEPTH`). An `AdwEntryRow`'s `text` is named by its title; a switch is a
+  `check box` with a `toggle` action — an `AdwExpanderRow`'s enable switch too, named by
+  its title and, once open, its rows' titles after it; an `AdwSpinRow` is a `text` named
+  by its title with a `spin button` inside that takes `Value.set_current_value`. The
+  units' `DropDown`s and the calendar are not driven: the defaults (megabytes, days) do,
+  and "between dates" is the unit tests'. The line under the results is a `label` holding
+  "Найдено:", in the tree only while a panel shows results (`search_statuses`). The
+  calendar was checked by hand: a click on the day already selected — today — emits no
+  `day-selected`, and is caught by its cell on the press.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
@@ -830,14 +843,15 @@ share that is already mounted there) does.
   `Capture`, so it runs first) takes F2–F9, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
   of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
-  `Alt+Enter`/`Ctrl+I` and `Tab`; the quick search's
+  `Alt+Enter`/`Ctrl+I`, `Ctrl+F`/`Alt+F7` (ahead of F7) and `Tab`; the quick search's
   ([quick_search.rs](src/file_panel/quick_search.rs), `Capture` on the list — the list
   view takes the arrows and Enter in the bubble phase, before a controller on the column
   view would see them) takes a character typed in the list, and while a search is on
   Backspace, ↑, ↓ and Escape; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
   `/` or `~` typed in the list, which start a path (the quick search lets `/` through, and
-  `~` too unless a name is under way), and the Menu key and Shift+F10 —
+  `~` too unless a name is under way), Escape that stops a search of the tree (after the
+  quick search's, which ends the typing first), and the Menu key and Shift+F10 —
   there and not in the window's, since in the path entry Shift+F10 is the entry's own
   menu; the path entry's
   ([address.rs](src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
@@ -1489,6 +1503,46 @@ share that is already mounted there) does.
   the main thread. Reads finish in whatever order the disk gives them back, so each
   carries a generation number and a stale one is discarded — otherwise walking quickly
   through directories could leave the panel showing one the user had already left.
+- **The tree is searched from a dialog, and what is found stands in the panel**
+  ([search.rs](src/search.rs) the query, [file_panel/search.rs](src/file_panel/search.rs)
+  the walk and the results, [search_dialog.rs](src/app/search_dialog.rs) the dialog) — Total
+  Commander's Alt+F7 with its "feed to listbox" as the only way out. Ctrl+F is the key that
+  works on GNOME: Mutter keeps Alt+F7 for moving a window (`begin-move`, measured), so
+  there it never arrives. A name is a mask with `*`, `?` or `[` — the whole name, as in a
+  shell — or else a part of the name; `;` separates several; case is aside, by `name_key`,
+  so in every alphabet. Text inside, the size and "modified" (not older than N, by the
+  calendar; or between two days, both whole) narrow it further, and a size or a text
+  leaves folders out. What it rests on:
+  - **The walk builds a row only for what answers by name.** On this machine `readdir`
+    gives names and kinds, and only a match costs the `lstat` a row needs
+    (`directory::read_entry`, the listing's own); on a server a folder is one enumeration,
+    without following links, and a matching link is asked again, following. Links are not
+    walked into; `/proc`, `/sys`, `/dev` and the runtime directory — every gvfs server is
+    mounted there — are not, unless the search begins inside. A thread of its own, not the
+    pool: over a server it can take minutes. Text is read in 64 KB blocks with an overlap
+    the needle's length, case folded by `regex`; a NUL in the first 8 KB makes a file
+    binary, skipped as `grep -I` does; UTF-8 only.
+  - **The results stand where the listing stood, and `current_path` stays the folder the
+    search began in** — the path entry, the breadcrumbs and F9 are about it — so what tells
+    them apart is `showing_results()`. ".." and the line's "×" lead back to that folder,
+    a "Folder" column (a template column, not one the preferences choose) says where each
+    row is below it and sorts by that (`SortBy::Folder`, which in a folder's own listing is
+    the name's order — every row there has one folder). Nothing can be put *into* results:
+    F7, F5 and F6 from the other panel and a drop on empty space are refused with a toast,
+    since what landed in the folder would not be among them; a found folder takes a drop.
+    The operations on what was found are the ordinary ones, the rows holding whole paths.
+  - **What is found is taken in ten times a second, 2000 rows at most**: a warm disk gives
+    tens of thousands a second, and each costs the main thread ~20–50 µs (the object, the
+    sort model's merge) — 20 000 at once stopped the window for half a second. Measured on
+    20 000 files: ten ticks of 40–100 ms. The timer is kept by what the last take said was
+    left, not by asking whether the walk is still on: a walk that ended within the first
+    take left the rest untaken and the line saying it was searching.
+  - **A refresh reads again the folders the rows are in**, each on its own, and merges the
+    answer as the folder's watch does (`merge_entries`, the rows of other folders left out
+    of it), so the selection stays: what F8 and F6 took goes, what F2 renamed stays if it
+    still answers; a file known to hold the text is not read again while it is as it was.
+  - **A navigation away from the results stops the search**, unless it fails — the folder
+    gone — and the results come back (`read_directory_into_model`'s `results`).
 - **The panel's folder is watched** ([watch.rs](src/file_panel/watch.rs)), so that what
   other programs do there shows: a download arriving, files another manager moved away
   (dragged out of this one, say). A `GFileMonitor` is set once a folder has been read, and
@@ -1544,7 +1598,9 @@ have to stay in step; `i18n::tests::domain_is_the_crate_name` fails if they drif
   go stale.
 - Both halves are given the same hand-written header before `msgcat` merges them.
   Otherwise the two tools' headers differ and msgcat keeps both, wrapped in `#-#-#-#-#`
-  conflict markers.
+  conflict markers. xgettext still writes a header of its own, which is cut off after:
+  told `--omit-header`, it takes the output for ASCII and drops every character that is
+  not — "Find Files…" in the markup came out "Find Files".
 
 **Measured, not assumed:**
 
@@ -1624,5 +1680,6 @@ into a GPLv3 program.
   (Total Commander's; again to turn the order round), Menu or Shift+F10=the context
   menu, Ctrl+Shift+C=copy the paths of the selection (or the folder's), Alt+Enter or
   Ctrl+I=properties (Total Commander's and Nautilus's), letters in the list=quick search
-  (↑/↓ the other matches, Escape ends it, Enter opens what it found),
+  (↑/↓ the other matches, Escape ends it, Enter opens what it found), Ctrl+F or
+  Alt+F7=search the tree (GNOME's window manager keeps Alt+F7; Escape stops a search),
   Ctrl+?=the shortcuts window (GTK's own action, see below)

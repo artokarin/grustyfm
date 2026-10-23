@@ -104,6 +104,14 @@ MENU_DEPTH = 40
 MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
 # The accessible name of the field under a list that shows what a quick search has typed.
 QUICK_SEARCH = "Быстрый поиск"
+# The search of the tree: its dialog's title, and what the line under the results says
+# while it runs and once it has found something.
+SEARCH_DIALOG = "Поиск файлов"
+SEARCH_FOUND = "Найдено:"
+SEARCH_RUNNING = "ищу"
+# How deep the search dialog's rows are: a box, a group, a list, the row and its boxes —
+# and an expander's rows are a list deeper again.
+DIALOG_DEPTH = 30
 
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
@@ -652,10 +660,19 @@ class App:
         count and the lookup it comes back as None (hence _children); between the lookup
         and get_name its proxy is stale, and AT-SPI raises "The application no longer
         exists" — about that window, not the application. Either way it is gone, which
-        is what the caller is asking about.
+        is what the caller is asking about. The lookup itself can raise the same, when
+        the window goes between the count and it: then the windows are counted again.
         """
+        for _ in range(5):
+            try:
+                windows = _children(self._accessible)
+                break
+            except GLib.Error:
+                time.sleep(POLL_INTERVAL)
+        else:
+            windows = _children(self._accessible)
         titles = []
-        for window in _children(self._accessible):
+        for window in windows:
             try:
                 titles.append(window.get_name())
             except GLib.Error:
@@ -1146,6 +1163,82 @@ class App:
                 found = not field.get_state_set().contains(Atspi.StateType.INVALID_ENTRY)
                 return text, found
         return None
+
+    # --- searching the tree ---
+
+    def open_search(self, key="f", mods=("ctrl",)):
+        """Opens the search dialog by its keys — Ctrl+F unless told otherwise — for the
+        active panel."""
+        self.press(key, mods=list(mods))
+        return self.wait_for_dialog(SEARCH_DIALOG)
+
+    def search_field(self, dialog, title):
+        """A text field of the search dialog by its title. An `AdwEntryRow` is a ``list
+        item`` named by its title twice, and the ``text`` inside it by its title once; the
+        rows lie deeper than a popover's contents."""
+        return self.find("text", title, root=dialog, depth=DIALOG_DEPTH)
+
+    def field_text(self, field):
+        return Atspi.Text.get_text(field, 0, Atspi.Text.get_character_count(field))
+
+    def search_switch(self, dialog, title):
+        """A switch of the search dialog: a row's, or the one that turns a filter on — a
+        ``check box`` named by its row's title, and once the filter is open by its rows'
+        titles too, hence by the start."""
+        for _ in _deadline(ACTION_TIMEOUT):
+            for box in self.find_all("check box", root=dialog, depth=DIALOG_DEPTH):
+                if (box.get_name() or "").startswith(title):
+                    return box
+        raise Timeout(f"no switch {title!r} in the search dialog")
+
+    def set_search_number(self, dialog, title, value):
+        """Sets a number of the search dialog's filters. An `AdwSpinRow` is a ``text`` named
+        by its title, with a ``spin button`` inside that takes a value over AT-SPI."""
+        for _ in _deadline(ACTION_TIMEOUT):
+            for row in self.find_all("text", root=dialog, depth=DIALOG_DEPTH):
+                if row.get_name() == title:
+                    spin = self.find("spin button", root=row, depth=DIALOG_DEPTH)
+                    Atspi.Value.set_current_value(spin, float(value))
+                    return
+        raise Timeout(f"no number {title!r} in the search dialog")
+
+    def search(self, names="", text=None, look_in=None, switches=(), numbers=None, dialog=None):
+        """Searches from the active panel — or with a dialog already open — and waits for
+        it to end: what the line under the results says then.
+
+        `switches` are turned over by their titles: a filter's turns it on, with its
+        defaults (sizes in megabytes, "not older than 7 days") unless `numbers` sets them.
+        """
+        dialog = dialog if dialog is not None else self.open_search()
+        if look_in is not None:
+            self.type_into(self.search_field(dialog, "Искать в"), look_in)
+        self.type_into(self.search_field(dialog, "Имя"), names)
+        if text is not None:
+            self.type_into(self.search_field(dialog, "Текст внутри"), text)
+        for title in switches:
+            self.search_switch(dialog, title).do_action(0)
+        for title, value in (numbers or {}).items():
+            self.set_search_number(dialog, title, value)
+        self.click("Найти", root=dialog, depth=DIALOG_DEPTH)
+        self.wait_for_dialog_closed(SEARCH_DIALOG)
+        return self.wait_for_search()
+
+    def search_statuses(self):
+        """What the line under the results says, in each panel showing results: the
+        line is not in the tree while a panel shows a folder."""
+        return [
+            name
+            for label in self.find_all("label", root=self.main_window())
+            if SEARCH_FOUND in (name := label.get_name() or "")
+        ]
+
+    def wait_for_search(self, timeout=ACTION_TIMEOUT):
+        """Waits for a search to end, and gives what the line under its results says."""
+        for _ in _deadline(timeout):
+            done = [status for status in self.search_statuses() if SEARCH_RUNNING not in status]
+            if done:
+                return done[0]
+        raise Timeout(f"the search never ended: {self.search_statuses()}")
 
     def go_to(self, text):
         """Types a line into the active panel's path entry and presses Enter.

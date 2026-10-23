@@ -28,6 +28,10 @@ pub const NEEDS_CTRL_KEY: &str = "sort-needs-ctrl";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortBy {
     Name,
+    /// The folder a row is in, then its name: the results of a search grouped by where
+    /// they are. In a folder's own listing every row has the same folder, so this is the
+    /// name's order there — no special case for a setting kept from the results.
+    Folder,
     Column(Column),
 }
 
@@ -36,6 +40,7 @@ impl SortBy {
     pub fn id(self) -> &'static str {
         match self {
             SortBy::Name => "name",
+            SortBy::Folder => "folder",
             SortBy::Column(column) => column.id(),
         }
     }
@@ -43,6 +48,8 @@ impl SortBy {
     pub fn from_id(id: &str) -> Option<Self> {
         if id == "name" {
             Some(SortBy::Name)
+        } else if id == "folder" {
+            Some(SortBy::Folder)
         } else {
             Column::from_id(id).map(SortBy::Column)
         }
@@ -127,6 +134,10 @@ pub fn compare<R: Row>(order: SortOrder, a: &R, b: &R) -> Ordering {
     };
     let column = match order.by {
         SortBy::Name => return directed(compare_names(a.data(), b.data())),
+        SortBy::Folder => {
+            let (a, b) = (a.data(), b.data());
+            return directed(compare_folders(a, b).then_with(|| compare_names(a, b)));
+        }
         SortBy::Column(column) => column,
     };
     let (a_row, b_row) = (a, b);
@@ -190,6 +201,19 @@ fn has_value(column: Column, row: &impl Row) -> bool {
 /// are told apart by their exact text, so the order is total.
 pub fn compare_names(a: &EntryData, b: &EntryData) -> Ordering {
     natural_cmp(&a.sort_key, &b.sort_key).then_with(|| a.name.cmp(&b.name))
+}
+
+/// The folders two entries are in, as names are compared. Lowered here rather than kept,
+/// since only the results of a search are sorted so.
+fn compare_folders(a: &EntryData, b: &EntryData) -> Ordering {
+    let folder = |entry: &EntryData| {
+        entry
+            .path
+            .parent()
+            .map(|parent| parent.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    };
+    natural_cmp(&folder(a), &folder(b))
 }
 
 /// What a name is compared by: worked out once, on the worker, rather than in every one of
@@ -272,6 +296,7 @@ impl FilePanel {
 
         let header_only = gtk::CustomSorter::new(|_, _| gtk::Ordering::Equal);
         imp.name_column.set_sorter(Some(&header_only));
+        imp.folder_column.set_sorter(Some(&header_only));
         for (_, view_column) in imp.columns.borrow().iter() {
             view_column.set_sorter(Some(&header_only));
         }
@@ -352,11 +377,14 @@ impl FilePanel {
     }
 
     /// Puts the arrow in the header of the column the panel is sorted by.
-    fn show_sort_in_header(&self) {
+    pub(super) fn show_sort_in_header(&self) {
         let imp = self.imp();
         let order = imp.sort_order.get();
         let view_column = match order.by {
             SortBy::Name => Some(imp.name_column.get()),
+            // Out of the results the folder's column is hidden, and the order is the name's.
+            SortBy::Folder if imp.folder_column.is_visible() => Some(imp.folder_column.get()),
+            SortBy::Folder => Some(imp.name_column.get()),
             SortBy::Column(column) => imp
                 .columns
                 .borrow()
@@ -379,6 +407,9 @@ impl FilePanel {
         let imp = self.imp();
         if *view_column == imp.name_column.get() {
             return Some(SortBy::Name);
+        }
+        if *view_column == imp.folder_column.get() {
+            return Some(SortBy::Folder);
         }
         imp.columns
             .borrow()
@@ -507,7 +538,31 @@ mod tests {
     }
 
     #[test]
+    fn by_folder_groups_the_rows_by_where_they_are_then_by_name() {
+        let at = |path: &str| EntryData {
+            path: std::path::PathBuf::from(path),
+            ..named(path)
+        };
+        let entries = || {
+            vec![at("/r/src/b.rs"), at("/r/a.rs"), at("/r/Src2/a.rs"), at("/r/src/a.rs"), at("/r/doc/z.md")]
+        };
+        assert_eq!(
+            sorted(entries(), by(SortBy::Folder, false)),
+            ["/r/a.rs", "/r/doc/z.md", "/r/src/a.rs", "/r/src/b.rs", "/r/Src2/a.rs"]
+        );
+        // Turned round as a whole, as the name is.
+        assert_eq!(
+            sorted(entries(), by(SortBy::Folder, true)),
+            ["/r/Src2/a.rs", "/r/src/b.rs", "/r/src/a.rs", "/r/doc/z.md", "/r/a.rs"]
+        );
+        // One folder: the name's order.
+        let one = vec![at("/r/b"), at("/r/c"), at("/r/a")];
+        assert_eq!(sorted(one, by(SortBy::Folder, false)), ["/r/a", "/r/b", "/r/c"]);
+    }
+
+    #[test]
     fn the_setting_is_read_leniently() {
+        assert_eq!(SortOrder::from_setting("folder", true), by(SortBy::Folder, true));
         assert_eq!(SortOrder::from_setting("size", true), by(SortBy::Column(Column::Size), true));
         assert_eq!(SortOrder::from_setting("name", false), SortOrder::default());
         assert_eq!(SortOrder::from_setting("bogus", true), SortOrder::default());

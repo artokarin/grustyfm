@@ -78,6 +78,24 @@ impl AppWindow {
             ],
         ));
 
+        // Under the file operations: the window holds two columns of 15 lines a page, and
+        // after the navigation it pushed the sorting into a third — a second page.
+        section.add_group(&group(
+            &tr!("Search"),
+            &[
+                (
+                    "<Control>f <Alt>F7",
+                    tr!("Find files"),
+                    tr!("Search the tree under the panel's folder, the results in the panel"),
+                ),
+                (
+                    "Escape",
+                    tr!("Stop the search"),
+                    tr!("Stop a search under way, keeping what it has found"),
+                ),
+            ],
+        ));
+
         section.add_group(&group(
             &tr!("Navigation"),
             &[

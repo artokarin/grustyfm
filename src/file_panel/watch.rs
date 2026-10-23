@@ -25,7 +25,7 @@ use tracing::warn;
 
 use crate::file_entry::{EntryData, FileEntry};
 
-use super::directory::{read_listing, DirectoryListing};
+use super::directory::read_listing;
 use super::FilePanel;
 
 /// How long after a change the folder is read: a file being saved is several events.
@@ -166,9 +166,11 @@ impl FilePanel {
             glib::idle_add_once(move || {
                 let panel = panel.get_ref();
                 let imp = panel.imp();
+                // The results of a search stand where the folder did, and are no reading of it.
                 let moot = imp.listing_generation.get() != generation
                     || imp.finished_generation.get() != generation
-                    || panel.current_path() != path;
+                    || panel.current_path() != path
+                    || panel.showing_results();
                 if moot {
                     return;
                 }
@@ -177,7 +179,7 @@ impl FilePanel {
                     return;
                 }
                 let sniff = listing.sniff;
-                panel.merge_listing(listing);
+                panel.merge_entries(listing.entries, |_| true);
                 if sniff {
                     panel.learn_unclaimed_types();
                 }
@@ -204,10 +206,12 @@ impl FilePanel {
         }
     }
 
-    /// Puts a fresh listing of the folder the list shows into it, row by row: see the
-    /// module's notes. A row replaced because it changed stays selected if it was, and
-    /// keeps the cursor if it had it — GTK would put that on the first row.
-    fn merge_listing(&self, listing: DirectoryListing) {
+    /// Puts fresh `entries` into the list, row by row: see the module's notes. Only the rows
+    /// `fresh` was read for take part — all of them for a reading of the folder, those in
+    /// the folders read again for the results of a search, whose other rows may have come
+    /// in since. A row replaced because it changed stays selected if it was, and keeps the
+    /// cursor if it had it — GTK would put that on the first row.
+    pub(super) fn merge_entries(&self, entries: Vec<EntryData>, fresh: impl Fn(&FileEntry) -> bool) {
         let imp = self.imp();
         let store = imp.store();
         let rows: Vec<FileEntry> = (0..store.n_items())
@@ -215,9 +219,9 @@ impl FilePanel {
             .collect();
         let old: Vec<Option<&EntryData>> = rows
             .iter()
-            .map(|row| (!row.is_parent()).then(|| row.data()))
+            .map(|row| (!row.is_parent() && fresh(row)).then(|| row.data()))
             .collect();
-        let change = changes(&old, &listing.entries);
+        let change = changes(&old, &entries);
         if change.is_empty() {
             return;
         }
@@ -251,7 +255,7 @@ impl FilePanel {
         for (start, length) in runs {
             store.splice(start, length, &[] as &[FileEntry]);
         }
-        let mut entries = listing.entries;
+        let mut entries = entries;
         let arrivals: Vec<FileEntry> = change
             .new
             .iter()
