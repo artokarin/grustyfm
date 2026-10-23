@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from driver import App, C_LOCALE, DIALOG_DEPTH, POPOVER_DEPTH, gvfs_dir, keyboard_supported
+from driver import App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, keyboard_supported
 
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
@@ -3344,3 +3344,27 @@ def test_back_from_a_found_folder_brings_the_results_back_as_they_were():
         app.press("Right", mods=["alt"])
         _wait_until(lambda: app.search_statuses() != [], "forward never led to the results")
         assert _names(app) == ["..", "app"]
+
+
+@NEEDS_KEYBOARD
+def test_the_dialog_offers_the_searches_asked_for_lately():
+    """It opens with the last one, and its menu puts an earlier one back into the fields."""
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        app.search("", text="needle")
+        dialog = app.open_search()
+        assert app.field_text(app.search_field(dialog, "Текст внутри")) == "needle"
+        past = app.find("toggle button", "Прошлые поиски", root=dialog, depth=DIALOG_DEPTH)
+        past.do_action(0)
+        app.click("*.txt", root=app.app_root(), depth=MENU_DEPTH)
+        _wait_until(
+            lambda: app.field_text(app.search_field(dialog, "Имя")) == "*.txt",
+            "the past search never came back into the fields",
+        )
+        assert app.field_text(app.search_field(dialog, "Текст внутри")) == ""
+        app.click("Найти", root=dialog, depth=DIALOG_DEPTH)
+        app.wait_for_dialog_closed("Поиск файлов")
+        _wait_until(
+            lambda: _names(app) == ["..", "notes.txt", "old.txt", "top.txt"],
+            f"the panel has {_names(app)}",
+        )

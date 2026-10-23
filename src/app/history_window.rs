@@ -393,7 +393,9 @@ fn confirm_clearing(window: &adw::Window, refill: impl Fn() + 'static) {
     let dialog = gtk::AlertDialog::builder()
         .modal(true)
         .message(tr!("Clear the history?"))
-        .detail(tr!("The folders visited and the file operations done will be forgotten."))
+        .detail(tr!(
+            "The folders visited, the searches asked for and the file operations done will be forgotten."
+        ))
         .buttons(vec![tr!("Cancel"), tr!("Clear")])
         .cancel_button(0)
         .default_button(0)
@@ -402,6 +404,7 @@ fn confirm_clearing(window: &adw::Window, refill: impl Fn() + 'static) {
         if answer == Ok(1) {
             places::clear();
             journal::clear();
+            crate::search_history::clear();
             refill();
         }
     });

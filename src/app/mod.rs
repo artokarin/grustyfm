@@ -166,6 +166,7 @@ impl AppWindow {
         // Before the panels go anywhere: their visits are recorded into it.
         crate::places::load(settings);
         crate::journal::load(settings);
+        crate::search_history::load(settings);
         window.install_actions(app, settings);
         window.install_context_actions(settings);
         window.install_help_overlay(app);

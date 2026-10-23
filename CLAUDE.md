@@ -60,6 +60,7 @@ src/
   terminal.rs        — opening a terminal in a folder: which one, and started there
   folder_size.rs     — how much there is under a folder: the walk the properties window shows
   search.rs          — what a search of the tree asks for, and whether a file answers it
+  search_history.rs  — the searches asked for lately: what the search dialog offers again
   modes.rs           — permissions, owners, groups: what a change needs, the walk over contents
   admin.rs           — acting as root on local files through gvfs's admin:// (polkit asks)
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
@@ -126,7 +127,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~13 min → 153 passed.
+# GUI tests — full set, ~13 min → 154 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -1549,6 +1550,14 @@ share that is already mounted there) does.
     by a navigation from further back, pushed out past a hundred, or a new search in the
     panel, which stops every search its history holds. A navigation from the results that
     fails — the folder gone — puts them back (`read_directory_into_model`'s `results`).
+  - **The dialog remembers** ([search_history.rs](src/search_history.rs)): the ten searches
+    asked for lately, every field of them but where they ran, the latest first and a repeat
+    moved up, in `$XDG_STATE_HOME/grustyfm/searches` under `save-history` like the other
+    histories — erased with it, and by the history window's "clear". The button beside the
+    name lists them, a box of flat buttons for AT-SPI's sake, and a pick fills the fields
+    (`SearchDialog::fill`, which the dialog opens through too). It opens with the search the
+    panel's results answer, or else the last one asked — this session's, kept in the window
+    whatever the setting, or the history's first.
 - **The panel's folder is watched** ([watch.rs](src/file_panel/watch.rs)), so that what
   other programs do there shows: a download arriving, files another manager moved away
   (dragged out of this one, say). A `GFileMonitor` is set once a folder has been read, and

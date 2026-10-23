@@ -53,16 +53,18 @@ impl AppWindow {
             PanelSide::Right
         };
         self.activate_panel(side);
+        let past = crate::search_history::list();
         let (fields, root) = match panel.shown_search() {
             Some(shown) => shown,
             None => {
-                let mut fields = self.imp().last_search.borrow().clone().unwrap_or_default();
+                let last = self.imp().last_search.borrow().clone();
+                let mut fields = last.or_else(|| past.first().cloned()).unwrap_or_default();
                 // Hidden files as the panel has them: what is in sight is what is searched.
                 fields.hidden = panel.shows_hidden();
                 (fields, panel.current_path())
             }
         };
-        SearchDialog::open(self, panel, &fields, &root);
+        SearchDialog::open(self, panel, &fields, &root, &past);
     }
 }
 
@@ -70,19 +72,19 @@ impl AppWindow {
 struct DateRow {
     row: adw::ActionRow,
     day: Rc<Cell<Option<Day>>>,
+    calendar: gtk::Calendar,
+    button: gtk::MenuButton,
+    clear: gtk::Button,
 }
 
 impl DateRow {
-    fn new(title: &str, day: Option<Day>) -> Self {
+    fn new(title: &str) -> Self {
         let row = adw::ActionRow::builder().title(title).build();
-        let picked = Rc::new(Cell::new(day));
+        let picked = Rc::new(Cell::new(None));
         let calendar = gtk::Calendar::new();
-        if let Some(start) = day.and_then(Day::start) {
-            calendar.select_day(&start);
-        }
         let popover = gtk::Popover::builder().child(&calendar).build();
         let button = gtk::MenuButton::builder()
-            .label(day_label(day))
+            .label(day_label(None))
             .popover(&popover)
             .valign(gtk::Align::Center)
             .build();
@@ -90,7 +92,7 @@ impl DateRow {
             .icon_name("edit-clear-symbolic")
             .tooltip_text(tr!("Any day"))
             .valign(gtk::Align::Center)
-            .sensitive(day.is_some())
+            .sensitive(false)
             .build();
         clear.add_css_class("flat");
         clear.update_property(&[gtk::accessible::Property::Label(&tr!("Any day"))]);
@@ -151,7 +153,22 @@ impl DateRow {
                 clear.set_sensitive(false);
             }
         ));
-        DateRow { row, day: picked }
+        DateRow {
+            row,
+            day: picked,
+            calendar,
+            button,
+            clear,
+        }
+    }
+
+    fn set(&self, day: Option<Day>) {
+        if let Some(start) = day.and_then(Day::start) {
+            self.calendar.select_day(&start);
+        }
+        self.day.set(day);
+        self.button.set_label(&day_label(day));
+        self.clear.set_sensitive(day.is_some());
     }
 }
 
@@ -170,7 +187,7 @@ struct SizeRow {
 }
 
 impl SizeRow {
-    fn new(title: &str, bound: Option<(u64, SizeUnit)>) -> Self {
+    fn new(title: &str) -> Self {
         let row = adw::SpinRow::with_range(0.0, 1_000_000.0, 1.0);
         row.set_title(title);
         row.set_subtitle(&tr!("0 is no limit"));
@@ -179,11 +196,15 @@ impl SizeRow {
         let unit = gtk::DropDown::from_strings(&labels);
         unit.set_valign(gtk::Align::Center);
         unit.update_property(&[gtk::accessible::Property::Label(&tr!("Unit"))]);
-        let (amount, chosen) = bound.unwrap_or((0, SizeUnit::Megabytes));
-        row.set_value(amount as f64);
-        unit.set_selected(SizeUnit::ALL.iter().position(|&u| u == chosen).unwrap_or(0) as u32);
         row.add_suffix(&unit);
         SizeRow { row, unit }
+    }
+
+    fn set(&self, bound: Option<(u64, SizeUnit)>) {
+        let (amount, chosen) = bound.unwrap_or((0, SizeUnit::Megabytes));
+        self.row.set_value(amount as f64);
+        let position = SizeUnit::ALL.iter().position(|&unit| unit == chosen);
+        self.unit.set_selected(position.unwrap_or(0) as u32);
     }
 
     fn bound(&self) -> Option<(u64, SizeUnit)> {
@@ -216,7 +237,7 @@ struct SearchDialog {
 }
 
 impl SearchDialog {
-    fn open(app: &AppWindow, panel: &FilePanel, fields: &Fields, root: &Path) {
+    fn open(app: &AppWindow, panel: &FilePanel, fields: &Fields, root: &Path, past: &[Fields]) {
         let window = adw::Window::builder()
             .transient_for(app)
             .modal(true)
@@ -246,21 +267,15 @@ impl SearchDialog {
             .title(tr!("Look in"))
             .text(utils::format_path_for_display(root))
             .build();
-        let names = adw::EntryRow::builder()
-            .title(tr!("Name"))
-            .text(&fields.names)
-            .build();
-        let text = adw::EntryRow::builder()
-            .title(tr!("Text inside"))
-            .text(&fields.text)
-            .build();
+        let names = adw::EntryRow::builder().title(tr!("Name")).build();
+        let past_button = past_searches_button(past);
+        names.add_suffix(&past_button);
+        let text = adw::EntryRow::builder().title(tr!("Text inside")).build();
         let case_sensitive = adw::SwitchRow::builder()
             .title(tr!("Match case in the text"))
-            .active(fields.case_sensitive)
             .build();
         let hidden = adw::SwitchRow::builder()
             .title(tr!("Hidden files and folders"))
-            .active(fields.hidden)
             .build();
         place.add(&root_row);
         page.append(&place);
@@ -271,25 +286,19 @@ impl SearchDialog {
 
         let more = adw::PreferencesGroup::new();
         more.add(&hidden);
-        let sized = fields.min_size.is_some() || fields.max_size.is_some();
         let size = adw::ExpanderRow::builder()
             .title(tr!("Size"))
             .show_enable_switch(true)
-            .enable_expansion(sized)
-            .expanded(sized)
             .build();
-        let min_size = SizeRow::new(&tr!("At least"), fields.min_size);
-        let max_size = SizeRow::new(&tr!("At most"), fields.max_size);
+        let min_size = SizeRow::new(&tr!("At least"));
+        let max_size = SizeRow::new(&tr!("At most"));
         size.add_row(&min_size.row);
         size.add_row(&max_size.row);
         more.add(&size);
 
-        let dated = fields.date != DateFields::Any;
         let date = adw::ExpanderRow::builder()
             .title(tr!("Modified"))
             .show_enable_switch(true)
-            .enable_expansion(dated)
-            .expanded(dated)
             .build();
         let kinds = gtk::StringList::new(&[&tr!("Recently"), &tr!("Between dates")]);
         let date_kind = adw::ComboRow::builder()
@@ -302,20 +311,8 @@ impl SearchDialog {
         age_unit.set_valign(gtk::Align::Center);
         age_unit.update_property(&[gtk::accessible::Property::Label(&tr!("Unit"))]);
         age.add_suffix(&age_unit);
-        let (amount, unit, from, to) = match &fields.date {
-            DateFields::NotOlder { amount, unit } => (*amount, *unit, None, None),
-            DateFields::Between { from, to } => (7, AgeUnit::default(), *from, *to),
-            DateFields::Any => (7, AgeUnit::default(), None, None),
-        };
-        age.set_value(f64::from(amount.max(1)));
-        set_age_units(
-            &age_unit,
-            amount,
-            AgeUnit::ALL.iter().position(|&u| u == unit).unwrap_or(0) as u32,
-        );
-        let from = DateRow::new(&tr!("From"), from);
-        let to = DateRow::new(&tr!("To"), to);
-        date_kind.set_selected(u32::from(matches!(fields.date, DateFields::Between { .. })));
+        let from = DateRow::new(&tr!("From"));
+        let to = DateRow::new(&tr!("To"));
         date.add_row(&date_kind);
         date.add_row(&age);
         date.add_row(&from.row);
@@ -368,12 +365,75 @@ impl SearchDialog {
             to,
             find: find.clone(),
         });
-        dialog.show_date_kind();
+        dialog.fill(fields);
         dialog.connect(&cancel);
+        dialog.connect_past(&past_button, past);
         // Before the window is up, so that the first field does not take the focus — and
         // come up with its text selected — on the way.
         dialog.names.grab_focus();
         window.present();
+    }
+
+    /// Puts a search into the fields — but where to look, which is the panel's.
+    fn fill(&self, fields: &Fields) {
+        self.names.set_text(&fields.names);
+        self.text.set_text(&fields.text);
+        self.case_sensitive.set_active(fields.case_sensitive);
+        self.hidden.set_active(fields.hidden);
+
+        let sized = fields.min_size.is_some() || fields.max_size.is_some();
+        self.size.set_enable_expansion(sized);
+        self.size.set_expanded(sized);
+        self.min_size.set(fields.min_size);
+        self.max_size.set(fields.max_size);
+
+        let dated = fields.date != DateFields::Any;
+        self.date.set_enable_expansion(dated);
+        self.date.set_expanded(dated);
+        let (amount, unit, from, to) = match &fields.date {
+            DateFields::NotOlder { amount, unit } => (*amount, *unit, None, None),
+            DateFields::Between { from, to } => (7, AgeUnit::default(), *from, *to),
+            DateFields::Any => (7, AgeUnit::default(), None, None),
+        };
+        self.age.set_value(f64::from(amount.max(1)));
+        let unit = AgeUnit::ALL.iter().position(|&known| known == unit);
+        set_age_units(&self.age_unit, amount, unit.unwrap_or(0) as u32);
+        self.from.set(from);
+        self.to.set(to);
+        let between = matches!(fields.date, DateFields::Between { .. });
+        self.date_kind.set_selected(u32::from(between));
+        self.show_date_kind();
+    }
+
+    /// The past searches' menu: picking one puts it into the fields.
+    fn connect_past(self: &Rc<Self>, button: &gtk::MenuButton, past: &[Fields]) {
+        let Some(list) = button
+            .popover()
+            .and_then(|popover| popover.child())
+            .and_downcast::<gtk::Box>()
+        else {
+            return;
+        };
+        let mut item = list.first_child();
+        for fields in past {
+            let Some(current) = item else {
+                break;
+            };
+            item = current.next_sibling();
+            let Ok(current) = current.downcast::<gtk::Button>() else {
+                continue;
+            };
+            let weak = Rc::downgrade(self);
+            let fields = fields.clone();
+            let menu = button.clone();
+            current.connect_clicked(move |_| {
+                menu.popdown();
+                if let Some(dialog) = weak.upgrade() {
+                    dialog.fill(&fields);
+                    dialog.names.grab_focus();
+                }
+            });
+        }
     }
 
     fn connect(self: &Rc<Self>, cancel: &gtk::Button) {
@@ -479,6 +539,7 @@ impl SearchDialog {
                     if let Some(app) = dialog.app.upgrade() {
                         app.imp().last_search.replace(Some(fields.clone()));
                     }
+                    crate::search_history::record(&fields);
                     dialog.window.close();
                     dialog.panel.search(fields, query);
                 }
@@ -494,4 +555,64 @@ fn set_age_units(dropdown: &gtk::DropDown, amount: u32, selected: u32) {
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     dropdown.set_model(Some(&gtk::StringList::new(&labels)));
     dropdown.set_selected(selected);
+}
+
+/// The button beside the name that lists the searches asked for lately: a box of flat
+/// buttons, as the network menu is, so that each has a name and a click over AT-SPI. Greyed
+/// while there are none.
+fn past_searches_button(past: &[Fields]) -> gtk::MenuButton {
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    list.add_css_class("menu");
+    for fields in past {
+        let lines = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let title = gtk::Label::builder()
+            .label(utils::sanitize_string_for_gtk(&fields.describe()))
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(40)
+            .build();
+        lines.append(&title);
+        let filters = filters_of(fields);
+        if !filters.is_empty() {
+            let more = gtk::Label::builder().label(filters).xalign(0.0).build();
+            more.add_css_class("dim-label");
+            more.add_css_class("caption");
+            lines.append(&more);
+        }
+        let item = gtk::Button::builder().child(&lines).build();
+        item.add_css_class("flat");
+        // Named by the search alone: the labels inside would run the filters on after it.
+        item.update_property(&[gtk::accessible::Property::Label(&fields.describe())]);
+        list.append(&item);
+    }
+    let popover = gtk::Popover::builder().child(&list).build();
+    let button = gtk::MenuButton::builder()
+        .icon_name("document-open-recent-symbolic")
+        .tooltip_text(tr!("Past searches"))
+        .valign(gtk::Align::Center)
+        .popover(&popover)
+        .sensitive(!past.is_empty())
+        .build();
+    button.add_css_class("flat");
+    // Pinned, or it takes its name from every search in its menu, as the network button did.
+    button.update_property(&[gtk::accessible::Property::Label(&tr!("Past searches"))]);
+    button
+}
+
+/// What else a past search asked for, in a few words, under its name in the menu.
+fn filters_of(fields: &Fields) -> String {
+    let mut filters = Vec::new();
+    if fields.case_sensitive && !fields.text.trim().is_empty() {
+        filters.push(tr!("match case"));
+    }
+    if fields.hidden {
+        filters.push(tr!("hidden files"));
+    }
+    if fields.min_size.is_some() || fields.max_size.is_some() {
+        filters.push(tr!("size"));
+    }
+    if fields.date != DateFields::Any {
+        filters.push(tr!("date"));
+    }
+    filters.join(", ")
 }

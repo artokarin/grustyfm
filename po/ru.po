@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-23 17:53+0300\n"
+"POT-Creation-Date: 2026-10-23 18:16+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -399,8 +399,8 @@ msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
-#: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:328
+#: src/app/history_window.rs:399 src/app/permissions.rs:597
+#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
 #: src/app/undo.rs:177 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:560
 #: src/file_panel/volumes.rs:985
 msgid "Cancel"
@@ -793,50 +793,52 @@ msgstr "Ничего не найдено"
 msgid "Clear the history?"
 msgstr "Очистить историю?"
 
-#: src/app/history_window.rs:396
-msgid "The folders visited and the file operations done will be forgotten."
-msgstr "Посещённые папки и выполненные операции с файлами будут забыты."
-
 #: src/app/history_window.rs:397
+msgid ""
+"The folders visited, the searches asked for and the file operations done "
+"will be forgotten."
+msgstr "Посещённые папки, прошлые поиски и выполненные операции с файлами будут забыты."
+
+#: src/app/history_window.rs:399
 msgid "Clear"
 msgstr "Очистить"
 
-#: src/app/history_window.rs:554
+#: src/app/history_window.rs:557
 msgid "Visited {n} time"
 msgid_plural "Visited {n} times"
 msgstr[0] "Посещений: {n}"
 msgstr[1] "Посещений: {n}"
 msgstr[2] "Посещений: {n}"
 
-#: src/app/history_window.rs:557
+#: src/app/history_window.rs:560
 msgid "Remove \"{}\" from the history"
 msgstr "Убрать \"{}\" из истории"
 
-#: src/app/history_window.rs:567
+#: src/app/history_window.rs:570
 msgid "Undo: {}"
 msgstr "Отменить: {}"
 
-#: src/app/history_window.rs:574
+#: src/app/history_window.rs:577
 msgid "Remove from the history: {}"
 msgstr "Убрать из истории: {}"
 
-#: src/app/history_window.rs:646
+#: src/app/history_window.rs:649
 msgid "Today"
 msgstr "Сегодня"
 
-#: src/app/history_window.rs:651 src/file_panel/columns.rs:223
+#: src/app/history_window.rs:654 src/file_panel/columns.rs:223
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:509
+#: src/app/mod.rs:510
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:521
+#: src/app/mod.rs:522
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:552
+#: src/app/mod.rs:553
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -1180,7 +1182,7 @@ msgstr "Битая ссылка"
 msgid "Type"
 msgstr "Тип"
 
-#: src/app/properties.rs:227 src/app/search_dialog.rs:276
+#: src/app/properties.rs:227 src/app/search_dialog.rs:290
 msgid "Size"
 msgstr "Размер"
 
@@ -1188,7 +1190,7 @@ msgstr "Размер"
 msgid "Location"
 msgstr "Расположение"
 
-#: src/app/properties.rs:238 src/app/search_dialog.rs:289
+#: src/app/properties.rs:238 src/app/search_dialog.rs:300
 msgid "Modified"
 msgstr "Изменён"
 
@@ -1313,88 +1315,109 @@ msgstr "Слить"
 msgid "Replace all"
 msgstr "Заменить все"
 
-#: src/app/search_dialog.rs:91 src/app/search_dialog.rs:96
+#: src/app/search_dialog.rs:93 src/app/search_dialog.rs:98
 msgid "Any day"
 msgstr "Любой день"
 
-#: src/app/search_dialog.rs:163
+#: src/app/search_dialog.rs:180
 msgid "any day"
 msgstr "любой день"
 
-#: src/app/search_dialog.rs:176
+#: src/app/search_dialog.rs:193
 msgid "0 is no limit"
 msgstr "0 — без ограничения"
 
-#: src/app/search_dialog.rs:181 src/app/search_dialog.rs:303
+#: src/app/search_dialog.rs:198 src/app/search_dialog.rs:312
 msgid "Unit"
 msgstr "Единица"
 
-#: src/app/search_dialog.rs:223
+#: src/app/search_dialog.rs:244
 msgid "Find Files"
 msgstr "Поиск файлов"
 
-#: src/app/search_dialog.rs:242
+#: src/app/search_dialog.rs:263
 msgid ""
 "Masks are separated by \";\", as in *.rs; *.toml. Without * or ? a part of "
 "the name is looked for."
 msgstr ""
 "Маски разделяются «;», например *.rs; *.toml. Без * и ? ищется часть имени."
 
-#: src/app/search_dialog.rs:246
+#: src/app/search_dialog.rs:267
 msgid "Look in"
 msgstr "Искать в"
 
-#: src/app/search_dialog.rs:250
+#: src/app/search_dialog.rs:270
 msgid "Name"
 msgstr "Имя"
 
-#: src/app/search_dialog.rs:254
+#: src/app/search_dialog.rs:273
 msgid "Text inside"
 msgstr "Текст внутри"
 
-#: src/app/search_dialog.rs:258
+#: src/app/search_dialog.rs:275
 msgid "Match case in the text"
 msgstr "Учитывать регистр в тексте"
 
-#: src/app/search_dialog.rs:262
+#: src/app/search_dialog.rs:278
 msgid "Hidden files and folders"
 msgstr "Скрытые файлы и папки"
 
-#: src/app/search_dialog.rs:281
+#: src/app/search_dialog.rs:293
 msgid "At least"
 msgstr "Не меньше"
 
-#: src/app/search_dialog.rs:282
+#: src/app/search_dialog.rs:294
 msgid "At most"
 msgstr "Не больше"
 
-#: src/app/search_dialog.rs:294
+#: src/app/search_dialog.rs:303
 msgid "Between dates"
 msgstr "Между датами"
 
-#: src/app/search_dialog.rs:294
+#: src/app/search_dialog.rs:303
 msgid "Recently"
 msgstr "Недавно"
 
-#: src/app/search_dialog.rs:296
+#: src/app/search_dialog.rs:305
 msgid "When"
 msgstr "Когда"
 
-#: src/app/search_dialog.rs:300
+#: src/app/search_dialog.rs:309
 msgid "Not older than"
 msgstr "Не старше"
 
-#: src/app/search_dialog.rs:316
+#: src/app/search_dialog.rs:314
 msgid "From"
 msgstr "С"
 
-#: src/app/search_dialog.rs:317
+#: src/app/search_dialog.rs:315
 msgid "To"
 msgstr "По"
 
-#: src/app/search_dialog.rs:329
+#: src/app/search_dialog.rs:326
 msgid "Find"
 msgstr "Найти"
+
+#. Pinned, or it takes its name from every search in its menu, as the network button did.
+#: src/app/search_dialog.rs:591 src/app/search_dialog.rs:598
+msgid "Past searches"
+msgstr "Прошлые поиски"
+
+#: src/app/search_dialog.rs:606
+msgid "match case"
+msgstr "с учётом регистра"
+
+#: src/app/search_dialog.rs:609
+msgid "hidden files"
+msgstr "скрытые файлы"
+
+#: src/app/search_dialog.rs:612
+msgid "size"
+msgstr "размер"
+
+#: src/app/search_dialog.rs:615
+msgid "date"
+msgstr "дата"
 
 #: src/app/shortcuts.rs:45
 msgid "Shortcuts"
@@ -2080,7 +2103,7 @@ msgstr "Это не отменить: копия заменила то, что �
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr "Ничего из этого не было сделано, отменять нечего"
 
-#: src/main.rs:55
+#: src/main.rs:56
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 

@@ -21,6 +21,7 @@ mod places;
 mod previewer;
 mod remote;
 mod search;
+mod search_history;
 mod settings;
 mod state_file;
 mod terminal;
@@ -77,6 +78,7 @@ fn main() -> glib::ExitCode {
     app.connect_shutdown(|_| {
         places::flush();
         journal::flush();
+        search_history::flush();
     });
     app.run()
 }

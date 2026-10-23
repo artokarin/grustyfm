@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-23 17:53+0300\n"
+"POT-Creation-Date: 2026-10-23 18:16+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -394,8 +394,8 @@ msgstr ""
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
-#: src/app/history_window.rs:397 src/app/permissions.rs:597
-#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:328
+#: src/app/history_window.rs:399 src/app/permissions.rs:597
+#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
 #: src/app/undo.rs:177 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:560
 #: src/file_panel/volumes.rs:985
 msgid "Cancel"
@@ -745,49 +745,51 @@ msgstr ""
 msgid "Clear the history?"
 msgstr ""
 
-#: src/app/history_window.rs:396
-msgid "The folders visited and the file operations done will be forgotten."
+#: src/app/history_window.rs:397
+msgid ""
+"The folders visited, the searches asked for and the file operations done "
+"will be forgotten."
 msgstr ""
 
-#: src/app/history_window.rs:397
+#: src/app/history_window.rs:399
 msgid "Clear"
 msgstr ""
 
-#: src/app/history_window.rs:554
+#: src/app/history_window.rs:557
 msgid "Visited {n} time"
 msgid_plural "Visited {n} times"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/history_window.rs:557
+#: src/app/history_window.rs:560
 msgid "Remove \"{}\" from the history"
 msgstr ""
 
-#: src/app/history_window.rs:567
+#: src/app/history_window.rs:570
 msgid "Undo: {}"
 msgstr ""
 
-#: src/app/history_window.rs:574
+#: src/app/history_window.rs:577
 msgid "Remove from the history: {}"
 msgstr ""
 
-#: src/app/history_window.rs:646
+#: src/app/history_window.rs:649
 msgid "Today"
 msgstr ""
 
-#: src/app/history_window.rs:651 src/file_panel/columns.rs:223
+#: src/app/history_window.rs:654 src/file_panel/columns.rs:223
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:509
+#: src/app/mod.rs:510
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:521
+#: src/app/mod.rs:522
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:552
+#: src/app/mod.rs:553
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1114,7 +1116,7 @@ msgstr ""
 msgid "Type"
 msgstr ""
 
-#: src/app/properties.rs:227 src/app/search_dialog.rs:276
+#: src/app/properties.rs:227 src/app/search_dialog.rs:290
 msgid "Size"
 msgstr ""
 
@@ -1122,7 +1124,7 @@ msgstr ""
 msgid "Location"
 msgstr ""
 
-#: src/app/properties.rs:238 src/app/search_dialog.rs:289
+#: src/app/properties.rs:238 src/app/search_dialog.rs:300
 msgid "Modified"
 msgstr ""
 
@@ -1240,86 +1242,107 @@ msgstr ""
 msgid "Replace all"
 msgstr ""
 
-#: src/app/search_dialog.rs:91 src/app/search_dialog.rs:96
+#: src/app/search_dialog.rs:93 src/app/search_dialog.rs:98
 msgid "Any day"
 msgstr ""
 
-#: src/app/search_dialog.rs:163
+#: src/app/search_dialog.rs:180
 msgid "any day"
 msgstr ""
 
-#: src/app/search_dialog.rs:176
+#: src/app/search_dialog.rs:193
 msgid "0 is no limit"
 msgstr ""
 
-#: src/app/search_dialog.rs:181 src/app/search_dialog.rs:303
+#: src/app/search_dialog.rs:198 src/app/search_dialog.rs:312
 msgid "Unit"
 msgstr ""
 
-#: src/app/search_dialog.rs:223
+#: src/app/search_dialog.rs:244
 msgid "Find Files"
 msgstr ""
 
-#: src/app/search_dialog.rs:242
+#: src/app/search_dialog.rs:263
 msgid ""
 "Masks are separated by \";\", as in *.rs; *.toml. Without * or ? a part of "
 "the name is looked for."
 msgstr ""
 
-#: src/app/search_dialog.rs:246
+#: src/app/search_dialog.rs:267
 msgid "Look in"
 msgstr ""
 
-#: src/app/search_dialog.rs:250
+#: src/app/search_dialog.rs:270
 msgid "Name"
 msgstr ""
 
-#: src/app/search_dialog.rs:254
+#: src/app/search_dialog.rs:273
 msgid "Text inside"
 msgstr ""
 
-#: src/app/search_dialog.rs:258
+#: src/app/search_dialog.rs:275
 msgid "Match case in the text"
 msgstr ""
 
-#: src/app/search_dialog.rs:262
+#: src/app/search_dialog.rs:278
 msgid "Hidden files and folders"
 msgstr ""
 
-#: src/app/search_dialog.rs:281
+#: src/app/search_dialog.rs:293
 msgid "At least"
 msgstr ""
 
-#: src/app/search_dialog.rs:282
+#: src/app/search_dialog.rs:294
 msgid "At most"
 msgstr ""
 
-#: src/app/search_dialog.rs:294
+#: src/app/search_dialog.rs:303
 msgid "Between dates"
 msgstr ""
 
-#: src/app/search_dialog.rs:294
+#: src/app/search_dialog.rs:303
 msgid "Recently"
 msgstr ""
 
-#: src/app/search_dialog.rs:296
+#: src/app/search_dialog.rs:305
 msgid "When"
 msgstr ""
 
-#: src/app/search_dialog.rs:300
+#: src/app/search_dialog.rs:309
 msgid "Not older than"
 msgstr ""
 
-#: src/app/search_dialog.rs:316
+#: src/app/search_dialog.rs:314
 msgid "From"
 msgstr ""
 
-#: src/app/search_dialog.rs:317
+#: src/app/search_dialog.rs:315
 msgid "To"
 msgstr ""
 
-#: src/app/search_dialog.rs:329
+#: src/app/search_dialog.rs:326
 msgid "Find"
+msgstr ""
+
+#. Pinned, or it takes its name from every search in its menu, as the network button did.
+#: src/app/search_dialog.rs:591 src/app/search_dialog.rs:598
+msgid "Past searches"
+msgstr ""
+
+#: src/app/search_dialog.rs:606
+msgid "match case"
+msgstr ""
+
+#: src/app/search_dialog.rs:609
+msgid "hidden files"
+msgstr ""
+
+#: src/app/search_dialog.rs:612
+msgid "size"
+msgstr ""
+
+#: src/app/search_dialog.rs:615
+msgid "date"
 msgstr ""
 
 #: src/app/shortcuts.rs:45
@@ -1992,7 +2015,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:55
+#: src/main.rs:56
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
