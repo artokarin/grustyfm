@@ -33,8 +33,13 @@ template $GrustyFmFilePanel : Gtk.Box {
       styles ["volumes-dropdown"]
     }
 
+    Gtk.Label {
+      hexpand: true;
+    }
+
     // Searching the tree under the panel's folder, the results shown in the panel
-    // (search.rs). The window opens the dialog: the panel only asks for it.
+    // (search.rs). The window opens the dialog: the panel only asks for it. Among the
+    // tools on the right: beside the volumes it read as a search of the volume.
     Gtk.Button search_button {
       icon-name: "system-search-symbolic";
       tooltip-text: _("Find files (Ctrl+F)");
@@ -42,10 +47,6 @@ template $GrustyFmFilePanel : Gtk.Box {
       accessibility {
         label: _("Find files");
       }
-    }
-
-    Gtk.Label {
-      hexpand: true;
     }
 
     Gtk.MenuButton network_button {
