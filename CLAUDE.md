@@ -127,7 +127,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~13 min → 154 passed.
+# GUI tests — full set, ~13 min → 155 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -219,7 +219,11 @@ built-in viewer's window. Its real default is on, and under `dbus-run-session` t
 bus can see the system-wide `org.gnome.NautilusPreviewer.service`, so on a machine with
 gnome-sushi installed F3 would really start Sushi and that window would never appear.
 It also pins the **breadcrumbs off** — their default too, but with them on the path entry
-is a hidden page of a stack, and `panel_path()` reads the entry. A test that wants them
+is a hidden page of a stack, and `panel_path()` reads the entry. A page out of sight is not
+in the tree at all, so `path_entry(side)` looks under the panel itself (`_panel_root`: up
+from its file list to the node that holds its search button) rather than counting entries
+across the window — counted, the other panel's took the place of one behind the results'
+line. A test that wants them
 passes `settings={"path-breadcrumbs": "true"}`; their buttons are deeper than
 `SEARCH_DEPTH` (a stack, a scrolled window and its viewport), so `click(…,
 depth=POPOVER_DEPTH)`. The setting can also be flipped live, as the preferences window
@@ -484,7 +488,7 @@ share that is already mounted there) does.
   its title and, once open, its rows' titles after it; an `AdwSpinRow` is a `text` named
   by its title with a `spin button` inside that takes `Value.set_current_value`. The
   units' `DropDown`s and the calendar are not driven: the defaults (megabytes, days) do,
-  and "between dates" is the unit tests'. The line under the results is a `label` holding
+  and "between dates" is the unit tests'. The results' line is a `label` holding
   "Найдено:", in the tree only while a panel shows results (`search_statuses`). The
   calendar was checked by hand: a click on the day already selected — today — emits no
   `day-selected`, and is caught by its cell on the press.
@@ -1015,7 +1019,9 @@ share that is already mounted there) does.
   **Breadcrumbs** ([breadcrumbs.rs](src/file_panel/breadcrumbs.rs)) are optional and off
   by default (`path-breadcrumbs`, a switch in the preferences): the text path is what a
   two-panel file manager has always shown. Entry and buttons are two pages of one
-  `GtkStack`, the entry first so it is what shows before the setting is read. Ctrl+L,
+  `GtkStack`, the entry first so it is what shows before the setting is read; the line of a
+  search's results is the third, shown over both while the list holds them
+  (`show_resting_page` picks among the three). Ctrl+L,
   Alt+D, `/` or `~` in the list and a click beside the buttons bring the entry forward
   (`focus_address`); Escape, a navigation, or the focus going *elsewhere in the window* put
   the buttons back — not the window losing focus, since what was typed is still wanted.
@@ -1525,7 +1531,13 @@ share that is already mounted there) does.
     binary, skipped as `grep -I` does; UTF-8 only.
   - **The results stand where the listing stood, and `current_path` stays the folder the
     search began in** — the path entry, the breadcrumbs and F9 are about it — so what tells
-    them apart is `showing_results()`. ".." and the line's "×" lead back to that folder,
+    them apart is `showing_results()`. **The path is not shown over them**: a line of the
+    results takes its place in the row — what was asked, in which folder, what is found,
+    "Change…", "Stop", "×" — as Nautilus puts its search where the location was, the back
+    and forward buttons left beside it. Over a list that is no folder's the path said where
+    the panel was not. Ctrl+L, Alt+D and `/` bring the entry forward over the line, holding
+    that folder; Escape puts the line back, and Enter goes to the folder (an Enter on where
+    the panel stands is a refresh anywhere else). ".." and the line's "×" lead back to it,
     a "Folder" column (a template column, not one the preferences choose) says where each
     row is below it and sorts by that (`SortBy::Folder`, which in a folder's own listing is
     the name's order — every row there has one folder). Nothing can be put *into* results:

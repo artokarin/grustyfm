@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-23 18:16+0300\n"
+"POT-Creation-Date: 2026-10-26 21:43+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -214,7 +214,7 @@ msgstr ""
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:194
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:246
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
@@ -252,7 +252,7 @@ msgid "Open a terminal here"
 msgstr ""
 
 #: src/app/context_menu.rs:110 src/app/context_menu.rs:140
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:333
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:341
 msgid "Copy the path"
 msgstr ""
 
@@ -264,7 +264,7 @@ msgstr ""
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:317
+#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:325
 msgid "Open in the other panel"
 msgstr ""
 
@@ -1417,7 +1417,7 @@ msgstr ""
 msgid "Search"
 msgstr ""
 
-#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:43
+#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:48
 msgid "Find files"
 msgstr ""
 
@@ -1718,9 +1718,9 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:68 src/file_panel/address.rs:310
-#: src/file_panel/address.rs:329 src/file_panel/address.rs:360
-#: src/file_panel/search.rs:790
+#: src/file_panel/address.rs:68 src/file_panel/address.rs:312
+#: src/file_panel/address.rs:331 src/file_panel/address.rs:362
+#: src/file_panel/search.rs:802
 msgid "Not found: {}"
 msgstr ""
 
@@ -1854,60 +1854,60 @@ msgstr ""
 msgid "Choose a volume to browse"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:40
+#: src/file_panel/file_panel.blp:45
 msgid "Find files (Ctrl+F)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:53 src/file_panel/file_panel.blp:60
+#: src/file_panel/file_panel.blp:54 src/file_panel/file_panel.blp:61
 msgid "Network locations"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:87
+#: src/file_panel/file_panel.blp:88
 msgid "Bookmarks"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:111
+#: src/file_panel/file_panel.blp:112
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:125 src/file_panel/file_panel.blp:129
+#: src/file_panel/file_panel.blp:126 src/file_panel/file_panel.blp:130
 msgid "Back"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:135 src/file_panel/file_panel.blp:139
+#: src/file_panel/file_panel.blp:136 src/file_panel/file_panel.blp:140
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:202
+#: src/file_panel/file_panel.blp:200
+msgid "Change…"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:201
+msgid "Change the search (Ctrl+F)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:206
+msgid "Stop"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:207
+msgid "Stop searching (Escape)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:213 src/file_panel/file_panel.blp:217
+msgid "Close the results"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:254
 msgctxt "file list column"
 msgid "Folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:218
+#: src/file_panel/file_panel.blp:270
 msgid "Reading the folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:243
-msgid "Change…"
-msgstr ""
-
-#: src/file_panel/file_panel.blp:244
-msgid "Change the search (Ctrl+F)"
-msgstr ""
-
-#: src/file_panel/file_panel.blp:249
-msgid "Stop"
-msgstr ""
-
-#: src/file_panel/file_panel.blp:250
-msgid "Stop searching (Escape)"
-msgstr ""
-
-#: src/file_panel/file_panel.blp:256 src/file_panel/file_panel.blp:260
-msgid "Close the results"
-msgstr ""
-
-#: src/file_panel/file_panel.blp:276
+#: src/file_panel/file_panel.blp:285
 msgid "Quick search"
 msgstr ""
 
@@ -1937,11 +1937,16 @@ msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:777
-msgid "Connect to \"{}\" first"
+#. Where it began, the path being no longer in sight.
+#: src/file_panel/search.rs:640
+msgid "{} in {}"
 msgstr ""
 
 #: src/file_panel/search.rs:789
+msgid "Connect to \"{}\" first"
+msgstr ""
+
+#: src/file_panel/search.rs:801
 msgid "Not a folder: {}"
 msgstr ""
 

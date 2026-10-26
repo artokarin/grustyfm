@@ -570,6 +570,7 @@ impl FilePanel {
             .splice(0, imp.store().n_items(), &[FileEntry::parent_link(&root)]);
         imp.folder_column.set_visible(true);
         imp.results_bar.set_visible(true);
+        self.show_resting_page();
         self.show_sort_in_header();
         let more = self.take_found();
         imp.column_view
@@ -634,8 +635,14 @@ impl FilePanel {
         let more = running || left > 0;
 
         let at = below_root(run.root(), &run.progress.at.lock().unwrap());
+        // Where it began, the path being no longer in sight.
+        let asked = tr!(
+            "{} in {}",
+            run.fields.describe(),
+            utils::format_path_for_display(run.root())
+        );
         let status = status_text(
-            &run.fields.describe(),
+            &asked,
             imp.results_taken.get(),
             more,
             run.cancellable.is_cancelled(),
@@ -681,6 +688,11 @@ impl FilePanel {
             timer.remove();
         }
         imp.folder_column.set_visible(false);
+        // The path back in its place first: a stack whose page is hidden picks another
+        // of its own accord. Not under the hands of someone typing a path there.
+        if !self.address_has_focus() {
+            self.show_resting_page();
+        }
         imp.results_bar.set_visible(false);
         self.show_sort_in_header();
         Some(run)

@@ -107,6 +107,7 @@ QUICK_SEARCH = "Быстрый поиск"
 # The search of the tree: its dialog's title, and what the line under the results says
 # while it runs and once it has found something.
 SEARCH_DIALOG = "Поиск файлов"
+SEARCH_BUTTON = "Найти файлы"
 SEARCH_FOUND = "Найдено:"
 SEARCH_RUNNING = "ищу"
 # How deep the search dialog's rows are: a box, a group, a list, the row and its boxes —
@@ -1127,23 +1128,40 @@ class App:
 
     # --- the path entry ---
 
+    def _panel_root(self, side):
+        """The node a panel's widgets are under: the nearest above its file list that holds
+        its search button — each panel has one, named alike."""
+        tables = self.find_all("tree table")
+        if len(tables) <= side:
+            raise AssertionError(f"there is no panel {side}")
+        node = tables[side]
+        for _ in range(8):
+            node = node.get_parent()
+            if node is None:
+                break
+            buttons = self.find_all("push button", root=node, depth=6)
+            if any(button.get_name() == SEARCH_BUTTON for button in buttons):
+                return node
+        raise AssertionError(f"the widgets of panel {side} could not be told apart")
+
     def path_entry(self, side=0):
         """A panel's path entry: 0 is the left one, 1 the right.
 
-        The panels hold the only ``text`` widgets in the main window, in the order they
-        are laid out, so the side is the index — the same way `panel_files` finds its
-        table. A dialog's entry is not among them: a dialog is a window of its own, and
-        `find_all` searches from the main window down. Neither is the quick search's
-        field, told apart by its name, the path entry having none.
+        Looked for under the panel itself, not counted across the window: an entry on a
+        stack page out of sight is not in the tree at all — behind the breadcrumbs, or the
+        line of a search's results — and the other panel's would have taken its place in
+        the count. A dialog's entry is not among them: a dialog is a window of its own.
+        Neither is the quick search's field, told apart by its name, the path entry having
+        none.
         """
         entries = [
             entry
-            for entry in self.find_all("text", root=self.main_window())
+            for entry in self.find_all("text", root=self._panel_root(side))
             if entry.get_name() != QUICK_SEARCH
         ]
-        if len(entries) <= side:
-            raise AssertionError(f"panel {side} has no path entry")
-        return entries[side]
+        if not entries:
+            raise AssertionError(f"panel {side} shows no path entry")
+        return entries[0]
 
     def panel_path(self, side=0):
         """What a panel's path entry says — a path, or the address of a server."""
@@ -1256,7 +1274,11 @@ class App:
     def _active_side(self):
         """Which panel's entry Ctrl+L has just focused: the one holding the focus now."""
         for side in (0, 1):
-            if self.path_entry(side).get_state_set().contains(Atspi.StateType.FOCUSED):
+            try:
+                entry = self.path_entry(side)
+            except AssertionError:
+                continue
+            if entry.get_state_set().contains(Atspi.StateType.FOCUSED):
                 return side
         raise AssertionError("Ctrl+L focused neither path entry")
 

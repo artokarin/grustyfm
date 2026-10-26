@@ -3208,14 +3208,13 @@ def test_ctrl_f_and_alt_f7_open_the_search_in_the_panels_folder():
 def test_names_are_found_below_and_the_folder_column_says_where():
     with App(**SEARCH_TREE) as app:
         status = app.search("*.txt")
-        assert status.startswith("*.txt · Найдено: 3"), status
+        # It says where the search began, the path being out of sight.
+        assert status.startswith(f"*.txt в {app.home} · Найдено: 3"), status
         assert app.panel_columns(0)[:2] == ["Имя", "Папка"]
         assert _names(app) == ["..", "notes.txt", "old.txt", "top.txt"]
         assert app.row_cells("notes.txt")[1] == "src/app"
         assert app.row_cells("old.txt")[1] == "src/deep/er"
         assert app.row_cells("top.txt")[1] == ""
-        # The path entry still names the folder the search began in.
-        assert app.panel_path(0) == app.home
         # The other panel is a folder still.
         assert "Папка" not in app.panel_columns(1)
 
@@ -3368,3 +3367,34 @@ def test_the_dialog_offers_the_searches_asked_for_lately():
             lambda: _names(app) == ["..", "notes.txt", "old.txt", "top.txt"],
             f"the panel has {_names(app)}",
         )
+
+
+@NEEDS_KEYBOARD
+def test_the_results_line_stands_in_the_place_of_the_path():
+    """Ctrl+L brings the path forward over it, Escape puts it back, and Enter on the path
+    goes to the folder the search began in."""
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        with pytest.raises(AssertionError):
+            app.path_entry(0)
+        assert app.panel_path(1) == app.home
+        app.press("l", mods=["ctrl"])
+        _wait_until(lambda: _shows_path(app, 0), "Ctrl+L brought no path forward")
+        assert app.panel_path(0) == app.home
+        app.press("Escape")
+        _wait_until(lambda: not _shows_path(app, 0), "Escape left the path in front")
+        assert app.search_statuses() != []
+        app.press("l", mods=["ctrl"])
+        _wait_until(lambda: _shows_path(app, 0), "Ctrl+L brought no path forward")
+        app.press("Return")
+        _wait_until(lambda: app.search_statuses() == [], "the results stayed")
+        _wait_until(lambda: "src" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
+        assert app.panel_path(0) == app.home
+
+
+def _shows_path(app, side):
+    try:
+        app.path_entry(side)
+        return True
+    except AssertionError:
+        return False

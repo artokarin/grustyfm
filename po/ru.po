@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-23 18:16+0300\n"
+"POT-Creation-Date: 2026-10-26 21:43+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -216,7 +216,7 @@ msgstr "Сортировать только по Ctrl+щелчку"
 msgid "A plain click on a column header leaves the order alone"
 msgstr "Простой щелчок по заголовку столбца порядок не меняет"
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:194
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:246
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
@@ -254,7 +254,7 @@ msgid "Open a terminal here"
 msgstr "Открыть терминал здесь"
 
 #: src/app/context_menu.rs:110 src/app/context_menu.rs:140
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:333
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:341
 msgid "Copy the path"
 msgstr "Копировать путь"
 
@@ -266,7 +266,7 @@ msgstr "Показывать скрытые файлы"
 msgid "Open"
 msgstr "Открыть"
 
-#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:317
+#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:325
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
@@ -797,7 +797,9 @@ msgstr "Очистить историю?"
 msgid ""
 "The folders visited, the searches asked for and the file operations done "
 "will be forgotten."
-msgstr "Посещённые папки, прошлые поиски и выполненные операции с файлами будут забыты."
+msgstr ""
+"Посещённые папки, прошлые поиски и выполненные операции с файлами будут "
+"забыты."
 
 #: src/app/history_window.rs:399
 msgid "Clear"
@@ -1491,7 +1493,7 @@ msgstr "Свойства выделенных файлов или самой п�
 msgid "Search"
 msgstr "Поиск"
 
-#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:43
+#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:48
 msgid "Find files"
 msgstr "Найти файлы"
 
@@ -1805,9 +1807,9 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:68 src/file_panel/address.rs:310
-#: src/file_panel/address.rs:329 src/file_panel/address.rs:360
-#: src/file_panel/search.rs:790
+#: src/file_panel/address.rs:68 src/file_panel/address.rs:312
+#: src/file_panel/address.rs:331 src/file_panel/address.rs:362
+#: src/file_panel/search.rs:802
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -1941,60 +1943,60 @@ msgstr "Переместить сюда"
 msgid "Choose a volume to browse"
 msgstr "Выбрать том для навигации"
 
-#: src/file_panel/file_panel.blp:40
+#: src/file_panel/file_panel.blp:45
 msgid "Find files (Ctrl+F)"
 msgstr "Найти файлы (Ctrl+F)"
 
-#: src/file_panel/file_panel.blp:53 src/file_panel/file_panel.blp:60
+#: src/file_panel/file_panel.blp:54 src/file_panel/file_panel.blp:61
 msgid "Network locations"
 msgstr "Сетевые ресурсы"
 
-#: src/file_panel/file_panel.blp:87
+#: src/file_panel/file_panel.blp:88
 msgid "Bookmarks"
 msgstr "Закладки"
 
-#: src/file_panel/file_panel.blp:111
+#: src/file_panel/file_panel.blp:112
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr "Показать/скрыть скрытые файлы (Ctrl+H)"
 
-#: src/file_panel/file_panel.blp:125 src/file_panel/file_panel.blp:129
+#: src/file_panel/file_panel.blp:126 src/file_panel/file_panel.blp:130
 msgid "Back"
 msgstr "Назад"
 
-#: src/file_panel/file_panel.blp:135 src/file_panel/file_panel.blp:139
+#: src/file_panel/file_panel.blp:136 src/file_panel/file_panel.blp:140
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:202
+#: src/file_panel/file_panel.blp:200
+msgid "Change…"
+msgstr "Изменить…"
+
+#: src/file_panel/file_panel.blp:201
+msgid "Change the search (Ctrl+F)"
+msgstr "Изменить поиск (Ctrl+F)"
+
+#: src/file_panel/file_panel.blp:206
+msgid "Stop"
+msgstr "Стоп"
+
+#: src/file_panel/file_panel.blp:207
+msgid "Stop searching (Escape)"
+msgstr "Остановить поиск (Escape)"
+
+#: src/file_panel/file_panel.blp:213 src/file_panel/file_panel.blp:217
+msgid "Close the results"
+msgstr "Закрыть результаты"
+
+#: src/file_panel/file_panel.blp:254
 msgctxt "file list column"
 msgid "Folder"
 msgstr "Папка"
 
-#: src/file_panel/file_panel.blp:218
+#: src/file_panel/file_panel.blp:270
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
-#: src/file_panel/file_panel.blp:243
-msgid "Change…"
-msgstr "Изменить…"
-
-#: src/file_panel/file_panel.blp:244
-msgid "Change the search (Ctrl+F)"
-msgstr "Изменить поиск (Ctrl+F)"
-
-#: src/file_panel/file_panel.blp:249
-msgid "Stop"
-msgstr "Стоп"
-
-#: src/file_panel/file_panel.blp:250
-msgid "Stop searching (Escape)"
-msgstr "Остановить поиск (Escape)"
-
-#: src/file_panel/file_panel.blp:256 src/file_panel/file_panel.blp:260
-msgid "Close the results"
-msgstr "Закрыть результаты"
-
-#: src/file_panel/file_panel.blp:276
+#: src/file_panel/file_panel.blp:285
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
@@ -2025,11 +2027,16 @@ msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:777
+#. Where it began, the path being no longer in sight.
+#: src/file_panel/search.rs:640
+msgid "{} in {}"
+msgstr "{} в {}"
+
+#: src/file_panel/search.rs:789
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:789
+#: src/file_panel/search.rs:801
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 

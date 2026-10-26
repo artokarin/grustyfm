@@ -168,6 +168,57 @@ template $GrustyFmFilePanel : Gtk.Box {
           Gtk.Box crumbs_box {}
         };
       }
+
+      // What a search has found and where, in the place of the path while the list shows
+      // its results (search.rs): over a list that is no folder's the path said where it
+      // was not. Ctrl+L brings the entry forward over it, as over the breadcrumbs. Drawn
+      // as the breadcrumbs' field is, so the row keeps its shape.
+      Gtk.StackPage {
+        name: "results";
+
+        child: Gtk.Box results_bar {
+          orientation: horizontal;
+          spacing: 6;
+          visible: false;
+          styles ["path-bar", "results-bar"]
+
+          Gtk.Spinner results_spinner {}
+
+          // In the spinner's place once the search has ended.
+          Gtk.Image results_icon {
+            icon-name: "system-search-symbolic";
+            visible: false;
+          }
+
+          Gtk.Label results_label {
+            hexpand: true;
+            xalign: 0;
+            ellipsize: middle;
+          }
+
+          Gtk.Button results_edit {
+            label: _("Change…");
+            tooltip-text: _("Change the search (Ctrl+F)");
+            styles ["flat"]
+          }
+
+          Gtk.Button results_stop {
+            label: _("Stop");
+            tooltip-text: _("Stop searching (Escape)");
+            styles ["flat"]
+          }
+
+          Gtk.Button results_close {
+            icon-name: "window-close-symbolic";
+            tooltip-text: _("Close the results");
+            styles ["flat"]
+
+            accessibility {
+              label: _("Close the results");
+            }
+          }
+        };
+      }
     }
   }
 
@@ -217,49 +268,6 @@ template $GrustyFmFilePanel : Gtk.Box {
       height-request: 32;
       visible: false;
       tooltip-text: _("Reading the folder");
-    }
-  }
-
-  // What a search has found and where it is, while the list shows its results (search.rs).
-  Gtk.Box results_bar {
-    orientation: horizontal;
-    spacing: 6;
-    visible: false;
-
-    Gtk.Spinner results_spinner {}
-
-    // In the spinner's place once the search has ended.
-    Gtk.Image results_icon {
-      icon-name: "system-search-symbolic";
-      visible: false;
-    }
-
-    Gtk.Label results_label {
-      hexpand: true;
-      xalign: 0;
-      ellipsize: middle;
-    }
-
-    Gtk.Button results_edit {
-      label: _("Change…");
-      tooltip-text: _("Change the search (Ctrl+F)");
-      styles ["flat"]
-    }
-
-    Gtk.Button results_stop {
-      label: _("Stop");
-      tooltip-text: _("Stop searching (Escape)");
-      styles ["flat"]
-    }
-
-    Gtk.Button results_close {
-      icon-name: "window-close-symbolic";
-      tooltip-text: _("Close the results");
-      styles ["flat"]
-
-      accessibility {
-        label: _("Close the results");
-      }
     }
   }
 

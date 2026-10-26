@@ -29,6 +29,8 @@ pub const BREADCRUMBS_KEY: &str = "path-breadcrumbs";
 
 const ENTRY_PAGE: &str = "entry";
 const CRUMBS_PAGE: &str = "crumbs";
+/// The line of a search's results, in the place of the path while the list shows them.
+const RESULTS_PAGE: &str = "results";
 
 /// The root of the local filesystem, which is shown as an icon.
 fn is_root(crumb: &remote::Crumb) -> bool {
@@ -59,7 +61,8 @@ fn install_path_bar_css() {
             ".path-bar { background-color: alpha(currentColor, .1); border-radius: 6px; padding: 0 3px; }
              .path-bar button { margin: 3px 0; padding: 0 6px; min-height: 0; min-width: 0; font-weight: normal; }
              .path-bar button label { font-weight: inherit; }
-             .path-bar button.current { font-weight: bold; }",
+             .path-bar button.current { font-weight: bold; }
+             .results-bar { padding: 0 3px 0 9px; }",
         );
         gtk::style_context_add_provider_for_display(
             &display,
@@ -123,7 +126,7 @@ impl FilePanel {
                             .and_downcast::<gtk::Window>()
                             .is_some_and(|window| window.is_active());
                         if active && !panel.address_has_focus() {
-                            panel.show_crumbs_page();
+                            panel.show_resting_page();
                         }
                     }
                 ));
@@ -152,11 +155,9 @@ impl FilePanel {
     fn apply_breadcrumbs_setting(&self) {
         if self.breadcrumbs_on() {
             self.rebuild_crumbs();
-            if !self.address_has_focus() {
-                self.show_crumbs_page();
-            }
-        } else {
-            self.imp().address_stack.set_visible_child_name(ENTRY_PAGE);
+        }
+        if !self.address_has_focus() {
+            self.show_resting_page();
         }
     }
 
@@ -165,11 +166,18 @@ impl FilePanel {
         self.imp().address_stack.set_visible_child_name(ENTRY_PAGE);
     }
 
-    /// The buttons in front again, if they are what the user asked for.
-    pub(super) fn show_crumbs_page(&self) {
-        if self.breadcrumbs_on() {
-            self.imp().address_stack.set_visible_child_name(CRUMBS_PAGE);
-        }
+    /// What the row shows when nobody is typing into it: the line of a search's results
+    /// while the list holds them, else the buttons if they are what the user asked for,
+    /// else the entry.
+    pub(super) fn show_resting_page(&self) {
+        let page = if self.showing_results() {
+            RESULTS_PAGE
+        } else if self.breadcrumbs_on() {
+            CRUMBS_PAGE
+        } else {
+            ENTRY_PAGE
+        };
+        self.imp().address_stack.set_visible_child_name(page);
     }
 
     /// Builds the buttons for where the panel stands.

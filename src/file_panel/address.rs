@@ -109,8 +109,10 @@ impl FilePanel {
                 // Where the panel already is: Enter on it reads it again. Decided on the
                 // place rather than the text, so `/a/` and `/a` are the same — and on
                 // Google Drive the text is made of titles, which do not always resolve as
-                // a path, but which the known places map back all the same.
-                if target == Target::Local(panel.current_path()) {
+                // a path, but which the known places map back all the same. Over the
+                // results of a search it is the folder the search began in, and Enter
+                // goes there.
+                if target == Target::Local(panel.current_path()) && !panel.showing_results() {
                     panel.refresh();
                     panel.grab_focus();
                     return;
@@ -172,7 +174,7 @@ impl FilePanel {
         self.set_address_text(&utils::format_path_for_display(&self.current_path()));
         self.imp().path_entry.remove_css_class("error");
         self.grab_focus();
-        self.show_crumbs_page();
+        self.show_resting_page();
     }
 
     /// Goes to a place from the history, as typing `title` and Enter would — a share is
