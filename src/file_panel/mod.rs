@@ -771,6 +771,7 @@ impl FilePanel {
         *imp.current_path.borrow_mut() = path.to_path_buf();
         self.set_address_text(&utils::format_path_for_display(path));
         imp.path_entry.remove_css_class("error");
+        self.show_whose_place(path);
         self.rebuild_crumbs();
         self.update_nav_buttons();
         self.sync_volume_selection();

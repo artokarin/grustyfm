@@ -145,7 +145,7 @@ impl AppWindow {
 
         // A title and a prompt per kind, not a noun slotted into a sentence: the
         // noun would have to change shape with the verb in most languages.
-        let is_directory = file_path.is_dir();
+        let is_directory = crate::gfile::leads_to_dir(file_path);
 
         // The rename dialog
         let title = if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") };

@@ -136,8 +136,9 @@ pub(super) fn read_listing(
     // round trip that a dead server never answers.
     let (mut entries, error, sniff) = if crate::remote::is_remote(path) {
         let (entries, error) = read_remote_entries(path, show_hidden, cancellable);
-        // So that the path entry can name the folders on the way by their titles.
-        if error.is_none() {
+        // So that the path entry can name the folders on the way by their titles. Not as
+        // the administrator: the names there are this machine's, and their own titles.
+        if error.is_none() && !crate::admin::is_admin(path) {
             crate::remote::complete_titles(path, cancellable);
         }
         (entries, error, false)
@@ -242,8 +243,9 @@ fn read_remote_entries(
     let mut titles = Vec::new();
 
     // `for_path` maps the FUSE path back to its `sftp://` URI, so the enumeration goes
-    // straight to gvfs. Cheap: 4.4 µs, measured.
-    let enumerator = match gio::File::for_path(path).enumerate_children(
+    // straight to gvfs. Cheap: 4.4 µs, measured. An administrator's place has no FUSE path,
+    // and `gfile` makes its `admin://` file instead.
+    let enumerator = match crate::gfile::file(path).enumerate_children(
         REMOTE_ATTRIBUTES,
         gio::FileQueryInfoFlags::NONE,
         cancellable,
@@ -285,7 +287,9 @@ fn read_remote_entries(
         entries.push(entry_from_info(entry_path, &info));
     }
 
-    crate::remote::learn_titles(titles);
+    if !crate::admin::is_admin(path) {
+        crate::remote::learn_titles(titles);
+    }
     (entries, None)
 }
 
@@ -295,7 +299,7 @@ fn read_remote_entries(
 /// Through GIO whatever the path, a link followed — the same attributes as a listing on a
 /// server, which locally GIO fills in from `lstat` and the passwd database. Blocking.
 pub(crate) fn entry_of(path: &Path) -> std::io::Result<EntryData> {
-    let info = gio::File::for_path(path)
+    let info = crate::gfile::file(path)
         .query_info(REMOTE_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
         .map_err(crate::gfile::to_io)?;
     Ok(entry_from_info(path.to_path_buf(), &info))

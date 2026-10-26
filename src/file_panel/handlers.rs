@@ -87,9 +87,11 @@ impl FilePanel {
             return;
         }
 
+        // Not as the administrator: gvfsd-archive would have to mount `admin:///` in a
+        // process of its own, password and all. The application has it instead.
         if entry.is_dir() {
             self.navigate_to(&entry.path());
-        } else if crate::archive::is_archive(&entry.path()) {
+        } else if crate::archive::is_archive(&entry.path()) && !crate::admin::is_admin(&entry.path()) {
             self.open_archive(&entry.path());
         } else {
             // Nothing opened it and nothing was said: that used to be an `error!` and no
@@ -359,7 +361,11 @@ impl FilePanel {
             self,
             move |_, row| {
                 if let Some((_, path)) = bookmarks_data.get(row.index() as usize) {
-                    if path.exists() && path.is_dir() {
+                    // As its address, which mounts `admin:///` first if nothing has yet.
+                    if let Some(address) = crate::admin::uri_of(path) {
+                        panel.imp().bookmarks_button.popdown();
+                        panel.open_location(&address, crate::remote::Landing::Exactly);
+                    } else if path.exists() && path.is_dir() {
                         panel.navigate_to(path);
                         panel.imp().bookmarks_button.popdown();
                     }

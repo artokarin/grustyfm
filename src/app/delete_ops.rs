@@ -27,7 +27,7 @@ impl AppWindow {
         let count = file_paths.len();
         let question = if count == 1 {
             let file_name = first_name;
-            if file_paths[0].is_dir() {
+            if crate::gfile::leads_to_dir(&file_paths[0]) {
                 tr!("Delete the folder \"{}\"?", file_name)
             } else {
                 tr!("Delete the file \"{}\"?", file_name)
@@ -108,7 +108,7 @@ impl AppWindow {
             let mut failures = Vec::new();
 
             for file_path in &file_paths {
-                match gio::File::for_path(file_path)
+                match crate::gfile::file(file_path)
                     .trash_future(glib::Priority::DEFAULT)
                     .await
                 {

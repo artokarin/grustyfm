@@ -18,7 +18,7 @@
 
 use gtk::gio;
 use gtk::prelude::*;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use tr::tr;
 use tracing::{debug, warn};
@@ -38,8 +38,12 @@ const TEXT: &str = "text/plain";
 /// The `GSubprocess` handle is dropped straight away and the child is still reaped:
 /// GLib's child watch holds a reference of its own until the process exits.
 fn spawn_detached(program: &str, file_path: &Path) -> bool {
+    // An administrator's place has no path to hand on; its address is all there is, and
+    // the editors on the list take one.
+    let address = crate::admin::uri_of(file_path).map(OsString::from);
+    let argument = address.as_deref().unwrap_or(file_path.as_os_str());
     match gio::Subprocess::newv(
-        &[OsStr::new(program), file_path.as_os_str()],
+        &[OsStr::new(program), argument],
         gio::SubprocessFlags::NONE,
     ) {
         Ok(_child) => {
@@ -56,7 +60,7 @@ fn spawn_detached(program: &str, file_path: &Path) -> bool {
 /// Launches `app_info` on the file. Synchronous, but it only asks the desktop to start
 /// something — it does not wait for it.
 fn launch(app_info: &gio::AppInfo, file_path: &Path) -> bool {
-    let file = gio::File::for_path(file_path);
+    let file = crate::gfile::file(file_path);
     match app_info.launch(&[file], None::<&gio::AppLaunchContext>) {
         Ok(()) => {
             debug!(path = %file_path.display(), app = %app_info.name(), "Opened in an application");
@@ -80,7 +84,7 @@ fn in_default_app<F>(file_path: &Path, on_done: F)
 where
     F: FnOnce(bool) + 'static,
 {
-    let uri = gio::File::for_path(file_path).uri();
+    let uri = crate::gfile::file(file_path).uri();
 
     gio::AppInfo::launch_default_for_uri_async(
         &uri,

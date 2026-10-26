@@ -93,6 +93,16 @@ impl Me {
         groups.push(gid);
         Me { uid, groups }
     }
+
+    /// Who acts on `path`: the administrator in an administrator's place, where every call
+    /// goes through `admin://` already (see [`crate::admin`]), and this process elsewhere.
+    pub fn at(path: &Path) -> Self {
+        if crate::admin::is_admin(path) {
+            Me { uid: 0, groups: vec![0] }
+        } else {
+            Self::now()
+        }
+    }
 }
 
 /// Every user the system knows, `(uid, name)` by name — whatever NSS serves, so a
@@ -335,6 +345,15 @@ mod tests {
 
     fn me() -> Me {
         Me { uid: 1000, groups: vec![1000, 27] }
+    }
+
+    #[test]
+    fn in_an_administrators_place_it_is_root_who_acts() {
+        if let Some(admin) = crate::admin::path_of(Path::new("/etc")) {
+            assert_eq!(Me::at(&admin).uid, 0);
+            assert!(!needs_admin(&Me::at(&admin), 1000, 1000, Change::Owner(1001)));
+        }
+        assert_eq!(Me::at(Path::new("/etc")).uid, Me::now().uid);
     }
 
     #[test]

@@ -118,7 +118,7 @@ impl AppWindow {
         source_title.add_css_class("heading");
         source_title.set_halign(gtk::Align::Start);
 
-        let source_path_label = gtk::Label::new(Some(&source_path.display().to_string()));
+        let source_path_label = gtk::Label::new(Some(&crate::utils::format_path_for_display(source_path)));
         source_path_label.add_css_class("monospace");
         source_path_label.set_halign(gtk::Align::Start);
         source_path_label.set_wrap(true);
@@ -142,7 +142,7 @@ impl AppWindow {
         target_title.add_css_class("heading");
         target_title.set_halign(gtk::Align::Start);
 
-        let target_path_label = gtk::Label::new(Some(&target_path.display().to_string()));
+        let target_path_label = gtk::Label::new(Some(&crate::utils::format_path_for_display(target_path)));
         target_path_label.add_css_class("monospace");
         target_path_label.set_halign(gtk::Align::Start);
         target_path_label.set_wrap(true);

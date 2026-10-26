@@ -106,7 +106,8 @@ fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
 /// a share does not fill the list with a dozen near-identical addresses.
 pub fn server_of(path: &Path) -> Option<String> {
     let root = gvfs_root()?;
-    if !is_remote_under(path, &root) {
+    // An administrator's place is this machine, and the lock button is the way back to it.
+    if !is_remote_under(path, &root) || scheme_under(path, &root) == Some(crate::admin::SCHEME) {
         return None;
     }
     uri_of(&mount_root_under(path, &root)?).filter(|uri| !is_device_uri(uri))
@@ -163,6 +164,10 @@ fn display_under(path: &Path, gvfs_root: &Path) -> String {
         Some(ARCHIVE_SCHEME) => crate::archive::display_path_under(path, gvfs_root)
             .to_string_lossy()
             .into_owned(),
+        Some(crate::admin::SCHEME) => match crate::admin::local_under(path, gvfs_root) {
+            Some(local) => unescaped(crate::admin::uri(&local)),
+            None => plain(),
+        },
         Some(_) => match titled_display_under(path, gvfs_root) {
             Some(titled) => titled,
             None => match uri_of(path) {
@@ -347,6 +352,18 @@ fn crumbs_under(
             push_components(&mut crumbs, path, &location.mount_root, Some(titles));
             crumbs
         }
+        // The local path's places, under a root that says whose they are: the lock, still
+        // named "/", the address its tooltip.
+        Some(crate::admin::SCHEME) => {
+            let root = gvfs_root.join(crate::admin::ROOT_DIR);
+            let mut crumbs = vec![Crumb {
+                label: "/".to_owned(),
+                path: root.clone(),
+                icon: Some(crate::admin::ICON),
+            }];
+            push_components(&mut crumbs, path, &root, None);
+            crumbs
+        }
         Some(_) => {
             let Some(mount) = mount_root_under(path, gvfs_root) else {
                 return local_crumbs(path);
@@ -415,6 +432,10 @@ fn push_components(crumbs: &mut Vec<Crumb>, path: &Path, base: &Path, titles: Op
 /// Cheap — 4.4 µs, measured — but it consults the live mount list, so a `file://` answer
 /// means "not actually mounted" and never "not a share".
 pub(crate) fn uri_of(path: &Path) -> Option<String> {
+    // No mount list has it, and asking would be a round trip to gvfsd for every call.
+    if let Some(uri) = crate::admin::uri_of(path) {
+        return Some(uri);
+    }
     let uri = gio::File::for_path(path).uri().to_string();
     (!uri.starts_with("file:")).then_some(uri)
 }
@@ -540,6 +561,8 @@ pub enum OpenError {
     /// It mounted, but there is no path to reach it by, because `gvfsd-fuse` is not
     /// running. Without it a share cannot be shown as a folder at all.
     NoFusePath,
+    /// `admin:///` would not mount, or polkit said no.
+    Admin(String),
 }
 
 impl OpenError {
@@ -549,6 +572,7 @@ impl OpenError {
             Self::Cancelled => None,
             Self::Mount(reason) => Some(tr!("Could not connect: {}", reason)),
             Self::NoFusePath => Some(tr!("Connecting to a server needs the gvfs-fuse package")),
+            Self::Admin(reason) => Some(tr!("Could not act as the administrator: {}", reason)),
         }
     }
 }
@@ -586,6 +610,9 @@ pub fn open<F>(uri: &str, parent: Option<&gtk::Window>, landing: Landing, on_don
 where
     F: FnOnce(Result<PathBuf, OpenError>) + 'static,
 {
+    if glib::Uri::peek_scheme(uri).as_deref() == Some(crate::admin::SCHEME) {
+        return open_as_admin(uri, parent, on_done);
+    }
     debug!(%uri, "Mounting a network location");
 
     let file = gio::File::for_uri(uri);
@@ -638,6 +665,31 @@ where
             None => {
                 warn!("The location is mounted but gvfsd-fuse gives it no path");
                 on_done(Err(OpenError::NoFusePath));
+            }
+        }
+    });
+}
+
+/// [`open`] for an `admin:` address: its mount has no FUSE path, so what comes back is the
+/// path that stands in for one (see [`crate::admin`]). Both of polkit's questions are asked
+/// before that, on the main loop.
+fn open_as_admin<F>(uri: &str, parent: Option<&gtk::Window>, on_done: F)
+where
+    F: FnOnce(Result<PathBuf, OpenError>) + 'static,
+{
+    debug!(%uri, "Acting as the administrator");
+    let Some(path) = crate::admin::local_from_uri(uri).and_then(|local| crate::admin::path_of(&local)) else {
+        on_done(Err(OpenError::Admin(tr!("Not a place on this machine: {}", uri))));
+        return;
+    };
+    let parent = parent.cloned();
+    glib::spawn_future_local(async move {
+        match crate::admin::open(parent.as_ref()).await {
+            Ok(()) => on_done(Ok(path)),
+            Err(error) if crate::admin::was_dismissed(&error) => on_done(Err(OpenError::Cancelled)),
+            Err(error) => {
+                warn!(%error, "Could not act as the administrator");
+                on_done(Err(OpenError::Admin(error.message().to_owned())))
             }
         }
     });
@@ -906,6 +958,42 @@ mod tests {
         assert_eq!(crumbs[2].path, PathBuf::from("/home/u"));
         assert_eq!(crumbs[0].icon, Some("drive-harddisk-system-symbolic"));
         assert_eq!(crumbs[1].icon, None);
+    }
+
+    /// The administrator's places stand for this machine's: the local path's places, under
+    /// the unlocked lock rather than the drive.
+    #[test]
+    fn an_administrators_place_is_crumbled_under_the_lock() {
+        let crumbs = crumbs_under(
+            &under(crate::admin::ROOT_DIR, "etc/ssh"),
+            Path::new(GVFS),
+            &TitleBook::default(),
+            &no_address,
+        );
+        assert_eq!(labels(&crumbs), ["/", "etc", "ssh"]);
+        assert_eq!(crumbs[0].icon, Some(crate::admin::ICON));
+        assert_eq!(crumbs[0].path, Path::new(GVFS).join(crate::admin::ROOT_DIR));
+        assert_eq!(crumbs[1].path, under(crate::admin::ROOT_DIR, "etc"));
+    }
+
+    #[test]
+    fn an_administrators_place_is_shown_as_its_address_and_ends_at_its_root() {
+        let gvfs = Path::new(GVFS);
+        let root = gvfs.join(crate::admin::ROOT_DIR);
+        assert_eq!(display_under(&root.join("etc/a b"), gvfs), "admin:///etc/a b");
+        assert_eq!(display_under(&root, gvfs), "admin:///");
+        assert_eq!(parent_of_under(&root.join("etc"), gvfs), Some(root.clone()));
+        assert_eq!(parent_of_under(&root, gvfs), None);
+        assert!(is_remote_under(&root.join("etc"), gvfs), "listed through GIO, deleted for good");
+    }
+
+    #[test]
+    fn an_administrators_place_is_no_server() {
+        if let Some(admin) = crate::admin::path_of(Path::new("/etc")) {
+            assert_eq!(server_of(&admin), None);
+            assert_eq!(uri_of(&admin).as_deref(), Some("admin:///etc"));
+            assert!(deletes_permanently(&admin));
+        }
     }
 
     #[test]

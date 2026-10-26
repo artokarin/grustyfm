@@ -448,7 +448,9 @@ impl FilePanel {
         // Inside an archive the path to match on is where the archive itself lives: the
         // gvfs mount point belongs to no volume in the list — `is_system_mount` drops
         // everything under /run — so matching the real path would name `/` instead.
+        // An administrator's place is on the volume of the folder it stands for.
         let current = self.current_path();
+        let current = crate::admin::local_of(&current).unwrap_or(current);
         let displayed = crate::archive::display_path(&current);
 
         // No match at all leaves the dropdown alone rather than blanking it: an absolute

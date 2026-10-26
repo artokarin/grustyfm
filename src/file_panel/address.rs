@@ -56,8 +56,9 @@ fn what_is_at(path: &Path) -> Found {
 
     // "Not a directory" means a component on the way is a file — perhaps an archive the
     // path goes on into. That is how an archive's contents are shown in the entry too,
-    // `/home/u/backup.zip/inner`, so a path copied from there leads back.
-    if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory) {
+    // `/home/u/backup.zip/inner`, so a path copied from there leads back. Not as the
+    // administrator: an archive is not opened as a folder there (see `handlers.rs`).
+    if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory) && !crate::admin::is_admin(path) {
         if let Some(found) = archive_on_the_way(path) {
             return found;
         }
@@ -306,6 +307,22 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             async move {
+                // A bookmark or a completion row may name an administrator's place before
+                // anything has mounted `admin:///`; and once mounted, polkit's answer may
+                // have run out. Asked here, the question waits on the main loop rather
+                // than on the thread below.
+                if crate::admin::is_admin(&path) {
+                    let window = panel.root().and_downcast::<gtk::Window>();
+                    if let Err(error) = crate::admin::open(window.as_ref()).await {
+                        if panel.is_current_address(generation) {
+                            let message = (!crate::admin::was_dismissed(&error)).then(|| {
+                                tr!("Could not act as the administrator: {}", error.message())
+                            });
+                            panel.address_failed(message.as_deref());
+                        }
+                        return;
+                    }
+                }
                 let probe = path.clone();
                 let found = gio::spawn_blocking(move || what_is_at(&probe))
                     .await

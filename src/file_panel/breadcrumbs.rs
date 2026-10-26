@@ -32,9 +32,10 @@ const CRUMBS_PAGE: &str = "crumbs";
 /// The line of a search's results, in the place of the path while the list shows them.
 const RESULTS_PAGE: &str = "results";
 
-/// The root of the local filesystem, which is shown as an icon.
+/// The root of the local filesystem, which is shown as an icon — as the administrator's,
+/// under the unlocked lock.
 fn is_root(crumb: &remote::Crumb) -> bool {
-    crumb.label == "/" && crumb.path == Path::new("/")
+    crumb.label == "/" && crumb.icon.is_some()
 }
 
 /// Makes the row look like what it stands in for, once for the whole display.
@@ -62,7 +63,8 @@ fn install_path_bar_css() {
              .path-bar button { margin: 3px 0; padding: 0 6px; min-height: 0; min-width: 0; font-weight: normal; }
              .path-bar button label { font-weight: inherit; }
              .path-bar button.current { font-weight: bold; }
-             .results-bar { padding: 0 3px 0 9px; }",
+             .results-bar { padding: 0 3px 0 9px; }
+             .admin entry, .admin .path-bar { background-color: alpha(@destructive_bg_color, .2); }",
         );
         gtk::style_context_add_provider_for_display(
             &display,
@@ -178,6 +180,21 @@ impl FilePanel {
             ENTRY_PAGE
         };
         self.imp().address_stack.set_visible_child_name(page);
+    }
+
+    /// Says whose place the panel stands in, on all three pages at once: an
+    /// administrator's is tinted red, as GNOME's Console tints a window running as root,
+    /// and the entry opens with the unlocked lock the buttons start from.
+    pub(super) fn show_whose_place(&self, path: &Path) {
+        let imp = self.imp();
+        if crate::admin::is_admin(path) {
+            imp.address_stack.add_css_class("admin");
+            imp.path_entry.set_primary_icon_name(Some(crate::admin::ICON));
+            imp.path_entry.set_primary_icon_tooltip_text(Some(&tr!("As the administrator")));
+        } else {
+            imp.address_stack.remove_css_class("admin");
+            imp.path_entry.set_primary_icon_name(None);
+        }
     }
 
     /// Builds the buttons for where the panel stands.

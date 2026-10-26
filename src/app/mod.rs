@@ -502,12 +502,14 @@ impl AppWindow {
 
     #[template_callback]
     fn handle_view(&self) {
+        // Asked of the row, as the buttons are (`update_button_states`): an administrator's
+        // place has no path for `Path::is_file` to look at.
         let panel = self.active_panel();
-        if let Some(selected_file) = panel.get_selected_file() {
-            if selected_file.is_file() {
-                self.preview_file(&selected_file);
-            } else if selected_file.is_dir() {
+        if let Some(selected) = panel.get_selected_entries().first() {
+            if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be viewed"));
+            } else if !selected.is_broken() {
+                self.preview_file(&selected.path());
             }
         }
     }
@@ -515,11 +517,11 @@ impl AppWindow {
     #[template_callback]
     fn handle_edit(&self) {
         let panel = self.active_panel();
-        if let Some(selected_file) = panel.get_selected_file() {
-            if selected_file.is_file() {
-                self.edit_file(&selected_file);
-            } else if selected_file.is_dir() {
+        if let Some(selected) = panel.get_selected_entries().first() {
+            if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be edited"));
+            } else if !selected.is_broken() {
+                self.edit_file(&selected.path());
             }
         }
     }

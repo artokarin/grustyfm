@@ -731,7 +731,7 @@ impl FilePanel {
         let (file, title) = match target {
             Some(Target::Local(path)) => {
                 let title = utils::format_path_for_display(&path);
-                (Some(gio::File::for_path(path)), Some(title))
+                (Some(crate::gfile::file(&path)), Some(title))
             }
             // Only if it is mounted already. Asked of the URI, the file has no path unless
             // gvfs is serving it, and listing would otherwise mount nothing and fail.

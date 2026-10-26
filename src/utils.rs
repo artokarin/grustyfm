@@ -68,10 +68,16 @@ pub fn is_same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether `inner` lies inside `outer` (or is `outer` itself).
+///
+/// An administrator's place is compared as the folder it stands for: copying `/a` into
+/// `admin:///a/b` is copying it into itself all the same. A path the user may not resolve
+/// — in a folder only the administrator can enter — is compared as it is written.
 pub fn is_inside(inner: &Path, outer: &Path) -> bool {
+    let local = |path: &Path| crate::admin::local_of(path).unwrap_or_else(|| path.to_path_buf());
+    let (inner, outer) = (local(inner), local(outer));
     match (inner.canonicalize(), outer.canonicalize()) {
         (Ok(inner), Ok(outer)) => inner.starts_with(outer),
-        _ => false,
+        _ => inner.starts_with(&outer),
     }
 }
 
@@ -115,7 +121,7 @@ pub fn transfer_block_reason(
             }
         }
 
-        if source.is_dir() && is_inside(target_dir, source) {
+        if crate::gfile::leads_to_dir(source) && is_inside(target_dir, source) {
             return Some(TransferBlock::IntoOwnSubtree);
         }
     }
@@ -307,6 +313,20 @@ mod tests {
         assert!(is_inside(&inner, &outer));
         assert!(is_inside(&outer, &outer), "an exact match counts too");
         assert!(!is_inside(&sibling, &outer));
+
+        if let (Some(admin_inner), Some(admin_outer)) =
+            (crate::admin::path_of(&inner), crate::admin::path_of(&outer))
+        {
+            assert!(is_inside(&admin_inner, &outer), "the administrator's place is the folder");
+            assert!(is_inside(&inner, &admin_outer));
+            assert!(!is_inside(&sibling, &admin_outer));
+        }
+    }
+
+    #[test]
+    fn is_inside_reads_a_path_it_cannot_resolve_as_written() {
+        assert!(is_inside(Path::new("/nonexistent/a/b"), Path::new("/nonexistent/a")));
+        assert!(!is_inside(Path::new("/nonexistent/ab"), Path::new("/nonexistent/a")));
     }
 
     #[test]

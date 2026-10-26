@@ -512,6 +512,46 @@ mod tests {
         );
     }
 
+    // === the administrator's places ===
+
+    const ADMIN_ROOT: &str = "admin:";
+
+    /// The places an administrator's panel at `admin:///etc` knows: its own two as their
+    /// addresses, and the gvfs directories above them as the paths they are.
+    fn admin_places() -> Vec<(String, PathBuf)> {
+        let mut places = known(&[
+            ("admin:///etc", under(ADMIN_ROOT, "etc")),
+            ("admin:///", under(ADMIN_ROOT, "")),
+        ]);
+        places.extend(
+            Path::new(GVFS)
+                .ancestors()
+                .map(|place| (place.to_string_lossy().into_owned(), place.to_path_buf())),
+        );
+        places
+    }
+
+    #[test]
+    fn an_admin_address_is_mounted() {
+        assert_eq!(read("admin:///etc"), exactly("admin:///etc"));
+    }
+
+    /// Within the administrator's places a path stays theirs; a path of its own, or `~`,
+    /// is the user's — the address is a place, as in Nautilus, and not a mode.
+    #[test]
+    fn the_administrators_places_are_read_as_theirs() {
+        let current = under(ADMIN_ROOT, "etc");
+        let places = admin_places();
+        assert_eq!(read_in(&current, &places, "admin:///etc/ssh"), Some(Target::Local(under(ADMIN_ROOT, "etc/ssh"))));
+        assert_eq!(read_in(&current, &places, "admin:///root"), Some(Target::Local(under(ADMIN_ROOT, "root"))));
+        assert_eq!(read_in(&current, &places, "admin:///"), Some(Target::Local(under(ADMIN_ROOT, ""))));
+        assert_eq!(read_in(&current, &places, "ssh"), Some(Target::Local(under(ADMIN_ROOT, "etc/ssh"))));
+        assert_eq!(read_in(&current, &places, ".."), Some(Target::Local(under(ADMIN_ROOT, ""))));
+        assert_eq!(read_in(&current, &places, "../.."), Some(Target::Local(under(ADMIN_ROOT, ""))));
+        assert_eq!(read_in(&current, &places, "/etc"), local("/etc"));
+        assert_eq!(read_in(&current, &places, "~"), local("/home/u"));
+    }
+
     /// The longest place wins, so a deeper one is not read against its parent.
     #[test]
     fn the_longest_known_place_wins() {

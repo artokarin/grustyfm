@@ -62,7 +62,7 @@ src/
   search.rs          — what a search of the tree asks for, and whether a file answers it
   search_history.rs  — the searches asked for lately: what the search dialog offers again
   modes.rs           — permissions, owners, groups: what a change needs, the walk over contents
-  admin.rs           — acting as root on local files through gvfs's admin:// (polkit asks)
+  admin.rs           — acting as root through gvfs's admin://: a file's twin, a panel's place
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
@@ -1503,6 +1503,51 @@ share that is already mounted there) does.
   one of the shared pool. Nothing of this is in the journal: Ctrl+Z does not undo it. The
   admin path cannot be tested here — under `dbus-run-session` pkexec would still ask the
   developer's own desktop — and has to be checked by hand, on a live session.
+- **A panel can stand in `admin:///`, as Nautilus can** ([admin.rs](src/admin.rs)), and the
+  mount has no path: the backend calls `g_vfs_backend_set_user_visible (backend, FALSE)`,
+  and gvfsd gives a FUSE mount point to visible mounts only (gvfs 1.54.4,
+  `daemon/mount.c`) — so `admin:///` used to mount and then fail for want of a FUSE path.
+  Everything here holds a path, so an administrator's place is a path that stands in for
+  one: `$XDG_RUNTIME_DIR/gvfs/admin:` and the local path after it (`admin::path_of`,
+  `local_of`), named as gvfs names a mount directory so that `remote::scheme_under` reads
+  it as the `admin` backend's. `gfile::file` turns it into the `admin://` file — every
+  `gio::File::for_path` that a panel's path can reach goes through `gfile::file` for
+  that — and what is built from it stays the administrator's untold: a copy's
+  destinations, the journal, a search's rows. Nothing is there on disk; gvfsd-fuse
+  answers a name it has no mount for with ENOENT and mounts nothing
+  (`file_from_full_path`), so a `std::fs` call that slips through finds no file rather
+  than acting on one as the user. That is also why a panel's paths are not `stat`ed with
+  `Path::is_dir` and the like any more: F3, F4 and their buttons ask the row, F2's and
+  F8's wording, the replace dialog and the into-itself check ask `gfile`.
+  - **It is an address, not a mode**: a plain path, `~`, a bookmark or a volume leads out;
+    a relative path, `..` (which stops at `admin:///`) and the history stay. Typed,
+    `admin:///…` goes through `remote::open`, as every address does, which mounts and
+    hands back the place. The entry shows the address, the breadcrumbs start at the
+    unlocked lock (`changes-allow-symbolic`, GTK's lock button's), and both are tinted red
+    (`show_whose_place`, the `admin` class on the stack) as GNOME's Console is under root.
+  - **The password is asked twice**: pkexec for the daemon, then the backend's polkit
+    check at the first operation, for this process. polkit keeps an `auth_admin_keep`
+    answer for the process it was given to and for five minutes from then, use or not
+    (polkit 124, `temporary_authorization_store_has_authorization`), so the next call
+    after that asks again — and another application handed an `admin://` file (F4's
+    editor, Sushi on F3) mounts its own and asks for itself, as from Nautilus. So
+    `admin::open` mounts *and* asks the backend something, asynchronously, wherever a
+    place is entered (`remote::open`, a typed or picked path in `settle`, undoing an
+    operation of the administrator's): the question then waits on the main loop rather
+    than on a thread of the pool. Calls that are synchronous on the main thread — the
+    existence checks before F2, F5 and F6 — still wait there when the answer has run out.
+  - **What differs there**: it is `is_remote`, so listed through GIO, never watched,
+    without a wastebasket (the backend has no `trash`; F8 says "for good" first) and with
+    the direct-write switch greyed; it is no server (`server_of`), so the network menu
+    does not keep it. A move between it and the user's places is a copy
+    (`same_filesystem` says no before asking: the backend hands on the local
+    `id::filesystem`), so what lands in the user's folder is the user's, and what lands in
+    the administrator's is root's. The permissions editor is root there (`Me::at`). F9's
+    terminal is the user's, in the folder the place stands for. An archive is not opened
+    as a folder — gvfsd-archive would mount `admin:///` in a process of its own — but in
+    its application. Dropped `admin://` files and `admin:` bookmarks become places
+    (`gfile::path_of`), the bookmark opening through its address so that nothing is
+    walked into unmounted.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject

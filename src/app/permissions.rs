@@ -231,7 +231,8 @@ pub(super) fn groups(
         users: RefCell::new(Vec::new()),
         groups: RefCell::new(Vec::new()),
         syncing: Cell::new(false),
-        me: Me::now(),
+        // The items come from one panel, so they are all an administrator's or none is.
+        me: Me::at(&editable[0].path),
         ownership: ownership.clone(),
         access: access.clone(),
         owner,

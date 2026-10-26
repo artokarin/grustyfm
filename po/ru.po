@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-26 21:43+0300\n"
+"POT-Creation-Date: 2026-10-26 22:48+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -173,8 +173,8 @@ msgstr "Исходный:"
 msgid "Target:"
 msgstr "Целевой: "
 
-#: src/app/checksum.rs:422 src/app/permissions.rs:684
-#: src/app/permissions.rs:728 src/progress_dialog.rs:536
+#: src/app/checksum.rs:422 src/app/permissions.rs:685
+#: src/app/permissions.rs:729 src/progress_dialog.rs:536
 msgid "Close"
 msgstr "Закрыть"
 
@@ -254,7 +254,7 @@ msgid "Open a terminal here"
 msgstr "Открыть терминал здесь"
 
 #: src/app/context_menu.rs:110 src/app/context_menu.rs:140
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:341
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:358
 msgid "Copy the path"
 msgstr "Копировать путь"
 
@@ -266,7 +266,7 @@ msgstr "Показывать скрытые файлы"
 msgid "Open"
 msgstr "Открыть"
 
-#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:325
+#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:342
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
@@ -297,7 +297,7 @@ msgid "Rename…"
 msgstr "Переименовать…"
 
 #: src/app/context_menu.rs:136 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
-#: src/app/undo.rs:177
+#: src/app/undo.rs:198
 msgid "Delete"
 msgstr "Удалить"
 
@@ -321,7 +321,7 @@ msgstr "Не удалось запустить {}"
 msgid "Could not open the file"
 msgstr "Не удалось открыть файл"
 
-#: src/app/context_menu.rs:461
+#: src/app/context_menu.rs:464
 msgid "Other application…"
 msgstr "Другое приложение…"
 
@@ -399,10 +399,10 @@ msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
-#: src/app/history_window.rs:399 src/app/permissions.rs:597
+#: src/app/history_window.rs:399 src/app/permissions.rs:598
 #: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
-#: src/app/undo.rs:177 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:560
-#: src/file_panel/volumes.rs:985
+#: src/app/undo.rs:198 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:562
+#: src/file_panel/volumes.rs:987
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -677,7 +677,12 @@ msgstr[2] ""
 msgid "Error reading the file: {}"
 msgstr "Ошибка чтения файла: {}"
 
-#: src/app/helpers.rs:31
+#: src/app/helpers.rs:39 src/app/helpers.rs:46
+msgctxt "shown when a file's details cannot be read"
+msgid "Unavailable"
+msgstr "Недоступно"
+
+#: src/app/helpers.rs:42
 msgctxt "shown in place of a file size"
 msgid "Folder"
 msgstr "Папка"
@@ -685,15 +690,10 @@ msgstr "Папка"
 #. Translatable because the order of the fields is not universal, and
 #. the context names it for what it is: a strftime pattern, where only
 #. the arrangement and the separators may be changed.
-#: src/app/helpers.rs:41
+#: src/app/helpers.rs:59
 msgctxt "strftime date and time pattern"
 msgid "%d.%m.%Y %H:%M"
 msgstr "%d.%m.%Y %H:%M"
-
-#: src/app/helpers.rs:47
-msgctxt "shown when a file's details cannot be read"
-msgid "Unavailable"
-msgstr "Недоступно"
 
 #: src/app/history_window.rs:112
 msgid "Copied \"{}\""
@@ -840,7 +840,7 @@ msgstr "Невозможно просмотреть папку"
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:553
+#: src/app/mod.rs:555
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -980,71 +980,72 @@ msgstr "В папке удалить или переименовать файл 
 msgid "As a number"
 msgstr "Числом"
 
-#: src/app/permissions.rs:251
+#: src/app/permissions.rs:252
 msgid "To the contents…"
 msgstr "К содержимому…"
 
-#: src/app/permissions.rs:252
+#: src/app/permissions.rs:253
 msgid "Give the files and folders inside permissions of their own"
 msgstr "Задать права вложенным файлам и папкам"
 
-#: src/app/permissions.rs:308
+#: src/app/permissions.rs:309
 msgid "\"{}\" is not a set of permissions, such as 644"
 msgstr "«{}» — не права; нужно что-то вроде 644"
 
-#: src/app/permissions.rs:420
+#: src/app/permissions.rs:421
 msgid "Where these files are, permissions cannot be changed"
 msgstr "Там, где лежат эти файлы, права не меняются"
 
-#: src/app/permissions.rs:422
+#: src/app/permissions.rs:423
 msgid "This takes the administrator, and gvfs's admin backend is not installed"
 msgstr "Нужны права администратора, а бэкенд admin из gvfs не установлен"
 
-#: src/app/permissions.rs:444
+#: src/app/permissions.rs:445
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:463 src/app/permissions.rs:683
+#: src/app/permissions.rs:464 src/app/permissions.rs:684 src/app/undo.rs:87
+#: src/file_panel/address.rs:319 src/remote.rs:575
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
 
-#: src/app/permissions.rs:485
+#: src/app/permissions.rs:486
 msgid "Could not change \"{}\": {}"
 msgstr "Не удалось изменить «{}»: {}"
 
-#: src/app/permissions.rs:517
+#: src/app/permissions.rs:518
 msgid "(different)"
 msgstr "(разные)"
 
-#: src/app/permissions.rs:557
+#: src/app/permissions.rs:558
 msgid "Permissions of the contents of \"{}\""
 msgstr "Права содержимого «{}»"
 
-#: src/app/permissions.rs:566
+#: src/app/permissions.rs:567
 msgid "Folders inside"
 msgstr "Вложенные папки"
 
-#: src/app/permissions.rs:567
+#: src/app/permissions.rs:568
 msgid "Files inside"
 msgstr "Вложенные файлы"
 
-#: src/app/permissions.rs:586
+#: src/app/permissions.rs:587
 msgid "Retry as the administrator"
 msgstr "Повторить от имени администратора"
 
-#: src/app/permissions.rs:598
+#: src/app/permissions.rs:599
 msgid "Apply"
 msgstr "Применить"
 
-#: src/app/permissions.rs:675
+#: src/app/permissions.rs:676
 msgid "Changing…"
 msgstr "Изменение…"
 
-#: src/app/permissions.rs:708
+#: src/app/permissions.rs:709
 msgid "Changed so far: {}"
 msgstr "Изменено пока: {}"
 
-#: src/app/permissions.rs:720
+#: src/app/permissions.rs:721
 msgid "Changed: {}. Failed: {}."
 msgstr "Изменено: {}. Не удалось: {}."
 
@@ -1169,7 +1170,7 @@ msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
 #: src/app/properties.rs:134 src/app/properties.rs:330
-#: src/file_panel/dnd.rs:605
+#: src/file_panel/dnd.rs:607
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
@@ -1631,57 +1632,57 @@ msgstr "Показать это окно"
 msgid "Nothing to undo"
 msgstr "Отменять нечего"
 
-#: src/app/undo.rs:73
+#: src/app/undo.rs:94
 msgid "Another undo is still running"
 msgstr "Предыдущая отмена ещё не закончилась"
 
-#: src/app/undo.rs:77
+#: src/app/undo.rs:98
 msgid "Rename undone"
 msgstr "Переименование отменено"
 
-#: src/app/undo.rs:79
+#: src/app/undo.rs:100
 msgid "The new folder is removed"
 msgstr "Созданная папка удалена"
 
-#: src/app/undo.rs:88
+#: src/app/undo.rs:109
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] "Из корзины возвращён {n} объект"
 msgstr[1] "Из корзины возвращено {n} объекта"
 msgstr[2] "Из корзины возвращено {n} объектов"
 
-#: src/app/undo.rs:122
+#: src/app/undo.rs:143
 msgid "Undo error"
 msgstr "Ошибка отмены"
 
-#: src/app/undo.rs:173
+#: src/app/undo.rs:194
 msgid "Undo the copy?"
 msgstr "Отменить копирование?"
 
-#: src/app/undo.rs:175
+#: src/app/undo.rs:196
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
-#: src/app/undo.rs:200 src/app/undo.rs:214
+#: src/app/undo.rs:221 src/app/undo.rs:235
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:203 src/app/undo.rs:223
+#: src/app/undo.rs:224 src/app/undo.rs:244
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:206 src/trash.rs:51
+#: src/app/undo.rs:227 src/trash.rs:51
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
-#: src/app/undo.rs:220
+#: src/app/undo.rs:241
 msgid "The folder \"{}\" is not empty any more"
 msgstr "Папка \"{}\" уже не пуста"
 
-#: src/app/undo.rs:232
+#: src/app/undo.rs:253
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
 
@@ -1807,9 +1808,9 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:68 src/file_panel/address.rs:312
-#: src/file_panel/address.rs:331 src/file_panel/address.rs:362
-#: src/file_panel/search.rs:802
+#: src/file_panel/address.rs:69 src/file_panel/address.rs:329
+#: src/file_panel/address.rs:348 src/file_panel/address.rs:379
+#: src/file_panel/search.rs:809
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -1838,9 +1839,13 @@ msgctxt "user folder"
 msgid "Videos"
 msgstr "Видео"
 
-#: src/file_panel/bookmarks.rs:109
+#: src/file_panel/bookmarks.rs:113
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
+
+#: src/file_panel/breadcrumbs.rs:193
+msgid "As the administrator"
+msgstr "От имени администратора"
 
 #: src/file_panel/columns.rs:89
 msgctxt "file list column"
@@ -1927,15 +1932,15 @@ msgstr "Адрес сервера:"
 msgid "Connect"
 msgstr "Подключиться"
 
-#: src/file_panel/directory.rs:174 src/file_panel/directory.rs:261
+#: src/file_panel/directory.rs:175 src/file_panel/directory.rs:263
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
-#: src/file_panel/dnd.rs:556
+#: src/file_panel/dnd.rs:558
 msgid "Copy here"
 msgstr "Копировать сюда"
 
-#: src/file_panel/dnd.rs:557
+#: src/file_panel/dnd.rs:559
 msgid "Move here"
 msgstr "Переместить сюда"
 
@@ -2000,27 +2005,27 @@ msgstr "Чтение папки"
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
-#: src/file_panel/handlers.rs:179
+#: src/file_panel/handlers.rs:181
 msgid "Search: {}"
 msgstr "Поиск: {}"
 
-#: src/file_panel/search.rs:405
+#: src/file_panel/search.rs:412
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:408
+#: src/file_panel/search.rs:415
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:410
+#: src/file_panel/search.rs:417
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:413
+#: src/file_panel/search.rs:420
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:417
+#: src/file_panel/search.rs:424
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
@@ -2028,65 +2033,65 @@ msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:640
+#: src/file_panel/search.rs:647
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:789
+#: src/file_panel/search.rs:796
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:801
+#: src/file_panel/search.rs:808
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
-#: src/file_panel/volumes.rs:699
+#: src/file_panel/volumes.rs:701
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:700 src/progress_dialog.rs:530
+#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:530
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
-#: src/file_panel/volumes.rs:701 src/ui.rs:44
+#: src/file_panel/volumes.rs:703 src/ui.rs:44
 msgid "OK"
 msgstr "ОК"
 
 #. The standard places
-#: src/file_panel/volumes.rs:745
+#: src/file_panel/volumes.rs:747
 msgid "Home folder"
 msgstr "Домашняя папка"
 
 #. "/" over "/" says nothing; the volumes dropdown's name for it does.
-#: src/file_panel/volumes.rs:746 src/places.rs:67
+#: src/file_panel/volumes.rs:748 src/places.rs:67
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:886
+#: src/file_panel/volumes.rs:888
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:888
+#: src/file_panel/volumes.rs:890
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:890
+#: src/file_panel/volumes.rs:892
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:949 src/file_panel/volumes.rs:1005
+#: src/file_panel/volumes.rs:951 src/file_panel/volumes.rs:1007
 msgid "Could not disconnect \"{}\": {}"
 msgstr "Не удалось отключить \"{}\": {}"
 
-#: src/file_panel/volumes.rs:983
+#: src/file_panel/volumes.rs:985
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:984
+#: src/file_panel/volumes.rs:986
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:985
+#: src/file_panel/volumes.rs:987
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
@@ -2114,7 +2119,7 @@ msgstr "Ничего из этого не было сделано, отменя�
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
-#: src/open_with.rs:127
+#: src/open_with.rs:131
 msgid "No text editor is installed"
 msgstr "Не установлено ни одного текстового редактора"
 
@@ -2188,27 +2193,31 @@ msgstr "Приостановлено"
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
-#: src/remote.rs:550
+#: src/remote.rs:573
 msgid "Could not connect: {}"
 msgstr ""
 "Не удалось подключиться: {}Не удалось удалить:\n"
 "{}"
 
-#: src/remote.rs:551
+#: src/remote.rs:574
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 
-#: src/search.rs:53 src/utils.rs:166
+#: src/remote.rs:682
+msgid "Not a place on this machine: {}"
+msgstr "Не на этом компьютере: {}"
+
+#: src/search.rs:53 src/utils.rs:172
 msgctxt "file size unit"
 msgid "kB"
 msgstr "КБ"
 
-#: src/search.rs:54 src/utils.rs:167
+#: src/search.rs:54 src/utils.rs:173
 msgctxt "file size unit"
 msgid "MB"
 msgstr "МБ"
 
-#: src/search.rs:55 src/utils.rs:168
+#: src/search.rs:55 src/utils.rs:174
 msgctxt "file size unit"
 msgid "GB"
 msgstr "ГБ"
@@ -2314,20 +2323,20 @@ msgstr "\"{}\" в корзине уже нет"
 msgid "\"{}\" could not be put back: {}"
 msgstr "Не удалось вернуть \"{}\": {}"
 
-#: src/utils.rs:95
+#: src/utils.rs:101
 msgid "The source and the target are the same folder"
 msgstr "Источник и приёмник — одна и та же папка"
 
-#: src/utils.rs:96
+#: src/utils.rs:102
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
 
-#: src/utils.rs:165
+#: src/utils.rs:171
 msgctxt "file size unit"
 msgid "B"
 msgstr "Б"
 
-#: src/utils.rs:169
+#: src/utils.rs:175
 msgctxt "file size unit"
 msgid "TB"
 msgstr "ТБ"

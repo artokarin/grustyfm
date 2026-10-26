@@ -105,10 +105,11 @@ enum Decision {
 }
 
 thread_local! {
-    /// The rows a drag of ours carries, `(path, name)`, from its start to its end: a drop
-    /// onto the other panel names them as the rows did — a title on Google Drive, where
-    /// the path ends in an id.
-    static DRAGGED: RefCell<Vec<(PathBuf, String)>> = const { RefCell::new(Vec::new()) };
+    /// The rows a drag of ours carries, `(path, name, is a folder)`, from its start to its
+    /// end: a drop onto the other panel names them as the rows did — a title on Google
+    /// Drive, where the path ends in an id — and the picture under the pointer is drawn
+    /// from what the row knew, with no `stat` of a path that may have none.
+    static DRAGGED: RefCell<Vec<(PathBuf, String, bool)>> = const { RefCell::new(Vec::new()) };
     /// A drag of ours under way with the right button, which asks: whether it may move.
     static ASKING: Cell<Option<bool>> = const { Cell::new(None) };
 }
@@ -176,11 +177,12 @@ fn same_place(from: &Path, to: &Path) -> bool {
 }
 
 /// The paths of the files a drop carries. A file with no path — `https://…` from a
-/// browser — has nowhere to be copied from here, so it is left out.
+/// browser — has nowhere to be copied from here, so it is left out; an `admin://` one
+/// has the place that stands in for it.
 fn paths_of(value: &glib::Value) -> Vec<PathBuf> {
     value
         .get::<gdk::FileList>()
-        .map(|list| list.files().iter().filter_map(|file| file.path()).collect())
+        .map(|list| list.files().iter().filter_map(crate::gfile::path_of).collect())
         .unwrap_or_default()
 }
 
@@ -294,12 +296,12 @@ impl FilePanel {
 
         let files: Vec<gio::File> = entries
             .iter()
-            .map(|entry| gio::File::for_path(entry.path()))
+            .map(|entry| crate::gfile::file(&entry.path()))
             .collect();
         DRAGGED.with_borrow_mut(|dragged| {
             *dragged = entries
                 .iter()
-                .map(|entry| (entry.path(), entry.name()))
+                .map(|entry| (entry.path(), entry.name(), entry.is_dir()))
                 .collect();
         });
         Some(gdk::ContentProvider::for_value(
@@ -477,8 +479,8 @@ impl FilePanel {
                 .map(|path| {
                     dragged
                         .iter()
-                        .find(|(dragged, _)| dragged == path)
-                        .map(|(_, name)| name.clone())
+                        .find(|(dragged, ..)| dragged == path)
+                        .map(|(_, name, _)| name.clone())
                         .unwrap_or_else(|| {
                             path.file_name().map_or_else(String::new, |name| {
                                 name.to_string_lossy().into_owned()
@@ -590,8 +592,8 @@ impl FilePanel {
 /// The picture under the pointer: the first row's icon and name, or how many there are.
 fn drag_icon(drag: &gdk::Drag) {
     let (count, first) = DRAGGED.with_borrow(|dragged| (dragged.len(), dragged.first().cloned()));
-    let Some((path, name)) = first else { return };
-    let icon_name = utils::get_file_icon(Path::new(&name), path.is_dir(), false);
+    let Some((_, name, is_dir)) = first else { return };
+    let icon_name = utils::get_file_icon(Path::new(&name), is_dir, false);
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     // Dark and rounded whatever it passes over: a bare label is lost on a list of names.
     content.add_css_class("osd");

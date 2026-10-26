@@ -419,7 +419,10 @@ impl AppWindow {
             .get()
             .map(|settings| settings.string(crate::terminal::TERMINAL_KEY).to_string())
             .unwrap_or_default();
-        if let Err(message) = crate::terminal::open_in(dir, &setting) {
+        // An administrator's place has no path a shell could start in; the terminal is the
+        // user's, in the folder it stands for.
+        let local = crate::admin::local_of(dir);
+        if let Err(message) = crate::terminal::open_in(local.as_deref().unwrap_or(dir), &setting) {
             self.show_toast(&message);
         }
     }

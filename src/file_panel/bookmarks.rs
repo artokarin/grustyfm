@@ -79,8 +79,12 @@ impl FilePanel {
                 let uri = parts[0];
                 let custom_name = parts.get(1).copied();
                 
-                // Turn the URI into a path
-                if let Some(path) = gio::File::for_uri(uri).path() {
+                // Turn the URI into a path. `admin:///` has none (see `crate::admin`), and
+                // stands in with one of ours.
+                let path = gio::File::for_uri(uri).path().or_else(|| {
+                    crate::admin::local_from_uri(uri).and_then(|local| crate::admin::path_of(&local))
+                });
+                if let Some(path) = path {
                     // Skip a path we already have
                     if existing_paths.contains(&path) {
                         continue;
@@ -116,10 +120,15 @@ impl FilePanel {
                     // On Google Drive the last component is an id, and the bookmarks file
                     // (Nautilus writes it too) holds no name unless the user gave one. The
                     // title is asked for without waiting: the menu is built on the main
-                    // thread, and a share that does not answer must not hold it up.
-                    if custom_name.is_none() && crate::remote::is_remote(&path) {
+                    // thread, and a share that does not answer must not hold it up. Not
+                    // asked as the administrator: a name there is its title, and asking
+                    // could bring up polkit's password dialog with the menu.
+                    if custom_name.is_none()
+                        && crate::remote::is_remote(&path)
+                        && !crate::admin::is_admin(&path)
+                    {
                         let label = label.clone();
-                        let file = gio::File::for_path(&path);
+                        let file = crate::gfile::file(&path);
                         gtk::glib::spawn_future_local(async move {
                             if let Ok(info) = file
                                 .query_info_future(

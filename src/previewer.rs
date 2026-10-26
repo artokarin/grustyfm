@@ -57,7 +57,7 @@ pub fn show_file<F>(connection: &gio::DBusConnection, path: &Path, on_error: F)
 where
     F: FnOnce(glib::Error) + 'static,
 {
-    let uri = gio::File::for_path(path).uri().to_string();
+    let uri = crate::gfile::file(path).uri().to_string();
     debug!(%uri, "Handing the file to the external previewer");
 
     let parameters = (

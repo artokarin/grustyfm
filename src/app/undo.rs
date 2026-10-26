@@ -69,6 +69,27 @@ impl AppWindow {
             self.show_toast(&reason);
             return;
         }
+        // An operation in an administrator's place needs `admin:///` mounted — it is not,
+        // in a later session — and polkit's answer still good: asked here, on the main
+        // loop, rather than by the first call on the pool.
+        let as_admin = op.items.iter().any(|item| {
+            [&item.from, &item.to].into_iter().flatten().any(|path| crate::admin::is_admin(path))
+        });
+        if !as_admin {
+            return self.start_undo(op);
+        }
+        let window = self.clone();
+        glib::spawn_future_local(async move {
+            match crate::admin::open(Some(window.upcast_ref())).await {
+                Ok(()) => window.start_undo(op),
+                Err(error) if crate::admin::was_dismissed(&error) => {}
+                Err(error) => window
+                    .show_toast(&tr!("Could not act as the administrator: {}", error.message())),
+            }
+        });
+    }
+
+    fn start_undo(&self, op: Operation) {
         if !journal::begin_undo(op.id) {
             self.show_toast(&tr!("Another undo is still running"));
             return;

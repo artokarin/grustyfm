@@ -48,8 +48,15 @@ const TAKE_AT_MOST: usize = 2000;
 
 /// Where a search does not go unless it starts there: the kernel's own trees; the runtime
 /// directory, which holds every gvfs mount — servers — and the document portal's; and
-/// `mounts` of a kind that is far away (see [`far_mounts`]).
+/// `mounts` of a kind that is far away (see [`far_mounts`]). A search in an administrator's
+/// place skips the same places, as the administrator's.
 fn skipped_places(root: &Path, runtime_dir: Option<&Path>, mounts: &[PathBuf]) -> Vec<PathBuf> {
+    if let Some(local) = crate::admin::local_of(root) {
+        return skipped_places(&local, runtime_dir, mounts)
+            .iter()
+            .filter_map(|place| crate::admin::path_of(place))
+            .collect();
+    }
     ["/proc", "/sys", "/dev"]
         .into_iter()
         .map(PathBuf::from)
@@ -966,6 +973,16 @@ mod tests {
         assert!(skipped_places(Path::new("/proc/1"), None, &[])
             .iter()
             .all(|place| place != Path::new("/proc")));
+    }
+
+    #[test]
+    fn a_search_as_the_administrator_skips_the_same_places() {
+        let Some(root) = crate::admin::path_of(Path::new("/")) else { return };
+        let runtime = Path::new("/run/user/1000");
+        let skipped = skipped_places(&root, Some(runtime), &[PathBuf::from("/home/u/projects")]);
+        for place in ["/proc", "/sys", "/dev", "/run/user/1000", "/home/u/projects"] {
+            assert!(skipped.contains(&crate::admin::path_of(Path::new(place)).unwrap()), "{place}");
+        }
     }
 
     #[test]

@@ -58,8 +58,22 @@ pub struct Info {
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
                                 standard::is-volatile,unix::mode,id::filesystem,id::file";
 
+/// The file a path names: an administrator's place as its `admin://` file (see
+/// [`crate::admin`] — it has no path of its own), anything else as GIO maps the path.
 pub fn file(path: &Path) -> gio::File {
-    gio::File::for_path(path)
+    match crate::admin::local_of(path) {
+        Some(local) => crate::admin::file(&local),
+        None => gio::File::for_path(path),
+    }
+}
+
+/// The path that names a file: its own, or for an `admin://` file the administrator's
+/// place that stands in for one (see [`crate::admin`]). `None` for a file that has neither —
+/// `https://…`, or a share not mounted.
+pub fn path_of(file: &gio::File) -> Option<PathBuf> {
+    file.path().or_else(|| {
+        crate::admin::local_from_uri(&file.uri()).and_then(|local| crate::admin::path_of(&local))
+    })
 }
 
 /// Converts a GIO error, keeping it inside so its code can still be read.
@@ -173,6 +187,12 @@ pub fn is_dir(path: &Path) -> bool {
     query(path, false, None).is_ok_and(|info| info.kind == Kind::Dir)
 }
 
+/// Whether `path` leads to a directory, a link to one included — `Path::is_dir`, which an
+/// administrator's place cannot answer (see [`crate::admin`]).
+pub fn leads_to_dir(path: &Path) -> bool {
+    query(path, true, None).is_ok_and(|info| info.kind == Kind::Dir)
+}
+
 /// Whether both paths lie on one filesystem, so that one can be renamed onto the other.
 ///
 /// Decided by `id::filesystem`, which gvfs fills in per mount. `st_dev` could not do this:
@@ -182,7 +202,13 @@ pub fn is_dir(path: &Path) -> bool {
 /// Links are not followed. Resolving one reported the filesystem of whatever it points at,
 /// so a link into another filesystem looked like a cross-filesystem move even within one
 /// folder, and the copy+delete branch replaced the link with a copy of its target.
+///
+/// An administrator's place and the user's are never one: the backend hands on the local
+/// file's own `id::filesystem`, but a move from one to the other is a copy in gvfs.
 pub fn same_filesystem(a: &Path, b: &Path) -> bool {
+    if crate::admin::is_admin(a) != crate::admin::is_admin(b) {
+        return false;
+    }
     match (query(a, false, None), query(b, false, None)) {
         (Ok(a), Ok(b)) => a.fs_id.is_some() && a.fs_id == b.fs_id,
         _ => false,
@@ -534,6 +560,17 @@ mod tests {
         assert!(same_filesystem(&a, dir.path()));
         assert!(same_file(&a, &hard));
         assert!(!same_file(&a, &other));
+        // Decided before anything is asked: a query would reach for the admin backend.
+        if let Some(admin) = crate::admin::path_of(dir.path()) {
+            assert!(!same_filesystem(&a, &admin));
+        }
+    }
+
+    #[test]
+    fn an_administrators_place_is_its_admin_file() {
+        let Some(admin) = crate::admin::path_of(Path::new("/etc/a b")) else { return };
+        assert_eq!(file(&admin).uri(), "admin:///etc/a%20b");
+        assert_eq!(file(Path::new("/etc/a b")).uri(), "file:///etc/a%20b");
     }
 
     #[test]
