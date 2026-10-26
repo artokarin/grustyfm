@@ -2498,6 +2498,12 @@ def test_a_file_whose_name_says_nothing_is_typed_by_what_it_holds():
 
 # --- the context menu -------------------------------------------------------------
 
+# Whether gvfs's admin backend is here: the lock buttons, and the menus' items for the
+# administrator, are only where it is.
+ADMIN_INSTALLED = any(
+    os.path.exists(os.path.join(d, "gvfsd-admin")) for d in ("/usr/libexec", "/usr/lib/gvfs")
+)
+
 # What the menu of one file offers, in order. The keys beside the items are not part of
 # their text.
 FILE_MENU = [
@@ -2505,6 +2511,7 @@ FILE_MENU = [
     "Открыть с помощью",
     "Просмотреть",
     "Править",
+    *(["Изменить как администратор"] if ADMIN_INSTALLED else []),
     "Копировать в другую панель…",
     "Переместить в другую панель",
     "Переименовать…",
@@ -3398,3 +3405,89 @@ def _shows_path(app, side):
         return True
     except AssertionError:
         return False
+
+
+# --- acting as the administrator -------------------------------------------------------
+#
+# Only what can be seen without the password: pressing the lock — or the offer in a toast,
+# or a menu item that leads there — mounts `admin:///`, and pkexec then asks the developer's
+# own desktop, `dbus-run-session` or not. Going there is checked by hand.
+
+NEEDS_ADMIN = pytest.mark.skipif(
+    not ADMIN_INSTALLED,
+    reason="gvfs's admin backend (gvfs-backends) is not installed: no lock button",
+)
+ADMIN_OPEN = "Открыть как администратор"
+ADMIN_EDIT = "Изменить как администратор"
+
+
+def _has_state(node, state):
+    """Whether an AT-SPI node reports `state` — `"CHECKED"`, `"SENSITIVE"`."""
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    return node.get_state_set().contains(getattr(Atspi.StateType, state))
+
+
+@NEEDS_ADMIN
+def test_each_panel_has_a_lock_for_this_computers_folders():
+    with App() as app:
+        buttons = app.admin_buttons()
+        assert len(buttons) == 2
+        for button in buttons:
+            assert not _has_state(button, "CHECKED"), "the panel is the user's"
+            assert _has_state(button, "SENSITIVE")
+
+
+@NEEDS_ADMIN
+@NEEDS_GVFS
+def test_the_lock_is_greyed_on_a_server(app_on_a_share):
+    app = app_on_a_share
+    _open_the_share(app)
+    left, right = app.admin_buttons()
+    assert not _has_state(left, "SENSITIVE"), "a server has no administrator's place"
+    assert _has_state(right, "SENSITIVE")
+
+
+@NEEDS_ADMIN
+@NEEDS_KEYBOARD
+def test_one_folder_or_one_file_is_offered_to_the_administrator():
+    with App(files=["notes.txt", "other.txt"], dirs=["docs"]) as app:
+        _pick(app, "d")
+        app.open_context_menu()
+        items = [text for text, *_ in app.menu_items()]
+        assert ADMIN_OPEN in items and ADMIN_EDIT not in items, items
+        app.press("Escape")
+
+        _pick(app, "n")
+        app.open_context_menu()
+        items = [text for text, *_ in app.menu_items()]
+        assert ADMIN_EDIT in items and ADMIN_OPEN not in items, items
+        app.press("Escape")
+
+        # Two at once are not: an editor or a folder takes one.
+        app.press("a", mods=["ctrl"])
+        app.open_context_menu()
+        items = [text for text, *_ in app.menu_items()]
+        assert ADMIN_EDIT not in items and ADMIN_OPEN not in items, items
+
+
+@NEEDS_ADMIN
+@NEEDS_KEYBOARD
+def test_a_folder_the_user_may_not_open_is_offered_to_the_administrator():
+    with App(dirs=["locked"], modes={"locked": 0o000}) as app:
+        app.go_to(os.path.join(app.home, "locked"))
+        _wait_until(
+            lambda: any(
+                button.get_name() == ADMIN_OPEN
+                for button in app.find_all("push button", depth=POPOVER_DEPTH)
+            ),
+            "the toast offered no way in",
+        )
+        assert any(
+            label.get_name().startswith("Не удалось открыть папку")
+            for label in app.find_all("label", depth=POPOVER_DEPTH)
+        )
+        assert app.panel_path(0) == app.home, "the panel stays where it was"

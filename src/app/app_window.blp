@@ -17,6 +17,13 @@ menu app_menu {
       // Shown, not bound, as Undo's below: Ctrl+F and Alt+F7 are the key controller's.
       accel: "<Control>f";
     }
+
+    // The active panel's lock button (src/app/administrator.rs): checked while it stands
+    // in an administrator's place.
+    item {
+      label: _("Act as the Administrator");
+      action: "win.act-as-admin";
+    }
   }
 
   section {

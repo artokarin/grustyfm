@@ -50,6 +50,10 @@ mod action {
     pub const PROPERTIES: &str = "properties";
     /// The folder a found row is in, with the cursor on it: the results of a search only.
     pub const SHOW_IN_FOLDER: &str = "show-in-folder";
+    /// The selected folder, in this panel, as the administrator.
+    pub const OPEN_AS_ADMIN: &str = "open-as-admin";
+    /// The selected file, in F4's editor, as the administrator.
+    pub const EDIT_AS_ADMIN: &str = "edit-as-admin";
     /// Made by `gio::Settings::create_action`, so it is named after its key.
     pub const SHOW_HIDDEN: &str = "show-hidden-files";
 }
@@ -73,6 +77,9 @@ pub(crate) struct Subject {
     pub in_archive: bool,
     /// The list holds the results of a search, which are no folder to create one in.
     pub in_results: bool,
+    /// The rows are this computer's, and gvfs's admin backend is there: one can be opened
+    /// as the administrator. Not in an administrator's place, where it already is.
+    pub as_admin: bool,
 }
 
 impl Subject {
@@ -121,13 +128,20 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     if subject.in_results && subject.files + subject.folders == 1 {
         opening.push(item(action::SHOW_IN_FOLDER, tr!("Show in its folder"), None));
     }
+    if subject.as_admin && subject.folders == 1 && subject.files == 0 {
+        opening.push(item(action::OPEN_AS_ADMIN, tr!("Open as the administrator"), None));
+    }
 
     let mut menu = vec![opening];
     if subject.files > 0 {
-        menu.push(vec![
+        let mut looking = vec![
             item(action::VIEW, tr!("context menu item" => "View"), Some("F3")),
             item(action::EDIT, tr!("context menu item" => "Edit"), Some("F4")),
-        ]);
+        ];
+        if subject.as_admin && subject.files == 1 && subject.folders == 0 {
+            looking.push(item(action::EDIT_AS_ADMIN, tr!("Edit as the administrator"), None));
+        }
+        menu.push(looking);
     }
     menu.push(vec![
         item(action::COPY_TO_OTHER, tr!("Copy to the other panel…"), Some("F5")),
@@ -258,6 +272,8 @@ impl AppWindow {
             simple(action::TERMINAL_IN_FOLDER, Self::open_terminal_in_selection),
             simple(action::PROPERTIES, Self::show_properties),
             simple(action::SHOW_IN_FOLDER, Self::show_in_folder),
+            simple(action::OPEN_AS_ADMIN, Self::open_selection_as_admin),
+            simple(action::EDIT_AS_ADMIN, Self::edit_selection_as_admin),
         ]);
         // A check item that follows the setting, whoever changes it.
         self.add_action(&settings.create_action("show-hidden-files"));
@@ -275,6 +291,7 @@ impl AppWindow {
             folders,
             in_archive: crate::archive::is_inside(&panel.current_path()),
             in_results: panel.showing_results(),
+            as_admin: crate::admin::available() && crate::admin::path_of(&panel.current_path()).is_some(),
         };
 
         for name in WRITING {
@@ -514,6 +531,26 @@ mod tests {
                 vec!["properties"],
             ]
         );
+    }
+
+    #[test]
+    fn one_folder_or_one_file_is_offered_to_the_administrator() {
+        let folder = actions(Subject { folders: 1, as_admin: true, ..Subject::default() });
+        assert_eq!(folder[0], ["open", "<open with>", "open-in-other-panel", "open-as-admin"]);
+        let file = actions(Subject { files: 1, as_admin: true, ..Subject::default() });
+        assert_eq!(file[1], ["view", "edit", "edit-as-admin"]);
+
+        for subject in [
+            Subject { folders: 2, as_admin: true, ..Subject::default() },
+            Subject { files: 2, as_admin: true, ..Subject::default() },
+            Subject { files: 1, folders: 1, as_admin: true, ..Subject::default() },
+            Subject { as_admin: true, ..Subject::default() },
+            Subject { folders: 1, ..Subject::default() },
+            Subject { files: 1, ..Subject::default() },
+        ] {
+            let menu = actions(subject).concat();
+            assert!(!menu.contains(&"open-as-admin") && !menu.contains(&"edit-as-admin"), "{subject:?}");
+        }
     }
 
     #[test]

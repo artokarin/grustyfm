@@ -34,6 +34,7 @@ src/
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
     dnd.rs           — carrying out a drop: the F5 and F6 paths, with or without the dialog
     search_dialog.rs — the search dialog: where to look and what for, handed to the panel
+    administrator.rs — the main menu's "act as the administrator", the menu items, the offer
     properties.rs    — the properties window: what is known of the selection, a folder counted
     permissions.rs   — changing permissions, owner and group there; a folder's contents too
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
@@ -43,6 +44,7 @@ src/
     directory.rs     — reads a directory into the list model (off the main thread)
     volumes.rs       — VolumeItem model, row rendering, mount/eject
     address.rs       — the path entry: reading what was typed, going there
+    administrator.rs — the lock button: the folder as the administrator, and back
     breadcrumbs.rs   — the path as a row of buttons (optional, `path-breadcrumbs`)
     completion.rs    — completing what is typed into the path entry
     columns.rs       — the file list's columns after the name: what each shows, their order
@@ -127,7 +129,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~13 min → 155 passed.
+# GUI tests — full set, ~13 min → 159 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -362,8 +364,9 @@ share that is already mounted there) does.
   AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
 - **The bookmarks button is a `GtkMenuButton`**, so its AT-SPI role is
   `toggle button`, not `push button`. Only F2–F8 are plain buttons. The network button
-  next to it is one too, and so is the volumes dropdown's own button — three per panel —
-  so they are told apart by name (their tooltip) and never by index. Being a *toggle*, an
+  next to it is one too, and so are the volumes dropdown's own button and the lock — four
+  per panel — so they are told apart by name (their tooltip, or a name pinned in the
+  markup) and never by index. Being a *toggle*, an
   already-open menu closes if the button is activated again: `open_network_menu` checks
   `CHECKED` first.
 - **The path entry is driven through Ctrl+L, not through AT-SPI** (`App.go_to`). Over
@@ -1548,6 +1551,26 @@ share that is already mounted there) does.
     its application. Dropped `admin://` files and `admin:` bookmarks become places
     (`gfile::path_of`), the bookmark opening through its address so that nothing is
     walked into unmounted.
+  - **The ways there** ([file_panel/administrator.rs](src/file_panel/administrator.rs),
+    [app/administrator.rs](src/app/administrator.rs)). Each panel has a lock button among
+    its tools, GTK's lock button's icons: locked, the user's; unlocked and pressed, the
+    administrator's. It holds no state of its own — `sync_admin_button` sets it from the
+    path on every step, and a click asks for the other place: the same folder through
+    its `admin:` address (`open_as_admin`, so through `remote::open`), or back to the
+    user's own, or the nearest folder above it they may enter (`access`), the cursor on
+    the way down. Hidden without the backend, greyed on a server or in an archive. The
+    main menu's check item is the active panel's lock; its state is set when the menu
+    opens (the window's `menu_button`), since it changes with every step and every
+    switch of panel. The context menu offers one folder "Open as the administrator" and
+    one file "Edit as the administrator" (F4's editor with the `admin://` address), only
+    on this computer and not where it is so already. A folder that would not open for
+    want of permission says so with a button that opens it so: the listing carries
+    `denied` back, the panel's `report_denied` reaches the window, and the toast's
+    button is `win.open-as-admin-at` with the side and the path's bytes. No GUI test
+    presses any of these — pkexec would ask the developer's own desktop — so they check
+    only what shows (`NEEDS_ADMIN`, `App.admin_buttons`). The entry's lock is shown and
+    hidden rather than cleared: GTK keeps an icon's image once made, and an empty one
+    still takes its width.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject

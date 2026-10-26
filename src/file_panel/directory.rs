@@ -37,6 +37,9 @@ pub(super) struct DirectoryListing {
     /// Whether the files whose names say nothing may be opened to tell their type: on a
     /// disk of this machine only (see [`reading_is_local`]).
     pub sniff: bool,
+    /// Whether the error is the user's want of permission, on this machine: what the
+    /// administrator could open.
+    pub denied: bool,
 }
 
 /// Reads the directory on a worker thread and updates the model on the main one.
@@ -56,7 +59,7 @@ pub(super) fn refresh_directory_async<F, G>(
     on_done: G,
 ) where
     F: Fn() -> bool + Send + 'static,
-    G: FnOnce(Option<String>, bool) + Send + 'static,
+    G: FnOnce(Option<String>, bool, bool) + Send + 'static,
 {
     let path = path.to_path_buf();
     let store = glib::thread_guard::ThreadGuard::new(store.clone());
@@ -71,7 +74,7 @@ pub(super) fn refresh_directory_async<F, G>(
                 return;
             }
             let error = listing.error.clone();
-            let sniff = listing.sniff;
+            let (sniff, denied) = (listing.sniff, listing.denied);
             // A listing that failed is not applied: an empty model would wipe the rows
             // the panel is still rightly showing, and the caller is about to put the
             // panel back where it was. A directory that is genuinely empty *is* applied,
@@ -79,7 +82,7 @@ pub(super) fn refresh_directory_async<F, G>(
             if error.is_none() {
                 apply_listing(store.get_ref(), listing);
             }
-            on_done(error, sniff);
+            on_done(error, denied, sniff);
         });
     });
 }
@@ -134,17 +137,17 @@ pub(super) fn read_listing(
     // The cancellable reaches the remote reader and nowhere else, which is where the
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
     // round trip that a dead server never answers.
-    let (mut entries, error, sniff) = if crate::remote::is_remote(path) {
+    let (mut entries, error, sniff, denied) = if crate::remote::is_remote(path) {
         let (entries, error) = read_remote_entries(path, show_hidden, cancellable);
         // So that the path entry can name the folders on the way by their titles. Not as
         // the administrator: the names there are this machine's, and their own titles.
         if error.is_none() && !crate::admin::is_admin(path) {
             crate::remote::complete_titles(path, cancellable);
         }
-        (entries, error, false)
+        (entries, error, false, false)
     } else {
-        let (entries, error) = read_local_entries(path, show_hidden);
-        (entries, error, reading_is_local(path))
+        let (entries, error, denied) = read_local_entries(path, show_hidden);
+        (entries, error, reading_is_local(path), denied)
     };
 
     // In the order the panel will show them, so that the model's own sort — a TimSort,
@@ -161,18 +164,21 @@ pub(super) fn read_listing(
         parent: crate::remote::parent_of(path),
         error,
         sniff,
+        denied,
     }
 }
 
-/// Reads a directory on this machine.
-fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option<String>) {
+/// Reads a directory on this machine: the entries, why there are none if there are none,
+/// and whether that is for want of permission.
+fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option<String>, bool) {
     let mut entries = Vec::new();
 
     let read_dir = match std::fs::read_dir(path) {
         Ok(read_dir) => read_dir,
         Err(error) => {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
-            return (entries, Some(tr!("Could not open the folder: {}", error)));
+            let denied = error.kind() == std::io::ErrorKind::PermissionDenied;
+            return (entries, Some(tr!("Could not open the folder: {}", error)), denied);
         }
     };
 
@@ -193,7 +199,7 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option
         }
     }
 
-    (entries, None)
+    (entries, None, false)
 }
 
 /// Everything one enumeration has to bring back, so that no entry needs a query of its

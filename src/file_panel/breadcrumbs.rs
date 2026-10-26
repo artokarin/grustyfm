@@ -187,13 +187,25 @@ impl FilePanel {
     /// and the entry opens with the unlocked lock the buttons start from.
     pub(super) fn show_whose_place(&self, path: &Path) {
         let imp = self.imp();
-        if crate::admin::is_admin(path) {
+        let entry = &imp.path_entry;
+        let as_admin = crate::admin::is_admin(path);
+        if as_admin {
             imp.address_stack.add_css_class("admin");
-            imp.path_entry.set_primary_icon_name(Some(crate::admin::ICON));
-            imp.path_entry.set_primary_icon_tooltip_text(Some(&tr!("As the administrator")));
+            entry.set_primary_icon_name(Some(crate::admin::ICON));
+            entry.set_primary_icon_tooltip_text(Some(&tr!("As the administrator")));
         } else {
             imp.address_stack.remove_css_class("admin");
-            imp.path_entry.set_primary_icon_name(None);
+        }
+        // Shown and hidden rather than set and cleared: GTK makes the icon's image the
+        // first time it is asked for one, cleared or not, and keeps it — and an empty
+        // image still takes its width, which pushed the path along by an icon's breadth
+        // (`gtk_entry_set_icon_from_icon_name`, GTK 4.14).
+        let mut child = entry.first_child();
+        while let Some(widget) = child {
+            if widget.is::<gtk::Image>() && widget.has_css_class("left") {
+                widget.set_visible(as_admin);
+            }
+            child = widget.next_sibling();
         }
     }
 

@@ -30,6 +30,7 @@ use crate::file_entry::FileEntry;
 use crate::utils;
 
 mod address;
+mod administrator;
 mod bookmarks;
 mod breadcrumbs;
 pub mod columns;
@@ -70,6 +71,8 @@ mod imp {
 
     /// Reports a message the panel cannot show itself.
     type ErrorCallback = std::boxed::Box<dyn Fn(&str)>;
+    /// Reports a folder that would not open for want of permission, with the reason.
+    type DeniedCallback = std::boxed::Box<dyn Fn(&std::path::Path, &str)>;
     /// Asks for the context menu: where it points, and what it is about.
     type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle, super::MenuTarget)>;
 
@@ -119,6 +122,8 @@ mod imp {
         pub list_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub search_button: TemplateChild<Button>,
+        #[template_child]
+        pub admin_button: TemplateChild<gtk::ToggleButton>,
         #[template_child]
         pub folder_column: TemplateChild<gtk::ColumnViewColumn>,
         #[template_child]
@@ -182,6 +187,9 @@ mod imp {
         /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
         /// the window, not to the panel.
         pub on_error_callback: RefCell<Option<ErrorCallback>>,
+        /// A folder the user may not open, and why: the window offers to open it as the
+        /// administrator.
+        pub on_denied_callback: RefCell<Option<DeniedCallback>>,
         /// Handed over by the window in `initialize`: the panel needs them for the list of
         /// recently visited servers, which both panels share.
         pub settings: OnceCell<gio::Settings>,
@@ -349,6 +357,7 @@ impl FilePanel {
         self.connect_address();
         self.setup_completion();
         self.connect_results();
+        self.connect_admin();
     }
 
     /// Sets the initial directory and whether hidden files are shown.
@@ -380,6 +389,7 @@ impl FilePanel {
         *imp.history.borrow_mut() = NavigationHistory::new(Place::Folder(initial_path.clone()));
         self.set_address_text(&utils::format_path_for_display(&initial_path));
         self.sync_volume_selection();
+        self.sync_admin_button(&initial_path);
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
@@ -454,7 +464,7 @@ impl FilePanel {
             imp.sort_order.get(),
             cancellable,
             move || for_check.get_ref().imp().listing_generation.get() == generation,
-            move |error, sniff| {
+            move |error, denied, sniff| {
                 let panel = for_done.get_ref();
                 panel.imp().finished_generation.set(generation);
                 panel.set_loading(false);
@@ -462,7 +472,10 @@ impl FilePanel {
                 // which is exactly what an empty directory looks like.
                 let pending_focus = panel.imp().pending_focus.take();
                 if let Some(message) = error {
-                    panel.report_error(&message);
+                    match &visit {
+                        Some(place) if denied => panel.report_denied(place, &message),
+                        _ => panel.report_error(&message),
+                    }
                     if let Some(previous) = revert_to {
                         panel.show_where_it_stands(&previous);
                     }
@@ -643,6 +656,22 @@ impl FilePanel {
         }
     }
 
+    pub fn set_on_denied_callback<F>(&self, callback: F)
+    where
+        F: Fn(&Path, &str) + 'static,
+    {
+        *self.imp().on_denied_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    /// Says that `path` would not open for want of permission; the window may offer more
+    /// than the message. Without a listener, the message alone.
+    fn report_denied(&self, path: &Path, message: &str) {
+        match self.imp().on_denied_callback.borrow().as_ref() {
+            Some(callback) => callback(path, message),
+            None => self.report_error(message),
+        }
+    }
+
     /// Notifies subscribers that the selection changed.
     ///
     /// A method rather than a closure: inside one, the `Ref` from the `RefCell` would
@@ -772,6 +801,7 @@ impl FilePanel {
         self.set_address_text(&utils::format_path_for_display(path));
         imp.path_entry.remove_css_class("error");
         self.show_whose_place(path);
+        self.sync_admin_button(path);
         self.rebuild_crumbs();
         self.update_nav_buttons();
         self.sync_volume_selection();

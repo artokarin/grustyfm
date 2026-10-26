@@ -49,6 +49,18 @@ template $GrustyFmFilePanel : Gtk.Box {
       }
     }
 
+    // The folder as the administrator, and back (administrator.rs): GTK's lock button's
+    // icons, locked and unlocked. Its state is where the panel stands, set on every step;
+    // hidden without gvfs's admin backend.
+    Gtk.ToggleButton admin_button {
+      icon-name: "changes-prevent-symbolic";
+      visible: false;
+
+      accessibility {
+        label: _("As the administrator");
+      }
+    }
+
     Gtk.MenuButton network_button {
       icon-name: "network-server-symbolic";
       tooltip-text: _("Network locations");

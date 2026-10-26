@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+pub(crate) mod administrator;
 pub(crate) mod helpers;
 pub(crate) mod dialogs;
 pub(crate) mod file_view_edit;
@@ -80,6 +81,8 @@ mod imp {
         pub new_folder_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub delete_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub menu_button: TemplateChild<gtk::MenuButton>,
 
         pub active_panel: Cell<PanelSide>,
         /// Kept so that handlers reached from the key controller and the toolbar can
@@ -323,6 +326,7 @@ impl AppWindow {
         }
 
         self.connect_search();
+        self.connect_admin();
 
         // A breadcrumb's "open in the other panel": each panel's other is the window's to say.
         for (panel, other) in [

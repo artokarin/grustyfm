@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-26 22:48+0300\n"
+"POT-Creation-Date: 2026-10-26 23:08+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -17,84 +17,92 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
+#: src/app/administrator.rs:91 src/app/context_menu.rs:132
+msgid "Open as the administrator"
+msgstr "Открыть как администратор"
+
 #: src/app/app_window.blp:15
 msgid "Find Files…"
 msgstr "Найти файлы…"
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:60 src/app/undo.rs:38
+#: src/app/app_window.blp:24
+msgid "Act as the Administrator"
+msgstr "Работать как администратор"
+
+#: src/app/app_window.blp:31 src/app/shortcuts.rs:60 src/app/undo.rs:38
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/app/app_window.blp:33 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
+#: src/app/app_window.blp:40 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
-#: src/app/app_window.blp:40 src/app/history_window.rs:203
+#: src/app/app_window.blp:47 src/app/history_window.rs:203
 #: src/app/shortcuts.rs:139
 msgid "History"
 msgstr "История"
 
-#: src/app/app_window.blp:45 src/app/preferences.rs:16
+#: src/app/app_window.blp:52 src/app/preferences.rs:16
 msgid "Preferences"
 msgstr "Настройки"
 
-#: src/app/app_window.blp:50
+#: src/app/app_window.blp:57
 msgid "About GrustyFM"
 msgstr "О приложении"
 
-#: src/app/app_window.blp:64
+#: src/app/app_window.blp:71
 msgid "F2 Rename"
 msgstr "F2 Переименовать"
 
-#: src/app/app_window.blp:65
+#: src/app/app_window.blp:72
 msgid "Rename the file or folder (F2)"
 msgstr "Переименовать файл или папку (F2)"
 
-#: src/app/app_window.blp:72
+#: src/app/app_window.blp:79
 msgid "F3 View"
 msgstr "F3 Просмотр"
 
-#: src/app/app_window.blp:73
+#: src/app/app_window.blp:80
 msgid "View the file (F3)"
 msgstr "Просмотреть файл (F3)"
 
-#: src/app/app_window.blp:80
+#: src/app/app_window.blp:87
 msgid "F4 Edit"
 msgstr "F4 Править"
 
-#: src/app/app_window.blp:81
+#: src/app/app_window.blp:88
 msgid "Edit the file (F4)"
 msgstr "Редактировать файл (F4)"
 
-#: src/app/app_window.blp:88
+#: src/app/app_window.blp:95
 msgid "F5 Copy"
 msgstr "F5 Копия"
 
-#: src/app/app_window.blp:89
+#: src/app/app_window.blp:96
 msgid "Copy the file (F5)"
 msgstr "Копировать файл (F5)"
 
-#: src/app/app_window.blp:96
+#: src/app/app_window.blp:103
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:97
+#: src/app/app_window.blp:104
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
-#: src/app/app_window.blp:104
+#: src/app/app_window.blp:111
 msgid "F7 Folder"
 msgstr "F7 Папка"
 
-#: src/app/app_window.blp:105
+#: src/app/app_window.blp:112
 msgid "Create a new folder (F7)"
 msgstr "Создать новую папку (F7)"
 
-#: src/app/app_window.blp:112
+#: src/app/app_window.blp:119
 msgid "F8 Delete"
 msgstr "F8 Удалить"
 
-#: src/app/app_window.blp:113
+#: src/app/app_window.blp:120
 msgid "Move to the wastebasket (F8)"
 msgstr "Удалить в корзину (F8)"
 
@@ -216,7 +224,7 @@ msgstr "Сортировать только по Ctrl+щелчку"
 msgid "A plain click on a column header leaves the order alone"
 msgstr "Простой щелчок по заголовку столбца порядок не меняет"
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:246
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:258
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
@@ -245,83 +253,87 @@ msgstr "В конец"
 msgid "Move the column \"{}\""
 msgstr "Переместить столбец «{}»"
 
-#: src/app/context_menu.rs:107
+#: src/app/context_menu.rs:114
 msgid "New folder…"
 msgstr "Новая папка…"
 
-#: src/app/context_menu.rs:109
+#: src/app/context_menu.rs:116
 msgid "Open a terminal here"
 msgstr "Открыть терминал здесь"
 
-#: src/app/context_menu.rs:110 src/app/context_menu.rs:140
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:358
+#: src/app/context_menu.rs:117 src/app/context_menu.rs:154
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:370
 msgid "Copy the path"
 msgstr "Копировать путь"
 
-#: src/app/context_menu.rs:112 src/app/preferences.rs:32
+#: src/app/context_menu.rs:119 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr "Показывать скрытые файлы"
 
-#: src/app/context_menu.rs:117
+#: src/app/context_menu.rs:124
 msgid "Open"
 msgstr "Открыть"
 
-#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:342
+#: src/app/context_menu.rs:126 src/file_panel/breadcrumbs.rs:354
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
-#: src/app/context_menu.rs:122
+#: src/app/context_menu.rs:129
 msgid "Show in its folder"
 msgstr "Показать в папке"
 
-#: src/app/context_menu.rs:128
+#: src/app/context_menu.rs:138
 msgctxt "context menu item"
 msgid "View"
 msgstr "Просмотреть"
 
-#: src/app/context_menu.rs:129
+#: src/app/context_menu.rs:139
 msgctxt "context menu item"
 msgid "Edit"
 msgstr "Править"
 
-#: src/app/context_menu.rs:133
+#: src/app/context_menu.rs:142
+msgid "Edit as the administrator"
+msgstr "Изменить как администратор"
+
+#: src/app/context_menu.rs:147
 msgid "Copy to the other panel…"
 msgstr "Копировать в другую панель…"
 
-#: src/app/context_menu.rs:134
+#: src/app/context_menu.rs:148
 msgid "Move to the other panel"
 msgstr "Переместить в другую панель"
 
-#: src/app/context_menu.rs:135
+#: src/app/context_menu.rs:149
 msgid "Rename…"
 msgstr "Переименовать…"
 
-#: src/app/context_menu.rs:136 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:150 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:198
 msgid "Delete"
 msgstr "Удалить"
 
-#: src/app/context_menu.rs:144
+#: src/app/context_menu.rs:158
 msgid "Open in a terminal"
 msgstr "Открыть в терминале"
 
-#: src/app/context_menu.rs:152 src/app/shortcuts.rs:75
+#: src/app/context_menu.rs:166 src/app/shortcuts.rs:75
 msgid "Properties"
 msgstr "Свойства"
 
-#: src/app/context_menu.rs:303
+#: src/app/context_menu.rs:320
 msgid "Open with"
 msgstr "Открыть с помощью"
 
-#: src/app/context_menu.rs:352
+#: src/app/context_menu.rs:369
 msgid "Could not start {}"
 msgstr "Не удалось запустить {}"
 
-#: src/app/context_menu.rs:375
+#: src/app/context_menu.rs:392
 msgid "Could not open the file"
 msgstr "Не удалось открыть файл"
 
-#: src/app/context_menu.rs:464
+#: src/app/context_menu.rs:481
 msgid "Other application…"
 msgstr "Другое приложение…"
 
@@ -832,15 +844,15 @@ msgstr "Сегодня"
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/mod.rs:510
+#: src/app/mod.rs:514
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:522
+#: src/app/mod.rs:526
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:555
+#: src/app/mod.rs:559
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -1814,6 +1826,18 @@ msgstr "Источник и цель — один и тот же файл: {}"
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
+#: src/file_panel/administrator.rs:49
+msgid "Back to your own rights"
+msgstr "Вернуться к своим правам"
+
+#: src/file_panel/administrator.rs:51
+msgid "Open this folder as the administrator"
+msgstr "Открыть эту папку как администратор"
+
+#: src/file_panel/administrator.rs:53
+msgid "Only this computer's folders open as the administrator"
+msgstr "Как администратор открываются только папки этого компьютера"
+
 #: src/file_panel/bookmarks.rs:26
 msgctxt "user folder"
 msgid "Documents"
@@ -1843,7 +1867,7 @@ msgstr "Видео"
 msgid "Unknown folder"
 msgstr "Неизвестная папка"
 
-#: src/file_panel/breadcrumbs.rs:193
+#: src/file_panel/breadcrumbs.rs:195 src/file_panel/file_panel.blp:60
 msgid "As the administrator"
 msgstr "От имени администратора"
 
@@ -1932,7 +1956,7 @@ msgstr "Адрес сервера:"
 msgid "Connect"
 msgstr "Подключиться"
 
-#: src/file_panel/directory.rs:175 src/file_panel/directory.rs:263
+#: src/file_panel/directory.rs:181 src/file_panel/directory.rs:269
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
@@ -1952,56 +1976,56 @@ msgstr "Выбрать том для навигации"
 msgid "Find files (Ctrl+F)"
 msgstr "Найти файлы (Ctrl+F)"
 
-#: src/file_panel/file_panel.blp:54 src/file_panel/file_panel.blp:61
+#: src/file_panel/file_panel.blp:66 src/file_panel/file_panel.blp:73
 msgid "Network locations"
 msgstr "Сетевые ресурсы"
 
-#: src/file_panel/file_panel.blp:88
+#: src/file_panel/file_panel.blp:100
 msgid "Bookmarks"
 msgstr "Закладки"
 
-#: src/file_panel/file_panel.blp:112
+#: src/file_panel/file_panel.blp:124
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr "Показать/скрыть скрытые файлы (Ctrl+H)"
 
-#: src/file_panel/file_panel.blp:126 src/file_panel/file_panel.blp:130
+#: src/file_panel/file_panel.blp:138 src/file_panel/file_panel.blp:142
 msgid "Back"
 msgstr "Назад"
 
-#: src/file_panel/file_panel.blp:136 src/file_panel/file_panel.blp:140
+#: src/file_panel/file_panel.blp:148 src/file_panel/file_panel.blp:152
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:200
+#: src/file_panel/file_panel.blp:212
 msgid "Change…"
 msgstr "Изменить…"
 
-#: src/file_panel/file_panel.blp:201
+#: src/file_panel/file_panel.blp:213
 msgid "Change the search (Ctrl+F)"
 msgstr "Изменить поиск (Ctrl+F)"
 
-#: src/file_panel/file_panel.blp:206
+#: src/file_panel/file_panel.blp:218
 msgid "Stop"
 msgstr "Стоп"
 
-#: src/file_panel/file_panel.blp:207
+#: src/file_panel/file_panel.blp:219
 msgid "Stop searching (Escape)"
 msgstr "Остановить поиск (Escape)"
 
-#: src/file_panel/file_panel.blp:213 src/file_panel/file_panel.blp:217
+#: src/file_panel/file_panel.blp:225 src/file_panel/file_panel.blp:229
 msgid "Close the results"
 msgstr "Закрыть результаты"
 
-#: src/file_panel/file_panel.blp:254
+#: src/file_panel/file_panel.blp:266
 msgctxt "file list column"
 msgid "Folder"
 msgstr "Папка"
 
-#: src/file_panel/file_panel.blp:270
+#: src/file_panel/file_panel.blp:282
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
-#: src/file_panel/file_panel.blp:285
+#: src/file_panel/file_panel.blp:297
 msgid "Quick search"
 msgstr "Быстрый поиск"
 

@@ -113,6 +113,9 @@ SEARCH_RUNNING = "ищу"
 # How deep the search dialog's rows are: a box, a group, a list, the row and its boxes —
 # and an expander's rows are a list deeper again.
 DIALOG_DEPTH = 30
+# The lock button on each panel's top row: the folder as the administrator. A toggle button,
+# named in the markup. No test presses it — pkexec would ask the developer's own desktop.
+ADMIN_BUTTON = "От имени администратора"
 
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
@@ -1287,6 +1290,16 @@ class App:
     NETWORK_BUTTON = "Сетевые ресурсы"
     CONNECT_ITEM = "Подключиться к серверу…"
     FORGET_ITEM = 'Забыть сервер "{}"'
+
+    def admin_buttons(self):
+        """The two lock buttons, left first; none where gvfs's admin backend is missing,
+        which is when the application hides them — and a hidden widget is not in the
+        tree."""
+        return [
+            button
+            for button in self.find_all("toggle button", root=self.main_window())
+            if button.get_name() == ADMIN_BUTTON
+        ]
 
     def open_network_menu(self, side=0):
         """Opens a panel's network menu and hands back the labels of its items.

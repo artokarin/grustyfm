@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-26 22:48+0300\n"
+"POT-Creation-Date: 2026-10-26 23:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,84 +16,92 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: src/app/administrator.rs:91 src/app/context_menu.rs:132
+msgid "Open as the administrator"
+msgstr ""
+
 #: src/app/app_window.blp:15
 msgid "Find Files…"
 msgstr ""
 
-#: src/app/app_window.blp:24 src/app/shortcuts.rs:60 src/app/undo.rs:38
+#: src/app/app_window.blp:24
+msgid "Act as the Administrator"
+msgstr ""
+
+#: src/app/app_window.blp:31 src/app/shortcuts.rs:60 src/app/undo.rs:38
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:33 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
+#: src/app/app_window.blp:40 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/app/app_window.blp:40 src/app/history_window.rs:203
+#: src/app/app_window.blp:47 src/app/history_window.rs:203
 #: src/app/shortcuts.rs:139
 msgid "History"
 msgstr ""
 
-#: src/app/app_window.blp:45 src/app/preferences.rs:16
+#: src/app/app_window.blp:52 src/app/preferences.rs:16
 msgid "Preferences"
 msgstr ""
 
-#: src/app/app_window.blp:50
+#: src/app/app_window.blp:57
 msgid "About GrustyFM"
 msgstr ""
 
-#: src/app/app_window.blp:64
+#: src/app/app_window.blp:71
 msgid "F2 Rename"
 msgstr ""
 
-#: src/app/app_window.blp:65
+#: src/app/app_window.blp:72
 msgid "Rename the file or folder (F2)"
 msgstr ""
 
-#: src/app/app_window.blp:72
+#: src/app/app_window.blp:79
 msgid "F3 View"
 msgstr ""
 
-#: src/app/app_window.blp:73
+#: src/app/app_window.blp:80
 msgid "View the file (F3)"
 msgstr ""
 
-#: src/app/app_window.blp:80
+#: src/app/app_window.blp:87
 msgid "F4 Edit"
 msgstr ""
 
-#: src/app/app_window.blp:81
+#: src/app/app_window.blp:88
 msgid "Edit the file (F4)"
 msgstr ""
 
-#: src/app/app_window.blp:88
+#: src/app/app_window.blp:95
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:89
+#: src/app/app_window.blp:96
 msgid "Copy the file (F5)"
 msgstr ""
 
-#: src/app/app_window.blp:96
+#: src/app/app_window.blp:103
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:97
+#: src/app/app_window.blp:104
 msgid "Move the file (F6)"
 msgstr ""
 
-#: src/app/app_window.blp:104
+#: src/app/app_window.blp:111
 msgid "F7 Folder"
 msgstr ""
 
-#: src/app/app_window.blp:105
+#: src/app/app_window.blp:112
 msgid "Create a new folder (F7)"
 msgstr ""
 
-#: src/app/app_window.blp:112
+#: src/app/app_window.blp:119
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:113
+#: src/app/app_window.blp:120
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -214,7 +222,7 @@ msgstr ""
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:246
+#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:258
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
@@ -243,83 +251,87 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:107
+#: src/app/context_menu.rs:114
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:109
+#: src/app/context_menu.rs:116
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:110 src/app/context_menu.rs:140
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:358
+#: src/app/context_menu.rs:117 src/app/context_menu.rs:154
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:370
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:112 src/app/preferences.rs:32
+#: src/app/context_menu.rs:119 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:117
+#: src/app/context_menu.rs:124
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:119 src/file_panel/breadcrumbs.rs:342
+#: src/app/context_menu.rs:126 src/file_panel/breadcrumbs.rs:354
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:122
+#: src/app/context_menu.rs:129
 msgid "Show in its folder"
 msgstr ""
 
-#: src/app/context_menu.rs:128
+#: src/app/context_menu.rs:138
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:129
+#: src/app/context_menu.rs:139
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:133
+#: src/app/context_menu.rs:142
+msgid "Edit as the administrator"
+msgstr ""
+
+#: src/app/context_menu.rs:147
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:134
+#: src/app/context_menu.rs:148
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:135
+#: src/app/context_menu.rs:149
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:136 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:150 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:198
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:144
+#: src/app/context_menu.rs:158
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:152 src/app/shortcuts.rs:75
+#: src/app/context_menu.rs:166 src/app/shortcuts.rs:75
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:303
+#: src/app/context_menu.rs:320
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:352
+#: src/app/context_menu.rs:369
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:375
+#: src/app/context_menu.rs:392
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:464
+#: src/app/context_menu.rs:481
 msgid "Other application…"
 msgstr ""
 
@@ -781,15 +793,15 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:510
+#: src/app/mod.rs:514
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:522
+#: src/app/mod.rs:526
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:555
+#: src/app/mod.rs:559
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1725,6 +1737,18 @@ msgstr ""
 msgid "Not found: {}"
 msgstr ""
 
+#: src/file_panel/administrator.rs:49
+msgid "Back to your own rights"
+msgstr ""
+
+#: src/file_panel/administrator.rs:51
+msgid "Open this folder as the administrator"
+msgstr ""
+
+#: src/file_panel/administrator.rs:53
+msgid "Only this computer's folders open as the administrator"
+msgstr ""
+
 #: src/file_panel/bookmarks.rs:26
 msgctxt "user folder"
 msgid "Documents"
@@ -1754,7 +1778,7 @@ msgstr ""
 msgid "Unknown folder"
 msgstr ""
 
-#: src/file_panel/breadcrumbs.rs:193
+#: src/file_panel/breadcrumbs.rs:195 src/file_panel/file_panel.blp:60
 msgid "As the administrator"
 msgstr ""
 
@@ -1843,7 +1867,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:175 src/file_panel/directory.rs:263
+#: src/file_panel/directory.rs:181 src/file_panel/directory.rs:269
 msgid "Could not open the folder: {}"
 msgstr ""
 
@@ -1863,56 +1887,56 @@ msgstr ""
 msgid "Find files (Ctrl+F)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:54 src/file_panel/file_panel.blp:61
+#: src/file_panel/file_panel.blp:66 src/file_panel/file_panel.blp:73
 msgid "Network locations"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:88
+#: src/file_panel/file_panel.blp:100
 msgid "Bookmarks"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:112
+#: src/file_panel/file_panel.blp:124
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:126 src/file_panel/file_panel.blp:130
+#: src/file_panel/file_panel.blp:138 src/file_panel/file_panel.blp:142
 msgid "Back"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:136 src/file_panel/file_panel.blp:140
+#: src/file_panel/file_panel.blp:148 src/file_panel/file_panel.blp:152
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:200
+#: src/file_panel/file_panel.blp:212
 msgid "Change…"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:201
+#: src/file_panel/file_panel.blp:213
 msgid "Change the search (Ctrl+F)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:206
+#: src/file_panel/file_panel.blp:218
 msgid "Stop"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:207
+#: src/file_panel/file_panel.blp:219
 msgid "Stop searching (Escape)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:213 src/file_panel/file_panel.blp:217
+#: src/file_panel/file_panel.blp:225 src/file_panel/file_panel.blp:229
 msgid "Close the results"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:254
+#: src/file_panel/file_panel.blp:266
 msgctxt "file list column"
 msgid "Folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:270
+#: src/file_panel/file_panel.blp:282
 msgid "Reading the folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:285
+#: src/file_panel/file_panel.blp:297
 msgid "Quick search"
 msgstr ""
 
