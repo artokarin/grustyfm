@@ -4,8 +4,8 @@
 //! download arriving, a file another manager took away — dragged out of this one, say.
 //!
 //! A change is not met by reading the folder into the list afresh, as a navigation is:
-//! that replaces every row, and the selection, the cursor and the scroll go with them — a
-//! download under way would take them once a second. The new listing is merged instead
+//! that replaces every row, the scroll goes, and the cursor is put back by path and the
+//! list scrolled to it — a download under way would do that once a second. The new listing is merged instead
 //! ([`changes`]): a row whose entry is the same in every detail stays in the store, the
 //! very object it was, so GTK has nothing to move; only the rows that went or changed are
 //! taken out and the new ones put in.
@@ -17,8 +17,8 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tr::tr;
 use tracing::warn;
@@ -209,8 +209,8 @@ impl FilePanel {
     /// Puts fresh `entries` into the list, row by row: see the module's notes. Only the rows
     /// `fresh` was read for take part — all of them for a reading of the folder, those in
     /// the folders read again for the results of a search, whose other rows may have come
-    /// in since. A row replaced because it changed stays selected if it was, and keeps the
-    /// cursor if it had it — GTK would put that on the first row.
+    /// in since. A row replaced because it changed stays marked if it was, and keeps the
+    /// cursor if it had it — GTK would move that to a neighbour.
     pub(super) fn merge_entries(&self, entries: Vec<EntryData>, fresh: impl Fn(&FileEntry) -> bool) {
         let imp = self.imp();
         let store = imp.store();
@@ -226,20 +226,9 @@ impl FilePanel {
             return;
         }
 
-        let model = imp.selection_model();
-        let going: HashSet<&FileEntry> = change.gone.iter().map(|&i| &rows[i as usize]).collect();
-        let reselect: HashSet<PathBuf> = (0..model.n_items())
-            .filter(|&i| model.is_selected(i))
-            .filter_map(|i| model.item(i).and_downcast::<FileEntry>())
-            .filter(|row| going.contains(row))
-            .map(|row| row.path())
-            .collect();
-        // Only while the list has the keyboard: putting the cursor back takes the focus.
-        let cursor: Option<PathBuf> = self
-            .cursor_position()
-            .and_then(|position| model.item(position).and_downcast::<FileEntry>())
-            .filter(|row| going.contains(row))
-            .map(|row| row.path());
+        // A row replaced because it changed is a new object: its mark and the cursor are
+        // put back by path once the new ones are in.
+        let kept = self.keep_place();
 
         // From the end, a run of neighbours at a time: positions before a run stay put.
         let mut runs: Vec<(u32, u32)> = Vec::new();
@@ -263,22 +252,7 @@ impl FilePanel {
             .collect();
         store.extend_from_slice(&arrivals);
 
-        if reselect.is_empty() && cursor.is_none() {
-            return;
-        }
-        for position in 0..model.n_items() {
-            let Some(row) = model.item(position).and_downcast::<FileEntry>() else {
-                continue;
-            };
-            let path = row.path();
-            if reselect.contains(&path) {
-                model.select_item(position, false);
-            }
-            if cursor.as_ref() == Some(&path) {
-                imp.column_view
-                    .scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
-            }
-        }
+        self.restore_place(kept);
     }
 }
 
@@ -286,6 +260,7 @@ impl FilePanel {
 mod tests {
     use super::*;
     use crate::file_entry::Details;
+    use std::path::PathBuf;
 
     fn entry(name: &str, size: u64) -> EntryData {
         EntryData {

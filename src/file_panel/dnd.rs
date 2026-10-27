@@ -250,9 +250,10 @@ impl FilePanel {
         *self.imp().on_drop_callback.borrow_mut() = Some(Box::new(callback));
     }
 
-    /// A drag starting at `(x, y)`: the selection, if the row is in it, or else the row
-    /// alone, selected — as a click would have — as in Nautilus and Total Commander. ".."
-    /// and empty space start nothing. `asking`: the right button's, whose drop asks.
+    /// A drag starting at `(x, y)`: the marks, if the row is marked, or else the row alone,
+    /// the marks left as they are — as its menu would be about. The cursor goes to the row,
+    /// as a click would have put it. ".." and empty space start nothing. `asking`: the
+    /// right button's, whose drop asks.
     fn drag_prepare(
         &self,
         source: &gtk::DragSource,
@@ -267,15 +268,16 @@ impl FilePanel {
         if self.is_parent_row(position) {
             return None;
         }
-        if !imp.selection_model().is_selected(position) {
-            imp.column_view.scroll_to(
-                position,
-                None,
-                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
-                None,
-            );
-        }
-        let entries = self.get_selected_entries();
+        imp.column_view.scroll_to(
+            position,
+            None,
+            gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+            None,
+        );
+        let entries = match self.row_at(position) {
+            Some(row) if row.marked() => self.marked_entries(),
+            row => row.into_iter().collect(),
+        };
         if entries.is_empty() {
             return None;
         }

@@ -35,7 +35,7 @@ src/
     dnd.rs           — carrying out a drop: the F5 and F6 paths, with or without the dialog
     search_dialog.rs — the search dialog: where to look and what for, handed to the panel
     administrator.rs — the main menu's "act as the administrator", the menu items, the offer
-    properties.rs    — the properties window: what is known of the selection, a folder counted
+    properties.rs    — the properties window: what is known of the marked rows, a folder counted
     permissions.rs   — changing permissions, owner and group there; a folder's contents too
     create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
@@ -49,8 +49,9 @@ src/
     completion.rs    — completing what is typed into the path entry
     columns.rs       — the file list's columns after the name: what each shows, their order
     sorting.rs       — the order of a panel's list: by which column, how entries compare
-    context_menu.rs  — which row a right click is about, the selection, showing the menu
+    context_menu.rs  — which rows a right click is about, the cursor, showing the menu
     quick_search.rs  — finding a name by typing it in the list (Total Commander's quick search)
+    marks.rs         — the cursor and the marks, as in Total Commander: what the operations take
     watch.rs         — following what other programs change in the panel's folder: merged, not replaced
     dnd.rs           — dragging files out of the list and dropping them onto it: where, and which action
     search.rs        — searching the tree under a folder, and the results shown in the list
@@ -129,7 +130,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~13 min → 159 passed.
+# GUI tests — full set, ~14 min → 166 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -340,18 +341,21 @@ share that is already mounted there) does.
   for `PRESS`/`RELEASE`, so modifier combinations built with it silently never arrive.
   `driver.press(key, mods=[...])` handles this; `Ctrl+H` (toggle hidden files) is
   covered by a test precisely because it proves modifiers are delivered.
-- **Selecting a file needs `Shift+Down`, not `Ctrl+Space`.** `GtkMultiSelection` does
-  not let selection follow the cursor, and `Ctrl+Space` does nothing in a `ColumnView`;
-  `Shift+arrow` extends the selection and `Ctrl+A` selects everything. Use
-  `driver.select_current_row()`. Note that `Tab` selects `..` via `select_first_item()`,
-  which `get_selected_files()` filters out — so Tab alone never yields a selection.
-- **`App.selection_active()` is not "is anything selected".** It reads the `F3 Просмотр`
-  button, which `update_button_states` disables for directories. To check that the app
-  really sees a selection, press `F5` and assert the copy dialog opens — but first move
-  one panel elsewhere: both panels start in the same directory, and a transfer into the
-  folder the files already live in is refused with a toast, so F5 opens nothing. It reads
-  `SENSITIVE`: until the quick search it read `ENABLED`, which GTK 4 never sets, so it
-  answered False whatever was selected — and the tests that used it asserted only that.
+- **Most tests need no marks at all**: with nothing marked the operations take the row
+  under the cursor, so `focus_row(name)` and then the key is the whole of it. Marks are
+  made with `App.mark_current_row()` (Insert: mark, and down a row) or the keys a test is
+  about, and read with `App.marked_rows(side)` — the name cell's **description**, which the
+  application sets on the name's label (`помечен`) and GTK hands on to the `table cell`. Not
+  the cell's own `accessible-description` nor the box around the label: GTK 4.14 carries
+  neither over to AT-SPI (measured). `focus_row` only walks down; press Home first to go
+  up.
+- **`App.selection_active()` is not "is anything marked".** It reads the `F3 Просмотр`
+  button, which `update_button_states` disables when the row under the cursor is a
+  directory or "..". To check that the app really takes what a test meant, press `F5` and
+  assert the copy dialog opens — but first move one panel elsewhere: both panels start in
+  the same directory, and a transfer into the folder the files already live in is refused
+  with a toast, so F5 opens nothing. It reads `SENSITIVE`: until the quick search it read
+  `ENABLED`, which GTK 4 never sets, so it answered False whatever was selected.
 - **A file-list row's accessible name is every cell's text run together** —
   `'a.txt text 5 Б 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
   which is the name's (`_cells` in the driver; `focused_row` too). The header is a
@@ -360,7 +364,7 @@ share that is already mounted there) does.
 - **The file list exposes no `Selection` interface** (`ColumnView`, role `tree table`);
   `Table`/`TableCell` do not exist in GTK 4.14 at all and rows offer only a
   `listitem.scroll-to` action. This is a **GTK4 platform gap, not a bug in this app** —
-  Nautilus behaves identically. It is why selection is driven by keys rather than by
+  Nautilus behaves identically. It is why marks are made with keys rather than over
   AT-SPI, and why `focused_row()` reads the `FOCUSED` state instead.
 - **The bookmarks button is a `GtkMenuButton`**, so its AT-SPI role is
   `toggle button`, not `push button`. Only F2–F8 are plain buttons. The network button
@@ -481,7 +485,7 @@ share that is already mounted there) does.
   `App.row_geometry(first, second)` selects two rows of the left panel with a row between
   them through the quick search, takes a picture of the window each time (Xlib's
   `get_image`, no imaging library), and the two lowest bands of lines that changed are those
-  rows — the toolbar above changes too, its F3 button following the selection. Their middles
+  rows — the toolbar above changes too, its F3 button following the cursor. Their middles
   give the row height and the top; the right panel's rows are half a window across.
   `row_point` and `empty_point` turn a name or "below the last row" into a screen point.
   Pick the two rows by names the quick search can type: Latin ones, see above.
@@ -847,7 +851,7 @@ share that is already mounted there) does.
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
-- **Four key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
+- **Five key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F9, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
   of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
@@ -855,7 +859,10 @@ share that is already mounted there) does.
   ([quick_search.rs](src/file_panel/quick_search.rs), `Capture` on the list — the list
   view takes the arrows and Enter in the bubble phase, before a controller on the column
   view would see them) takes a character typed in the list, and while a search is on
-  Backspace, ↑, ↓ and Escape; the
+  Backspace, ↑, ↓ and Escape; the marks' ([marks.rs](src/file_panel/marks.rs), `Capture`
+  on the list too) takes Insert and Space (Space only while no name is being typed),
+  Shift with the keys that move, Ctrl+A and Ctrl+Shift+A, and Ctrl with the keys that move
+  — GTK's would move its focus without the cursor; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
   `/` or `~` typed in the list, which start a path (the quick search lets `/` through, and
   `~` too unless a name is under way), Escape that stops a search of the tree (after the
@@ -1083,7 +1090,7 @@ share that is already mounted there) does.
   rests on `GtkFilterListModel` and `GtkSingleSelection` — what `GtkDropDown` wraps a
   model in — both implementing `GtkSectionModel`, checked in GTK's sources. Positions
   handed to `set_selected` index that sectioned model, which is why `dropdown_items()`
-  reads it and not the store. One of the **three CSS providers in the application** belongs
+  reads it and not the store. One of the **four CSS providers in the application** belongs
   to this (`install_dropdown_css`, matched by the `volumes-dropdown` style class the markup puts on
   the widget), and both rules in it are the same lesson — the theme sizes a widget for
   what it usually holds, and these hold something smaller. The header is sized for text
@@ -1324,16 +1331,17 @@ share that is already mounted there) does.
 - **Each panel has an order of its own** ([sorting.rs](src/file_panel/sorting.rs)), kept in
   `sort-left`/`sort-right` as `(column id, descending)`, and **positions in the list are
   positions in the sorted model, never in the store**: the view shows a
-  `GtkSortListModel` over the `gio::ListStore`, so activation, the selection,
-  `focus_row_of` and `select_first_item` all go through `selection_model()`. The model's
+  `GtkSortListModel` over the `gio::ListStore`, so activation, the cursor, the marks and
+  `focus_row_of` all go through `selection_model()`. The model's
   sorter reads the panel's `SortOrder` (an `Rc<Cell<…>>`, not a weak reference to the
   panel upgraded in every comparison); ".." first, then folders, then the rest, in either
   direction; values compare with names as the tie-break, always A to Z, and an entry with
   no value goes last either way round; names compare case-blind with numbers by value
   (`file2` before `file10`). The worker sorts the listing by the same function first, so
   the model's TimSort finds it in order — measured on 10 000 files, the listing lands in
-  ~90 ms instead of ~180 ms; re-sorting them takes ~11 ms. GTK keeps the selection and
-  the cursor on their items through a re-sort (measured), so nothing restores them.
+  ~90 ms instead of ~180 ms; re-sorting them takes ~11 ms. GTK keeps the cursor on its
+  item through a re-sort (measured), and a mark is the item's own, so nothing restores
+  them.
   **The column view's sorter is only a mirror and an input.** Every column has a sorter
   that compares nothing, because without one a header is neither clickable nor shows an
   arrow; a click changes the view's sorter, and the panel takes the change — or, with
@@ -1343,18 +1351,48 @@ share that is already mounted there) does.
   Total Commander does (names and types A to Z, dates and sizes newest and largest first)
   and turn the one already in use round; a header click is GTK's, ascending first. All of
   this was checked with real XTEST clicks on the headers, which AT-SPI cannot reach.
+- **The cursor and the marks are two things, as in Total Commander and Midnight Commander**
+  ([marks.rs](src/file_panel/marks.rs)): the operations take what is marked, or, with
+  nothing marked, the row under the cursor (`FilePanel::targets`, a pure `subject` behind
+  it); F3, F4 and F2 take the row under the cursor whatever is marked. The **cursor is
+  GTK's selection** — the view's model is a `GtkSingleSelection` (autoselect, never empty)
+  — so the bar a click or an arrow moves is GTK's to draw and move, and a double click and
+  a drag start from it as before. The **marks are the rows'** (`FileEntry::marked`, a
+  property with an explicit notify), shown by every cell through a `PropertyExpression`
+  `ListItem.item → FileEntry.marked` bound to `css-classes` when the cell is set up — GTK
+  follows both the row bound and its mark, so `bind`/`unbind` hold nothing. A mark is bold
+  in the accent colour (`install_marks_css`, the fourth provider), the secondary columns
+  undimmed; on the cursor's row, which is accent-tinted, it still reads (checked in both
+  themes). The keys: Insert and Space mark and go down a row (Space only while no name is
+  being typed); Shift with the arrows, Page Up/Down, Home and End marks what the cursor
+  passes, the row left and not the one landed on — but a jump that reaches an end takes
+  it (`passed`, pure) — and a move begun on a marked row unmarks instead; Ctrl+A and
+  Ctrl+Shift+A mark and unmark everything. ".." is never marked (`set_marked` refuses).
+  What lives how long: going to another folder drops the marks with the rows; a refresh of
+  the same folder (a read with nowhere to revert to), the hidden files switch and a change
+  made elsewhere keep them and the cursor by path; Tab keeps both panels' as they are; a
+  completed copy takes the marks off what it copied (`AppWindow::unmark`), a cancelled or
+  failed one leaves them for another go; what a move or a deletion took away has gone with
+  its row. **The active panel is the one the keyboard arrives in** (an
+  `EventControllerFocus` on the list), not the one whose selection changed: a cursor moves
+  in the other panel too, when its folder is read again. The other panel's cursor is drawn
+  as a frame (`inactive`, set by the window), as in Total Commander.
 - **The context menu is split where the knowledge is.** The panel
   ([file_panel/context_menu.rs](src/file_panel/context_menu.rs)) works out what a right
   click, the Menu key or Shift+F10 is about and shows the menu; the window
   ([app/context_menu.rs](src/app/context_menu.rs)) decides what it offers, through a
   callback like "open in the other panel". Its items are `win.*` actions that act on the
-  active panel's selection as the F-keys do — the panel the menu came from has just been
+  active panel's targets as the F-keys do — the panel the menu came from has just been
   made active — so the toolbar, the keys and the menu share one path. What it holds is
-  `sections`, a pure function of the selection (files, folders, inside an archive), so
+  `sections`, a pure function of what it is about (files, folders, inside an archive), so
   every case is a unit test; inside an archive the writing items are greyed, not hidden.
-  A right click on a row not yet selected selects it alone, one inside the selection keeps
-  it, empty space and ".." clear it and get the folder's menu — Nautilus's rules, and
-  Total Commander's default. Four things here were measured, not assumed:
+  A right click puts the cursor on its row: a marked row's menu is about all the marks, a
+  row not marked is about itself alone and the marks stay for the next F5, empty space and
+  ".." get the folder's menu. The Menu key and Shift+F10 open the menu of what F5 would
+  take. What the menu is about is **pinned** in the panel while it is up (`menu_subject`,
+  which `targets` answers first) and let go in an idle after the popover's `closed` — an
+  item's action has run by then, the menu closing on its way. Four things here were
+  measured, not assumed:
   - **The row under the pointer is found by its widgets**, since `GtkColumnView` has no
     "row at this point": up from the picked widget to the child of the `GtkListView` inside
     the view, which is the row, then across its cells to the name cell's widget, which the
@@ -1391,9 +1429,9 @@ share that is already mounted there) does.
   match, not wrapping round; Escape ends the search, Enter ends it and opens the row, any
   other key ends it and does what it does, and so do a click, the focus leaving the list
   and a navigation. Which row comes is `find`, a pure function. Four things decided:
-  - **The row found is selected as well as focused.** Here the arrows move only the cursor
-    and the operations act on the selection, so "type the name, press F5" would otherwise
-    copy nothing, or something else.
+  - **The row found gets the cursor**, so "type the name, press F5" copies it when nothing
+    is marked. It used to be selected as well, when the operations took only the
+    selection.
   - **What was typed shows in a field *under* the list** — a `GtkEntry` that takes neither
     the focus nor a click, red (`error`, and `INVALID` for AT-SPI) while nothing matches,
     the cursor staying put. Over the list it would cover the bottom row, which is exactly
@@ -1435,9 +1473,10 @@ share that is already mounted there) does.
     `:drop(active)` on a list or a row, and GTK sets that flag on the column view itself.
     The list is outlined in its scrolled window, so the mark stays on screen; a folder's row
     and a breadcrumb are tinted and outlined. Outlines, because they are drawn over the contents.
-  - **A drag starting on a row not selected selects it alone**, as a click would; on a
-    selected one it takes the whole selection — measured, GTK does not narrow the selection
-    on the press. GTK scrolls the list itself while a drag is held at its edge (measured).
+  - **A drag starting on a marked row takes all the marks; on a row not marked, that row
+    alone**, the marks left as they are — as its menu would be about. The cursor goes to
+    the row, as the press would have put it. GTK scrolls the list itself while a drag is
+    held at its edge (measured).
   - The dragged rows' names travel in a `thread_local!` from the drag's start to its end, so
     a copy dialog names them as the rows did (titles on Drive).
   - **The right button drags too, and the drop asks**: "Copy here", "Move here", "Cancel",
@@ -1628,7 +1667,7 @@ share that is already mounted there) does.
     take left the rest untaken and the line saying it was searching.
   - **A refresh reads again the folders the rows are in**, each on its own, and merges the
     answer as the folder's watch does (`merge_entries`, the rows of other folders left out
-    of it), so the selection stays: what F8 and F6 took goes, what F2 renamed stays if it
+    of it), so the marks and the cursor stay: what F8 and F6 took goes, what F2 renamed stays if it
     still answers; a file known to hold the text is not read again while it is as it was.
   - **The results are a step of the panel's history** (`history::Place::Results`, beside
     `Folder`): Alt+← from a folder opened out of them shows them again as they were —
@@ -1656,13 +1695,16 @@ share that is already mounted there) does.
   as the very object it was, so GTK has nothing to move; only rows gone or changed are
   taken out, in runs, and the new ones appended (the sort model puts them in place).
   Measured: a file arriving above the cursor, far down a long list, moved neither it nor
-  the scroll. A *changed* row is a new object, and GTK put the cursor on the first row
-  when its row went — so a replaced row gets its selection back, and the cursor too while
-  the list has the keyboard (putting it back takes the focus). The reading neither bumps
+  the scroll. A *changed* row is a new object, and GTK moves the cursor to a neighbour
+  when its row goes — so a replaced row gets its mark back and the cursor too, by path
+  (`keep_place`, `restore_place` in [marks.rs](src/file_panel/marks.rs)); the keyboard
+  with it only if the list had it before the rows went, the row that had it being gone by
+  then. A cursor whose row stayed is left alone: putting it back would scroll the list.
+  The reading neither bumps
   the generation — it would call off a navigation under way — nor runs while one is in
   flight, and shows no spinner. A folder gone from under the panel leads it up to the
   nearest one still there, with a toast. Refreshes after the application's own operations
-  still replace the list, as before. **Only this machine's folders are watched**: on a gvfs
+  still replace the list, keeping the marks and the cursor by path. **Only this machine's folders are watched**: on a gvfs
   mount, making a monitor is a synchronous D-Bus call to the backend — a hung server would
   hold the main thread — and `gio::FileMonitor` is not `Send`, so it cannot be made on a
   worker and handed over without `unsafe`.
@@ -1781,8 +1823,10 @@ into a GPLv3 program.
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
   (Total Commander's; again to turn the order round), Menu or Shift+F10=the context
-  menu, Ctrl+Shift+C=copy the paths of the selection (or the folder's), Alt+Enter or
+  menu, Ctrl+Shift+C=copy the paths of the marked rows or the cursor's (on "..", the folder's), Alt+Enter or
   Ctrl+I=properties (Total Commander's and Nautilus's), letters in the list=quick search
   (↑/↓ the other matches, Escape ends it, Enter opens what it found), Ctrl+F or
   Alt+F7=search the tree (GNOME's window manager keeps Alt+F7; Escape stops a search),
-  Ctrl+?=the shortcuts window (GTK's own action, see below)
+  Ctrl+?=the shortcuts window (GTK's own action, see below), Insert or Space=mark the row
+  and go down (Total Commander's), Shift with the arrows, Page Up/Down, Home or End=mark
+  what the cursor passes, Ctrl+A=mark everything, Ctrl+Shift+A=unmark everything

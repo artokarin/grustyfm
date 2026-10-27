@@ -32,10 +32,11 @@ use crate::utils;
 const COUNT_REFRESH: Duration = Duration::from_millis(100);
 
 impl AppWindow {
-    /// The properties of the selection, or of the folder when nothing is selected.
+    /// The properties of what the operations would take — the marks, or the row under the
+    /// cursor — or of the folder, the cursor being on "..".
     pub(super) fn show_properties(&self) {
         let panel = self.active_panel();
-        let entries = panel.get_selected_entries();
+        let entries = panel.targets();
         if !entries.is_empty() {
             let items = entries
                 .iter()

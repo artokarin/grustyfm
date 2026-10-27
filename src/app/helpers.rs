@@ -11,17 +11,17 @@ use tr::tr;
 use super::AppWindow;
 
 impl AppWindow {
-    // Updates the view and edit buttons for whatever is selected
+    // Updates the view and edit buttons for the row under the cursor, which they act on
     pub(crate) fn update_button_states(&self, panel: &FilePanel) {
         let imp = self.imp();
-        // What the row knows, rather than a `stat` per selection change: that is a round
+        // What the row knows, rather than a `stat` per move of the cursor: that is a round
         // trip on a server, and an administrator's place has no path to `stat` at all.
-        if let Some(selected) = panel.get_selected_entries().first() {
+        if let Some(selected) = panel.cursor_entry() {
             let is_file = !selected.is_dir() && !selected.is_broken();
             imp.view_button.set_sensitive(is_file);
             imp.edit_button.set_sensitive(is_file);
         } else {
-            // Nothing selected: grey the buttons out
+            // On "..": grey the buttons out
             imp.view_button.set_sensitive(false);
             imp.edit_button.set_sensitive(false);
         }

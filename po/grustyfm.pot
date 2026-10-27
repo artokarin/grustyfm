@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-26 23:08+0300\n"
+"POT-Creation-Date: 2026-10-27 17:00+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:132
+#: src/app/administrator.rs:91 src/app/context_menu.rs:133
 msgid "Open as the administrator"
 msgstr ""
 
@@ -251,87 +251,87 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:114
+#: src/app/context_menu.rs:115
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:116
+#: src/app/context_menu.rs:117
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:117 src/app/context_menu.rs:154
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:370
+#: src/app/context_menu.rs:118 src/app/context_menu.rs:155
+#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:119 src/app/preferences.rs:32
+#: src/app/context_menu.rs:120 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:124
+#: src/app/context_menu.rs:125
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:126 src/file_panel/breadcrumbs.rs:354
+#: src/app/context_menu.rs:127 src/file_panel/breadcrumbs.rs:361
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:129
+#: src/app/context_menu.rs:130
 msgid "Show in its folder"
-msgstr ""
-
-#: src/app/context_menu.rs:138
-msgctxt "context menu item"
-msgid "View"
 msgstr ""
 
 #: src/app/context_menu.rs:139
 msgctxt "context menu item"
+msgid "View"
+msgstr ""
+
+#: src/app/context_menu.rs:140
+msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:142
+#: src/app/context_menu.rs:143
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:147
+#: src/app/context_menu.rs:148
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:148
+#: src/app/context_menu.rs:149
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:149
+#: src/app/context_menu.rs:150
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:150 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:151 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
 #: src/app/undo.rs:198
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:158
+#: src/app/context_menu.rs:159
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:166 src/app/shortcuts.rs:75
+#: src/app/context_menu.rs:167 src/app/shortcuts.rs:75
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:320
+#: src/app/context_menu.rs:319
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:369
+#: src/app/context_menu.rs:368
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:392
+#: src/app/context_menu.rs:391
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:481
+#: src/app/context_menu.rs:480
 msgid "Other application…"
 msgstr ""
 
@@ -408,7 +408,7 @@ msgstr ""
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:399 src/app/permissions.rs:598
 #: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
-#: src/app/undo.rs:198 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:562
+#: src/app/undo.rs:198 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:564
 #: src/file_panel/volumes.rs:987
 msgid "Cancel"
 msgstr ""
@@ -603,11 +603,11 @@ msgstr ""
 msgid "View - {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:46
+#: src/app/file_view_edit.rs:52
 msgid "Could not open the external previewer"
 msgstr ""
 
-#: src/app/file_view_edit.rs:76
+#: src/app/file_view_edit.rs:82
 msgid ""
 "The file \"{}\" is a binary file of type \".{}\".\n"
 "\n"
@@ -617,17 +617,17 @@ msgid ""
 "it in the system's default application."
 msgstr ""
 
-#: src/app/file_view_edit.rs:88
+#: src/app/file_view_edit.rs:94
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:93
+#: src/app/file_view_edit.rs:99
 msgid "The file is empty"
 msgstr ""
 
-#: src/app/file_view_edit.rs:100
+#: src/app/file_view_edit.rs:106
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -639,7 +639,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:109
+#: src/app/file_view_edit.rs:115
 msgid "Error reading the file: {}"
 msgstr ""
 
@@ -793,15 +793,15 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:514
+#: src/app/mod.rs:524
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:526
+#: src/app/mod.rs:536
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:559
+#: src/app/mod.rs:569
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -897,11 +897,11 @@ msgctxt "preferences group"
 msgid "Ownership"
 msgstr ""
 
-#: src/app/permissions.rs:192 src/app/properties.rs:248
+#: src/app/permissions.rs:192 src/app/properties.rs:249
 msgid "Owner"
 msgstr ""
 
-#: src/app/permissions.rs:193 src/app/properties.rs:251
+#: src/app/permissions.rs:193 src/app/properties.rs:252
 msgid "Group"
 msgstr ""
 
@@ -955,7 +955,7 @@ msgid "\"{}\" cannot be changed here"
 msgstr ""
 
 #: src/app/permissions.rs:464 src/app/permissions.rs:684 src/app/undo.rs:87
-#: src/file_panel/address.rs:319 src/remote.rs:575
+#: src/file_panel/address.rs:319 src/remote.rs:591
 msgid "Could not act as the administrator: {}"
 msgstr ""
 
@@ -1100,90 +1100,90 @@ msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
 
-#: src/app/properties.rs:61
+#: src/app/properties.rs:62
 msgid "Could not read the folder: {}"
 msgstr ""
 
-#: src/app/properties.rs:70
+#: src/app/properties.rs:71
 msgid "Properties of \"{}\""
 msgstr ""
 
-#: src/app/properties.rs:71
+#: src/app/properties.rs:72
 msgid "Properties of {n} item"
 msgid_plural "Properties of {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:134 src/app/properties.rs:330
-#: src/file_panel/dnd.rs:607
+#: src/app/properties.rs:135 src/app/properties.rs:331
+#: src/file_panel/dnd.rs:609
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:179
+#: src/app/properties.rs:180
 msgid "Broken link"
 msgstr ""
 
-#: src/app/properties.rs:220
+#: src/app/properties.rs:221
 msgid "Type"
 msgstr ""
 
-#: src/app/properties.rs:227 src/app/search_dialog.rs:290
+#: src/app/properties.rs:228 src/app/search_dialog.rs:290
 msgid "Size"
 msgstr ""
 
-#: src/app/properties.rs:230 src/app/properties.rs:279
+#: src/app/properties.rs:231 src/app/properties.rs:280
 msgid "Location"
 msgstr ""
 
-#: src/app/properties.rs:238 src/app/search_dialog.rs:300
+#: src/app/properties.rs:239 src/app/search_dialog.rs:300
 msgid "Modified"
 msgstr ""
 
-#: src/app/properties.rs:239
+#: src/app/properties.rs:240
 msgid "Accessed"
 msgstr ""
 
-#: src/app/properties.rs:240
+#: src/app/properties.rs:241
 msgid "Created"
 msgstr ""
 
-#: src/app/properties.rs:255
+#: src/app/properties.rs:256
 msgid "Permissions"
 msgstr ""
 
-#: src/app/properties.rs:266
+#: src/app/properties.rs:267
 msgid "Opens with"
 msgstr ""
 
-#: src/app/properties.rs:288
+#: src/app/properties.rs:289
 msgid "{n} byte"
 msgid_plural "{n} bytes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:294
+#: src/app/properties.rs:295
 msgid "Contents"
 msgstr ""
 
-#: src/app/properties.rs:294
+#: src/app/properties.rs:295
 msgid "Counting…"
 msgstr ""
 
-#: src/app/properties.rs:337
+#: src/app/properties.rs:338
 msgid "{} — not every folder could be read"
 msgstr ""
 
-#: src/app/properties.rs:344
+#: src/app/properties.rs:345
 msgid "Link to"
 msgstr ""
 
-#: src/app/properties.rs:374
+#: src/app/properties.rs:375
 msgid "Free space"
 msgstr ""
 
-#: src/app/properties.rs:393
+#: src/app/properties.rs:394
 msgid "{} of {}"
 msgstr ""
 
@@ -1778,7 +1778,7 @@ msgstr ""
 msgid "Unknown folder"
 msgstr ""
 
-#: src/file_panel/breadcrumbs.rs:195 src/file_panel/file_panel.blp:60
+#: src/file_panel/breadcrumbs.rs:197 src/file_panel/file_panel.blp:60
 msgid "As the administrator"
 msgstr ""
 
@@ -1867,15 +1867,15 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:181 src/file_panel/directory.rs:269
+#: src/file_panel/directory.rs:171 src/file_panel/directory.rs:259
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:558
+#: src/file_panel/dnd.rs:560
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:559
+#: src/file_panel/dnd.rs:561
 msgid "Move here"
 msgstr ""
 
@@ -1942,6 +1942,11 @@ msgstr ""
 
 #: src/file_panel/handlers.rs:181
 msgid "Search: {}"
+msgstr ""
+
+#: src/file_panel/marks.rs:63
+msgctxt "a row of the file list, said by a screen reader"
+msgid "marked"
 msgstr ""
 
 #: src/file_panel/search.rs:412
@@ -2127,15 +2132,15 @@ msgstr ""
 msgid "File {} of {}"
 msgstr ""
 
-#: src/remote.rs:573
+#: src/remote.rs:589
 msgid "Could not connect: {}"
 msgstr ""
 
-#: src/remote.rs:574
+#: src/remote.rs:590
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr ""
 
-#: src/remote.rs:682
+#: src/remote.rs:698
 msgid "Not a place on this machine: {}"
 msgstr ""
 

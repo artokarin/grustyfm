@@ -10,6 +10,7 @@
 //! [`handlers`] — signal wiring, [`history`] — navigation history,
 //! [`context_menu`] — what a right click is about, and showing the menu,
 //! [`quick_search`] — finding a name by typing it in the list,
+//! [`marks`] — the cursor and the marks, as Total Commander and Midnight Commander have them,
 //! [`search`] — searching the tree, and the results shown in the list,
 //! [`watch`] — following what other programs change in the panel's folder,
 //! [`dnd`] — dragging files out of the list and dropping them onto it,
@@ -41,6 +42,7 @@ mod directory;
 mod dnd;
 mod handlers;
 mod history;
+mod marks;
 mod mount_state;
 mod quick_search;
 mod search;
@@ -53,7 +55,6 @@ use history::{NavigationHistory, Place};
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
-pub use context_menu::MenuTarget;
 pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
 use volumes::VolumeItem;
 
@@ -61,8 +62,8 @@ mod imp {
     use super::*;
     use gtk::subclass::prelude::*;
     use gtk::{
-        Button, ColumnView, DropDown, Entry, ListBox, MenuButton, MultiSelection,
-        SignalListItemFactory, TemplateChild,
+        Button, ColumnView, DropDown, Entry, ListBox, MenuButton, SignalListItemFactory,
+        SingleSelection, TemplateChild,
     };
     use std::cell::{Cell, OnceCell, RefCell};
     use std::rc::Rc;
@@ -73,8 +74,8 @@ mod imp {
     type ErrorCallback = std::boxed::Box<dyn Fn(&str)>;
     /// Reports a folder that would not open for want of permission, with the reason.
     type DeniedCallback = std::boxed::Box<dyn Fn(&std::path::Path, &str)>;
-    /// Asks for the context menu: where it points, and what it is about.
-    type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle, super::MenuTarget)>;
+    /// Asks for the context menu, pointing where it says; what it is about is pinned.
+    type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle)>;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
@@ -151,7 +152,8 @@ mod imp {
         /// The store in the panel's order, which is what the view and every position
         /// handed out by it index — never the store itself.
         pub(in crate::file_panel) sort_model: OnceCell<gtk::SortListModel>,
-        pub(in crate::file_panel) selection_model: OnceCell<MultiSelection>,
+        /// The cursor: GTK's selection over the sorted store (see `marks`).
+        pub(in crate::file_panel) cursor_model: OnceCell<SingleSelection>,
         volume_monitor: OnceCell<gio::VolumeMonitor>,
 
         // --- state ---
@@ -236,6 +238,11 @@ mod imp {
         /// Whether Ctrl was held when the list was last pressed — which, for a header,
         /// says whether its click may sort (`sort-needs-ctrl`).
         pub(in crate::file_panel) pressed_with_ctrl: Cell<bool>,
+        /// Whether a run of Shift with the keys that move marks or unmarks, decided by the
+        /// row it began on; none while Shift is up.
+        pub(in crate::file_panel) mark_run: Cell<Option<bool>>,
+        /// What the context menu now up is about, for its items to act on.
+        pub(in crate::file_panel) menu_subject: RefCell<Option<Vec<FileEntry>>>,
         /// What has been typed in the list to find a name: empty while no search is on.
         pub quick_search: RefCell<String>,
         /// The row the search last went to.
@@ -273,9 +280,14 @@ mod imp {
                 .get_or_init(gio::ListStore::new::<VolumeItem>)
         }
 
-        /// Positions in it are positions in the sorted list. Made in `setup`.
-        pub(in crate::file_panel) fn selection_model(&self) -> &MultiSelection {
-            self.selection_model.get().expect("made in setup")
+        /// The view's model: positions in it are positions in the sorted list. Made in
+        /// `setup`.
+        pub(in crate::file_panel) fn selection_model(&self) -> gtk::SelectionModel {
+            self.cursor_model().clone().upcast()
+        }
+
+        pub(in crate::file_panel) fn cursor_model(&self) -> &SingleSelection {
+            self.cursor_model.get().expect("made in setup")
         }
 
         pub(in crate::file_panel) fn volume_monitor(&self) -> &gio::VolumeMonitor {
@@ -344,7 +356,7 @@ impl FilePanel {
         let imp = self.imp();
 
         self.setup_sort_model();
-        imp.column_view.set_model(Some(imp.selection_model()));
+        imp.column_view.set_model(Some(&imp.selection_model()));
 
         self.setup_volume_model();
         self.install_volume_actions();
@@ -354,6 +366,7 @@ impl FilePanel {
         self.connect_factories();
         self.create_columns();
         self.connect_handlers();
+        self.connect_marks();
         self.connect_address();
         self.setup_completion();
         self.connect_results();
@@ -458,14 +471,27 @@ impl FilePanel {
         let results = glib::thread_guard::ThreadGuard::new(results);
 
         refresh_directory_async(
-            imp.store(),
             path,
             show_hidden,
             imp.sort_order.get(),
             cancellable,
             move || for_check.get_ref().imp().listing_generation.get() == generation,
-            move |error, denied, sniff| {
+            move |listing| {
                 let panel = for_done.get_ref();
+                let error = listing.error.clone();
+                let (denied, sniff) = (listing.denied, listing.sniff);
+                // A listing that failed is not applied: an empty model would wipe the rows
+                // the panel is still rightly showing, and it is about to be put back where
+                // it was. A directory that is genuinely empty *is* applied, which is what
+                // clears the previous one. The same folder read again keeps its marks and
+                // its cursor; another folder starts afresh.
+                if error.is_none() {
+                    let kept = revert_to.is_none().then(|| panel.keep_place());
+                    directory::apply_listing(panel.imp().store(), listing);
+                    if let Some(kept) = kept {
+                        panel.restore_place(kept);
+                    }
+                }
                 panel.imp().finished_generation.set(generation);
                 panel.set_loading(false);
                 // A directory there was no reading used to come back as an empty one,
@@ -583,37 +609,6 @@ impl FilePanel {
         self.set_hidden_files_state(!self.imp().show_hidden.get());
     }
 
-    pub fn get_selected_file(&self) -> Option<PathBuf> {
-        self.get_selected_files().into_iter().next()
-    }
-
-    /// The paths of the selected items.
-    ///
-    /// The path comes from the model rather than being reassembled from the displayed
-    /// name, so no existence check is needed here: the model is re-read on every
-    /// navigation and after every operation, and broken links are a legitimate target
-    /// for deletion and copying.
-    pub fn get_selected_files(&self) -> Vec<PathBuf> {
-        self.get_selected_entries().iter().map(FileEntry::path).collect()
-    }
-
-    /// The selected rows themselves, for whoever has to name them as the panel does.
-    ///
-    /// A path's last component is not always what the row says: on Google Drive it is the
-    /// object's id and the row shows the title. A dialog that asks "Delete the file …?"
-    /// has to use the row's name, and only the panel has it — reading it back from the
-    /// backend would be a round trip on the main thread.
-    pub fn get_selected_entries(&self) -> Vec<FileEntry> {
-        let model = self.imp().selection_model();
-        let selection = model.selection();
-
-        (0..model.n_items())
-            .filter(|&i| selection.contains(i))
-            .filter_map(|i| model.item(i).and_downcast::<FileEntry>())
-            .filter(|entry| !entry.is_parent())
-            .collect()
-    }
-
     pub fn set_on_activate_callback<F>(&self, callback: F)
     where
         F: Fn() + 'static,
@@ -672,39 +667,20 @@ impl FilePanel {
         }
     }
 
-    /// Notifies subscribers that the selection changed.
+    /// Notifies subscribers that the cursor moved. Not that the panel is active: a cursor
+    /// moves in the other panel too, when its folder is read again — the keyboard's
+    /// arrival says that (`marks`).
     ///
     /// A method rather than a closure: inside one, the `Ref` from the `RefCell` would
     /// outlive the upgraded weak reference to the panel and the borrow would not check.
     fn notify_selection_changed(&self) {
-        let imp = self.imp();
-        if let Some(callback) = imp.on_activate_callback.borrow().as_ref() {
-            callback();
-        }
-        if let Some(callback) = imp.on_selection_changed_callback.borrow().as_ref() {
+        if let Some(callback) = self.imp().on_selection_changed_callback.borrow().as_ref() {
             callback();
         }
     }
 
-    pub fn clear_selection(&self) {
-        let imp = self.imp();
-        // Detach the callback for a moment to avoid a double borrow
-        let old_callback = imp.on_activate_callback.borrow_mut().take();
-
-        imp.selection_model().unselect_all();
-
-        *imp.on_activate_callback.borrow_mut() = old_callback;
-    }
-
-    pub fn select_first_item(&self) {
-        let imp = self.imp();
-        // Select the panel's first item (this is what makes the switch visible)
-        if imp.selection_model().n_items() > 0 {
-            imp.selection_model().select_item(0, false);
-        }
-    }
-
-    /// Puts the cursor on the row of `path`, and selects it, if the listing has one.
+    /// Puts the cursor on the row of `path`, if the listing has one, and the keyboard with
+    /// it.
     fn focus_row_of(&self, path: &Path) {
         let imp = self.imp();
         let model = imp.selection_model();

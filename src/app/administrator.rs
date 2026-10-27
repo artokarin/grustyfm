@@ -98,7 +98,7 @@ impl AppWindow {
     /// The context menu's "Open as the administrator", for the one selected folder.
     pub(super) fn open_selection_as_admin(&self) {
         let panel = self.active_panel();
-        if let [folder] = panel.get_selected_entries().as_slice() {
+        if let [folder] = panel.targets().as_slice() {
             if folder.is_dir() {
                 panel.open_as_admin(&folder.path());
             }
@@ -109,7 +109,7 @@ impl AppWindow {
     /// file's `admin://` address. The editor mounts it and asks for the password itself, as
     /// from Nautilus — polkit's answer is kept per process.
     pub(super) fn edit_selection_as_admin(&self) {
-        if let [file] = self.active_panel().get_selected_entries().as_slice() {
+        if let [file] = self.active_panel().targets().as_slice() {
             if let Some(place) = crate::admin::path_of(&file.path()) {
                 self.edit_file(&place);
             }

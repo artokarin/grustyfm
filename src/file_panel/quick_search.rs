@@ -2,8 +2,7 @@
 
 //! Finding a name by typing it in the list — Total Commander's quick search. The cursor
 //! goes to the first row whose name begins with what has been typed, ↓ and ↑ to the next
-//! and the previous such row, and the row it lands on is selected, so that F5 and the rest
-//! act on it.
+//! and the previous such row; with nothing marked, F5 and the rest act on it.
 //!
 //! The keyboard stays in the list throughout: what has been typed is shown in a field
 //! under it that never takes the focus, so the found row keeps its focus ring. The price is
@@ -181,7 +180,7 @@ impl FilePanel {
         glib::Propagation::Stop
     }
 
-    /// Puts the cursor on the match `look` names, selected, and shows what has been typed —
+    /// Puts the cursor on the match `look` names, and shows what has been typed —
     /// marked when nothing matches, the cursor then staying where it is.
     fn quick_search_go(&self, look: Look) {
         let imp = self.imp();
@@ -230,7 +229,7 @@ impl FilePanel {
         field.update_state(&[gtk::accessible::State::Invalid(invalid)]);
     }
 
-    /// Ends the search, if one is on; the cursor and the selection stay where it left them.
+    /// Ends the search, if one is on; the cursor and the marks stay where it left them.
     pub(super) fn end_quick_search(&self) {
         let imp = self.imp();
         imp.quick_search.borrow_mut().clear();

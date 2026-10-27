@@ -260,7 +260,7 @@ fn split_digits(text: &str) -> (&str, &str) {
 // --- the panel's side: the model, the headers, the setting ---
 
 impl FilePanel {
-    /// The store, sorted in the panel's order, and the selection over that.
+    /// The store, sorted in the panel's order, and the cursor over that.
     pub(super) fn setup_sort_model(&self) {
         let imp = self.imp();
         let order = imp.sort_order.clone();
@@ -275,9 +275,14 @@ impl FilePanel {
                 .into()
         });
         let sort_model = gtk::SortListModel::new(Some(imp.store().clone()), Some(sorter));
-        let selection = gtk::MultiSelection::new(Some(sort_model.clone()));
+        // The cursor: always on a row while there is one, and never on none.
+        let cursor = gtk::SingleSelection::builder()
+            .model(&sort_model)
+            .autoselect(true)
+            .can_unselect(false)
+            .build();
         let _ = imp.sort_model.set(sort_model);
-        let _ = imp.selection_model.set(selection);
+        let _ = imp.cursor_model.set(cursor);
     }
 
     /// Reads the panel's order from `setting` and makes the headers its way in: a click

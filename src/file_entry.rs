@@ -8,6 +8,7 @@
 //! `StringList` of display names alongside a parallel `Vec<FileEntry>`, which meant the
 //! path had to be reassembled from the interface string.
 
+use glib::prelude::*;
 use glib::subclass::prelude::*;
 use std::cell::{Cell, OnceCell};
 use std::path::{Path, PathBuf};
@@ -87,13 +88,19 @@ impl Row for EntryData {
 mod imp {
     use super::*;
 
-    /// The fields never change after construction, hence `OnceCell` and not `RefCell`.
-    #[derive(Default)]
+    /// What was read never changes after construction, hence `OnceCell` and not
+    /// `RefCell`; only the mark does.
+    #[derive(Default, glib::Properties)]
+    #[properties(wrapper_type = super::FileEntry)]
     pub struct FileEntry {
         pub data: OnceCell<EntryData>,
         pub is_parent: Cell<bool>,
         /// The type found out from the contents, for a name that says nothing.
         pub learned_type: OnceCell<String>,
+        /// Marked, as Total Commander and Midnight Commander mark a file: what the
+        /// operations take (`file_panel::marks`). A property, so that the cells follow it.
+        #[property(get, set = Self::set_marked, explicit_notify)]
+        pub marked: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -102,7 +109,21 @@ mod imp {
         type Type = super::FileEntry;
     }
 
+    #[glib::derived_properties]
     impl ObjectImpl for FileEntry {}
+
+    impl FileEntry {
+        /// Notifies only a change: marking all of a long list would otherwise wake every
+        /// cell bound to it. ".." is never marked — it is no file to act on.
+        fn set_marked(&self, marked: bool) {
+            if marked && self.is_parent.get() {
+                return;
+            }
+            if self.marked.replace(marked) != marked {
+                self.obj().notify_marked();
+            }
+        }
+    }
 }
 
 glib::wrapper! {

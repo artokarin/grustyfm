@@ -38,7 +38,7 @@ use crate::utils;
 /// What opens the history window.
 pub(crate) const HISTORY_ACCEL: &str = "<Control><Shift>h";
 
-/// What copies the selection's paths, or the folder's.
+/// What copies the paths of the marked rows or the cursor's, or the folder's.
 pub(crate) const COPY_PATH_ACCEL: &str = "<Control><Shift>c";
 
 /// What opens the properties window; Ctrl+I does too, as in Nautilus.
@@ -178,7 +178,8 @@ impl AppWindow {
         // Only now that the list has contents: focus grabbed on an empty model lands
         // nowhere, and no cursor shows up in the list
         let imp = window.imp();
-        imp.left_panel.grab_focus();
+        imp.right_panel.set_active(false);
+        imp.left_panel.focus_cursor();
         window.update_button_states(&imp.left_panel);
 
         window
@@ -259,7 +260,7 @@ impl AppWindow {
         ));
         self.add_controller(key_controller);
 
-        // The user's action decides which panel is active
+        // The keyboard's arrival in a list decides which panel is active (`marks`)
         imp.left_panel.set_on_activate_callback(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -271,7 +272,7 @@ impl AppWindow {
             move || window.activate_panel(PanelSide::Right)
         ));
 
-        // Button states follow the selection
+        // Button states follow the cursor
         imp.left_panel.set_on_selection_changed_callback(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -308,7 +309,7 @@ impl AppWindow {
                 self,
                 #[weak]
                 panel,
-                move |point, target| window.show_context_menu(&panel, point, target)
+                move |point| window.show_context_menu(&panel, point)
             ));
         }
 
@@ -481,6 +482,14 @@ impl AppWindow {
         }
     }
 
+    /// Takes the marks off `paths` in both panels: they have been dealt with.
+    pub(super) fn unmark(&self, paths: &[PathBuf]) {
+        let imp = self.imp();
+        for panel in [imp.left_panel.get(), imp.right_panel.get()] {
+            panel.unmark_paths(paths);
+        }
+    }
+
     /// Reads again every panel standing in `dir` or below it, so that what was changed there
     /// shows.
     pub(crate) fn refresh_panels_under(&self, dir: &Path) {
@@ -506,10 +515,11 @@ impl AppWindow {
 
     #[template_callback]
     fn handle_view(&self) {
-        // Asked of the row, as the buttons are (`update_button_states`): an administrator's
-        // place has no path for `Path::is_file` to look at.
+        // The row under the cursor, marks or none, as in Total Commander. Asked of the row,
+        // as the buttons are (`update_button_states`): an administrator's place has no path
+        // for `Path::is_file` to look at.
         let panel = self.active_panel();
-        if let Some(selected) = panel.get_selected_entries().first() {
+        if let Some(selected) = panel.cursor_entry() {
             if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be viewed"));
             } else if !selected.is_broken() {
@@ -521,7 +531,7 @@ impl AppWindow {
     #[template_callback]
     fn handle_edit(&self) {
         let panel = self.active_panel();
-        if let Some(selected) = panel.get_selected_entries().first() {
+        if let Some(selected) = panel.cursor_entry() {
             if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be edited"));
             } else if !selected.is_broken() {
@@ -577,7 +587,7 @@ impl AppWindow {
     #[template_callback]
     fn handle_copy(&self) {
         let (active, target) = self.panels();
-        let selected = active.get_selected_entries();
+        let selected = active.targets();
         if !selected.is_empty() {
             let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
             let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
@@ -600,7 +610,7 @@ impl AppWindow {
     #[template_callback]
     fn handle_move(&self) {
         let (active, target) = self.panels();
-        let selected_files = active.get_selected_files();
+        let selected_files = active.target_paths();
         if !selected_files.is_empty() {
             let target_path = target.current_path();
             if !self.into_a_folder(&target)
@@ -621,7 +631,7 @@ impl AppWindow {
     #[template_callback]
     fn handle_rename(&self) {
         let panel = self.active_panel();
-        if let Some(selected) = panel.get_selected_entries().into_iter().next() {
+        if let Some(selected) = panel.cursor_entry() {
             let selected_file = selected.path();
             if !self.write_allowed(&selected_file, crate::archive::WriteBlock::Rename) {
                 return;
@@ -654,7 +664,7 @@ impl AppWindow {
     #[template_callback]
     fn handle_delete(&self) {
         let panel = self.active_panel();
-        let selected = panel.get_selected_entries();
+        let selected = panel.targets();
         if !selected.is_empty() {
             let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
             // One archived file is enough: the deletion would be attempted for it and
@@ -680,9 +690,10 @@ impl AppWindow {
             PanelSide::Right => (PanelSide::Left, imp.right_panel.get(), imp.left_panel.get()),
         };
         imp.active_panel.set(new_side);
-        from.clear_selection();
-        to.select_first_item();
-        to.grab_focus();
+        // Each panel keeps its cursor and its marks: only the keyboard moves.
+        from.set_active(false);
+        to.set_active(true);
+        to.focus_cursor();
         self.update_button_states(&to);
     }
 
@@ -693,7 +704,8 @@ impl AppWindow {
             PanelSide::Left => (imp.left_panel.get(), imp.right_panel.get()),
             PanelSide::Right => (imp.right_panel.get(), imp.left_panel.get()),
         };
-        other.clear_selection();
+        active.set_active(true);
+        other.set_active(false);
         self.update_button_states(&active);
     }
 }

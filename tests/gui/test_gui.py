@@ -157,11 +157,20 @@ def test_hotkey_opens_create_dialog(app):
 
 
 @NEEDS_KEYBOARD
-def test_tab_switches_panel_and_selects_first_item(app):
-    """Tab is caught by the window: it switches panels and selects the first item."""
+def test_tab_switches_panel_and_each_keeps_its_cursor_and_marks(app):
+    """Tab is caught by the window: it switches panels, and only the keyboard moves — each
+    panel keeps where its cursor is and what is marked in it, as in Total Commander."""
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
     app.press("Tab")
-    # The first item is "..", a directory: viewing is unavailable for it
+    # The right panel's cursor is on "..", a directory: viewing is unavailable for it
+    _wait_until(lambda: app.focused_row() == "..", "the right panel never got the keyboard")
     assert not app.selection_active()
+    assert app.marked_rows(0) == ["alpha.txt"]
+    app.press("Tab")
+    _wait_until(lambda: app.focused_row() == "beta.txt", "the left panel's cursor moved")
+    assert app.marked_rows(0) == ["alpha.txt"]
+    assert app.selection_active()
 
 
 @NEEDS_KEYBOARD
@@ -273,7 +282,6 @@ def test_copy_selected_file_to_other_panel(app):
     # Back to the left one, selecting the last file of the list
     app.press("Tab")
     app.focus_row("gamma.log")
-    app.select_current_row()
 
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
@@ -293,7 +301,6 @@ def _copy_gamma_into_subdir(app):
     time.sleep(1.5)
     app.press("Tab")
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("F5")
     return app.wait_for_dialog("Копировать файлы")
 
@@ -417,10 +424,8 @@ def test_toolbar_buttons_are_wired(app):
     time.sleep(1.5)
     app.press("Tab")
 
-    # Only the last row yields exactly one selected file: Shift+Down extends the
-    # selection downwards (see driver.select_current_row)
+    # Nothing is marked, so the buttons act on the row under the cursor
     app.focus_row("gamma.log")
-    app.select_current_row()
 
     for label, title in [
         ("F2 Переименовать", "Переименовать файл"),
@@ -443,9 +448,7 @@ def test_toolbar_buttons_are_wired(app):
     assert app.exists("subdir", "gamma.log")
 
     # F3 opens the viewer window, whose title holds the full path.
-    # beta.txt is the last row now, so exactly it ends up selected
     app.focus_row("beta.txt")
-    app.select_current_row()
     app.click("F3 Просмотр")
     for _ in range(20):
         time.sleep(0.25)
@@ -465,7 +468,6 @@ def test_move_reports_result_with_toast(app):
 
     app.press("Tab")
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("F6")
 
     # find waits for it to appear, so no separate pause is needed.
@@ -487,7 +489,6 @@ def test_copy_into_same_folder_is_blocked(app):
     before = os.path.getsize(app.path("gamma.log"))
 
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("F5")
 
     time.sleep(1.5)
@@ -499,7 +500,6 @@ def test_copy_into_same_folder_is_blocked(app):
 def test_move_into_same_folder_is_blocked(app):
     """The same for F6: there is no point moving a file into its own folder."""
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("F6")
 
     time.sleep(1.5)
@@ -561,7 +561,6 @@ def test_broken_symlink_can_be_deleted(app_with_link):
     """Since the link is visible, it must be possible to select and delete it."""
     app = app_with_link
     app.focus_row("broken.link")
-    app.select_current_row()
 
     app.press("F8")
     app.click("Удалить", root=app.app_root())
@@ -573,7 +572,6 @@ def test_broken_symlink_can_be_deleted(app_with_link):
 def _view_the_only_file(app):
     """Selects the single regular file in the panel and asks for it to be viewed."""
     app.focus_row("beta.txt")
-    app.select_current_row()
     app.click("F3 Просмотр")
 
 
@@ -615,8 +613,8 @@ def test_external_previewer_replaces_the_built_in_viewer():
         )
 
 
-def test_view_button_disabled_without_selection(app):
-    """The view and edit buttons stay disabled while nothing is selected."""
+def test_view_button_disabled_on_the_parent_row(app):
+    """The view and edit buttons are greyed while the cursor is on "..", where it starts."""
     import gi
 
     gi.require_version("Atspi", "2.0")
@@ -625,7 +623,7 @@ def test_view_button_disabled_without_selection(app):
     for label in ("F3 Просмотр", "F4 Править"):
         button = app.find("push button", label)
         states = button.get_state_set()
-        assert not states.contains(Atspi.StateType.ENABLED), f"{label} is enabled with nothing selected"
+        assert not states.contains(Atspi.StateType.SENSITIVE), f"{label} is enabled on \"..\""
 
 
 def test_interface_is_translated_not_hardcoded():
@@ -741,7 +739,6 @@ def _copy_into_dest(app, name):
     time.sleep(1.5)
     app.press("Tab")
     app.focus_row(name)
-    app.select_current_row()
     app.press("F5")
     return app.wait_for_dialog("Копировать файлы")
 
@@ -820,7 +817,6 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
     time.sleep(1.5)
     app.press("Tab")
     app.focus_row("tree")
-    app.select_current_row()
     app.press("F6")
 
     conflict = app.wait_for_dialog("Конфликт при перемещении")
@@ -898,7 +894,7 @@ def test_closing_the_progress_dialog_cancels_the_copy(app):
     app.wait_for_file_in_panel("big.bin")
 
     app.focus_row("big.bin")
-    app.select_current_row()
+    app.mark_current_row()
     app.press("F5")
 
     dialog = app.wait_for_dialog("Копировать файлы")
@@ -914,6 +910,8 @@ def test_closing_the_progress_dialog_cancels_the_copy(app):
     # Whatever the temporary files are called — ours once, GIO's .goutputstream-* now.
     leftovers = os.listdir(app.path("subdir"))
     assert leftovers == [], f"a cancelled copy left something behind: {leftovers}"
+    # Not copied, so still marked — for another go.
+    assert app.marked_rows(0) == ["big.bin"]
 
 
 @pytest.fixture
@@ -945,7 +943,6 @@ def test_moving_onto_a_broken_link_asks_first(app_with_link_in_the_way):
     time.sleep(1.5)
     app.press("Tab")
     app.focus_row("alpha.txt")
-    app.select_current_row()
     app.press("F6")
 
     app.wait_for_dialog("Конфликт при перемещении")
@@ -1083,7 +1080,6 @@ def test_copying_a_file_out_of_an_archive(app_with_archive):
     _enter_the_archive(app)
 
     app.focus_row("top.txt")
-    app.select_current_row()
     app.press("F5")
 
     dialog = app.wait_for_dialog("Копировать файлы")
@@ -1108,7 +1104,6 @@ def test_moving_a_file_out_of_an_archive_is_refused(app_with_archive):
     _enter_the_archive(app)
 
     app.focus_row("top.txt")
-    app.select_current_row()
     app.press("F6")
 
     assert app.find("label", "Файл из архива можно только скопировать, но не переместить")
@@ -1277,7 +1272,6 @@ def test_writing_past_the_cache_is_greyed_out_onto_a_share(app_on_a_share):
             break
         except AssertionError:
             app.press("Tab")
-    app.select_current_row()
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
 
@@ -1337,7 +1331,6 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
     app.wait_for_file_in_panel("alpha.txt")
 
     app.focus_row("alpha.txt")
-    app.select_current_row()
     app.press("F8")
     time.sleep(1)
 
@@ -1421,7 +1414,6 @@ def test_renaming_on_a_share(app_on_a_share):
     _share_subdir_on_the_left(app, then_switch=False)
 
     app.focus_row("old.txt")
-    app.select_current_row()
     app.press("F2")
     dialog = app.wait_for_dialog("Переименовать файл")
     app.type_into(app.find("text", root=dialog), "new.txt")
@@ -1444,7 +1436,6 @@ def test_deleting_on_a_share_really_deletes(app_on_a_share):
     _share_subdir_on_the_left(app, then_switch=False)
 
     app.focus_row("doomed")
-    app.select_current_row()
     app.press("F8")
     app.click("Удалить", root=app.app_root())
 
@@ -1464,10 +1455,7 @@ def test_copying_onto_a_share_goes_through_its_backend(app_on_a_share):
     app = app_on_a_share
     _share_subdir_on_the_left(app)
 
-    # The last row: select_current_row is Shift+Down, which from any other row takes
-    # the next one along too.
     app.focus_row("beta.txt")
-    app.select_current_row()
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
@@ -1488,7 +1476,6 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
     _share_subdir_on_the_left(app)
 
     app.focus_row("beta.txt")
-    app.select_current_row()
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
@@ -1519,7 +1506,6 @@ def test_moving_onto_a_share_and_back(app_on_a_share):
     _share_subdir_on_the_left(app)
 
     app.focus_row("beta.txt")
-    app.select_current_row()
     app.press("F6")
 
     for _ in range(100):
@@ -2035,7 +2021,6 @@ def _do_the_four_operations(app):
     _create_folder(app, "новая")
 
     app.focus_row("beta.txt")
-    app.select_current_row()
     app.press("F2")
     dialog = app.wait_for_dialog("Переименовать файл")
     app.type_into(app.find("text", root=dialog), "beta2.txt")
@@ -2049,12 +2034,12 @@ def _do_the_four_operations(app):
     time.sleep(1.5)
     app.press("Tab")
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("F6")
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
 
+    # The cursor stays where the move left it, below alpha.txt.
+    app.press("Home")
     app.focus_row("alpha.txt")
-    app.select_current_row()
     app.press("F8")
     app.click("Удалить", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
@@ -2095,7 +2080,6 @@ def _undo(app):
 
 def _rename(app, old, new):
     app.focus_row(old)
-    app.select_current_row()
     app.press("F2")
     dialog = app.wait_for_dialog("Переименовать файл")
     app.type_into(app.find("text", root=dialog), new)
@@ -2114,7 +2098,7 @@ def _create_folder(app, name):
     app.wait_for_file_in_panel(name)
     # The dialog was opened by a click over AT-SPI, and when it goes the list does not
     # always have the keyboard back in time — the cursor then walks nowhere. Tab twice is
-    # the window's own way back to the left panel, with the cursor on its first row.
+    # the window's own way back to the left panel, with the cursor where it was.
     app.press("Tab")
     app.press("Tab")
     _wait_until(lambda: app.focused_row() is not None, "the list never got the keyboard back")
@@ -2154,7 +2138,6 @@ def test_ctrl_z_removes_a_new_folder_only_while_it_is_empty(app):
 def test_ctrl_z_moves_back(app):
     _right_panel_into_subdir(app)
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("F6")
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
 
@@ -2170,8 +2153,8 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
         fh.write("old content")
     _right_panel_into_subdir(app)
     app.focus_row("alpha.txt")
-    app.select_current_row()
-    app.press("Down", mods=["shift"])
+    app.mark_current_row()
+    app.mark_current_row()
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
@@ -2190,7 +2173,6 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
 @NEEDS_KEYBOARD
 def test_ctrl_z_puts_back_from_the_wastebasket(app):
     app.focus_row("alpha.txt")
-    app.select_current_row()
     app.press("F8")
     app.click("Удалить", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
@@ -2204,7 +2186,6 @@ def test_ctrl_z_puts_back_from_the_wastebasket(app):
 @NEEDS_KEYBOARD
 def test_the_toast_after_a_deletion_undoes_it(app):
     app.focus_row("alpha.txt")
-    app.select_current_row()
     app.press("F8")
     app.click("Удалить", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
@@ -2379,13 +2360,11 @@ def test_ctrl_f5_sorts_by_date_newest_first():
 @NEEDS_KEYBOARD
 def test_ctrl_f4_sorts_by_type_and_ctrl_f3_by_name_without_viewing():
     """By type means by what the column shows — pdf, rust, text. And Ctrl+F3 is not F3:
-    with a text file selected, it sorts and opens no viewer."""
+    with the cursor on a text file, it sorts and opens no viewer."""
     with App(files=["a.rs", "b.pdf", "c.txt"]) as app:
         app.press("F4", mods=["ctrl"])
         _wait_for_files(app, ["..", "b.pdf", "a.rs", "c.txt"])
-        # The last row, so exactly it ends up selected.
         app.focus_row("c.txt")
-        app.select_current_row()
         app.press("F3", mods=["ctrl"])
         _wait_for_files(app, ["..", "a.rs", "b.pdf", "c.txt"])
         time.sleep(1)
@@ -2538,14 +2517,14 @@ def _open_menu_on(app, name):
 
 @NEEDS_KEYBOARD
 def test_the_menu_key_and_shift_f10_open_the_menu_of_the_file_under_the_cursor(app):
-    """The cursor's row joins the selection, as a right click on it would select it: a
+    """With nothing marked the menu is about the row under the cursor, as F5 would be: a
     menu shown over one row must not act on another."""
     assert [item.text for item in _open_menu_on(app, "alpha.txt")] == FILE_MENU
     app.press("Escape")
     app.wait_for_menu_closed()
     assert [item.text for item in app.open_context_menu("F10", mods=["shift"])] == FILE_MENU
     app.press("Escape")
-    # The row was selected by the menu: F5 now has something to copy.
+    # The menu's item copies the row under the cursor, as F5 does.
     app.press("Tab")
     app.focus_row("subdir")
     app.press("Return")
@@ -2635,11 +2614,10 @@ def test_open_and_open_with_hand_the_file_to_an_application():
 
 @NEEDS_KEYBOARD
 def test_copying_the_path_puts_it_on_the_clipboard(app):
-    """Ctrl+Shift+C, or the item, and the path is what Ctrl+V gives in the path entry. With
-    nothing selected it is the folder's own."""
-    # The last row, so that Shift+Down selects it alone.
+    """Ctrl+Shift+C, or the item, and the path is what Ctrl+V gives in the path entry: of
+    the row under the cursor, nothing being marked. With the cursor on ".." it is the
+    folder's own."""
     app.focus_row("gamma.log")
-    app.select_current_row()
     app.press("c", mods=["ctrl", "shift"])
     app.press("l", mods=["ctrl"])
     app.press("v", mods=["ctrl"])
@@ -2727,7 +2705,6 @@ def _property(app, window_title, title):
 def test_alt_enter_shows_the_properties_of_a_file():
     with App(files={"a.txt": "hello"}, modes={"a.txt": 0o640}) as app:
         app.focus_row("a.txt")
-        app.select_current_row()
         app.press("Return", mods=["alt"])
         title = "Свойства «a.txt»"
         assert _property(app, title, "Размер") == "5 Б (5 байт)"
@@ -2795,7 +2772,6 @@ def test_the_properties_change_permissions_by_box_and_by_number():
     GtkCheckButton offers no action over AT-SPI in GTK 4.14."""
     with App(files=["a.txt"], modes={"a.txt": 0o640}) as app:
         app.focus_row("a.txt")
-        app.select_current_row()
         app.press("Return", mods=["alt"])
         window = app.wait_for_dialog("Свойства «a.txt»")
 
@@ -2821,7 +2797,8 @@ def test_a_bit_two_files_differ_in_is_half_set_and_one_click_evens_it_out():
 
     with App(files=["a.txt", "b.txt"], modes={"a.txt": 0o640, "b.txt": 0o660}) as app:
         app.focus_row("a.txt")
-        app.select_current_row()
+        app.mark_current_row()
+        app.mark_current_row()
         app.press("Return", mods=["alt"])
         window = app.wait_for_dialog("Свойства: 2 объекта")
         box = _permission_box(app, window, "Для группы", "Запись")
@@ -2880,9 +2857,9 @@ def _no_search(app):
 
 
 @NEEDS_KEYBOARD
-def test_typing_a_name_puts_the_cursor_on_it_and_selects_it():
-    """The first name that begins so, in the list's order — folders first — and selected,
-    so that F3 and the rest act on it."""
+def test_typing_a_name_puts_the_cursor_on_it():
+    """The first name that begins so, in the list's order — folders first — and the cursor
+    on it, so that F3, and with nothing marked the rest, act on it."""
     with App(**QUICK_SEARCH_LISTING) as app:
         assert app.quick_search() is None
         app.press("b")
@@ -2892,7 +2869,7 @@ def test_typing_a_name_puts_the_cursor_on_it_and_selects_it():
         app.press("e")
         _searched(app, "be")
         assert app.focused_row() == "beta.txt"
-        assert app.selection_active(), "the file found is not selected"
+        assert app.selection_active(), "the cursor is not on the file found"
 
 
 @NEEDS_KEYBOARD
@@ -2972,18 +2949,20 @@ def test_a_file_made_elsewhere_appears_and_a_deleted_one_goes(app):
 
 
 @NEEDS_KEYBOARD
-def test_the_cursor_and_the_selection_stay_through_changes_made_elsewhere(app):
-    """A row above coming in shifts nothing; the selected row itself changing — a file
-    being written — comes back selected and with the cursor, not on ".."."""
+def test_the_cursor_and_the_marks_stay_through_changes_made_elsewhere(app):
+    """A row above coming in shifts nothing; the marked row under the cursor changing — a
+    file being written — comes back marked and with the cursor, not on ".." or beside it."""
     app.press("b")
     app.press("e")
     app.press("Escape")
     _no_search(app)
+    app.mark_current_row()
+    app.press("Up")
     with open(os.path.join(app.home, "aaa.txt"), "w") as made:
         made.write("x")
     _wait_until(lambda: "aaa.txt" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
     assert app.focused_row() == "beta.txt"
-    assert app.selection_active()
+    assert app.marked_rows(0) == ["beta.txt"]
 
     size = app.row_cells("beta.txt")[2]
     with open(os.path.join(app.home, "beta.txt"), "a") as grown:
@@ -2996,7 +2975,7 @@ def test_the_cursor_and_the_selection_stay_through_changes_made_elsewhere(app):
 
     _wait_until(lambda: new_size() not in (None, size), "the size never changed")
     _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
-    assert app.selection_active()
+    assert app.marked_rows(0) == ["beta.txt"]
 
 
 @NEEDS_KEYBOARD
@@ -3040,17 +3019,21 @@ def _in_dest(app, *names):
 
 @NEEDS_KEYBOARD
 def test_files_dragged_to_the_other_panel_are_copied():
-    """The selection goes, both files of it, though only one row was pressed."""
+    """The marks go, both files of them, though only one row was pressed; copied, they are
+    marked no longer."""
     with App(**DND_LISTING) as app:
         geometry = _measure_and_open_dest(app)
         app.press("a")
         app.press("l")
         app.press("Escape")
-        app.press("Down", mods=["shift"])
+        app.mark_current_row()
+        app.mark_current_row()
+        assert app.marked_rows(0) == ["alpha.txt", "beta.txt"]
         app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
         _wait_until(lambda: _in_dest(app, "alpha.txt", "beta.txt"), "nothing was copied")
         assert os.path.exists(os.path.join(app.home, "alpha.txt"))
         _wait_until(lambda: "beta.txt" in app.panel_files(1), f"the panel has {app.panel_files(1)}")
+        _wait_until(lambda: app.marked_rows(0) == [], f"still marked: {app.marked_rows(0)}")
 
 
 @NEEDS_KEYBOARD
@@ -3165,6 +3148,146 @@ def test_a_right_button_drag_asks_what_to_do():
         assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
 
 
+# --- marks ------------------------------------------------------------------------
+#
+# The cursor is one thing and the marks another, as in Total Commander and Midnight
+# Commander: the operations take what is marked, or, with nothing marked, the row under the
+# cursor. A mark is read off the name cell's description (`App.marked_rows`).
+
+
+@NEEDS_KEYBOARD
+def test_insert_and_space_mark_the_row_and_move_down(app):
+    """The row under the cursor is marked and the cursor goes on to the next; again, and the
+    mark comes off. ".." is never marked — the cursor only moves on."""
+    app.mark_current_row()
+    _wait_until(lambda: app.focused_row() == "subdir", f"the cursor is on {app.focused_row()}")
+    assert app.marked_rows(0) == []
+    app.mark_current_row()
+    app.press("space")
+    _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
+    assert app.marked_rows(0) == ["subdir", "alpha.txt"]
+    app.press("Up")
+    app.press("space")
+    _wait_until(lambda: app.marked_rows(0) == ["subdir"], f"marked: {app.marked_rows(0)}")
+
+
+@NEEDS_KEYBOARD
+def test_shift_with_the_keys_that_move_marks_what_the_cursor_passes(app):
+    """The row left is marked and the row landed on is not; End takes the last row too; and
+    a move begun on a marked row takes the marks off instead."""
+    app.focus_row("subdir")
+    app.press("Down", mods=["shift"])
+    app.press("Down", mods=["shift"])
+    _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
+    assert app.marked_rows(0) == ["subdir", "alpha.txt"]
+    app.press("End", mods=["shift"])
+    _wait_until(
+        lambda: app.marked_rows(0) == ["subdir", "alpha.txt", "beta.txt", "gamma.log"],
+        f"marked: {app.marked_rows(0)}",
+    )
+    app.press("Home")
+    app.focus_row("subdir")
+    app.press("Down", mods=["shift"])
+    _wait_until(
+        lambda: app.marked_rows(0) == ["alpha.txt", "beta.txt", "gamma.log"],
+        f"marked: {app.marked_rows(0)}",
+    )
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_a_marks_everything_and_ctrl_shift_a_nothing(app):
+    app.press("a", mods=["ctrl"])
+    _wait_until(
+        lambda: app.marked_rows(0) == ["subdir", "alpha.txt", "beta.txt", "gamma.log"],
+        f"marked: {app.marked_rows(0)}",
+    )
+    app.press("a", mods=["ctrl", "shift"])
+    _wait_until(lambda: app.marked_rows(0) == [], f"marked: {app.marked_rows(0)}")
+
+
+@NEEDS_KEYBOARD
+def test_f5_takes_the_marks_and_f3_the_row_under_the_cursor(app):
+    """F5 copies what is marked, not the row the cursor is on; copied, it is marked no
+    longer. F3 views the row under the cursor whatever is marked, as in Total Commander."""
+    _right_panel_into_subdir(app)
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    app.focus_row("gamma.log")
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+    _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the marked file was not copied")
+    app.wait_for_dialog_closed("Копирование файлов")
+    assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt"]
+    _wait_until(lambda: app.marked_rows(0) == [], f"still marked: {app.marked_rows(0)}")
+
+    app.press("Home")
+    app.focus_row("beta.txt")
+    app.mark_current_row()
+    assert app.focused_row() == "gamma.log"
+    app.press("F3")
+    _wait_until(
+        lambda: any(t.startswith("Просмотр") and "gamma.log" in t for t in app.window_titles()),
+        f"the viewer did not show gamma.log: {app.window_titles()}",
+    )
+
+
+@NEEDS_KEYBOARD
+def test_marks_stay_through_a_refresh_and_go_with_the_folder(app):
+    """The folder read again after F7 keeps its marks, by path; another folder starts with
+    none, and coming back finds none either."""
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    _create_folder(app, "new")
+    assert app.marked_rows(0) == ["alpha.txt"]
+
+    app.press("Home")
+    app.focus_row("subdir")
+    app.press("Return")
+    _wait_for_path(app, os.path.join(app.home, "subdir"))
+    app.press("Left", mods=["alt"])
+    _wait_for_path(app, app.home)
+    app.wait_for_file_in_panel("alpha.txt")
+    assert app.marked_rows(0) == []
+
+
+@NEEDS_KEYBOARD
+def test_a_space_typed_into_a_name_is_part_of_it():
+    """While a name is being typed, Space is a letter of it and marks nothing."""
+    with App(files=["a b.txt", "ab.txt"]) as app:
+        app.press("a")
+        app.press("space")
+        _searched(app, "a ")
+        assert app.focused_row() == "a b.txt"
+        assert app.marked_rows(0) == []
+
+
+@NEEDS_KEYBOARD
+def test_a_row_right_clicked_beside_the_marks_is_the_menus_alone():
+    """The menu of a row not marked is about that row, and the marks stay for the next F5;
+    a drag of such a row carries it alone."""
+    with App(**DND_LISTING) as app:
+        geometry = _measure_and_open_dest(app)
+        app.press("g")
+        app.press("Escape")
+        app.mark_current_row()
+        assert app.marked_rows(0) == ["gamma.log"]
+
+        app.mouse_click(app.row_point(geometry, "alpha.txt"), button=3)
+        app.click_menu_item("Копировать путь")
+        app.wait_for_menu_closed()
+        app.press("l", mods=["ctrl"])
+        app.press("v", mods=["ctrl"])
+        _wait_until(lambda: app.panel_path() == app.path("alpha.txt"), "the row's path was not copied")
+        app.press("Escape")
+        assert app.marked_rows(0) == ["gamma.log"]
+
+        app.drag(app.row_point(geometry, "beta.txt"), app.empty_point(geometry, side=1))
+        _wait_until(lambda: _in_dest(app, "beta.txt"), "nothing was copied")
+        assert not _in_dest(app, "gamma.log"), "the marks went with a row that was not marked"
+        assert app.marked_rows(0) == ["gamma.log"]
+
+
 # --- searching the tree -------------------------------------------------------------
 #
 # The dialog is driven over AT-SPI as it stands: its rows are `list item`s holding a `text`,
@@ -3190,7 +3313,7 @@ def _names(app, side=0):
 
 
 def _pick(app, typed):
-    """Selects the row whose name begins with `typed`, alone, through the quick search."""
+    """Puts the cursor on the row whose name begins with `typed`, through the quick search."""
     for letter in typed:
         app.press(letter)
     app.press("Escape")

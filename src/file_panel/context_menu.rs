@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The panel's half of the file list's context menu: which row a right click, the Menu key
-//! or Shift+F10 is about, what that does to the selection, and showing the menu.
+//! The panel's half of the file list's context menu: which rows a right click, the Menu key
+//! or Shift+F10 is about, where the cursor goes, and showing the menu.
 //!
 //! What the menu *offers* is the window's business ([`crate::app::context_menu`]): its
-//! items are the window's actions, which act on the active panel's selection as the F-keys
-//! do. The panel says where the menu goes and what it is about, through a callback — the
-//! same arrangement as "open in the other panel", since `app` knows `file_panel` and not
-//! the other way round.
+//! items are the window's actions, which act on the active panel's targets as the F-keys
+//! do. The panel works out what the menu is about and holds it while the menu is up
+//! (`pin_subject`), so that the items act on it — a row right-clicked beside the marks is
+//! that row alone — and says where the menu goes through a callback, the same arrangement
+//! as "open in the other panel", since `app` knows `file_panel` and not the other way
+//! round.
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -19,15 +21,6 @@ use super::FilePanel;
 
 /// Under this key the name cell's widget holds a weak reference to its `ListItem`.
 const LIST_ITEM_KEY: &str = "grustyfm-list-item";
-
-/// What a context menu is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MenuTarget {
-    /// The selected rows.
-    Selection,
-    /// The folder the panel stands in: a click on empty space, or on "..".
-    Folder,
-}
 
 /// Remembers which `ListItem` a name cell belongs to, so that a widget picked under the
 /// pointer can be traced back to a position in the list. Called once per cell widget,
@@ -147,10 +140,11 @@ impl FilePanel {
         }
     }
 
-    /// Who builds the menu: the window, which owns what it offers.
+    /// Who builds the menu: the window, which owns what it offers. It reads what the menu
+    /// is about from [`FilePanel::targets`] — none at all being the folder's menu.
     pub fn set_on_context_menu_callback<F>(&self, callback: F)
     where
-        F: Fn(gdk::Rectangle, MenuTarget) + 'static,
+        F: Fn(gdk::Rectangle) + 'static,
     {
         *self.imp().on_context_menu_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
     }
@@ -158,71 +152,49 @@ impl FilePanel {
     /// The right click at `(x, y)` on the column view. Nothing if it was not on the list —
     /// a header, say.
     ///
-    /// A row not yet selected becomes the whole selection, with the cursor on it; a row
-    /// already selected keeps the selection as it is, for the menu to act on all of it;
-    /// empty space and ".." clear the selection and are about the folder. As in Nautilus,
-    /// and as Total Commander does by default.
+    /// The cursor goes to the row. A marked row's menu is about all the marks; a row not
+    /// marked is about itself alone, and the marks stay as they are for the next F5. Empty
+    /// space and ".." are about the folder.
     fn context_menu_at(&self, x: f64, y: f64) {
         let imp = self.imp();
-        let column_view = imp.column_view.get();
-
-        let target = match self.spot_at(x, y) {
+        let subject = match self.spot_at(x, y) {
             Spot::Elsewhere => return,
             Spot::Row(position) if !self.is_parent_row(position) => {
-                let model = imp.selection_model();
-                let flags = if model.is_selected(position) {
-                    gtk::ListScrollFlags::FOCUS
-                } else {
-                    gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT
-                };
-                column_view.scroll_to(position, None, flags, None);
-                MenuTarget::Selection
+                imp.column_view.scroll_to(
+                    position,
+                    None,
+                    gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+                    None,
+                );
+                match self.row_at(position) {
+                    Some(row) if row.marked() => self.marked_entries(),
+                    row => row.into_iter().collect(),
+                }
             }
             Spot::Row(_) | Spot::Empty => {
-                imp.selection_model().unselect_all();
-                column_view.grab_focus();
-                MenuTarget::Folder
+                imp.column_view.grab_focus();
+                Vec::new()
             }
         };
 
-        // Selecting a row makes the panel active anyway; a click that changed nothing
-        // would not.
+        // The focus arriving makes the panel active anyway; a click on a list that had it
+        // already would not.
         self.announce_activation();
         let point = gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-        self.request_context_menu(point, target);
+        self.request_context_menu(point, subject);
     }
 
-    /// The Menu key or Shift+F10 in the list: the menu of what is selected, under the row
-    /// the cursor is on.
-    ///
-    /// The cursor's row joins the selection first if it is not in it: a menu over one row
-    /// that acts on others would be a trap. With nothing selected and the cursor on ".." or
-    /// nowhere, it is the folder's menu.
+    /// The Menu key or Shift+F10 in the list: the menu of what F5 would take — the marks,
+    /// or else the row under the cursor — under the cursor's row. With nothing marked and
+    /// the cursor on "..", it is the folder's menu.
     pub(super) fn context_menu_from_keyboard(&self) {
-        let imp = self.imp();
-        let column_view = imp.column_view.get();
-        let row = self.cursor_row();
-        let position = row.as_ref().and_then(row_position);
-
-        let target = match position {
-            Some(position) if !self.is_parent_row(position) => {
-                if !imp.selection_model().is_selected(position) {
-                    column_view.scroll_to(
-                        position,
-                        None,
-                        gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
-                        None,
-                    );
-                }
-                MenuTarget::Selection
-            }
-            _ if !self.get_selected_entries().is_empty() => MenuTarget::Selection,
-            _ => MenuTarget::Folder,
-        };
+        let column_view = self.imp().column_view.get();
+        let subject = self.targets();
 
         // Under the row, a little in from its start, as a click on the name would be; at
         // the top of the list when there is no row to point at.
-        let point = row
+        let point = self
+            .focused_row()
             .and_then(|row| row.compute_bounds(&column_view))
             .map_or(gdk::Rectangle::new(24, 0, 1, 1), |bounds| {
                 gdk::Rectangle::new(
@@ -233,12 +205,12 @@ impl FilePanel {
                 )
             });
         self.announce_activation();
-        self.request_context_menu(point, target);
+        self.request_context_menu(point, subject);
     }
 
-    /// The row the keyboard is on, while it is in this panel's list. GTK keeps the cursor
+    /// The row the keyboard is on, while it is in this panel's list. GTK keeps its focus
     /// to itself; the focused widget is in the row, so up from it to the list's child.
-    fn cursor_row(&self) -> Option<gtk::Widget> {
+    fn focused_row(&self) -> Option<gtk::Widget> {
         let column_view = self.imp().column_view.get();
         let focus = self.root().and_then(|root| root.focus())?;
         let mut current = focus;
@@ -249,11 +221,6 @@ impl FilePanel {
             }
             current = parent;
         }
-    }
-
-    /// The position of the row the keyboard is on, while it is in this panel's list.
-    pub(super) fn cursor_position(&self) -> Option<u32> {
-        self.cursor_row().as_ref().and_then(row_position)
     }
 
     /// Shows `model` as a menu pointing at `point`, in the column view's coordinates.
@@ -279,6 +246,19 @@ impl FilePanel {
             popover.set_has_arrow(false);
             popover.set_halign(gtk::Align::Start);
             popover.set_parent(self);
+            // After the item's action has run, which is what the subject is held for:
+            // an item activated closes the menu on its way.
+            popover.connect_closed(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_| {
+                    glib::idle_add_local_once(glib::clone!(
+                        #[weak]
+                        panel,
+                        move || panel.unpin_subject()
+                    ));
+                }
+            ));
             imp.context_popover.replace(Some(popover.clone()));
             popover
         });
@@ -306,15 +286,16 @@ impl FilePanel {
     }
 
     /// Tells the window that this panel is now the active one.
-    fn announce_activation(&self) {
+    pub(super) fn announce_activation(&self) {
         if let Some(callback) = self.imp().on_activate_callback.borrow().as_ref() {
             callback();
         }
     }
 
-    fn request_context_menu(&self, point: gdk::Rectangle, target: MenuTarget) {
+    fn request_context_menu(&self, point: gdk::Rectangle, subject: Vec<FileEntry>) {
+        self.pin_subject(subject);
         if let Some(callback) = self.imp().on_context_menu_callback.borrow().as_ref() {
-            callback(point, target);
+            callback(point);
         }
     }
 }

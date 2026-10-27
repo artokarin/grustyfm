@@ -249,6 +249,7 @@ impl FilePanel {
                 list_item.set_child(Some(&box_widget));
                 // What a right click on the row is traced back by.
                 super::context_menu::tag_name_cell(box_widget.upcast_ref(), list_item);
+                super::marks::show_mark(list_item, &box_widget, &[], Some(&label));
             }
         });
 

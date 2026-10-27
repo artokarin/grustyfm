@@ -492,6 +492,8 @@ impl AppWindow {
         let window_guard = glib::thread_guard::ThreadGuard::new(parent_window.clone());
         let journal_target = target_dir.to_path_buf();
         let asked = resolution.source_paths().len();
+        // What is copied comes off the marks, as in Total Commander; what is not stays on.
+        let copied = resolution.source_paths();
         let began = crate::utils::now();
 
         crate::copy_manager::copy_async(
@@ -522,6 +524,9 @@ impl AppWindow {
                 match outcome.result {
                     Ok(()) => {
                         info!(items = outcome.plan.items.len(), "All files copied successfully");
+                        if let Some(window) = window_guard.get_ref().downcast_ref::<AppWindow>() {
+                            window.unmark(&copied);
+                        }
                         if options.verify_checksums {
                             Self::verify_copied_files(&outcome.plan, dialog, window_guard.get_ref());
                         } else {

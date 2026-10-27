@@ -42,7 +42,9 @@ pub(super) struct DirectoryListing {
     pub denied: bool,
 }
 
-/// Reads the directory on a worker thread and updates the model on the main one.
+/// Reads the directory on a worker thread and hands the listing over on the main one, for
+/// the panel to apply ([`apply_listing`]) — it keeps the marks and the cursor across it
+/// when the folder is the one it shows.
 ///
 /// `generation` is the value the panel had when the read was asked for; `is_current`
 /// is asked, on the main thread, whether it still is. A user walking quickly through
@@ -50,7 +52,6 @@ pub(super) struct DirectoryListing {
 /// the slowest one would win and the panel would end up showing a directory the user
 /// had already left.
 pub(super) fn refresh_directory_async<F, G>(
-    store: &gio::ListStore,
     path: &Path,
     show_hidden: bool,
     order: SortOrder,
@@ -59,10 +60,9 @@ pub(super) fn refresh_directory_async<F, G>(
     on_done: G,
 ) where
     F: Fn() -> bool + Send + 'static,
-    G: FnOnce(Option<String>, bool, bool) + Send + 'static,
+    G: FnOnce(DirectoryListing) + Send + 'static,
 {
     let path = path.to_path_buf();
-    let store = glib::thread_guard::ThreadGuard::new(store.clone());
 
     crate::thread_pool::spawn(move || {
         let listing = read_listing(&path, show_hidden, order, Some(&cancellable));
@@ -70,19 +70,9 @@ pub(super) fn refresh_directory_async<F, G>(
         glib::idle_add_once(move || {
             // A read that has been overtaken says nothing and reports nothing: the
             // panel, and the spinner with it, belong to the newer one.
-            if !is_current() {
-                return;
+            if is_current() {
+                on_done(listing);
             }
-            let error = listing.error.clone();
-            let (sniff, denied) = (listing.sniff, listing.denied);
-            // A listing that failed is not applied: an empty model would wipe the rows
-            // the panel is still rightly showing, and the caller is about to put the
-            // panel back where it was. A directory that is genuinely empty *is* applied,
-            // which is what clears the previous one.
-            if error.is_none() {
-                apply_listing(store.get_ref(), listing);
-            }
-            on_done(error, denied, sniff);
         });
     });
 }
@@ -107,7 +97,7 @@ pub(super) fn refresh_directory_blocking(
 }
 
 /// Turns a listing into list items. Main thread only — these are GObjects.
-fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
+pub(super) fn apply_listing(store: &gio::ListStore, listing: DirectoryListing) {
     let mut entries: Vec<FileEntry> = Vec::with_capacity(listing.entries.len() + 1);
 
     // At the root there is nowhere to go up to

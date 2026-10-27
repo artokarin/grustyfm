@@ -38,12 +38,14 @@ the documentation:
   with "Permission denied"), leaving an archive mounted with no local path to reach it by.
   Without the variable the archive tests skip themselves; see :func:`gvfs_dir`.
 
-Selecting files: the list (``ColumnView``, role ``tree table``) exposes no ``Selection``
+Marking files: the list (``ColumnView``, role ``tree table``) exposes no ``Selection``
 interface, the ``Table``/``TableCell`` interfaces do not exist in GTK 4.14 at all, and a
 row's only action is ``listitem.scroll-to``. Nautilus behaves identically — this is a
-GTK4 gap, not a defect of this application. Hence selection is driven by keys:
-:meth:`App.select_current_row` (``Shift+Down``), and the cursor position is read through
-:meth:`App.focused_row` from the ``FOCUSED`` state.
+GTK4 gap, not a defect of this application. Hence marks are made with keys
+(:meth:`App.mark_current_row`, ``Insert``) and read off the name cell's description
+(:meth:`App.marked_rows`), and the cursor position is read through :meth:`App.focused_row`
+from the ``FOCUSED`` state. With nothing marked the operations take the row under the
+cursor, so most tests need no marks at all.
 """
 
 import glob
@@ -104,6 +106,8 @@ MENU_DEPTH = 40
 MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
 # The accessible name of the field under a list that shows what a quick search has typed.
 QUICK_SEARCH = "Быстрый поиск"
+# What a marked row's name cell says of itself, as its description.
+MARKED = "помечен"
 # The search of the tree: its dialog's title, and what the line under the results says
 # while it runs and once it has found something.
 SEARCH_DIALOG = "Поиск файлов"
@@ -871,15 +875,30 @@ class App:
             self.press("Tab")
         raise Timeout(f"Tab never reached {node.get_role_name()} {node.get_name()!r}")
 
-    def select_current_row(self):
-        """Selects the row under the cursor.
+    def mark_current_row(self):
+        """Marks the row under the cursor — or takes its mark off — and moves the cursor down
+        a row, as ``Insert`` does in Total Commander."""
+        self.press("Insert")
 
-        ``Shift+Down`` extends the selection from the cursor: in a ``GtkMultiSelection``
-        the selection does not follow the focus, and ``Ctrl+Space`` does nothing in a
-        ColumnView — both measured. On the last row of the list there is nowhere to
-        extend to, so exactly that row ends up selected.
+    def marked_rows(self, side=0):
+        """The names of the marked rows a panel shows: 0 is the left one, 1 the right.
+
+        A mark is bold and coloured on screen, and to AT-SPI it is the name cell's
+        description — the application puts it on the name's label, and GTK hands it on to
+        the cell.
         """
-        self.press("Down", mods=["shift"])
+        tables = self.find_all("tree table")
+        if len(tables) <= side:
+            raise AssertionError(f"there is no panel {side}")
+        marked = []
+        for row in self.find_all("table row", root=tables[side]):
+            for i in range(row.get_child_count()):
+                cell = row.get_child_at_index(i)
+                if cell is not None and cell.get_role_name() == "table cell":
+                    if cell.get_description() == MARKED:
+                        marked.append(cell.get_name())
+                    break
+        return marked
 
     def focused_row(self):
         """The name of the row under the cursor in the file list, or None.
@@ -1051,8 +1070,9 @@ class App:
     def selection_active(self):
         """Whether the "F3 Просмотр" button is enabled.
 
-        This is not "is anything selected" but "is a viewable object selected":
-        update_button_states (app/helpers.rs) greys the button out for directories.
+        This is not "is anything marked" but "is the row under the cursor viewable": F3
+        views that row, marks or none, and update_button_states (app/helpers.rs) greys the
+        button out for directories and for "..".
         GTK 4 reports a greyed widget by the absence of ``SENSITIVE``; ``ENABLED``, which
         this used to read, it never sets — so this answered False whatever was selected.
         """

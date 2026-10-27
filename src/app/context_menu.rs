@@ -2,11 +2,12 @@
 
 //! The file list's context menu: what it offers, and the window actions behind it.
 //!
-//! The panel works out what a right click, the Menu key or Shift+F10 is about and where
-//! the menu goes ([`crate::file_panel::MenuTarget`]); the window builds the menu, since its
+//! The panel works out what a right click, the Menu key or Shift+F10 is about, holds it
+//! while the menu is up, and says where the menu goes; the window builds the menu, since its
 //! items are the window's operations. They are `win.*` actions that act on the active
-//! panel's selection exactly as the F-keys do — the panel the menu came from has just been
-//! made the active one — so the F-keys, the toolbar and the menu share one code path.
+//! panel's targets ([`FilePanel::targets`]) exactly as the F-keys do — the panel the menu
+//! came from has just been made the active one — so the F-keys, the toolbar and the menu
+//! share one code path.
 //!
 //! It is a real `GtkPopoverMenu`, not a box of flat buttons like the network menu: sections,
 //! a submenu, the keys shown beside the items. Its items have no accessible name in GTK
@@ -25,7 +26,7 @@ use tracing::debug;
 
 use super::AppWindow;
 use crate::file_entry::FileEntry;
-use crate::file_panel::{FilePanel, MenuTarget};
+use crate::file_panel::FilePanel;
 use crate::utils;
 
 /// The window's actions the menu is made of, without the `win.` prefix.
@@ -279,12 +280,10 @@ impl AppWindow {
         self.add_action(&settings.create_action("show-hidden-files"));
     }
 
-    /// Builds the menu for `panel` and hands it back to be shown at `point`.
-    pub(super) fn show_context_menu(&self, panel: &FilePanel, point: gdk::Rectangle, target: MenuTarget) {
-        let entries = match target {
-            MenuTarget::Selection => panel.get_selected_entries(),
-            MenuTarget::Folder => Vec::new(),
-        };
+    /// Builds the menu for `panel` and hands it back to be shown at `point`: of what the
+    /// panel has pinned for it, or of the folder when that is nothing.
+    pub(super) fn show_context_menu(&self, panel: &FilePanel, point: gdk::Rectangle) {
+        let entries = panel.targets();
         let folders = entries.iter().filter(|entry| entry.is_dir()).count();
         let subject = Subject {
             files: entries.len() - folders,
@@ -337,7 +336,7 @@ impl AppWindow {
     /// folders at once is not a thing a panel can do.
     fn open_selection(&self) {
         let panel = self.active_panel();
-        match panel.get_selected_entries().as_slice() {
+        match panel.targets().as_slice() {
             [one] => panel.open_entry(one),
             many => {
                 for entry in many
@@ -359,7 +358,7 @@ impl AppWindow {
         };
         let files: Vec<gio::File> = self
             .active_panel()
-            .get_selected_files()
+            .target_paths()
             .iter()
             .map(|path| crate::gfile::file(path))
             .collect();
@@ -372,7 +371,7 @@ impl AppWindow {
 
     /// "Other application…": the desktop's own chooser, through the portal.
     fn open_selection_with_other(&self) {
-        let Some(path) = self.active_panel().get_selected_file() else { return };
+        let Some(path) = self.active_panel().target_paths().into_iter().next() else { return };
         let launcher = gtk::FileLauncher::new(Some(&crate::gfile::file(&path)));
         launcher.set_always_ask(true);
         launcher.launch(
@@ -401,14 +400,14 @@ impl AppWindow {
     /// A found row in the folder it is in, the cursor on it.
     fn show_in_folder(&self) {
         let panel = self.active_panel();
-        if let [found] = panel.get_selected_entries().as_slice() {
+        if let [found] = panel.targets().as_slice() {
             panel.show_item(&found.path());
         }
     }
 
     fn open_in_other_panel(&self) {
         let (active, other) = self.panels();
-        if let [folder] = active.get_selected_entries().as_slice() {
+        if let [folder] = active.targets().as_slice() {
             if folder.is_dir() {
                 other.navigate_to(&folder.path());
             }
@@ -422,7 +421,7 @@ impl AppWindow {
 
     /// A terminal in the one selected folder.
     fn open_terminal_in_selection(&self) {
-        if let [folder] = self.active_panel().get_selected_entries().as_slice() {
+        if let [folder] = self.active_panel().targets().as_slice() {
             if folder.is_dir() {
                 self.open_terminal_in(&folder.path());
             }
@@ -444,12 +443,12 @@ impl AppWindow {
         }
     }
 
-    /// Puts the selection's paths on the clipboard as the panel shows them — a share as its
-    /// address, a folder in an archive through the archive — or, with nothing selected,
-    /// the folder's own.
+    /// Puts the targets' paths on the clipboard as the panel shows them — a share as its
+    /// address, a folder in an archive through the archive — or, with none (the cursor on
+    /// ".."), the folder's own.
     pub(super) fn copy_path(&self) {
         let panel = self.active_panel();
-        let mut paths = panel.get_selected_files();
+        let mut paths = panel.target_paths();
         if paths.is_empty() {
             paths.push(panel.current_path());
         }

@@ -319,11 +319,10 @@ impl FilePanel {
                     .xalign(column.xalign())
                     .ellipsize(gtk::pango::EllipsizeMode::End)
                     .build();
-                for class in column.style() {
-                    label.add_css_class(class);
-                }
                 if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
                     item.set_child(Some(&label));
+                    // The column's own style, and the row's mark.
+                    super::marks::show_mark(item, &label, column.style(), None);
                 }
             });
             factory.connect_bind(glib::clone!(
