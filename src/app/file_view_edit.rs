@@ -30,6 +30,12 @@ impl AppWindow {
         // desktop sees, the GUI tests included.
         let connection = self.application().and_then(|app| app.dbus_connection());
 
+        // Not in an administrator's place: Sushi is handed `admin:///…`, finds it not
+        // mounted in its own process — the backend is `AutoMount=false`, and Sushi mounts
+        // nothing — and its window, shown only once a file has loaded, never comes up. The
+        // built-in viewer reads through this process's mount.
+        let wanted = wanted && !crate::admin::is_admin(file_path);
+
         let (true, Some(connection)) = (wanted, connection) else {
             Self::view_file(self.upcast_ref::<ApplicationWindow>(), file_path);
             return;

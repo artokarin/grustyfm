@@ -1532,8 +1532,11 @@ share that is already mounted there) does.
     check at the first operation, for this process. polkit keeps an `auth_admin_keep`
     answer for the process it was given to and for five minutes from then, use or not
     (polkit 124, `temporary_authorization_store_has_authorization`), so the next call
-    after that asks again — and another application handed an `admin://` file (F4's
-    editor, Sushi on F3) mounts its own and asks for itself, as from Nautilus. So
+    after that asks again. Another application handed an `admin://` file has none of
+    this: the backend is `AutoMount=false`, so F4's editor, which mounts it itself, asks
+    for the password itself, while Sushi mounts nothing, gets "not mounted" and never
+    shows its window (in the user journal, `Failed to query default handler for
+    admin:///…`) — F3 there takes the built-in viewer, which reads through ours. So
     `admin::open` mounts *and* asks the backend something, asynchronously, wherever a
     place is entered (`remote::open`, a typed or picked path in `settle`, undoing an
     operation of the administrator's): the question then waits on the main loop rather

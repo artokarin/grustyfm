@@ -30,9 +30,11 @@
 //! The password is asked twice. Mounting runs pkexec for the daemon, and the backend asks
 //! polkit again, for this process, at its first operation. polkit keeps either answer for
 //! five minutes from when it was given, and for the process it was given to — so after
-//! that the next operation asks again, and another application handed an `admin://` file
-//! (an editor, Sushi) mounts its own and asks for itself (polkit 124,
-//! `temporary_authorization_store_has_authorization`).
+//! that the next operation asks again (polkit 124,
+//! `temporary_authorization_store_has_authorization`). Another application handed an
+//! `admin://` file has no mount of ours: the backend is `AutoMount=false`, so one that
+//! mounts it itself asks for the password itself (gnome-text-editor does), and one that
+//! does not finds it "not mounted" — Sushi, which is why F3 there takes the built-in viewer.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
