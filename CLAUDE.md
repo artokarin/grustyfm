@@ -27,7 +27,7 @@ src/
     copy_ops.rs      — copy dialog + name-conflict resolution
     move_ops.rs      — move, sequential traversal of the file list
     delete_ops.rs    — delete to trash
-    shortcuts.rs     — the keyboard-shortcuts window (GTK's, as the help overlay)
+    shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
@@ -399,6 +399,9 @@ share that is already mounted there) does.
   — about that window, not the application. `App.window_titles` skips both that and the
   `None` a window can come back as between the child count and the lookup; without it the
   progress window closing itself made any test polling `wait_for_dialog_closed` flaky.
+  Raised about the *application* — `main_window()` or the count itself — it is no race
+  but a crash: look at the exit code (`App.proc.poll()`, -11). GTK 4.14 crashes so with
+  a hidden window about; see the shortcuts window under Architecture Notes.
 - **A `GtkSpinner` does not appear in the AT-SPI tree at all**, visible or not — during a
   read the only node that shows up is the scroll bar. So the busy spinner has **no GUI
   test**; it was verified by recording the screen with `ffmpeg -f x11grab` while a slow
@@ -615,15 +618,28 @@ share that is already mounted there) does.
   every quit. Going through `set_child(None)`/`set_titlebar(None)` clears the private
   fields too. Reproduce with a real `WM_DELETE_WINDOW`: SIGTERM never runs dispose, so
   the GUI tests cannot see this class of bug at all.
-- **The shortcuts window is GTK's, and it is installed as the *help overlay***
-  ([shortcuts.rs](src/app/shortcuts.rs)). `gtk_application_window_set_help_overlay()`
-  is what puts the `win.show-help-overlay` action behind the menu item, keeps one
-  instance across openings rather than building a window per click, and destroys it
-  with the main window. The accelerator (`<Control>question`) is set on the
-  application, as GNOME applications do. There used to be ~160 lines of hand-built
-  boxes, frames and monospace labels here; `GtkShortcutsWindow` lays the groups out in
-  columns, renders the accelerators through `GtkShortcutLabel` — `<Alt>Left` becomes
-  "Alt + ←", with the key names in GTK's own translation — and brings its own search.
+- **The shortcuts window is GTK's, built when asked for and destroyed when closed**
+  ([shortcuts.rs](src/app/shortcuts.rs)), behind an action of our own named as GTK's
+  help overlay's is, `win.show-help-overlay`; while it is open, the action brings it
+  forward. The accelerator (`<Control>question`) is set on the application, as GNOME
+  applications do. It used to *be* the help overlay
+  (`gtk_application_window_set_help_overlay()`), which keeps the window hidden between
+  openings — and **no window may be kept hidden here**, because of a GTK 4.14 bug that
+  crashes the application under any AT-SPI client, a screen reader as much as the GUI
+  tests. The root's `GetChildAtIndex`, asked for an index past the windows shown, answers
+  with the *last* window in GTK's list, shown or not, and a hidden one has no object path:
+  SIGSEGV in `handle_accessible_method` (gtkatspiroot.c:316, `g_variant_new ("((so))",
+  name, NULL)`). A client that counts two windows and asks for the second as the progress
+  window closes itself does exactly that — after every copy. Found by three GUI tests
+  failing on every run (a commit that had passed them failed them too), caught under gdb
+  with Ubuntu's debuginfod, and confirmed by destroying the overlay: five crashes in five
+  runs before, none after. GTK's `main` answers with an error instead; Ubuntu 24.04 has
+  4.14.5. The "flaky" progress-window test was this all along.
+
+  There used to be ~160 lines of hand-built boxes, frames and monospace labels here;
+  `GtkShortcutsWindow` lays the groups out in columns, renders the accelerators through
+  `GtkShortcutLabel` — `<Alt>Left` becomes "Alt + ←", with the key names in GTK's own
+  translation — and brings its own search.
   Two things this depends on:
   - **GTK 4.14, hence the `v4_14` feature.** `gtk_shortcuts_window_add_section()` and
     its two companions did not exist before it; the only documented way to fill the

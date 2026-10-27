@@ -401,8 +401,8 @@ impl AppWindow {
             ))
             .build();
 
-        // "Keyboard Shortcuts" is not here: gtk_application_window_set_help_overlay()
-        // installs win.show-help-overlay itself (see shortcuts.rs).
+        // "Keyboard Shortcuts" is not here: it is a window action, win.show-help-overlay,
+        // installed with the window it opens (see shortcuts.rs).
         app.add_action_entries([about, preferences, history, undo, undo_operation]);
 
         // "Undo" is offered while this session has something to undo.

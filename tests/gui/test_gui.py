@@ -237,10 +237,11 @@ def test_ctrl_h_toggles_hidden_files(app):
 
 @NEEDS_KEYBOARD
 def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
-    """Ctrl+? opens the shortcuts window, and it holds our own strings.
+    """Ctrl+? opens the shortcuts window, and it holds our own strings; closed, it opens
+    again — it is built each time and destroyed on closing, never kept hidden.
 
-    The window itself is GTK's — GtkShortcutsWindow, installed as the window's help
-    overlay — so what is worth asserting is the part that is ours: that the sections
+    The window itself is GTK's — GtkShortcutsWindow — so what is worth asserting is the
+    part that is ours: that the sections
     were filled in at all, and that the accelerators were handed over in a syntax GTK
     could parse. "Alt + ←" is the proof of the second: GTK produces that label from
     "<Alt>Left" itself, and prints nothing at all for a string it cannot parse.
@@ -270,6 +271,13 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     app.press("Escape")
     time.sleep(1)
     assert app.secondary_window_labels() == [], "the shortcuts window did not close"
+
+    app.press("question", mods=["ctrl", "shift"])
+    time.sleep(1.5)
+    assert "Навигация" in app.secondary_window_labels(), "the window did not open again"
+    app.press("Escape")
+    time.sleep(1)
+    assert app.secondary_window_labels() == [], "the shortcuts window did not close again"
 
 
 @NEEDS_KEYBOARD
