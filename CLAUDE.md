@@ -130,7 +130,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~14 min → 169 passed.
+# GUI tests — full set, ~14 min → 170 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -349,7 +349,9 @@ share that is already mounted there) does.
   application sets on the name's label (`помечен`) and GTK hands on to the `table cell`. Not
   the cell's own `accessible-description` nor the box around the label: GTK 4.14 carries
   neither over to AT-SPI (measured). `focus_row` only walks down; press Home first to go
-  up.
+  up. **`press(key, mods=…)` lets the modifiers go after every key**; `App.press_holding(
+  ["shift"], "Down", "Down", "Up")` holds them throughout, as a hand does — the marks'
+  Shift is tested both ways.
 - **`App.selection_active()` is not "is anything marked".** It reads the `F3 Просмотр`
   button, which `update_button_states` disables when the row under the cursor is a
   directory or "..". To check that the app really takes what a test meant, press `F5` and
@@ -1371,10 +1373,16 @@ share that is already mounted there) does.
   in the accent colour (`install_marks_css`, the fourth provider), the secondary columns
   undimmed; on the cursor's row, which is accent-tinted, it still reads (checked in both
   themes). The keys: Insert and Space mark and go down a row (Space only while no name is
-  being typed); Shift with the arrows, Page Up/Down, Home and End marks what the cursor
-  passes, the row left and not the one landed on — but a jump that reaches an end takes
-  it (`passed`, pure) — and a move begun on a marked row unmarks instead; Ctrl+A and
-  Ctrl+Shift+A mark and unmark everything. ".." is never marked (`set_marked` refuses).
+  being typed); Shift with the arrows, Page Up/Down, Home and End **turns over** the rows
+  it passes, as Midnight Commander's Shift does — marks the unmarked, unmarks the marked —
+  with no memory of what came before (`turned_over`, pure). The cursor counts as standing
+  at the top edge of its row: going down it passes over its own row and those below up to
+  the one it lands on, going up over the rows above up to and with the one it lands on, so
+  a step up takes back exactly what the step down before it did, Shift let go in between or
+  not. Two earlier ways were reported, with a screen recording: one marked the row left
+  whichever way, so Up after three Downs marked a fourth row; one remembered a run while
+  Shift was held and shrank it on the way back, so letting go of Shift between the presses
+  made Up mark again. Ctrl+A and Ctrl+Shift+A mark and unmark everything. ".." is never marked (`set_marked` refuses).
   The mouse: Ctrl+click marks a row or unmarks it, Shift+click marks from where the
   cursor was at the press to the row — or unmarks, begun on a marked row, as Shift with the
   keys does — the middle button marks (claimed on the press — the

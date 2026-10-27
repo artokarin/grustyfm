@@ -3177,7 +3177,7 @@ def test_insert_and_space_mark_the_row_and_move_down(app):
 @NEEDS_KEYBOARD
 def test_shift_with_the_keys_that_move_marks_what_the_cursor_passes(app):
     """The row left is marked and the row landed on is not; End takes the last row too; and
-    a move begun on a marked row takes the marks off instead."""
+    a row passed over again is unmarked — each press turns over what it passes."""
     app.focus_row("subdir")
     app.press("Down", mods=["shift"])
     app.press("Down", mods=["shift"])
@@ -3195,6 +3195,26 @@ def test_shift_with_the_keys_that_move_marks_what_the_cursor_passes(app):
         lambda: app.marked_rows(0) == ["alpha.txt", "beta.txt", "gamma.log"],
         f"marked: {app.marked_rows(0)}",
     )
+
+
+@NEEDS_KEYBOARD
+def test_shift_with_an_arrow_takes_back_what_the_one_before_did(app):
+    """Down three with Shift marks three rows, and Up with Shift takes the last off again —
+    whether Shift was let go in between or held throughout: each press turns over what it
+    passes, as in Midnight Commander."""
+    app.focus_row("subdir")
+    for _ in range(3):
+        app.press("Down", mods=["shift"])
+    app.press("Up", mods=["shift"])
+    _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
+    assert app.marked_rows(0) == ["subdir", "alpha.txt"]
+
+    app.press("a", mods=["ctrl", "shift"])
+    app.press("Home")
+    app.focus_row("subdir")
+    app.press_holding(["shift"], "Down", "Down", "Down", "Up")
+    _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
+    assert app.marked_rows(0) == ["subdir", "alpha.txt"]
 
 
 @NEEDS_KEYBOARD

@@ -245,9 +245,6 @@ mod imp {
         /// Whether Ctrl was held when the list was last pressed — which, for a header,
         /// says whether its click may sort (`sort-needs-ctrl`).
         pub(in crate::file_panel) pressed_with_ctrl: Cell<bool>,
-        /// Whether a run of Shift with the keys that move marks or unmarks, decided by the
-        /// row it began on; none while Shift is up.
-        pub(in crate::file_panel) mark_run: Cell<Option<bool>>,
         /// What the context menu now up is about, for its items to act on.
         pub(in crate::file_panel) menu_subject: RefCell<Option<Vec<FileEntry>>>,
         /// Where the cursor was when the left button went down: Shift marks from there.

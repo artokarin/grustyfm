@@ -862,6 +862,31 @@ class App:
                 send(X.KeyRelease, code)
             time.sleep(0.3)
 
+    def press_holding(self, mods, *keys):
+        """Presses `keys` one after another with the modifiers `mods` held down throughout,
+        as a hand holding Shift does — :meth:`press` lets them go after every key."""
+        from Xlib import X
+        from Xlib.ext import xtest
+
+        self._ensure_x_focus()
+        mod_codes = [self._keycode(MODIFIER[m]) for m in mods]
+        key_codes = [self._keycode(KEY[key]) for key in keys]
+
+        def send(event, code):
+            xtest.fake_input(self._xdisplay, event, code)
+            self._xdisplay.sync()
+            time.sleep(0.05)
+
+        for code in mod_codes:
+            send(X.KeyPress, code)
+        for code in key_codes:
+            send(X.KeyPress, code)
+            send(X.KeyRelease, code)
+            time.sleep(0.2)
+        for code in reversed(mod_codes):
+            send(X.KeyRelease, code)
+        time.sleep(0.3)
+
     def tab_to(self, node, limit=60):
         """Presses Tab until `node` has the keyboard.
 

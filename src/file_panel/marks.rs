@@ -173,19 +173,22 @@ pub(super) fn subject<T: Clone>(pinned: Option<&[T]>, marked: Vec<T>, cursor: Op
     }
 }
 
-/// A move of the cursor with Shift held, from `from` to `to` in a list of `count` rows:
-/// which rows it marks. Total Commander's way — the row it leaves is marked and the row it
-/// lands on is not, so that the next press goes on from there. A `jump` (Home, End, a page)
-/// that reaches an end of the list takes the end row too, and so does a move with nowhere
-/// left to go.
-pub(super) fn passed(from: u32, to: u32, count: u32, jump: bool) -> std::ops::Range<u32> {
+/// The rows a move of the cursor with Shift held, from `from` to `to` in a list of `count`
+/// rows, turns over — marks the unmarked and unmarks the marked, as Midnight Commander's
+/// Shift does. Think of the cursor as standing at the top edge of its row: going down, it
+/// passes over its own row and those below up to the one it lands on; going up, over the
+/// rows above up to and with the one it lands on. So a step up takes back exactly what the
+/// step down before it did, whatever came in between — Shift let go or not — and the other
+/// way round. A jump down to the last row (End, a page that reaches it) takes that row too,
+/// and a press against an end turns over the row the cursor is on.
+pub(super) fn turned_over(from: u32, to: u32, count: u32, jump: bool) -> std::ops::Range<u32> {
     let last = count.saturating_sub(1);
-    let range = if to == from {
-        from..from + 1
-    } else if to > from {
+    let range = if to > from {
         from..if jump && to == last { to + 1 } else { to }
+    } else if to < from {
+        to..from
     } else {
-        (if jump && to == 0 { 0 } else { to + 1 })..from + 1
+        from..from + 1
     };
     range.start.min(count)..range.end.min(count)
 }
@@ -212,15 +215,6 @@ impl FilePanel {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |controller, key, _code, modifiers| panel.marks_key(controller, key, modifiers)
-        ));
-        keys.connect_key_released(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |_, key, _, _| {
-                if matches!(key, Key::Shift_L | Key::Shift_R) {
-                    panel.imp().mark_run.set(None);
-                }
-            }
         ));
         self.imp().column_view.add_controller(keys);
 
@@ -396,10 +390,6 @@ impl FilePanel {
             }
             return glib::Propagation::Proceed;
         }
-        if !matches!(key, Key::Shift_L | Key::Shift_R) && !held.contains(shift) {
-            self.imp().mark_run.set(None);
-        }
-
         if crate::ui::is_chord(controller, Key::a, ctrl) {
             self.mark_all(true);
             return glib::Propagation::Stop;
@@ -492,22 +482,14 @@ impl FilePanel {
         imp.column_view.scroll_to((position + 1).min(last), None, gtk::ListScrollFlags::FOCUS, None);
     }
 
-    /// Shift with a key that moves: the rows passed over are marked, or unmarked when the
-    /// run began on a marked row.
+    /// Shift with a key that moves: the rows passed over are turned over (see
+    /// [`turned_over`]), and the cursor moves on.
     fn mark_on_the_way(&self, to: u32, jump: bool) {
-        let imp = self.imp();
+        let count = self.imp().selection_model().n_items();
         let from = self.cursor_position().unwrap_or(0);
-        let marking = match imp.mark_run.get() {
-            Some(marking) => marking,
-            None => {
-                let marking = !self.row_at(from).is_some_and(|entry| entry.marked());
-                imp.mark_run.set(Some(marking));
-                marking
-            }
-        };
-        for position in passed(from, to, imp.selection_model().n_items(), jump) {
+        for position in turned_over(from, to, count, jump) {
             if let Some(entry) = self.row_at(position) {
-                entry.set_marked(marking);
+                entry.set_marked(!entry.marked());
             }
         }
         self.put_cursor(to);
@@ -792,35 +774,39 @@ mod tests {
     }
 
     #[test]
-    fn a_step_marks_the_row_left_and_not_the_one_landed_on() {
-        assert_eq!(passed(2, 3, 10, false), 2..3);
-        assert_eq!(passed(5, 4, 10, false), 5..6);
-        // Onto an end row too: the next step marks it, there being nowhere further.
-        assert_eq!(passed(8, 9, 10, false), 8..9);
-        assert_eq!(passed(1, 0, 10, false), 1..2);
+    fn a_step_down_turns_over_the_row_left_and_a_step_up_the_row_landed_on() {
+        assert_eq!(turned_over(1, 2, 10, false), 1..2);
+        assert_eq!(turned_over(2, 1, 10, false), 1..2);
     }
 
     #[test]
-    fn a_page_marks_the_rows_on_the_way() {
-        assert_eq!(passed(2, 7, 10, true), 2..7);
-        assert_eq!(passed(7, 2, 10, true), 3..8);
+    fn a_step_back_turns_over_what_the_step_before_did() {
+        // Down three from row 1: rows 1, 2 and 3, the cursor on 4 — then up: row 3 again.
+        let down: Vec<u32> = (1..4).flat_map(|from| turned_over(from, from + 1, 10, false)).collect();
+        assert_eq!(down, vec![1, 2, 3]);
+        assert_eq!(turned_over(4, 3, 10, false), 3..4);
+        // And up first, then down: the same rows back.
+        assert_eq!(turned_over(5, 4, 10, false), 4..5);
+        assert_eq!(turned_over(4, 5, 10, false), 4..5);
     }
 
     #[test]
-    fn a_jump_to_an_end_takes_the_end_row_too() {
-        // End: everything from the cursor to the last row — from the row before it as well.
-        assert_eq!(passed(2, 9, 10, true), 2..10);
-        assert_eq!(passed(8, 9, 10, true), 8..10);
-        // Home: everything from the first row to the cursor.
-        assert_eq!(passed(7, 0, 10, true), 0..8);
-        assert_eq!(passed(1, 0, 10, true), 0..2);
+    fn a_page_turns_over_the_rows_on_the_way() {
+        assert_eq!(turned_over(2, 7, 10, true), 2..7);
+        assert_eq!(turned_over(7, 2, 10, true), 2..7);
     }
 
     #[test]
-    fn with_nowhere_to_go_the_row_itself_is_marked() {
-        assert_eq!(passed(9, 9, 10, false), 9..10);
-        assert_eq!(passed(0, 0, 10, false), 0..1);
-        assert_eq!(passed(9, 9, 10, true), 9..10);
+    fn the_ends_of_the_list() {
+        // End: from the cursor's row to the last, that one too.
+        assert_eq!(turned_over(2, 9, 10, true), 2..10);
+        // A step down onto the last row is a step like any other.
+        assert_eq!(turned_over(8, 9, 10, false), 8..9);
+        // Home: every row above the cursor's.
+        assert_eq!(turned_over(7, 0, 10, true), 0..7);
+        // Pressed against an end: the row the cursor is on.
+        assert_eq!(turned_over(9, 9, 10, false), 9..10);
+        assert_eq!(turned_over(0, 0, 10, false), 0..1);
     }
 
     #[test]
@@ -843,6 +829,6 @@ mod tests {
 
     #[test]
     fn an_empty_list_marks_nothing() {
-        assert!(passed(0, 0, 0, false).is_empty());
+        assert!(turned_over(0, 0, 0, true).is_empty());
     }
 }
