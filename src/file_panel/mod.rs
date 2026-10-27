@@ -42,6 +42,7 @@ mod directory;
 mod dnd;
 mod handlers;
 mod history;
+mod mark_color;
 mod marks;
 mod mount_state;
 mod quick_search;
@@ -56,9 +57,10 @@ use history::{NavigationHistory, Place};
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
 pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
-pub use marks::{
-    MarkColor, SelectionStyle, CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, SELECTION_STYLE_KEY,
+pub use mark_color::{
+    palette_names, rgb_of, rgba_of, swatch_class, MarkColor, MARK_COLOR_KEY, PALETTE,
 };
+pub use marks::{SelectionStyle, CLICK_CLEARS_MARKS_KEY, SELECTION_STYLE_KEY};
 use volumes::VolumeItem;
 
 mod imp {

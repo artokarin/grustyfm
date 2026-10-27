@@ -3388,16 +3388,55 @@ def test_the_marks_rows_are_greyed_in_nautilus_s_way():
 
     with App(files=["a.txt"]) as app:
         window = _open_list_preferences(app)
-        box = app.find("check box", "Щелчок снимает пометки", root=window, depth=40)
-        row = box
-        while row is not None and row.get_role_name() != "list item":
-            row = row.get_parent()
-        assert row is not None, "the switch is in no row"
-        assert row.get_state_set().contains(Atspi.StateType.SENSITIVE)
+        rows = []
+        for role, name in [("check box", "Щелчок снимает пометки"), ("toggle button", "Акцент")]:
+            row = app.find(role, name, root=window, depth=40)
+            while row is not None and row.get_role_name() != "list item":
+                row = row.get_parent()
+            assert row is not None, f"{name} is in no row"
+            assert row.get_state_set().contains(Atspi.StateType.SENSITIVE)
+            rows.append(row)
         app.set_setting("selection-style", "'selection'")
+        for row in rows:
+            _wait_until(
+                lambda: not row.get_state_set().contains(Atspi.StateType.SENSITIVE),
+                "the row stayed sensitive",
+            )
+
+
+@NEEDS_KEYBOARD
+def test_the_marks_colour_is_picked_from_swatches():
+    """The accent, a swatch of GNOME's colours, or a colour of one's own — which has a swatch
+    while it is the one. GTK's colour chooser itself is not driven. A toggle button that is
+    down reports PRESSED, not CHECKED as a menu button does."""
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    def buttons():
+        return app.find_all("toggle button", root=window, depth=40)
+
+    def pressed():
+        return {b.get_name() for b in buttons() if b.get_state_set().contains(Atspi.StateType.PRESSED)}
+
+    def shown():
+        return {b.get_name() for b in buttons()}
+
+    with App(files=["a.txt"]) as app:
+        window = _open_list_preferences(app)
+        _wait_until(lambda: pressed() == {"Акцент"}, f"pressed: {pressed()}")
+        assert "Синий" in shown() and "Свой цвет" not in shown()
+
+        assert app.find("toggle button", "Синий", root=window, depth=40).do_action(0)
+        _wait_until(lambda: app.get_setting("mark-color") == "'#3584e4'", app.get_setting("mark-color"))
+        _wait_until(lambda: pressed() == {"Синий"}, f"pressed: {pressed()}")
+
+        app.set_setting("mark-color", "'#123456'")
+        _wait_until(lambda: pressed() == {"Свой цвет"}, f"pressed: {pressed()}")
+        app.set_setting("mark-color", "'accent'")
         _wait_until(
-            lambda: not row.get_state_set().contains(Atspi.StateType.SENSITIVE),
-            "the row stayed sensitive",
+            lambda: pressed() == {"Акцент"} and "Свой цвет" not in shown(),
+            f"pressed: {pressed()}, shown: {shown()}",
         )
 
 

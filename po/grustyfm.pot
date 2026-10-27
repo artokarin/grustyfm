@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-27 17:48+0300\n"
+"POT-Creation-Date: 2026-10-27 20:49+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -184,117 +184,118 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/app/column_chooser.rs:57
+#: src/app/column_chooser.rs:58
 msgctxt "preferences page"
 msgid "File List"
 msgstr ""
 
-#: src/app/column_chooser.rs:66
+#: src/app/column_chooser.rs:67
 msgctxt "preferences group"
 msgid "Columns"
 msgstr ""
 
-#: src/app/column_chooser.rs:69
+#: src/app/column_chooser.rs:70
 msgid "Restore Defaults"
 msgstr ""
 
-#: src/app/column_chooser.rs:131
+#: src/app/column_chooser.rs:132
 msgid "Full dates"
 msgstr ""
 
-#: src/app/column_chooser.rs:132
+#: src/app/column_chooser.rs:133
 msgid "Dates such as {} rather than \"Yesterday\""
 msgstr ""
 
-#: src/app/column_chooser.rs:138
+#: src/app/column_chooser.rs:139
 msgid "Numeric permissions"
 msgstr ""
 
-#: src/app/column_chooser.rs:139
+#: src/app/column_chooser.rs:140
 msgid "Permissions such as 644 rather than -rw-r--r--"
 msgstr ""
 
-#: src/app/column_chooser.rs:145
+#: src/app/column_chooser.rs:146
 msgid "Sort only on Ctrl+click"
 msgstr ""
 
-#: src/app/column_chooser.rs:146
+#: src/app/column_chooser.rs:147
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:159
+#: src/app/column_chooser.rs:160
 msgctxt "preferences group"
 msgid "Selection"
 msgstr ""
 
-#: src/app/column_chooser.rs:165
+#: src/app/column_chooser.rs:166
 msgid "Picking files"
 msgstr ""
 
-#: src/app/column_chooser.rs:167
+#: src/app/column_chooser.rs:168
 msgid "Marks, as in Total Commander and Midnight Commander"
 msgstr ""
 
-#: src/app/column_chooser.rs:168
+#: src/app/column_chooser.rs:169
 msgid "Selection, as in Nautilus"
 msgstr ""
 
-#: src/app/column_chooser.rs:177
+#: src/app/column_chooser.rs:178
 msgid "A click takes the marks off"
 msgstr ""
 
-#: src/app/column_chooser.rs:179
+#: src/app/column_chooser.rs:180
 msgid ""
 "As in Total Commander's Windows mode and in Nautilus; otherwise only the "
 "keys and Ctrl+click do, as in Midnight Commander"
 msgstr ""
 
-#: src/app/column_chooser.rs:188
+#: src/app/column_chooser.rs:208
+msgid "Accent"
+msgstr ""
+
+#: src/app/column_chooser.rs:209
+msgid "The system's accent colour"
+msgstr ""
+
+#: src/app/column_chooser.rs:219
+msgid "Custom colour"
+msgstr ""
+
+#: src/app/column_chooser.rs:238 src/app/column_chooser.rs:242
+msgid "Another colour…"
+msgstr ""
+
+#: src/app/column_chooser.rs:266 src/app/column_chooser.rs:269
+#: src/app/column_chooser.rs:332
 msgid "Mark colour"
 msgstr ""
 
-#: src/app/column_chooser.rs:189
-msgid "Accent colour"
-msgstr ""
-
-#: src/app/column_chooser.rs:189
-msgid "Green"
-msgstr ""
-
-#: src/app/column_chooser.rs:189
-msgid "Red"
-msgstr ""
-
-#: src/app/column_chooser.rs:189
-msgid "Yellow"
-msgstr ""
-
-#: src/app/column_chooser.rs:268 src/file_panel/file_panel.blp:258
+#: src/app/column_chooser.rs:412 src/file_panel/file_panel.blp:258
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/app/column_chooser.rs:269
+#: src/app/column_chooser.rs:413
 msgid "Always shown, always first"
 msgstr ""
 
-#: src/app/column_chooser.rs:311
+#: src/app/column_chooser.rs:455
 msgid "Move to Top"
 msgstr ""
 
-#: src/app/column_chooser.rs:312
+#: src/app/column_chooser.rs:456
 msgid "Move Up"
 msgstr ""
 
-#: src/app/column_chooser.rs:313
+#: src/app/column_chooser.rs:457
 msgid "Move Down"
 msgstr ""
 
-#: src/app/column_chooser.rs:314
+#: src/app/column_chooser.rs:458
 msgid "Move to Bottom"
 msgstr ""
 
-#: src/app/column_chooser.rs:337
+#: src/app/column_chooser.rs:481
 msgid "Move the column \"{}\""
 msgstr ""
 
@@ -2025,7 +2026,43 @@ msgstr ""
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/marks.rs:145
+#: src/file_panel/mark_color.rs:41
+msgid "Blue"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:42
+msgid "Teal"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:43
+msgid "Green"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:44
+msgid "Yellow"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:45
+msgid "Orange"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:46
+msgid "Red"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:47
+msgid "Pink"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:48
+msgid "Purple"
+msgstr ""
+
+#: src/file_panel/mark_color.rs:49
+msgid "Slate"
+msgstr ""
+
+#: src/file_panel/marks.rs:99
 msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""

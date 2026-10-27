@@ -91,15 +91,9 @@
       <description>Whether a plain click in the list unmarks every row, as in Total Commander's Windows mode and in Nautilus. Off, it only moves the cursor, as in Midnight Commander.</description>
     </key>
     <key name="mark-color" type="s">
-      <choices>
-        <choice value="accent"/>
-        <choice value="yellow"/>
-        <choice value="red"/>
-        <choice value="green"/>
-      </choices>
       <default>'accent'</default>
       <summary>The colour of a mark</summary>
-      <description>A marked row is bold, in the system's accent colour or in yellow, red or green — each as the light or the dark style has it.</description>
+      <description>A marked row is bold, in the system's accent colour ('accent') or in a colour written '#rrggbb' — darkened on a light style and lightened on a dark one where it would not read, as libadwaita does with the accent. Anything else is the accent.</description>
     </key>
     <key name="recent-servers" type="as">
       <default>[]</default>

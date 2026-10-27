@@ -20,7 +20,8 @@ use crate::file_panel::columns::{
 };
 use crate::file_panel::sorting::NEEDS_CTRL_KEY;
 use crate::file_panel::{
-    MarkColor, SelectionStyle, CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, SELECTION_STYLE_KEY,
+    palette_names, rgb_of, rgba_of, swatch_class, MarkColor, SelectionStyle,
+    CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, PALETTE, SELECTION_STYLE_KEY,
 };
 
 /// Where a column goes from the menu of its row.
@@ -58,7 +59,7 @@ pub(super) fn page(settings: &gio::Settings, window: &adw::PreferencesWindow) ->
         .icon_name("view-list-symbolic")
         .build();
     page.add(&behaviour_group(settings));
-    page.add(&marks_group(settings));
+    page.add(&marks_group(settings, window));
 
     // No description of how to reorder: the handles and the "⋮" say it, and a sentence
     // beside the reset button wrapped into the header.
@@ -154,7 +155,7 @@ fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 /// How rows are picked for an operation, and how a mark looks. The last two are about
 /// marks alone, and greyed in Nautilus's way — on the rows themselves, which is where a
 /// screen reader looks.
-fn marks_group(settings: &gio::Settings) -> adw::PreferencesGroup {
+fn marks_group(settings: &gio::Settings, window: &adw::PreferencesWindow) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
         .title(tr!("preferences group" => "Selection"))
         .build();
@@ -182,15 +183,7 @@ fn marks_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     settings.bind(CLICK_CLEARS_MARKS_KEY, &clears, "active").build();
     group.add(&clears);
 
-    let color = choice_row(
-        settings,
-        MARK_COLOR_KEY,
-        &tr!("Mark colour"),
-        &[tr!("Accent colour"), tr!("Yellow"), tr!("Red"), tr!("Green")],
-        &MarkColor::ALL,
-        MarkColor::from_setting,
-        MarkColor::setting,
-    );
+    let color = mark_color_row(settings, window);
     group.add(&color);
 
     for row in [clears.upcast_ref::<gtk::Widget>(), color.upcast_ref()] {
@@ -204,6 +197,163 @@ fn marks_group(settings: &gio::Settings) -> adw::PreferencesGroup {
             .build();
     }
     group
+}
+
+/// The colour of a mark: the accent, one of GNOME's accent colours, or another picked in
+/// GTK's colour chooser — a button with its name, a swatch a colour, and "+" for another.
+/// The one the setting holds is pressed; a colour from the chooser has a swatch of its own
+/// while it is the one.
+fn mark_color_row(settings: &gio::Settings, window: &adw::PreferencesWindow) -> adw::PreferencesRow {
+    // In the accent's own colour, as each swatch is in its; ticked as they are.
+    let face = gtk::Box::builder().spacing(6).build();
+    face.append(&gtk::Label::new(Some(&tr!("Accent"))));
+    face.append(&gtk::Image::from_icon_name("object-select-symbolic"));
+    let accent = gtk::ToggleButton::builder()
+        .child(&face)
+        .tooltip_text(tr!("The system's accent colour"))
+        .valign(gtk::Align::Center)
+        .margin_end(6)
+        .build();
+    accent.add_css_class("mark-accent");
+    accent.update_property(&[gtk::accessible::Property::Label(&tr!("Accent"))]);
+    let mut choices = vec![(accent.clone(), MarkColor::Accent)];
+    for (rgb, name) in PALETTE.into_iter().zip(palette_names()) {
+        let button = swatch(&name, &accent);
+        button.add_css_class(&swatch_class(rgb));
+        choices.push((button, MarkColor::Rgb(rgb)));
+    }
+    let custom = swatch(&tr!("Custom colour"), &accent);
+    for (button, color) in &choices {
+        let color = *color;
+        button.connect_toggled(glib::clone!(
+            #[weak]
+            settings,
+            move |button| {
+                if !button.is_active() || MarkColor::from_setting(&settings.string(MARK_COLOR_KEY)) == color {
+                    return;
+                }
+                if let Err(error) = settings.set_string(MARK_COLOR_KEY, &color.setting()) {
+                    tracing::warn!(%error, "The mark colour could not be saved");
+                }
+            }
+        ));
+    }
+
+    let another = gtk::Button::builder()
+        .icon_name("list-add-symbolic")
+        .tooltip_text(tr!("Another colour…"))
+        .valign(gtk::Align::Center)
+        .build();
+    another.add_css_class("circular");
+    another.update_property(&[gtk::accessible::Property::Label(&tr!("Another colour…"))]);
+    another.connect_clicked(glib::clone!(
+        #[weak]
+        settings,
+        #[weak]
+        window,
+        move |_| pick_mark_color(&settings, &window)
+    ));
+
+    // One line: a flow box wrapped it short of the edge, its columns as wide as the widest
+    // button, the accent's.
+    let swatches = gtk::Box::builder().spacing(6).build();
+    let buttons = choices.iter().map(|(button, _)| button.upcast_ref::<gtk::Widget>());
+    for button in buttons.chain([custom.upcast_ref(), another.upcast_ref()]) {
+        swatches.append(button);
+    }
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    content.append(&gtk::Label::builder().label(tr!("Mark colour")).xalign(0.0).build());
+    content.append(&swatches);
+    let row = adw::PreferencesRow::builder()
+        .title(tr!("Mark colour"))
+        .activatable(false)
+        .focusable(false)
+        .child(&content)
+        .build();
+
+    show_mark_color(&choices, &custom, MarkColor::from_setting(&settings.string(MARK_COLOR_KEY)));
+    let handler = settings.connect_changed(Some(MARK_COLOR_KEY), move |settings, key| {
+        show_mark_color(&choices, &custom, MarkColor::from_setting(&settings.string(key)));
+    });
+    let handler = RefCell::new(Some(handler));
+    window.connect_destroy(glib::clone!(
+        #[weak]
+        settings,
+        move |_| {
+            if let Some(handler) = handler.take() {
+                settings.disconnect(handler);
+            }
+        }
+    ));
+    row
+}
+
+/// A round button for a colour, named `name`, ticked while it is the one; its colour is a
+/// style class, [`swatch_class`].
+fn swatch(name: &str, group: &gtk::ToggleButton) -> gtk::ToggleButton {
+    let tick = gtk::Image::from_icon_name("object-select-symbolic");
+    let button = gtk::ToggleButton::builder()
+        .child(&tick)
+        .group(group)
+        .tooltip_text(name)
+        .valign(gtk::Align::Center)
+        .halign(gtk::Align::Center)
+        .build();
+    button.add_css_class("mark-swatch");
+    button.update_property(&[gtk::accessible::Property::Label(name)]);
+    button.bind_property("active", &tick, "visible").sync_create().build();
+    button
+}
+
+/// Presses the button of `color`, or shows it on `custom` when it is none of theirs.
+fn show_mark_color(choices: &[(gtk::ToggleButton, MarkColor)], custom: &gtk::ToggleButton, color: MarkColor) {
+    if let Some((button, _)) = choices.iter().find(|(_, each)| *each == color) {
+        button.set_active(true);
+        custom.set_visible(false);
+        return;
+    }
+    let MarkColor::Rgb(rgb) = color else {
+        return;
+    };
+    for class in custom.css_classes() {
+        if class.starts_with("swatch-") {
+            custom.remove_css_class(&class);
+        }
+    }
+    custom.add_css_class(&swatch_class(rgb));
+    custom.set_visible(true);
+    custom.set_active(true);
+}
+
+/// GTK's colour chooser, opened on the colour the marks have; what is picked becomes it.
+fn pick_mark_color(settings: &gio::Settings, window: &adw::PreferencesWindow) {
+    let dialog = gtk::ColorDialog::builder()
+        .title(tr!("Mark colour"))
+        .with_alpha(false)
+        .modal(true)
+        .build();
+    let initial = match MarkColor::from_setting(&settings.string(MARK_COLOR_KEY)) {
+        MarkColor::Rgb(rgb) => Some(rgba_of(rgb)),
+        MarkColor::Accent => None,
+    };
+    let settings = settings.clone();
+    let window = window.clone();
+    glib::spawn_future_local(async move {
+        // Dismissed, it is an error, and nothing changes.
+        let Ok(rgba) = dialog.choose_rgba_future(Some(&window), initial.as_ref()).await else {
+            return;
+        };
+        if let Err(error) = settings.set_string(MARK_COLOR_KEY, &MarkColor::Rgb(rgb_of(&rgba)).setting()) {
+            tracing::warn!(%error, "The mark colour could not be saved");
+        }
+    });
 }
 
 /// A list of `labels` that sets `key` to the value of the same place in `all`, and shows

@@ -8,9 +8,9 @@
 //! click or an arrow moves is drawn and moved by GTK, and a double click and a drag start
 //! from it as they always did. The marks are the rows' own ([`FileEntry::marked`]), shown
 //! by the cells through an expression bound when they are set up — bold, in the colour
-//! the stylesheet below gives `marked`. They outlive what a selection would not: a refresh
-//! of the folder and a change made elsewhere carry them over by path, and switching panels
-//! leaves both panels' marks and cursors alone. Going to another folder drops them; a
+//! [`mark_color`](super::mark_color) gives `marked`. They outlive what a selection would
+//! not: a refresh of the folder and a change made elsewhere carry them over by path, and
+//! switching panels leaves both panels' marks and cursors alone. Going to another folder drops them; a
 //! completed copy takes them off what it copied.
 //!
 //! The keys are taken in the capture phase, on the column view: the list view inside it
@@ -27,6 +27,7 @@ use tr::tr;
 
 use crate::file_entry::FileEntry;
 
+use super::mark_color::install_marks_css;
 use super::FilePanel;
 
 /// The style class a marked row's cells carry.
@@ -36,8 +37,6 @@ const MARKED: &str = "marked";
 pub const SELECTION_STYLE_KEY: &str = "selection-style";
 /// Whether a plain click takes the marks off.
 pub const CLICK_CLEARS_MARKS_KEY: &str = "click-clears-marks";
-/// The colour of a mark: [`MarkColor`].
-pub const MARK_COLOR_KEY: &str = "mark-color";
 
 /// How rows are picked for an operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -65,51 +64,6 @@ impl SelectionStyle {
         match self {
             SelectionStyle::Marks => "marks",
             SelectionStyle::Selection => "selection",
-        }
-    }
-}
-
-/// The colour a mark is drawn in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum MarkColor {
-    #[default]
-    Accent,
-    Yellow,
-    Red,
-    Green,
-}
-
-impl MarkColor {
-    /// In the order the preferences offer them.
-    pub const ALL: [MarkColor; 4] = [MarkColor::Accent, MarkColor::Yellow, MarkColor::Red, MarkColor::Green];
-
-    pub fn from_setting(value: &str) -> Self {
-        match value {
-            "yellow" => MarkColor::Yellow,
-            "red" => MarkColor::Red,
-            "green" => MarkColor::Green,
-            _ => MarkColor::Accent,
-        }
-    }
-
-    pub fn setting(self) -> &'static str {
-        match self {
-            MarkColor::Accent => "accent",
-            MarkColor::Yellow => "yellow",
-            MarkColor::Red => "red",
-            MarkColor::Green => "green",
-        }
-    }
-
-    /// libadwaita's named colour for it, which the light and the dark style each define
-    /// for themselves — yellow is a dark amber on white and a yellow on grey. The accent is
-    /// the system's, whatever the user made it.
-    fn css(self) -> &'static str {
-        match self {
-            MarkColor::Accent => "@accent_color",
-            MarkColor::Yellow => "@warning_color",
-            MarkColor::Red => "@error_color",
-            MarkColor::Green => "@success_color",
         }
     }
 }
@@ -712,54 +666,6 @@ impl FilePanel {
     }
 }
 
-/// The look of a mark, and of the cursor of the panel that is not active.
-///
-/// A mark ([`MARKED`]) is bold, in the colour `mark-color` names; the secondary columns
-/// lose their dimming, or a mark would be half there. The other panel's cursor is a frame,
-/// as in Total Commander: where it is still shows, and which panel the keys go to does too.
-fn marks_css(color: MarkColor) -> String {
-    format!(
-        ".marked {{ color: {}; font-weight: bold; opacity: 1; }}
-         .inactive columnview > listview > row:selected {{
-             background-color: transparent;
-             box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, .6);
-         }}",
-        color.css()
-    )
-}
-
-thread_local! {
-    /// The provider of [`marks_css`], kept to be loaded again when the colour changes.
-    static MARKS_CSS: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Installs [`marks_css`] once for the whole display, and follows `mark-color` — both
-/// panels ask; the first one does it.
-fn install_marks_css(settings: &gio::Settings) {
-    if MARKS_CSS.with_borrow(Option::is_some) {
-        return;
-    }
-    let Some(display) = gdk::Display::default() else {
-        return;
-    };
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(&marks_css(MarkColor::from_setting(&settings.string(MARK_COLOR_KEY))));
-    gtk::style_context_add_provider_for_display(
-        &display,
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
-    MARKS_CSS.set(Some(provider));
-    settings.connect_changed(Some(MARK_COLOR_KEY), |settings, key| {
-        let color = MarkColor::from_setting(&settings.string(key));
-        MARKS_CSS.with_borrow(|provider| {
-            if let Some(provider) = provider {
-                provider.load_from_string(&marks_css(color));
-            }
-        });
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -814,17 +720,7 @@ mod tests {
         for style in SelectionStyle::ALL {
             assert_eq!(SelectionStyle::from_setting(style.setting()), style);
         }
-        for color in MarkColor::ALL {
-            assert_eq!(MarkColor::from_setting(color.setting()), color);
-        }
         assert_eq!(SelectionStyle::from_setting("whatever"), SelectionStyle::Marks);
-        assert_eq!(MarkColor::from_setting("whatever"), MarkColor::Accent);
-    }
-
-    #[test]
-    fn each_colour_is_one_the_style_defines_for_light_and_dark() {
-        assert!(marks_css(MarkColor::Yellow).contains("color: @warning_color;"));
-        assert!(marks_css(MarkColor::Accent).contains("color: @accent_color;"));
     }
 
     #[test]

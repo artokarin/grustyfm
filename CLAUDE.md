@@ -52,6 +52,7 @@ src/
     context_menu.rs  — which rows a right click is about, the cursor, showing the menu
     quick_search.rs  — finding a name by typing it in the list (Total Commander's quick search)
     marks.rs         — the cursor and the marks, as in Total Commander: what the operations take
+    mark_color.rs    — the colour a mark is drawn in, readable on a light style and a dark one
     watch.rs         — following what other programs change in the panel's folder: merged, not replaced
     dnd.rs           — dragging files out of the list and dropping them onto it: where, and which action
     search.rs        — searching the tree under a folder, and the results shown in the list
@@ -130,7 +131,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~14 min → 170 passed.
+# GUI tests — full set, ~14 min → 171 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -375,7 +376,8 @@ share that is already mounted there) does.
   per panel — so they are told apart by name (their tooltip, or a name pinned in the
   markup) and never by index. Being a *toggle*, an
   already-open menu closes if the button is activated again: `open_network_menu` checks
-  `CHECKED` first.
+  `CHECKED` first. A plain `GtkToggleButton` that is down reports `PRESSED` instead, never
+  `CHECKED` — the mark colour's buttons in the preferences (measured).
 - **The path entry is driven through Ctrl+L, not through AT-SPI** (`App.go_to`). Over
   AT-SPI alone it cannot be — measured all three ways: its `activate` action reports
   success and emits nothing, `Atspi.Component.grab_focus` raises `atspi_error`, and its
@@ -1370,7 +1372,8 @@ share that is already mounted there) does.
   property with an explicit notify), shown by every cell through a `PropertyExpression`
   `ListItem.item → FileEntry.marked` bound to `css-classes` when the cell is set up — GTK
   follows both the row bound and its mark, so `bind`/`unbind` hold nothing. A mark is bold
-  in the accent colour (`install_marks_css`, the fourth provider), the secondary columns
+  in the accent colour (`install_marks_css` in [mark_color.rs](src/file_panel/mark_color.rs),
+  the fourth provider), the secondary columns
   undimmed; on the cursor's row, which is accent-tinted, it still reads (checked in both
   themes). The keys: Insert and Space mark and go down a row (Space only while no name is
   being typed); Shift with the arrows, Page Up/Down, Home and End **turns over** the rows
@@ -1390,8 +1393,16 @@ share that is already mounted there) does.
   as in Midnight Commander, or with `click-clears-marks` takes them off, as in Total
   Commander's Windows mode. The left button's gesture acts on the release and claims
   nothing, so a press that becomes a drag never reaches it. The colour is `mark-color` —
-  the accent, or libadwaita's warning, error or success colour, each defined by the light
-  and the dark style for itself; the provider is kept and loaded again on `changed::`.
+  `accent`, or `#rrggbb`: the preferences offer the accent — a button filled with it — and
+  GNOME's nine accent colours as swatches, in libadwaita 1.6's values, and "+" opens GTK's
+  colour chooser for any other. A colour is a
+  swatch's, a background; text in it as it is would not read on both a white list and a
+  dark one, so a mark takes its *standalone* version by libadwaita 1.6's own rule for the
+  accent — in OKLab, lightness at most 0.5 on a light style and at least 0.85 on a dark
+  one, hue and chroma kept (`standalone`, pure, the nine checked against libadwaita's own
+  values). libadwaita 1.5 has neither the accent colours nor the CSS to do this, so the
+  provider is kept and loaded again on `changed::mark-color` and on the style manager's
+  `notify::dark`. The accent stays `@accent_color`, which each style defines for itself.
   **Nautilus's way stays a setting** (`selection-style` = `selection`): the view is handed
   a `GtkMultiSelection` over the same sorted store instead, both built in `sorting.rs`,
   and `selection_model()` answers whichever is in use; everything behaves as it did before

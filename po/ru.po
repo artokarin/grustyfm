@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-27 17:48+0300\n"
+"POT-Creation-Date: 2026-10-27 20:49+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -186,66 +186,66 @@ msgstr "Целевой: "
 msgid "Close"
 msgstr "Закрыть"
 
-#: src/app/column_chooser.rs:57
+#: src/app/column_chooser.rs:58
 msgctxt "preferences page"
 msgid "File List"
 msgstr "Список файлов"
 
-#: src/app/column_chooser.rs:66
+#: src/app/column_chooser.rs:67
 msgctxt "preferences group"
 msgid "Columns"
 msgstr "Столбцы"
 
-#: src/app/column_chooser.rs:69
+#: src/app/column_chooser.rs:70
 msgid "Restore Defaults"
 msgstr "По умолчанию"
 
-#: src/app/column_chooser.rs:131
+#: src/app/column_chooser.rs:132
 msgid "Full dates"
 msgstr "Полные даты"
 
-#: src/app/column_chooser.rs:132
+#: src/app/column_chooser.rs:133
 msgid "Dates such as {} rather than \"Yesterday\""
 msgstr "Даты вида {} вместо «Вчера»"
 
-#: src/app/column_chooser.rs:138
+#: src/app/column_chooser.rs:139
 msgid "Numeric permissions"
 msgstr "Права числами"
 
-#: src/app/column_chooser.rs:139
+#: src/app/column_chooser.rs:140
 msgid "Permissions such as 644 rather than -rw-r--r--"
 msgstr "Права вида 644 вместо -rw-r--r--"
 
-#: src/app/column_chooser.rs:145
+#: src/app/column_chooser.rs:146
 msgid "Sort only on Ctrl+click"
 msgstr "Сортировать только по Ctrl+щелчку"
 
-#: src/app/column_chooser.rs:146
+#: src/app/column_chooser.rs:147
 msgid "A plain click on a column header leaves the order alone"
 msgstr "Простой щелчок по заголовку столбца порядок не меняет"
 
-#: src/app/column_chooser.rs:159
+#: src/app/column_chooser.rs:160
 msgctxt "preferences group"
 msgid "Selection"
 msgstr "Выделение"
 
-#: src/app/column_chooser.rs:165
+#: src/app/column_chooser.rs:166
 msgid "Picking files"
 msgstr "Выбор файлов"
 
-#: src/app/column_chooser.rs:167
+#: src/app/column_chooser.rs:168
 msgid "Marks, as in Total Commander and Midnight Commander"
 msgstr "Пометки, как в Total Commander и Midnight Commander"
 
-#: src/app/column_chooser.rs:168
+#: src/app/column_chooser.rs:169
 msgid "Selection, as in Nautilus"
 msgstr "Выделение, как в Nautilus"
 
-#: src/app/column_chooser.rs:177
+#: src/app/column_chooser.rs:178
 msgid "A click takes the marks off"
 msgstr "Щелчок снимает пометки"
 
-#: src/app/column_chooser.rs:179
+#: src/app/column_chooser.rs:180
 msgid ""
 "As in Total Commander's Windows mode and in Nautilus; otherwise only the "
 "keys and Ctrl+click do, as in Midnight Commander"
@@ -253,52 +253,53 @@ msgstr ""
 "Как в Total Commander в режиме Windows и в Nautilus; иначе их снимают только "
 "клавиши и Ctrl+щелчок, как в Midnight Commander"
 
-#: src/app/column_chooser.rs:188
+#: src/app/column_chooser.rs:208
+msgid "Accent"
+msgstr "Акцент"
+
+#: src/app/column_chooser.rs:209
+msgid "The system's accent colour"
+msgstr "Цвет акцента системы"
+
+#: src/app/column_chooser.rs:219
+msgid "Custom colour"
+msgstr "Свой цвет"
+
+#: src/app/column_chooser.rs:238 src/app/column_chooser.rs:242
+msgid "Another colour…"
+msgstr "Другой цвет…"
+
+#: src/app/column_chooser.rs:266 src/app/column_chooser.rs:269
+#: src/app/column_chooser.rs:332
 msgid "Mark colour"
 msgstr "Цвет пометок"
 
-#: src/app/column_chooser.rs:189
-msgid "Accent colour"
-msgstr "Цвет акцента"
-
-#: src/app/column_chooser.rs:189
-msgid "Green"
-msgstr "Зелёный"
-
-#: src/app/column_chooser.rs:189
-msgid "Red"
-msgstr "Красный"
-
-#: src/app/column_chooser.rs:189
-msgid "Yellow"
-msgstr "Жёлтый"
-
-#: src/app/column_chooser.rs:268 src/file_panel/file_panel.blp:258
+#: src/app/column_chooser.rs:412 src/file_panel/file_panel.blp:258
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
 
-#: src/app/column_chooser.rs:269
+#: src/app/column_chooser.rs:413
 msgid "Always shown, always first"
 msgstr "Всегда виден и всегда первый"
 
-#: src/app/column_chooser.rs:311
+#: src/app/column_chooser.rs:455
 msgid "Move to Top"
 msgstr "В начало"
 
-#: src/app/column_chooser.rs:312
+#: src/app/column_chooser.rs:456
 msgid "Move Up"
 msgstr "Выше"
 
-#: src/app/column_chooser.rs:313
+#: src/app/column_chooser.rs:457
 msgid "Move Down"
 msgstr "Ниже"
 
-#: src/app/column_chooser.rs:314
+#: src/app/column_chooser.rs:458
 msgid "Move to Bottom"
 msgstr "В конец"
 
-#: src/app/column_chooser.rs:337
+#: src/app/column_chooser.rs:481
 msgid "Move the column \"{}\""
 msgstr "Переместить столбец «{}»"
 
@@ -2119,7 +2120,43 @@ msgstr "Быстрый поиск"
 msgid "Search: {}"
 msgstr "Поиск: {}"
 
-#: src/file_panel/marks.rs:145
+#: src/file_panel/mark_color.rs:41
+msgid "Blue"
+msgstr "Синий"
+
+#: src/file_panel/mark_color.rs:42
+msgid "Teal"
+msgstr "Бирюзовый"
+
+#: src/file_panel/mark_color.rs:43
+msgid "Green"
+msgstr "Зелёный"
+
+#: src/file_panel/mark_color.rs:44
+msgid "Yellow"
+msgstr "Жёлтый"
+
+#: src/file_panel/mark_color.rs:45
+msgid "Orange"
+msgstr "Оранжевый"
+
+#: src/file_panel/mark_color.rs:46
+msgid "Red"
+msgstr "Красный"
+
+#: src/file_panel/mark_color.rs:47
+msgid "Pink"
+msgstr "Розовый"
+
+#: src/file_panel/mark_color.rs:48
+msgid "Purple"
+msgstr "Фиолетовый"
+
+#: src/file_panel/mark_color.rs:49
+msgid "Slate"
+msgstr "Сланцевый"
+
+#: src/file_panel/marks.rs:99
 msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr "помечен"
