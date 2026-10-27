@@ -64,7 +64,8 @@ fn install_path_bar_css() {
              .path-bar button label { font-weight: inherit; }
              .path-bar button.current { font-weight: bold; }
              .results-bar { padding: 0 3px 0 9px; }
-             .admin entry, .admin .path-bar { background-color: alpha(@destructive_bg_color, .2); }",
+             .admin entry, .admin .path-bar { background-color: alpha(@destructive_bg_color, .2); }
+             .server entry, .server .path-bar { background-color: alpha(#3584e4, .25); }",
         );
         gtk::style_context_add_provider_for_display(
             &display,
@@ -182,9 +183,10 @@ impl FilePanel {
         self.imp().address_stack.set_visible_child_name(page);
     }
 
-    /// Says whose place the panel stands in, on all three pages at once: an
-    /// administrator's is tinted red, as GNOME's Console tints a window running as root,
-    /// and the entry opens with the unlocked lock the buttons start from.
+    /// Says whose place the panel stands in, on all three pages at once, as Ptyxis tints
+    /// a terminal: an administrator's red, with the unlocked lock the buttons start from
+    /// at the head of the entry; a server's blue. The blue is Adwaita's own, not the
+    /// accent, which the user may have made any colour.
     pub(super) fn show_whose_place(&self, path: &Path) {
         let imp = self.imp();
         let entry = &imp.path_entry;
@@ -195,6 +197,11 @@ impl FilePanel {
             entry.set_primary_icon_tooltip_text(Some(&tr!("As the administrator")));
         } else {
             imp.address_stack.remove_css_class("admin");
+        }
+        if crate::remote::is_server(path) {
+            imp.address_stack.add_css_class("server");
+        } else {
+            imp.address_stack.remove_css_class("server");
         }
         // Shown and hidden rather than set and cleared: GTK makes the icon's image the
         // first time it is asked for one, cleared or not, and keeps it — and an empty

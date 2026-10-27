@@ -100,14 +100,30 @@ fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
     mount_dir_under(path, gvfs_root).map(|dir| gvfs_root.join(dir))
 }
 
+/// Whether the path is on a server gvfs reaches — sftp, smb, nfs, WebDAV, an online
+/// account's drive — rather than on a phone plugged in, in an archive, or in an
+/// administrator's place, which gvfs serves as well. Mounts of the kernel's or of another
+/// FUSE tool are paths like any other, and not this.
+pub fn is_server(path: &Path) -> bool {
+    gvfs_root().is_some_and(|root| is_server_under(path, &root))
+}
+
+fn is_server_under(path: &Path, gvfs_root: &Path) -> bool {
+    matches!(
+        scheme_under(path, gvfs_root),
+        Some(scheme) if scheme != ARCHIVE_SCHEME
+            && scheme != crate::admin::SCHEME
+            && !DEVICE_SCHEMES.contains(&scheme)
+    )
+}
+
 /// The URI of the share a path is on — the server, not the folder within it.
 ///
 /// This is what the network menu remembers: one entry per server, so walking around inside
 /// a share does not fill the list with a dozen near-identical addresses.
 pub fn server_of(path: &Path) -> Option<String> {
     let root = gvfs_root()?;
-    // An administrator's place is this machine, and the lock button is the way back to it.
-    if !is_remote_under(path, &root) || scheme_under(path, &root) == Some(crate::admin::SCHEME) {
+    if !is_server_under(path, &root) {
         return None;
     }
     uri_of(&mount_root_under(path, &root)?).filter(|uri| !is_device_uri(uri))
@@ -985,6 +1001,18 @@ mod tests {
         assert_eq!(parent_of_under(&root.join("etc"), gvfs), Some(root.clone()));
         assert_eq!(parent_of_under(&root, gvfs), None);
         assert!(is_remote_under(&root.join("etc"), gvfs), "listed through GIO, deleted for good");
+    }
+
+    #[test]
+    fn a_server_is_told_from_a_phone_an_archive_and_the_administrators_place() {
+        let gvfs = Path::new(GVFS);
+        for server in [SFTP_MOUNT, DRIVE_MOUNT, "nfs:host=nas,share=export", "dav:host=cloud,ssl=true"] {
+            assert!(is_server_under(&under(server, "a"), gvfs), "{server}");
+        }
+        for other in ["mtp:host=Phone", "gphoto2:host=Camera", ARCHIVE_MOUNT, crate::admin::ROOT_DIR] {
+            assert!(!is_server_under(&under(other, "a"), gvfs), "{other}");
+        }
+        assert!(!is_server_under(Path::new("/mnt/nfs/a"), gvfs), "a kernel mount is a path");
     }
 
     #[test]

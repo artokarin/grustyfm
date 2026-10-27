@@ -1527,7 +1527,12 @@ share that is already mounted there) does.
     `admin:///…` goes through `remote::open`, as every address does, which mounts and
     hands back the place. The entry shows the address, the breadcrumbs start at the
     unlocked lock (`changes-allow-symbolic`, GTK's lock button's), and both are tinted red
-    (`show_whose_place`, the `admin` class on the stack) as GNOME's Console is under root.
+    (`show_whose_place`, the `admin` class on the stack), as Ptyxis tints a terminal
+    under sudo. A server's place is tinted blue (`server`), as Ptyxis tints one under ssh:
+    whatever gvfs mounts from a server — sftp, smb, nfs, WebDAV, an online account's drive
+    (`remote::is_server`, which `server_of` asks too) — but not a phone, an archive, or a
+    mount of the kernel's or of another FUSE tool. Adwaita's blue, `#3584e4`, not the
+    accent, which the user may have made any colour.
   - **The password is asked twice**: pkexec for the daemon, then the backend's polkit
     check at the first operation, for this process. polkit keeps an `auth_admin_keep`
     answer for the process it was given to and for five minutes from then, use or not
