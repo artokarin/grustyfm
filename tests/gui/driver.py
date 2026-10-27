@@ -664,21 +664,17 @@ class App:
         count and the lookup it comes back as None (hence _children); between the lookup
         and get_name its proxy is stale, and AT-SPI raises "The application no longer
         exists" — about that window, not the application. Either way it is gone, which
-        is what the caller is asking about. The lookup itself can raise the same, when
-        the window goes between the count and it: then the windows are counted again.
+        is what the caller is asking about. The lookup itself can raise the same, and for
+        as long as the registry still counts the closed window — counting again for half a
+        second was not always enough (the progress window's test failed one run in three):
+        each window is looked up on its own, and one that raises is skipped.
         """
-        for _ in range(5):
-            try:
-                windows = _children(self._accessible)
-                break
-            except GLib.Error:
-                time.sleep(POLL_INTERVAL)
-        else:
-            windows = _children(self._accessible)
         titles = []
-        for window in windows:
+        for i in range(self._accessible.get_child_count()):
             try:
-                titles.append(window.get_name())
+                window = self._accessible.get_child_at_index(i)
+                if window is not None:
+                    titles.append(window.get_name())
             except GLib.Error:
                 continue
         return titles
