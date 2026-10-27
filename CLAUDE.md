@@ -1376,7 +1376,8 @@ share that is already mounted there) does.
   it (`passed`, pure) — and a move begun on a marked row unmarks instead; Ctrl+A and
   Ctrl+Shift+A mark and unmark everything. ".." is never marked (`set_marked` refuses).
   The mouse: Ctrl+click marks a row or unmarks it, Shift+click marks from where the
-  cursor was at the press to the row, the middle button marks (claimed on the press — the
+  cursor was at the press to the row — or unmarks, begun on a marked row, as Shift with the
+  keys does — the middle button marks (claimed on the press — the
   row's own gesture takes any button); a plain click moves the cursor and leaves the marks,
   as in Midnight Commander, or with `click-clears-marks` takes them off, as in Total
   Commander's Windows mode. The left button's gesture acts on the release and claims

@@ -235,7 +235,8 @@ impl FilePanel {
         self.connect_mark_clicks();
     }
 
-    /// The mouse: Ctrl and Shift with the left button mark, as in Total Commander; a plain
+    /// The mouse: Ctrl and Shift with the left button mark — Shift unmarks, begun on a marked
+    /// row, as with the keys — as in Total Commander; a plain
     /// click takes the marks off, with `click-clears-marks`; the middle button marks.
     ///
     /// The left button's gesture acts on the release, and claims nothing: the row's own
@@ -291,9 +292,11 @@ impl FilePanel {
         } else if held == shift {
             if let super::context_menu::Spot::Row(to) = spot {
                 let from = self.imp().cursor_at_press.get().unwrap_or(to);
+                // As Shift with the keys that move: begun on a marked row, it unmarks.
+                let marking = !self.row_at(from).is_some_and(|entry| entry.marked());
                 for position in from.min(to)..=from.max(to) {
                     if let Some(entry) = self.row_at(position) {
-                        entry.set_marked(true);
+                        entry.set_marked(marking);
                     }
                 }
                 self.put_cursor(to);

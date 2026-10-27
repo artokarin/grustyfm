@@ -3293,33 +3293,33 @@ def test_a_row_right_clicked_beside_the_marks_is_the_menus_alone():
 
 @NEEDS_KEYBOARD
 def test_ctrl_shift_and_the_middle_button_mark_with_the_mouse():
-    """Ctrl+click marks a row or unmarks it, Shift+click marks from the cursor to the row,
-    the middle button marks too. A plain click only moves the cursor, as in Midnight
-    Commander — or, with the setting, takes the marks off, as in Total Commander's Windows
-    mode."""
+    """Ctrl+click marks a row or unmarks it; Shift+click marks from the cursor to the row,
+    or unmarks begun on a marked row, as Shift with the keys does; the middle button marks
+    too. A plain click only moves the cursor, as in Midnight Commander — or, with the
+    setting, takes the marks off, as in Total Commander's Windows mode."""
     with App(**DND_LISTING) as app:
         geometry = app.row_geometry("box", "alpha.txt")
         app.mouse_click(app.row_point(geometry, "alpha.txt"), mods=["ctrl"])
         _wait_until(lambda: app.marked_rows(0) == ["alpha.txt"], f"marked: {app.marked_rows(0)}")
         assert app.focused_row() == "alpha.txt"
+
+        app.mouse_click(app.row_point(geometry, "beta.txt"))
+        _wait_until(lambda: app.focused_row() == "beta.txt", f"the cursor is on {app.focused_row()}")
+        assert app.marked_rows(0) == ["alpha.txt"]
+
         app.mouse_click(app.row_point(geometry, "gamma.log"), mods=["shift"])
         _wait_until(
             lambda: app.marked_rows(0) == ["alpha.txt", "beta.txt", "gamma.log"],
             f"marked: {app.marked_rows(0)}",
         )
+        # From gamma.log, marked: the run takes the marks off.
+        app.mouse_click(app.row_point(geometry, "alpha.txt"), mods=["shift"])
+        _wait_until(lambda: app.marked_rows(0) == [], f"still marked: {app.marked_rows(0)}")
+
         app.mouse_click(app.row_point(geometry, "beta.txt"), mods=["ctrl"])
+        app.mouse_click(app.row_point(geometry, "gamma.log"), button=2)
         _wait_until(
-            lambda: app.marked_rows(0) == ["alpha.txt", "gamma.log"], f"marked: {app.marked_rows(0)}"
-        )
-
-        app.mouse_click(app.row_point(geometry, "box"))
-        _wait_until(lambda: app.focused_row() == "box", f"the cursor is on {app.focused_row()}")
-        assert app.marked_rows(0) == ["alpha.txt", "gamma.log"]
-
-        app.mouse_click(app.row_point(geometry, "beta.txt"), button=2)
-        _wait_until(
-            lambda: app.marked_rows(0) == ["alpha.txt", "beta.txt", "gamma.log"],
-            f"marked: {app.marked_rows(0)}",
+            lambda: app.marked_rows(0) == ["beta.txt", "gamma.log"], f"marked: {app.marked_rows(0)}"
         )
 
         app.set_setting("click-clears-marks", "true")
