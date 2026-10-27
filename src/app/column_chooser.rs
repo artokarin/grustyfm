@@ -19,6 +19,9 @@ use crate::file_panel::columns::{
     self, layout, Column, FULL_DATES_KEY, NUMERIC_PERMISSIONS_KEY, ORDER_KEY, VISIBLE_KEY,
 };
 use crate::file_panel::sorting::NEEDS_CTRL_KEY;
+use crate::file_panel::{
+    MarkColor, SelectionStyle, CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, SELECTION_STYLE_KEY,
+};
 
 /// Where a column goes from the menu of its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +58,7 @@ pub(super) fn page(settings: &gio::Settings, window: &adw::PreferencesWindow) ->
         .icon_name("view-list-symbolic")
         .build();
     page.add(&behaviour_group(settings));
+    page.add(&marks_group(settings));
 
     // No description of how to reorder: the handles and the "⋮" say it, and a sentence
     // beside the reset button wrapped into the header.
@@ -145,6 +149,93 @@ fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     group.add(&needs_ctrl);
 
     group
+}
+
+/// How rows are picked for an operation, and how a mark looks. The last two are about
+/// marks alone, and greyed in Nautilus's way — on the rows themselves, which is where a
+/// screen reader looks.
+fn marks_group(settings: &gio::Settings) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(tr!("preferences group" => "Selection"))
+        .build();
+
+    let style = choice_row(
+        settings,
+        SELECTION_STYLE_KEY,
+        &tr!("Picking files"),
+        &[
+            tr!("Marks, as in Total Commander and Midnight Commander"),
+            tr!("Selection, as in Nautilus"),
+        ],
+        &SelectionStyle::ALL,
+        SelectionStyle::from_setting,
+        SelectionStyle::setting,
+    );
+    group.add(&style);
+
+    let clears = adw::SwitchRow::builder()
+        .title(tr!("A click takes the marks off"))
+        .subtitle(tr!(
+            "As in Total Commander's Windows mode and in Nautilus; otherwise only the keys and Ctrl+click do, as in Midnight Commander"
+        ))
+        .build();
+    settings.bind(CLICK_CLEARS_MARKS_KEY, &clears, "active").build();
+    group.add(&clears);
+
+    let color = choice_row(
+        settings,
+        MARK_COLOR_KEY,
+        &tr!("Mark colour"),
+        &[tr!("Accent colour"), tr!("Yellow"), tr!("Red"), tr!("Green")],
+        &MarkColor::ALL,
+        MarkColor::from_setting,
+        MarkColor::setting,
+    );
+    group.add(&color);
+
+    for row in [clears.upcast_ref::<gtk::Widget>(), color.upcast_ref()] {
+        settings
+            .bind(SELECTION_STYLE_KEY, row, "sensitive")
+            .get_only()
+            .mapping(|value, _| {
+                let style = SelectionStyle::from_setting(&value.get::<String>()?);
+                Some((style == SelectionStyle::Marks).to_value())
+            })
+            .build();
+    }
+    group
+}
+
+/// A list of `labels` that sets `key` to the value of the same place in `all`, and shows
+/// the one it holds.
+fn choice_row<T: Copy + PartialEq + 'static>(
+    settings: &gio::Settings,
+    key: &str,
+    title: &str,
+    labels: &[String],
+    all: &'static [T],
+    from_setting: fn(&str) -> T,
+    setting: fn(T) -> &'static str,
+) -> adw::ComboRow {
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let row = adw::ComboRow::builder()
+        .title(title)
+        .model(&gtk::StringList::new(&labels))
+        .use_subtitle(true)
+        .build();
+    settings
+        .bind(key, &row, "selected")
+        .mapping(move |value, _| {
+            let chosen = from_setting(&value.get::<String>()?);
+            let index = all.iter().position(|&each| each == chosen)?;
+            Some((index as u32).to_value())
+        })
+        .set_mapping(move |value, _| {
+            let chosen = all.get(value.get::<u32>().ok()? as usize)?;
+            Some(setting(*chosen).to_variant())
+        })
+        .build();
+    row
 }
 
 /// The rows of the columns group, and what builds them.

@@ -268,13 +268,19 @@ impl FilePanel {
         if self.is_parent_row(position) {
             return None;
         }
-        imp.column_view.scroll_to(
-            position,
-            None,
-            gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
-            None,
-        );
+        // In Nautilus's way: the selection, if the row is in it, or else the row alone,
+        // selected.
+        let nautilus = self.selection_style() == super::SelectionStyle::Selection;
+        if !nautilus || !imp.multi_model().is_selected(position) {
+            imp.column_view.scroll_to(
+                position,
+                None,
+                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+                None,
+            );
+        }
         let entries = match self.row_at(position) {
+            _ if nautilus => self.selected_entries(),
             Some(row) if row.marked() => self.marked_entries(),
             row => row.into_iter().collect(),
         };

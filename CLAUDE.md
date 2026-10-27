@@ -130,7 +130,7 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~14 min → 166 passed.
+# GUI tests — full set, ~14 min → 169 passed.
 # The runtime directory of its own is what the archive tests need; the single test it
 # costs is the external previewer's. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -343,8 +343,9 @@ share that is already mounted there) does.
   covered by a test precisely because it proves modifiers are delivered.
 - **Most tests need no marks at all**: with nothing marked the operations take the row
   under the cursor, so `focus_row(name)` and then the key is the whole of it. Marks are
-  made with `App.mark_current_row()` (Insert: mark, and down a row) or the keys a test is
-  about, and read with `App.marked_rows(side)` — the name cell's **description**, which the
+  made with `App.mark_current_row()` (Insert: mark, and down a row), the keys a test is
+  about, or `App.mouse_click(point, button, mods=["ctrl"])`, and read with
+  `App.marked_rows(side)` — the name cell's **description**, which the
   application sets on the name's label (`помечен`) and GTK hands on to the `table cell`. Not
   the cell's own `accessible-description` nor the box around the label: GTK 4.14 carries
   neither over to AT-SPI (measured). `focus_row` only walks down; press Home first to go
@@ -627,6 +628,12 @@ share that is already mounted there) does.
     the same wording for the toolbar.
   - **`add_section`, never `set_child`.** The window keeps its pages in a stack of its
     own; `set_child` would replace the lot.
+  - **One page, eighteen lines a column** (`max_height`; GTK's default is fifteen, and a
+    group's title counts as a line). The groups are thirty-six lines: two full columns.
+    At fifteen the general group already had a second page to itself, and with the marks'
+    group GTK filled two pages in an order of its own, the navigation off the first;
+    twenty, for a fourth line of marks, made the window a thousand pixels high. The marks
+    take three lines for that — Ctrl+A and Ctrl+Shift+A share one.
 - **F3's external previewer is GNOME Sushi, over D-Bus**
   ([previewer.rs](src/previewer.rs)), behind the `use-external-previewer` setting, which
   defaults to on. A plugin system was considered for this and is the wrong shape: Sushi
@@ -862,7 +869,7 @@ share that is already mounted there) does.
   Backspace, ↑, ↓ and Escape; the marks' ([marks.rs](src/file_panel/marks.rs), `Capture`
   on the list too) takes Insert and Space (Space only while no name is being typed),
   Shift with the keys that move, Ctrl+A and Ctrl+Shift+A, and Ctrl with the keys that move
-  — GTK's would move its focus without the cursor; the
+  — GTK's would move its focus without the cursor — and in Nautilus's way Insert alone; the
   panel's ([handlers.rs](src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
   `/` or `~` typed in the list, which start a path (the quick search lets `/` through, and
   `~` too unless a name is under way), Escape that stops a search of the tree (after the
@@ -1368,6 +1375,23 @@ share that is already mounted there) does.
   passes, the row left and not the one landed on — but a jump that reaches an end takes
   it (`passed`, pure) — and a move begun on a marked row unmarks instead; Ctrl+A and
   Ctrl+Shift+A mark and unmark everything. ".." is never marked (`set_marked` refuses).
+  The mouse: Ctrl+click marks a row or unmarks it, Shift+click marks from where the
+  cursor was at the press to the row, the middle button marks (claimed on the press — the
+  row's own gesture takes any button); a plain click moves the cursor and leaves the marks,
+  as in Midnight Commander, or with `click-clears-marks` takes them off, as in Total
+  Commander's Windows mode. The left button's gesture acts on the release and claims
+  nothing, so a press that becomes a drag never reaches it. The colour is `mark-color` —
+  the accent, or libadwaita's warning, error or success colour, each defined by the light
+  and the dark style for itself; the provider is kept and loaded again on `changed::`.
+  **Nautilus's way stays a setting** (`selection-style` = `selection`): the view is handed
+  a `GtkMultiSelection` over the same sorted store instead, both built in `sorting.rs`,
+  and `selection_model()` answers whichever is in use; everything behaves as it did before
+  the marks — the arrows select, the operations take the selection, a right click or a
+  drag on a row not selected selects it alone, the other panel's selection goes when a
+  panel becomes active and Tab selects the first row — with two additions: Insert adds the
+  row the keyboard is on to the selection and goes down (adds, not toggles: an arrow has
+  just selected the row it arrived on), and the middle button toggles a row. Switching
+  drops whatever either way had picked.
   What lives how long: going to another folder drops the marks with the rows; a refresh of
   the same folder (a read with nowhere to revert to), the hidden files switch and a change
   made elsewhere keep them and the cursor by path; Tab keeps both panels' as they are; a

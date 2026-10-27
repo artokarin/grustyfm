@@ -56,14 +56,17 @@ use history::{NavigationHistory, Place};
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
 pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
+pub use marks::{
+    MarkColor, SelectionStyle, CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, SELECTION_STYLE_KEY,
+};
 use volumes::VolumeItem;
 
 mod imp {
     use super::*;
     use gtk::subclass::prelude::*;
     use gtk::{
-        Button, ColumnView, DropDown, Entry, ListBox, MenuButton, SignalListItemFactory,
-        SingleSelection, TemplateChild,
+        Button, ColumnView, DropDown, Entry, ListBox, MenuButton, MultiSelection,
+        SignalListItemFactory, SingleSelection, TemplateChild,
     };
     use std::cell::{Cell, OnceCell, RefCell};
     use std::rc::Rc;
@@ -154,6 +157,10 @@ mod imp {
         pub(in crate::file_panel) sort_model: OnceCell<gtk::SortListModel>,
         /// The cursor: GTK's selection over the sorted store (see `marks`).
         pub(in crate::file_panel) cursor_model: OnceCell<SingleSelection>,
+        /// Nautilus's selection over the same store, for `selection-style` = `selection`.
+        pub(in crate::file_panel) multi_model: OnceCell<MultiSelection>,
+        /// Which of the two the view shows.
+        pub(in crate::file_panel) selection_style: Cell<super::marks::SelectionStyle>,
         volume_monitor: OnceCell<gio::VolumeMonitor>,
 
         // --- state ---
@@ -243,6 +250,8 @@ mod imp {
         pub(in crate::file_panel) mark_run: Cell<Option<bool>>,
         /// What the context menu now up is about, for its items to act on.
         pub(in crate::file_panel) menu_subject: RefCell<Option<Vec<FileEntry>>>,
+        /// Where the cursor was when the left button went down: Shift marks from there.
+        pub(in crate::file_panel) cursor_at_press: Cell<Option<u32>>,
         /// What has been typed in the list to find a name: empty while no search is on.
         pub quick_search: RefCell<String>,
         /// The row the search last went to.
@@ -283,7 +292,14 @@ mod imp {
         /// The view's model: positions in it are positions in the sorted list. Made in
         /// `setup`.
         pub(in crate::file_panel) fn selection_model(&self) -> gtk::SelectionModel {
-            self.cursor_model().clone().upcast()
+            match self.selection_style.get() {
+                super::marks::SelectionStyle::Marks => self.cursor_model().clone().upcast(),
+                super::marks::SelectionStyle::Selection => self.multi_model().clone().upcast(),
+            }
+        }
+
+        pub(in crate::file_panel) fn multi_model(&self) -> &MultiSelection {
+            self.multi_model.get().expect("made in setup")
         }
 
         pub(in crate::file_panel) fn cursor_model(&self) -> &SingleSelection {
@@ -391,6 +407,7 @@ impl FilePanel {
         self.connect_network_menu();
         self.connect_columns(settings);
         self.connect_sorting(settings, sort_setting);
+        self.connect_selection_style(settings);
 
         imp.show_hidden.set(show_hidden);
         if show_hidden {

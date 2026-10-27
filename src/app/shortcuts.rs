@@ -40,9 +40,14 @@ impl AppWindow {
     pub(crate) fn install_help_overlay(&self, app: &Application) {
         // One section. The window puts a view switcher in its header as soon as there
         // are several, and a file manager has no modes to split the list by.
+        // Eighteen lines a column, not GTK's fifteen, a group's title counting as one: the
+        // groups are thirty-six lines, two full columns, and one page. At fifteen the
+        // general group had a second page to itself, and with the marks' added GTK filled
+        // two pages in an order of its own, the navigation off the first.
         let section = ShortcutsSection::builder()
             .section_name("shortcuts")
             .title(tr!("Shortcuts"))
+            .max_height(18)
             .build();
 
         section.add_group(&group(
@@ -63,23 +68,58 @@ impl AppWindow {
                 (
                     "Menu <Shift>F10",
                     tr!("Context menu"),
-                    tr!("The menu of the selected files, or of the folder"),
+                    tr!("The menu of the marked files or the one under the cursor, or of the folder"),
                 ),
                 (
                     super::COPY_PATH_ACCEL,
                     tr!("Copy the path"),
-                    tr!("Copy the paths of the selected files, or the folder's"),
+                    tr!("Copy the paths of the marked files or the one under the cursor, or the folder's"),
                 ),
                 (
                     "<Alt>Return <Control>i",
                     tr!("Properties"),
-                    tr!("The properties of the selected files, or of the folder"),
+                    tr!("The properties of the marked files or the one under the cursor, or of the folder"),
                 ),
             ],
         ));
 
-        // Under the file operations: the window holds two columns of 15 lines a page, and
-        // after the navigation it pushed the sorting into a third — a second page.
+        // The marks' keys, Total Commander's. The mouse's — Ctrl+click, Shift+click and the
+        // middle button — are no accelerators, and the window shows none of them. Three
+        // lines, under the file operations, and the general group under them: the first
+        // column is then eighteen lines and so is the second (see `max_height` above). Room
+        // for a fourth would have taken twenty, and a window a thousand pixels high.
+        section.add_group(&group(
+            &tr!("Marks"),
+            &[
+                (
+                    "Insert space",
+                    tr!("Mark"),
+                    tr!("Mark the file under the cursor, or unmark it, and go down a row"),
+                ),
+                (
+                    "<Shift>Down <Shift>Up",
+                    tr!("Mark on the way"),
+                    tr!("Mark what the cursor passes, with the arrows, Page Up, Page Down, Home or End"),
+                ),
+                (
+                    "<Control>a <Control><Shift>a",
+                    tr!("Mark all, unmark all"),
+                    tr!("Mark every file in the panel, or take the marks off them"),
+                ),
+            ],
+        ));
+
+        // At the head of the second column: after the navigation it pushed the sorting into
+        // a third column — a second page.
+        section.add_group(&group(
+            &tr!("General"),
+            &[(
+                HELP_OVERLAY_ACCEL,
+                tr!("Keyboard Shortcuts"),
+                tr!("Show this window"),
+            )],
+        ));
+
         section.add_group(&group(
             &tr!("Search"),
             &[
@@ -173,14 +213,6 @@ impl AppWindow {
             ],
         ));
 
-        section.add_group(&group(
-            &tr!("General"),
-            &[(
-                HELP_OVERLAY_ACCEL,
-                tr!("Keyboard Shortcuts"),
-                tr!("Show this window"),
-            )],
-        ));
 
         // GTK builds the header itself and puts its own translation of the title in it,
         // but it never sets the window's title — which leaves the entry in the window

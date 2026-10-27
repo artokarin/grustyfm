@@ -261,6 +261,9 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     assert "Копировать в противоположную панель" in labels
     assert "Сортировка" in labels and "По размеру" in labels
     assert "Поиск" in labels and "Найти файлы" in labels
+    assert "Пометки" in labels and "Пометить всё, снять пометки" in labels
+    # One page: the switcher of pages shows its numbers as labels.
+    assert "2" not in labels, "the window has a second page"
     # GTK renders the accelerators itself, and only if it could parse them
     assert "←" in labels, f"<Alt>Left never became a key label: {labels}"
 
@@ -3286,6 +3289,96 @@ def test_a_row_right_clicked_beside_the_marks_is_the_menus_alone():
         _wait_until(lambda: _in_dest(app, "beta.txt"), "nothing was copied")
         assert not _in_dest(app, "gamma.log"), "the marks went with a row that was not marked"
         assert app.marked_rows(0) == ["gamma.log"]
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_shift_and_the_middle_button_mark_with_the_mouse():
+    """Ctrl+click marks a row or unmarks it, Shift+click marks from the cursor to the row,
+    the middle button marks too. A plain click only moves the cursor, as in Midnight
+    Commander — or, with the setting, takes the marks off, as in Total Commander's Windows
+    mode."""
+    with App(**DND_LISTING) as app:
+        geometry = app.row_geometry("box", "alpha.txt")
+        app.mouse_click(app.row_point(geometry, "alpha.txt"), mods=["ctrl"])
+        _wait_until(lambda: app.marked_rows(0) == ["alpha.txt"], f"marked: {app.marked_rows(0)}")
+        assert app.focused_row() == "alpha.txt"
+        app.mouse_click(app.row_point(geometry, "gamma.log"), mods=["shift"])
+        _wait_until(
+            lambda: app.marked_rows(0) == ["alpha.txt", "beta.txt", "gamma.log"],
+            f"marked: {app.marked_rows(0)}",
+        )
+        app.mouse_click(app.row_point(geometry, "beta.txt"), mods=["ctrl"])
+        _wait_until(
+            lambda: app.marked_rows(0) == ["alpha.txt", "gamma.log"], f"marked: {app.marked_rows(0)}"
+        )
+
+        app.mouse_click(app.row_point(geometry, "box"))
+        _wait_until(lambda: app.focused_row() == "box", f"the cursor is on {app.focused_row()}")
+        assert app.marked_rows(0) == ["alpha.txt", "gamma.log"]
+
+        app.mouse_click(app.row_point(geometry, "beta.txt"), button=2)
+        _wait_until(
+            lambda: app.marked_rows(0) == ["alpha.txt", "beta.txt", "gamma.log"],
+            f"marked: {app.marked_rows(0)}",
+        )
+
+        app.set_setting("click-clears-marks", "true")
+        time.sleep(0.5)
+        app.mouse_click(app.row_point(geometry, "dest"))
+        _wait_until(lambda: app.marked_rows(0) == [], f"still marked: {app.marked_rows(0)}")
+
+
+@NEEDS_KEYBOARD
+def test_nautilus_s_way_selects_with_the_cursor_and_insert_adds_to_it():
+    """With `selection-style` at "selection" the arrows select, as in Nautilus, and Insert
+    adds the row to the selection and goes on; F5 takes the selection. Switched back, the
+    marks are there again."""
+    with App(
+        files=["alpha.txt", "beta.txt", "gamma.log"],
+        dirs=["subdir"],
+        settings={"selection-style": "'selection'"},
+    ) as app:
+        _right_panel_into_subdir(app)
+        app.focus_row("alpha.txt")
+        app.press("Insert")
+        app.press("Insert")
+        _wait_until(lambda: app.focused_row() == "gamma.log", f"the keyboard is on {app.focused_row()}")
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=dialog)
+        _wait_until(lambda: app.exists("subdir", "beta.txt"), "the selection was not copied")
+        app.wait_for_dialog_closed("Копирование файлов")
+        assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "beta.txt"]
+        assert app.marked_rows(0) == []
+
+        app.set_setting("selection-style", "'marks'")
+        time.sleep(0.5)
+        app.press("Home")
+        app.focus_row("alpha.txt")
+        app.mark_current_row()
+        _wait_until(lambda: app.marked_rows(0) == ["alpha.txt"], f"marked: {app.marked_rows(0)}")
+
+
+@NEEDS_KEYBOARD
+def test_the_marks_rows_are_greyed_in_nautilus_s_way():
+    """Whether a click takes the marks off and their colour mean nothing without marks."""
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    with App(files=["a.txt"]) as app:
+        window = _open_list_preferences(app)
+        box = app.find("check box", "Щелчок снимает пометки", root=window, depth=40)
+        row = box
+        while row is not None and row.get_role_name() != "list item":
+            row = row.get_parent()
+        assert row is not None, "the switch is in no row"
+        assert row.get_state_set().contains(Atspi.StateType.SENSITIVE)
+        app.set_setting("selection-style", "'selection'")
+        _wait_until(
+            lambda: not row.get_state_set().contains(Atspi.StateType.SENSITIVE),
+            "the row stayed sensitive",
+        )
 
 
 # --- searching the tree -------------------------------------------------------------

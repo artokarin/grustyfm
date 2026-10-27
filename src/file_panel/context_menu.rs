@@ -157,6 +157,9 @@ impl FilePanel {
     /// space and ".." are about the folder.
     fn context_menu_at(&self, x: f64, y: f64) {
         let imp = self.imp();
+        if self.selection_style() == super::SelectionStyle::Selection {
+            return self.nautilus_menu_at(x, y);
+        }
         let subject = match self.spot_at(x, y) {
             Spot::Elsewhere => return,
             Spot::Row(position) if !self.is_parent_row(position) => {
@@ -184,11 +187,53 @@ impl FilePanel {
         self.request_context_menu(point, subject);
     }
 
+    /// Nautilus's rules, for `selection-style` = `selection`: a row not yet selected becomes
+    /// the whole selection, a row already selected keeps it, and empty space and ".." clear
+    /// it and are about the folder.
+    fn nautilus_menu_at(&self, x: f64, y: f64) {
+        let imp = self.imp();
+        let column_view = imp.column_view.get();
+        let subject = match self.spot_at(x, y) {
+            Spot::Elsewhere => return,
+            Spot::Row(position) if !self.is_parent_row(position) => {
+                let flags = if imp.multi_model().is_selected(position) {
+                    gtk::ListScrollFlags::FOCUS
+                } else {
+                    gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT
+                };
+                column_view.scroll_to(position, None, flags, None);
+                self.selected_entries()
+            }
+            Spot::Row(_) | Spot::Empty => {
+                imp.multi_model().unselect_all();
+                column_view.grab_focus();
+                Vec::new()
+            }
+        };
+        self.announce_activation();
+        let point = gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        self.request_context_menu(point, subject);
+    }
+
     /// The Menu key or Shift+F10 in the list: the menu of what F5 would take — the marks,
     /// or else the row under the cursor — under the cursor's row. With nothing marked and
-    /// the cursor on "..", it is the folder's menu.
+    /// the cursor on "..", it is the folder's menu. In Nautilus's way the row the keyboard
+    /// is on joins the selection first, if it is not in it: a menu over one row that acts
+    /// on others would be a trap.
     pub(super) fn context_menu_from_keyboard(&self) {
         let column_view = self.imp().column_view.get();
+        if self.selection_style() == super::SelectionStyle::Selection {
+            if let Some(position) = self.focused_position().filter(|&at| !self.is_parent_row(at)) {
+                if !self.imp().multi_model().is_selected(position) {
+                    column_view.scroll_to(
+                        position,
+                        None,
+                        gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+                        None,
+                    );
+                }
+            }
+        }
         let subject = self.targets();
 
         // Under the row, a little in from its start, as a click on the name would be; at
@@ -206,6 +251,11 @@ impl FilePanel {
             });
         self.announce_activation();
         self.request_context_menu(point, subject);
+    }
+
+    /// The position of the row the keyboard is on, while it is in this panel's list.
+    pub(super) fn focused_position(&self) -> Option<u32> {
+        self.focused_row().as_ref().and_then(row_position)
     }
 
     /// The row the keyboard is on, while it is in this panel's list. GTK keeps its focus

@@ -20,7 +20,7 @@
 use glib::subclass::prelude::*;
 use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use tr::tr;
@@ -31,6 +31,88 @@ use super::FilePanel;
 
 /// The style class a marked row's cells carry.
 const MARKED: &str = "marked";
+
+/// How rows are picked for an operation: [`SelectionStyle`].
+pub const SELECTION_STYLE_KEY: &str = "selection-style";
+/// Whether a plain click takes the marks off.
+pub const CLICK_CLEARS_MARKS_KEY: &str = "click-clears-marks";
+/// The colour of a mark: [`MarkColor`].
+pub const MARK_COLOR_KEY: &str = "mark-color";
+
+/// How rows are picked for an operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SelectionStyle {
+    /// The cursor apart from the marks, as in Total Commander and Midnight Commander.
+    #[default]
+    Marks,
+    /// The cursor selects, and the selection is acted on, as in Nautilus.
+    Selection,
+}
+
+impl SelectionStyle {
+    /// In the order the preferences offer them.
+    pub const ALL: [SelectionStyle; 2] = [SelectionStyle::Marks, SelectionStyle::Selection];
+
+    /// An unknown value is the default: the schema's choices keep one from being stored.
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "selection" => SelectionStyle::Selection,
+            _ => SelectionStyle::Marks,
+        }
+    }
+
+    pub fn setting(self) -> &'static str {
+        match self {
+            SelectionStyle::Marks => "marks",
+            SelectionStyle::Selection => "selection",
+        }
+    }
+}
+
+/// The colour a mark is drawn in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MarkColor {
+    #[default]
+    Accent,
+    Yellow,
+    Red,
+    Green,
+}
+
+impl MarkColor {
+    /// In the order the preferences offer them.
+    pub const ALL: [MarkColor; 4] = [MarkColor::Accent, MarkColor::Yellow, MarkColor::Red, MarkColor::Green];
+
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "yellow" => MarkColor::Yellow,
+            "red" => MarkColor::Red,
+            "green" => MarkColor::Green,
+            _ => MarkColor::Accent,
+        }
+    }
+
+    pub fn setting(self) -> &'static str {
+        match self {
+            MarkColor::Accent => "accent",
+            MarkColor::Yellow => "yellow",
+            MarkColor::Red => "red",
+            MarkColor::Green => "green",
+        }
+    }
+
+    /// libadwaita's named colour for it, which the light and the dark style each define
+    /// for themselves — yellow is a dark amber on white and a yellow on grey. The accent is
+    /// the system's, whatever the user made it.
+    fn css(self) -> &'static str {
+        match self {
+            MarkColor::Accent => "@accent_color",
+            MarkColor::Yellow => "@warning_color",
+            MarkColor::Red => "@error_color",
+            MarkColor::Green => "@success_color",
+        }
+    }
+}
 
 /// The mark of the row a cell is bound to, as an expression: GTK follows both which row the
 /// cell is bound to and that row's mark.
@@ -150,7 +232,147 @@ impl FilePanel {
         ));
         self.imp().column_view.add_controller(focus);
 
-        install_marks_css();
+        self.connect_mark_clicks();
+    }
+
+    /// The mouse: Ctrl and Shift with the left button mark, as in Total Commander; a plain
+    /// click takes the marks off, with `click-clears-marks`; the middle button marks.
+    ///
+    /// The left button's gesture acts on the release, and claims nothing: the row's own
+    /// gesture still moves the cursor on the press, and a press that becomes a drag never
+    /// releases here at all — the drag has it. Where the cursor was is taken on the press,
+    /// before the row's gesture moves it, for Shift to mark from. The middle button's is
+    /// claimed on the press, in the capture phase: the row's own gesture takes any button,
+    /// and in Nautilus's way would select the row alone.
+    fn connect_mark_clicks(&self) {
+        let imp = self.imp();
+        let click = gtk::GestureClick::new();
+        click.set_button(gdk::BUTTON_PRIMARY);
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_, _, _, _| panel.imp().cursor_at_press.set(panel.cursor_position())
+        ));
+        click.connect_released(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |gesture, n_press, x, y| {
+                let held = gesture.current_event_state() & gtk::accelerator_get_default_mod_mask();
+                panel.marking_click(held, n_press, x, y);
+            }
+        ));
+        imp.column_view.add_controller(click);
+
+        let middle = gtk::GestureClick::new();
+        middle.set_button(gdk::BUTTON_MIDDLE);
+        middle.set_propagation_phase(gtk::PropagationPhase::Capture);
+        middle.connect_pressed(|gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+        });
+        middle.connect_released(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_, _, x, y| panel.toggle_at(x, y)
+        ));
+        imp.column_view.add_controller(middle);
+    }
+
+    /// A left click let go at `(x, y)` with `held` down.
+    fn marking_click(&self, held: ModifierType, n_press: i32, x: f64, y: f64) {
+        if self.selection_style() != SelectionStyle::Marks {
+            return;
+        }
+        let spot = self.spot_at(x, y);
+        let ctrl = ModifierType::CONTROL_MASK;
+        let shift = ModifierType::SHIFT_MASK;
+        if held == ctrl {
+            self.toggle_at(x, y);
+        } else if held == shift {
+            if let super::context_menu::Spot::Row(to) = spot {
+                let from = self.imp().cursor_at_press.get().unwrap_or(to);
+                for position in from.min(to)..=from.max(to) {
+                    if let Some(entry) = self.row_at(position) {
+                        entry.set_marked(true);
+                    }
+                }
+                self.put_cursor(to);
+            }
+        } else if held.is_empty() && n_press == 1 && self.click_clears_marks() {
+            self.clear_marks();
+        }
+    }
+
+    /// Marks the row at `(x, y)`, or no longer, and puts the cursor on it — or, in
+    /// Nautilus's way, adds it to the selection or takes it out. Not "..", nor empty space.
+    fn toggle_at(&self, x: f64, y: f64) {
+        let super::context_menu::Spot::Row(position) = self.spot_at(x, y) else {
+            return;
+        };
+        let Some(entry) = self.row_at(position).filter(|entry| !entry.is_parent()) else {
+            return;
+        };
+        match self.selection_style() {
+            SelectionStyle::Marks => {
+                entry.set_marked(!entry.marked());
+                self.imp().column_view.scroll_to(
+                    position,
+                    None,
+                    gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+                    None,
+                );
+            }
+            SelectionStyle::Selection => {
+                let model = self.imp().multi_model();
+                if model.is_selected(position) {
+                    model.unselect_item(position);
+                } else {
+                    model.select_item(position, false);
+                }
+                self.imp().column_view.scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
+            }
+        }
+    }
+
+    fn click_clears_marks(&self) -> bool {
+        self.imp()
+            .settings
+            .get()
+            .is_some_and(|settings| settings.boolean(CLICK_CLEARS_MARKS_KEY))
+    }
+
+    pub(super) fn selection_style(&self) -> SelectionStyle {
+        self.imp().selection_style.get()
+    }
+
+    /// Follows `selection-style`, and the look of a mark follows `mark-color`.
+    pub(super) fn connect_selection_style(&self, settings: &gio::Settings) {
+        self.apply_selection_style(SelectionStyle::from_setting(&settings.string(SELECTION_STYLE_KEY)));
+        settings.connect_changed(
+            Some(SELECTION_STYLE_KEY),
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |settings, key| {
+                    panel.apply_selection_style(SelectionStyle::from_setting(&settings.string(key)));
+                }
+            ),
+        );
+        install_marks_css(settings);
+    }
+
+    /// Hands the view the model `style` asks for. Nothing marked or selected survives the
+    /// change: what one way picked means nothing to the other.
+    fn apply_selection_style(&self, style: SelectionStyle) {
+        let imp = self.imp();
+        let had_focus = self.list_has_focus();
+        self.clear_marks();
+        imp.multi_model().unselect_all();
+        imp.selection_style.set(style);
+        imp.column_view.set_model(Some(&imp.selection_model()));
+        if had_focus {
+            self.focus_cursor();
+        }
     }
 
     fn marks_key(
@@ -162,6 +384,15 @@ impl FilePanel {
         let held = modifiers & gtk::accelerator_get_default_mod_mask();
         let shift = ModifierType::SHIFT_MASK;
         let ctrl = ModifierType::CONTROL_MASK;
+        // Nautilus's way keeps GTK's keys, Insert aside: select, and on to the next row.
+        if self.selection_style() == SelectionStyle::Selection {
+            if matches!(key, Key::Insert | Key::KP_Insert) && held.is_empty() {
+                self.end_quick_search();
+                self.select_and_go_down();
+                return glib::Propagation::Stop;
+            }
+            return glib::Propagation::Proceed;
+        }
         if !matches!(key, Key::Shift_L | Key::Shift_R) && !held.contains(shift) {
             self.imp().mark_run.set(None);
         }
@@ -243,6 +474,21 @@ impl FilePanel {
         self.put_cursor((position + 1).min(last));
     }
 
+    /// Insert in Nautilus's way: the row the keyboard is on joins the selection, and the
+    /// keyboard goes down a row, the selection staying as it is. Joins, not toggles: an
+    /// arrow there selects the row it arrives on, and a toggle would take off the very row
+    /// the user came to add. Ctrl+click takes one off.
+    fn select_and_go_down(&self) {
+        let imp = self.imp();
+        let Some(position) = self.focused_position() else { return };
+        let model = imp.multi_model();
+        if !self.row_at(position).is_some_and(|entry| entry.is_parent()) {
+            model.select_item(position, false);
+        }
+        let last = model.n_items().saturating_sub(1);
+        imp.column_view.scroll_to((position + 1).min(last), None, gtk::ListScrollFlags::FOCUS, None);
+    }
+
     /// Shift with a key that moves: the rows passed over are marked, or unmarked when the
     /// run began on a marked row.
     fn mark_on_the_way(&self, to: u32, jump: bool) {
@@ -296,17 +542,39 @@ impl FilePanel {
         self.imp().selection_model().item(position).and_downcast::<FileEntry>()
     }
 
-    /// Where the cursor is: GTK's selection.
+    /// Where the cursor is: GTK's selection — in Nautilus's way, the keyboard's row, while
+    /// the list has it.
     pub(super) fn cursor_position(&self) -> Option<u32> {
-        let selected = self.imp().cursor_model().selected();
-        (selected != gtk::INVALID_LIST_POSITION).then_some(selected)
+        match self.selection_style() {
+            SelectionStyle::Marks => {
+                let selected = self.imp().cursor_model().selected();
+                (selected != gtk::INVALID_LIST_POSITION).then_some(selected)
+            }
+            SelectionStyle::Selection => self.focused_position(),
+        }
     }
 
-    /// The row under the cursor, unless it is "..".
+    /// The row F3, F4 and F2 take: the one under the cursor, unless it is ".." — in
+    /// Nautilus's way, the first one selected.
     pub fn cursor_entry(&self) -> Option<FileEntry> {
-        self.cursor_position()
-            .and_then(|position| self.row_at(position))
+        match self.selection_style() {
+            SelectionStyle::Marks => self
+                .cursor_position()
+                .and_then(|position| self.row_at(position))
+                .filter(|entry| !entry.is_parent()),
+            SelectionStyle::Selection => self.selected_entries().into_iter().next(),
+        }
+    }
+
+    /// Nautilus's selection, in the list's order, without "..".
+    pub(super) fn selected_entries(&self) -> Vec<FileEntry> {
+        let model = self.imp().multi_model();
+        let selection = model.selection();
+        (0..model.n_items())
+            .filter(|&position| selection.contains(position))
+            .filter_map(|position| self.row_at(position))
             .filter(|entry| !entry.is_parent())
+            .collect()
     }
 
     /// Puts the cursor on `position`, and the keyboard with it while the list has the
@@ -329,11 +597,23 @@ impl FilePanel {
 
     /// Gives the list the keyboard, on the cursor's row. The focus is grabbed first: before
     /// the window is up there are no rows to give it to, and the scroll alone does nothing.
+    /// In Nautilus's way a panel arrived in with nothing selected selects its first row, as
+    /// Tab always did there: that is what shows which panel the keys go to.
     pub fn focus_cursor(&self) {
-        let column_view = &self.imp().column_view;
-        column_view.grab_focus();
-        if let Some(position) = self.cursor_position() {
-            column_view.scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
+        let imp = self.imp();
+        imp.column_view.grab_focus();
+        match self.selection_style() {
+            SelectionStyle::Marks => {
+                if let Some(position) = self.cursor_position() {
+                    imp.column_view.scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
+                }
+            }
+            SelectionStyle::Selection => {
+                let model = imp.multi_model();
+                if model.selection().is_empty() && model.n_items() > 0 {
+                    model.select_item(0, false);
+                }
+            }
         }
     }
 
@@ -353,10 +633,13 @@ impl FilePanel {
             .collect()
     }
 
-    /// What the operations act on: see [`subject`].
+    /// What the operations act on: see [`subject`]. In Nautilus's way, the selection.
     pub fn targets(&self) -> Vec<FileEntry> {
         let pinned = self.imp().menu_subject.borrow();
-        subject(pinned.as_deref(), self.marked_entries(), self.cursor_entry())
+        match self.selection_style() {
+            SelectionStyle::Marks => subject(pinned.as_deref(), self.marked_entries(), self.cursor_entry()),
+            SelectionStyle::Selection => subject(pinned.as_deref(), self.selected_entries(), None),
+        }
     }
 
     pub fn target_paths(&self) -> Vec<PathBuf> {
@@ -373,9 +656,14 @@ impl FilePanel {
         self.imp().menu_subject.take();
     }
 
-    /// The marks and the cursor, by path, before the rows are replaced.
+    /// The marks — or Nautilus's selection — and the cursor, by path, before the rows are
+    /// replaced.
     pub(super) fn keep_place(&self) -> Kept {
-        let marked = self.marked_entries().iter().map(FileEntry::path).collect();
+        let picked = match self.selection_style() {
+            SelectionStyle::Marks => self.marked_entries(),
+            SelectionStyle::Selection => self.selected_entries(),
+        };
+        let marked = picked.iter().map(FileEntry::path).collect();
         let cursor = self
             .cursor_position()
             .and_then(|position| Some((self.row_at(position)?.path(), position)));
@@ -395,7 +683,12 @@ impl FilePanel {
             };
             let path = entry.path();
             if !kept.marked.is_empty() && kept.marked.contains(&path) {
-                entry.set_marked(true);
+                match self.selection_style() {
+                    SelectionStyle::Marks => entry.set_marked(true),
+                    SelectionStyle::Selection => {
+                        self.imp().multi_model().select_item(position, false);
+                    }
+                }
             }
             if cursor_at.is_none() && kept.cursor.as_ref().is_some_and(|(at, _)| *at == path) {
                 cursor_at = Some(position);
@@ -406,46 +699,79 @@ impl FilePanel {
             return;
         }
         let position = cursor_at.unwrap_or_else(|| was.min(count.saturating_sub(1)));
-        if count > 0 {
-            self.put_cursor_focused(position, kept.focused);
+        if count == 0 {
+            return;
+        }
+        match self.selection_style() {
+            SelectionStyle::Marks => self.put_cursor_focused(position, kept.focused),
+            // GTK's cursor is its focus there, and putting it back takes the keyboard.
+            SelectionStyle::Selection if kept.focused => {
+                self.imp().column_view.scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
+            }
+            SelectionStyle::Selection => {}
         }
     }
 
-    /// Says whether this panel is the active one: the other's cursor is drawn as a frame.
+    /// Says whether this panel is the active one: the other's cursor is drawn as a frame. In
+    /// Nautilus's way the other's selection goes, as it always did there — it is what tells
+    /// the panels apart.
     pub fn set_active(&self, active: bool) {
         if active {
             self.remove_css_class("inactive");
         } else {
             self.add_css_class("inactive");
+            if self.selection_style() == SelectionStyle::Selection {
+                self.imp().multi_model().unselect_all();
+            }
         }
     }
 }
 
-/// The look of a mark, and of the cursor of the panel that is not active, once for the
-/// whole display. A mark ([`MARKED`]) is bold and in the accent colour, as the cursor is accent-tinted
-/// and the two have to be told apart on its row; the secondary columns lose their dimming,
-/// or a mark would be half there. The other panel's cursor is a frame, as in Total
-/// Commander: where it is still shows, and which panel the keys go to does too.
-fn install_marks_css() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
+/// The look of a mark, and of the cursor of the panel that is not active.
+///
+/// A mark ([`MARKED`]) is bold, in the colour `mark-color` names; the secondary columns
+/// lose their dimming, or a mark would be half there. The other panel's cursor is a frame,
+/// as in Total Commander: where it is still shows, and which panel the keys go to does too.
+fn marks_css(color: MarkColor) -> String {
+    format!(
+        ".marked {{ color: {}; font-weight: bold; opacity: 1; }}
+         .inactive columnview > listview > row:selected {{
+             background-color: transparent;
+             box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, .6);
+         }}",
+        color.css()
+    )
+}
 
-    ONCE.call_once(|| {
-        let Some(display) = gdk::Display::default() else {
-            return;
-        };
-        let provider = gtk::CssProvider::new();
-        provider.load_from_string(
-            ".marked { color: @accent_color; font-weight: bold; opacity: 1; }
-             .inactive columnview > listview > row:selected {
-                 background-color: transparent;
-                 box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, .6);
-             }",
-        );
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
+thread_local! {
+    /// The provider of [`marks_css`], kept to be loaded again when the colour changes.
+    static MARKS_CSS: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Installs [`marks_css`] once for the whole display, and follows `mark-color` — both
+/// panels ask; the first one does it.
+fn install_marks_css(settings: &gio::Settings) {
+    if MARKS_CSS.with_borrow(Option::is_some) {
+        return;
+    }
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let provider = gtk::CssProvider::new();
+    provider.load_from_string(&marks_css(MarkColor::from_setting(&settings.string(MARK_COLOR_KEY))));
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    MARKS_CSS.set(Some(provider));
+    settings.connect_changed(Some(MARK_COLOR_KEY), |settings, key| {
+        let color = MarkColor::from_setting(&settings.string(key));
+        MARKS_CSS.with_borrow(|provider| {
+            if let Some(provider) = provider {
+                provider.load_from_string(&marks_css(color));
+            }
+        });
     });
 }
 
@@ -492,6 +818,24 @@ mod tests {
         assert_eq!(passed(9, 9, 10, false), 9..10);
         assert_eq!(passed(0, 0, 10, false), 0..1);
         assert_eq!(passed(9, 9, 10, true), 9..10);
+    }
+
+    #[test]
+    fn the_settings_read_back_as_they_were_written() {
+        for style in SelectionStyle::ALL {
+            assert_eq!(SelectionStyle::from_setting(style.setting()), style);
+        }
+        for color in MarkColor::ALL {
+            assert_eq!(MarkColor::from_setting(color.setting()), color);
+        }
+        assert_eq!(SelectionStyle::from_setting("whatever"), SelectionStyle::Marks);
+        assert_eq!(MarkColor::from_setting("whatever"), MarkColor::Accent);
+    }
+
+    #[test]
+    fn each_colour_is_one_the_style_defines_for_light_and_dark() {
+        assert!(marks_css(MarkColor::Yellow).contains("color: @warning_color;"));
+        assert!(marks_css(MarkColor::Accent).contains("color: @accent_color;"));
     }
 
     #[test]

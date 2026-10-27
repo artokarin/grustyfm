@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-27 17:00+0300\n"
+"POT-Creation-Date: 2026-10-27 17:48+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,16 +28,16 @@ msgstr ""
 msgid "Act as the Administrator"
 msgstr ""
 
-#: src/app/app_window.blp:31 src/app/shortcuts.rs:60 src/app/undo.rs:38
+#: src/app/app_window.blp:31 src/app/shortcuts.rs:65 src/app/undo.rs:38
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:40 src/app/shortcuts.rs:180 src/app/shortcuts.rs:189
+#: src/app/app_window.blp:40 src/app/shortcuts.rs:118 src/app/shortcuts.rs:221
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/app/app_window.blp:47 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:139
+#: src/app/shortcuts.rs:179
 msgid "History"
 msgstr ""
 
@@ -184,70 +184,117 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/app/column_chooser.rs:54
+#: src/app/column_chooser.rs:57
 msgctxt "preferences page"
 msgid "File List"
 msgstr ""
 
-#: src/app/column_chooser.rs:62
+#: src/app/column_chooser.rs:66
 msgctxt "preferences group"
 msgid "Columns"
 msgstr ""
 
-#: src/app/column_chooser.rs:65
+#: src/app/column_chooser.rs:69
 msgid "Restore Defaults"
 msgstr ""
 
-#: src/app/column_chooser.rs:127
+#: src/app/column_chooser.rs:131
 msgid "Full dates"
 msgstr ""
 
-#: src/app/column_chooser.rs:128
+#: src/app/column_chooser.rs:132
 msgid "Dates such as {} rather than \"Yesterday\""
 msgstr ""
 
-#: src/app/column_chooser.rs:134
+#: src/app/column_chooser.rs:138
 msgid "Numeric permissions"
 msgstr ""
 
-#: src/app/column_chooser.rs:135
+#: src/app/column_chooser.rs:139
 msgid "Permissions such as 644 rather than -rw-r--r--"
 msgstr ""
 
-#: src/app/column_chooser.rs:141
+#: src/app/column_chooser.rs:145
 msgid "Sort only on Ctrl+click"
 msgstr ""
 
-#: src/app/column_chooser.rs:142
+#: src/app/column_chooser.rs:146
 msgid "A plain click on a column header leaves the order alone"
 msgstr ""
 
-#: src/app/column_chooser.rs:177 src/file_panel/file_panel.blp:258
+#: src/app/column_chooser.rs:159
+msgctxt "preferences group"
+msgid "Selection"
+msgstr ""
+
+#: src/app/column_chooser.rs:165
+msgid "Picking files"
+msgstr ""
+
+#: src/app/column_chooser.rs:167
+msgid "Marks, as in Total Commander and Midnight Commander"
+msgstr ""
+
+#: src/app/column_chooser.rs:168
+msgid "Selection, as in Nautilus"
+msgstr ""
+
+#: src/app/column_chooser.rs:177
+msgid "A click takes the marks off"
+msgstr ""
+
+#: src/app/column_chooser.rs:179
+msgid ""
+"As in Total Commander's Windows mode and in Nautilus; otherwise only the "
+"keys and Ctrl+click do, as in Midnight Commander"
+msgstr ""
+
+#: src/app/column_chooser.rs:188
+msgid "Mark colour"
+msgstr ""
+
+#: src/app/column_chooser.rs:189
+msgid "Accent colour"
+msgstr ""
+
+#: src/app/column_chooser.rs:189
+msgid "Green"
+msgstr ""
+
+#: src/app/column_chooser.rs:189
+msgid "Red"
+msgstr ""
+
+#: src/app/column_chooser.rs:189
+msgid "Yellow"
+msgstr ""
+
+#: src/app/column_chooser.rs:268 src/file_panel/file_panel.blp:258
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/app/column_chooser.rs:178
+#: src/app/column_chooser.rs:269
 msgid "Always shown, always first"
 msgstr ""
 
-#: src/app/column_chooser.rs:220
+#: src/app/column_chooser.rs:311
 msgid "Move to Top"
 msgstr ""
 
-#: src/app/column_chooser.rs:221
+#: src/app/column_chooser.rs:312
 msgid "Move Up"
 msgstr ""
 
-#: src/app/column_chooser.rs:222
+#: src/app/column_chooser.rs:313
 msgid "Move Down"
 msgstr ""
 
-#: src/app/column_chooser.rs:223
+#: src/app/column_chooser.rs:314
 msgid "Move to Bottom"
 msgstr ""
 
-#: src/app/column_chooser.rs:246
+#: src/app/column_chooser.rs:337
 msgid "Move the column \"{}\""
 msgstr ""
 
@@ -260,7 +307,7 @@ msgid "Open a terminal here"
 msgstr ""
 
 #: src/app/context_menu.rs:118 src/app/context_menu.rs:155
-#: src/app/shortcuts.rs:70 src/file_panel/breadcrumbs.rs:377
+#: src/app/shortcuts.rs:75 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr ""
 
@@ -306,7 +353,7 @@ msgstr ""
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:151 src/app/delete_ops.rs:57 src/app/shortcuts.rs:57
+#: src/app/context_menu.rs:151 src/app/delete_ops.rs:57 src/app/shortcuts.rs:62
 #: src/app/undo.rs:198
 msgid "Delete"
 msgstr ""
@@ -315,7 +362,7 @@ msgstr ""
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:167 src/app/shortcuts.rs:75
+#: src/app/context_menu.rs:167 src/app/shortcuts.rs:80
 msgid "Properties"
 msgstr ""
 
@@ -408,12 +455,12 @@ msgstr ""
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
 #: src/app/history_window.rs:399 src/app/permissions.rs:598
 #: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
-#: src/app/undo.rs:198 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:564
+#: src/app/undo.rs:198 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:570
 #: src/file_panel/volumes.rs:987
 msgid "Cancel"
 msgstr ""
 
-#: src/app/copy_ops.rs:264 src/app/preferences.rs:129 src/app/shortcuts.rs:54
+#: src/app/copy_ops.rs:264 src/app/preferences.rs:129 src/app/shortcuts.rs:59
 msgid "Copy"
 msgstr ""
 
@@ -431,7 +478,7 @@ msgstr ""
 msgid "Copying files"
 msgstr ""
 
-#: src/app/create_rename.rs:16 src/app/shortcuts.rs:56
+#: src/app/create_rename.rs:16 src/app/shortcuts.rs:61
 msgid "Create a new folder"
 msgstr ""
 
@@ -503,7 +550,7 @@ msgstr ""
 msgid "Enter a new name for the file:"
 msgstr ""
 
-#: src/app/create_rename.rs:175 src/app/shortcuts.rs:51
+#: src/app/create_rename.rs:175 src/app/shortcuts.rs:56
 msgid "Rename"
 msgstr ""
 
@@ -1115,7 +1162,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:135 src/app/properties.rs:331
-#: src/file_panel/dnd.rs:609
+#: src/file_panel/dnd.rs:615
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -1358,208 +1405,242 @@ msgstr ""
 msgid "date"
 msgstr ""
 
-#: src/app/shortcuts.rs:45
+#: src/app/shortcuts.rs:49
 msgid "Shortcuts"
 msgstr ""
 
-#: src/app/shortcuts.rs:49
+#: src/app/shortcuts.rs:54
 msgid "File operations"
 msgstr ""
 
-#: src/app/shortcuts.rs:51
+#: src/app/shortcuts.rs:56
 msgid "Rename the file or folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:52
+#: src/app/shortcuts.rs:57
 msgid "Open the file in the viewer"
 msgstr ""
 
-#: src/app/shortcuts.rs:52
+#: src/app/shortcuts.rs:57
 msgid "View"
 msgstr ""
 
-#: src/app/shortcuts.rs:53
+#: src/app/shortcuts.rs:58
 msgid "Edit"
 msgstr ""
 
-#: src/app/shortcuts.rs:53
+#: src/app/shortcuts.rs:58
 msgid "Open the file in the editor"
 msgstr ""
 
-#: src/app/shortcuts.rs:54
+#: src/app/shortcuts.rs:59
 msgid "Copy to the opposite panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:55
+#: src/app/shortcuts.rs:60
 msgid "Move"
 msgstr ""
 
-#: src/app/shortcuts.rs:55
+#: src/app/shortcuts.rs:60
 msgid "Move to the opposite panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:56
+#: src/app/shortcuts.rs:61
 msgid "New folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:57
+#: src/app/shortcuts.rs:62
 msgid "Move to the wastebasket"
 msgstr ""
 
-#: src/app/shortcuts.rs:61
+#: src/app/shortcuts.rs:66
 msgid "Undo the last file operation"
 msgstr ""
 
-#: src/app/shortcuts.rs:65
+#: src/app/shortcuts.rs:70
 msgid "Context menu"
 msgstr ""
 
-#: src/app/shortcuts.rs:66
-msgid "The menu of the selected files, or of the folder"
-msgstr ""
-
 #: src/app/shortcuts.rs:71
-msgid "Copy the paths of the selected files, or the folder's"
+msgid ""
+"The menu of the marked files or the one under the cursor, or of the folder"
 msgstr ""
 
 #: src/app/shortcuts.rs:76
-msgid "The properties of the selected files, or of the folder"
+msgid ""
+"Copy the paths of the marked files or the one under the cursor, or the "
+"folder's"
 msgstr ""
 
-#: src/app/shortcuts.rs:84
-msgid "Search"
+#: src/app/shortcuts.rs:81
+msgid ""
+"The properties of the marked files or the one under the cursor, or of the "
+"folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:88 src/file_panel/file_panel.blp:48
-msgid "Find files"
+#: src/app/shortcuts.rs:92
+msgid "Marks"
 msgstr ""
 
-#: src/app/shortcuts.rs:89
-msgid "Search the tree under the panel's folder, the results in the panel"
+#: src/app/shortcuts.rs:96
+msgid "Mark"
 msgstr ""
 
-#: src/app/shortcuts.rs:93
-msgid "Stop the search"
+#: src/app/shortcuts.rs:97
+msgid "Mark the file under the cursor, or unmark it, and go down a row"
 msgstr ""
 
-#: src/app/shortcuts.rs:94
-msgid "Stop a search under way, keeping what it has found"
+#: src/app/shortcuts.rs:101
+msgid "Mark on the way"
 msgstr ""
 
-#: src/app/shortcuts.rs:100
-msgid "Navigation"
+#: src/app/shortcuts.rs:102
+msgid ""
+"Mark what the cursor passes, with the arrows, Page Up, Page Down, Home or End"
 msgstr ""
 
-#: src/app/shortcuts.rs:104
-msgid "Switch panel"
+#: src/app/shortcuts.rs:106
+msgid "Mark all, unmark all"
 msgstr ""
 
-#: src/app/shortcuts.rs:105
-msgid "Switch between the left and right panels"
-msgstr ""
-
-#: src/app/shortcuts.rs:109
-msgid "Hidden files"
-msgstr ""
-
-#: src/app/shortcuts.rs:110
-msgid "Show or hide hidden files"
-msgstr ""
-
-#: src/app/shortcuts.rs:114
-msgid "Back in history"
+#: src/app/shortcuts.rs:107
+msgid "Mark every file in the panel, or take the marks off them"
 msgstr ""
 
 #: src/app/shortcuts.rs:115
-msgid "Go to the previous folder in the navigation history"
-msgstr ""
-
-#: src/app/shortcuts.rs:119
-msgid "Forward in history"
-msgstr ""
-
-#: src/app/shortcuts.rs:120
-msgid "Go to the next folder in the navigation history"
-msgstr ""
-
-#: src/app/shortcuts.rs:124
-msgid "Go to a location"
-msgstr ""
-
-#: src/app/shortcuts.rs:125
-msgid "Type a path or a server address into the path entry"
-msgstr ""
-
-#: src/app/shortcuts.rs:129
-msgid "Start a path"
-msgstr ""
-
-#: src/app/shortcuts.rs:130
-msgid "Typed in the file list, starts a path in the path entry"
-msgstr ""
-
-#: src/app/shortcuts.rs:134
-msgid "Leave the path entry"
-msgstr ""
-
-#: src/app/shortcuts.rs:135
-msgid "Show where the panel is again and return to the file list"
-msgstr ""
-
-#: src/app/shortcuts.rs:140
-msgid "Show the folders visited"
-msgstr ""
-
-#: src/app/shortcuts.rs:144
-msgid "Terminal"
-msgstr ""
-
-#: src/app/shortcuts.rs:145
-msgid "Open a terminal in the panel's folder"
-msgstr ""
-
-#: src/app/shortcuts.rs:151
-msgid "Sorting"
-msgstr ""
-
-#: src/app/shortcuts.rs:155
-msgid "By name"
-msgstr ""
-
-#: src/app/shortcuts.rs:156
-msgid "Sort the panel by name; again to turn the order round"
-msgstr ""
-
-#: src/app/shortcuts.rs:160
-msgid "By type"
-msgstr ""
-
-#: src/app/shortcuts.rs:161
-msgid "Sort the panel by type; again to turn the order round"
-msgstr ""
-
-#: src/app/shortcuts.rs:165
-msgid "By date"
-msgstr ""
-
-#: src/app/shortcuts.rs:166
-msgid "Sort the panel by date, newest first; again to turn the order round"
-msgstr ""
-
-#: src/app/shortcuts.rs:170
-msgid "By size"
-msgstr ""
-
-#: src/app/shortcuts.rs:171
-msgid "Sort the panel by size, largest first; again to turn the order round"
-msgstr ""
-
-#: src/app/shortcuts.rs:177
 msgid "General"
 msgstr ""
 
-#: src/app/shortcuts.rs:181
+#: src/app/shortcuts.rs:119
 msgid "Show this window"
+msgstr ""
+
+#: src/app/shortcuts.rs:124
+msgid "Search"
+msgstr ""
+
+#: src/app/shortcuts.rs:128 src/file_panel/file_panel.blp:48
+msgid "Find files"
+msgstr ""
+
+#: src/app/shortcuts.rs:129
+msgid "Search the tree under the panel's folder, the results in the panel"
+msgstr ""
+
+#: src/app/shortcuts.rs:133
+msgid "Stop the search"
+msgstr ""
+
+#: src/app/shortcuts.rs:134
+msgid "Stop a search under way, keeping what it has found"
+msgstr ""
+
+#: src/app/shortcuts.rs:140
+msgid "Navigation"
+msgstr ""
+
+#: src/app/shortcuts.rs:144
+msgid "Switch panel"
+msgstr ""
+
+#: src/app/shortcuts.rs:145
+msgid "Switch between the left and right panels"
+msgstr ""
+
+#: src/app/shortcuts.rs:149
+msgid "Hidden files"
+msgstr ""
+
+#: src/app/shortcuts.rs:150
+msgid "Show or hide hidden files"
+msgstr ""
+
+#: src/app/shortcuts.rs:154
+msgid "Back in history"
+msgstr ""
+
+#: src/app/shortcuts.rs:155
+msgid "Go to the previous folder in the navigation history"
+msgstr ""
+
+#: src/app/shortcuts.rs:159
+msgid "Forward in history"
+msgstr ""
+
+#: src/app/shortcuts.rs:160
+msgid "Go to the next folder in the navigation history"
+msgstr ""
+
+#: src/app/shortcuts.rs:164
+msgid "Go to a location"
+msgstr ""
+
+#: src/app/shortcuts.rs:165
+msgid "Type a path or a server address into the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:169
+msgid "Start a path"
+msgstr ""
+
+#: src/app/shortcuts.rs:170
+msgid "Typed in the file list, starts a path in the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:174
+msgid "Leave the path entry"
+msgstr ""
+
+#: src/app/shortcuts.rs:175
+msgid "Show where the panel is again and return to the file list"
+msgstr ""
+
+#: src/app/shortcuts.rs:180
+msgid "Show the folders visited"
+msgstr ""
+
+#: src/app/shortcuts.rs:184
+msgid "Terminal"
+msgstr ""
+
+#: src/app/shortcuts.rs:185
+msgid "Open a terminal in the panel's folder"
+msgstr ""
+
+#: src/app/shortcuts.rs:191
+msgid "Sorting"
+msgstr ""
+
+#: src/app/shortcuts.rs:195
+msgid "By name"
+msgstr ""
+
+#: src/app/shortcuts.rs:196
+msgid "Sort the panel by name; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:200
+msgid "By type"
+msgstr ""
+
+#: src/app/shortcuts.rs:201
+msgid "Sort the panel by type; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:205
+msgid "By date"
+msgstr ""
+
+#: src/app/shortcuts.rs:206
+msgid "Sort the panel by date, newest first; again to turn the order round"
+msgstr ""
+
+#: src/app/shortcuts.rs:210
+msgid "By size"
+msgstr ""
+
+#: src/app/shortcuts.rs:211
+msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 
 #: src/app/undo.rs:55
@@ -1871,11 +1952,11 @@ msgstr ""
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:560
+#: src/file_panel/dnd.rs:566
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:561
+#: src/file_panel/dnd.rs:567
 msgid "Move here"
 msgstr ""
 
@@ -1944,7 +2025,7 @@ msgstr ""
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/marks.rs:63
+#: src/file_panel/marks.rs:145
 msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""

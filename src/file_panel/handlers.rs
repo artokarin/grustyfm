@@ -347,12 +347,16 @@ impl FilePanel {
             }
         ));
 
-        // Selecting items switches the active panel
-        imp.selection_model().connect_selection_changed(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |_, _, _| panel.notify_selection_changed()
-        ));
+        // The buttons follow the cursor, or Nautilus's selection.
+        let models: [gtk::SelectionModel; 2] =
+            [imp.cursor_model().clone().upcast(), imp.multi_model().clone().upcast()];
+        for model in models {
+            model.connect_selection_changed(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_, _, _| panel.notify_selection_changed()
+            ));
+        }
 
         // Bookmarks: the MenuButton opens its popover itself, only navigation is left
         let bookmarks_data = Self::load_bookmarks_into_list(&imp.bookmarks_list);

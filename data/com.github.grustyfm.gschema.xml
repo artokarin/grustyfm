@@ -76,6 +76,31 @@
       <summary>Ask before copying dropped files</summary>
       <description>Whether a drop that copies opens the copy dialog, as F5 does, rather than starting at once. A move starts at once either way, as F6 does.</description>
     </key>
+    <key name="selection-style" type="s">
+      <choices>
+        <choice value="marks"/>
+        <choice value="selection"/>
+      </choices>
+      <default>'marks'</default>
+      <summary>How files are picked for an operation</summary>
+      <description>"marks": the cursor and the marks are apart, as in Total Commander and Midnight Commander — Insert, Space, Shift with the arrows and Ctrl+A mark, and the operations take the marks or else the row under the cursor. "selection": the cursor selects, as in Nautilus, and the operations take the selection.</description>
+    </key>
+    <key name="click-clears-marks" type="b">
+      <default>false</default>
+      <summary>A click takes the marks off</summary>
+      <description>Whether a plain click in the list unmarks every row, as in Total Commander's Windows mode and in Nautilus. Off, it only moves the cursor, as in Midnight Commander.</description>
+    </key>
+    <key name="mark-color" type="s">
+      <choices>
+        <choice value="accent"/>
+        <choice value="yellow"/>
+        <choice value="red"/>
+        <choice value="green"/>
+      </choices>
+      <default>'accent'</default>
+      <summary>The colour of a mark</summary>
+      <description>A marked row is bold, in the system's accent colour or in yellow, red or green — each as the light or the dark style has it.</description>
+    </key>
     <key name="recent-servers" type="as">
       <default>[]</default>
       <summary>Recently visited servers</summary>

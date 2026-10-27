@@ -1017,15 +1017,23 @@ class App:
         x, top, height, width = geometry
         return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
 
-    def mouse_click(self, point, button=1):
-        """Presses and releases a mouse button at a screen point, through XTEST."""
+    def mouse_click(self, point, button=1, mods=()):
+        """Presses and releases a mouse button at a screen point, through XTEST, with the
+        modifiers `mods` held ("ctrl", "shift")."""
         from Xlib import X
         from Xlib.ext import xtest
 
         self._ensure_x_focus()
         self._keycode(KEY["Escape"])  # makes sure the X connection is open
         d = self._xdisplay
-        for event, detail in ((X.MotionNotify, 0), (X.ButtonPress, button), (X.ButtonRelease, button)):
+        mod_codes = [self._keycode(MODIFIER[mod]) for mod in mods]
+        events = (
+            [(X.MotionNotify, 0)]
+            + [(X.KeyPress, code) for code in mod_codes]
+            + [(X.ButtonPress, button), (X.ButtonRelease, button)]
+            + [(X.KeyRelease, code) for code in reversed(mod_codes)]
+        )
+        for event, detail in events:
             xtest.fake_input(d, event, detail, x=point[0], y=point[1])
             d.sync()
             time.sleep(0.1)
