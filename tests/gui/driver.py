@@ -898,7 +898,7 @@ class App:
             if node.get_state_set().contains(Atspi.StateType.FOCUSED):
                 return
             self.press("Tab")
-        raise Timeout(f"Tab never reached {node.get_role_name()} {node.get_name()!r}")
+        raise Timeout(f"Tab never reached {role_of(node)} {node.get_name()!r}")
 
     def mark_current_row(self):
         """Marks the row under the cursor — or takes its mark off — and moves the cursor down
@@ -919,7 +919,7 @@ class App:
         for row in self.find_all("table row", root=tables[side]):
             for i in range(row.get_child_count()):
                 cell = row.get_child_at_index(i)
-                if cell is not None and cell.get_role_name() == "table cell":
+                if cell is not None and role_of(cell) == "table cell":
                     if cell.get_description() == MARKED:
                         marked.append(cell.get_name())
                     break
@@ -1149,7 +1149,7 @@ class App:
                         child.get_name()
                         for i in range(row.get_child_count())
                         if (child := row.get_child_at_index(i)) is not None
-                        and child.get_role_name() == "filler"
+                        and role_of(child) == "filler"
                     ]
                     if titles:
                         return titles
@@ -1263,12 +1263,30 @@ class App:
 
     def set_search_number(self, dialog, title, value):
         """Sets a number of the search dialog's filters. An `AdwSpinRow` is a ``text`` named
-        by its title, with a ``spin button`` inside that takes a value over AT-SPI."""
+        by its title, with a ``spin button`` inside that takes a value over AT-SPI.
+
+        Under GTK 4.22 and libadwaita 1.9 the rows of an `AdwExpanderRow` are not in the
+        tree at all — open or not, to a client that has walked the dialog before or not —
+        though they are on screen. The filter's switch still is, named after the filter
+        and then after its rows' titles; so a number that is its filter's first is reached
+        from the switch by Tab and typed in, as a hand would. Any other is not reachable.
+        """
         for _ in _deadline(ACTION_TIMEOUT):
             for row in self.find_all("text", root=dialog, depth=DIALOG_DEPTH):
                 if row.get_name() == title:
                     spin = self.find("spin button", root=row, depth=DIALOG_DEPTH)
                     Atspi.Value.set_current_value(spin, float(value))
+                    return
+            for switch in self.find_all("check box", root=dialog, depth=DIALOG_DEPTH):
+                _, _, rows = (switch.get_name() or "").partition(" ")
+                if rows.startswith(title + " "):
+                    self.tab_to(switch)
+                    self.press("Tab")
+                    self.press("a", mods=["ctrl"])
+                    for char in str(value):
+                        self.press(char)
+                    # Leaving the field is what makes a spin button take its text.
+                    self.press("Tab")
                     return
         raise Timeout(f"no number {title!r} in the search dialog")
 
@@ -1398,10 +1416,10 @@ class App:
 
         items = []
         for child in _children(connect.get_parent()):
-            if child.get_role_name() == "push button":
+            if role_of(child) == "push button":
                 items.append(child.get_name())
                 continue
-            buttons = [c for c in _children(child) if c.get_role_name() == "push button"]
+            buttons = [c for c in _children(child) if role_of(c) == "push button"]
             if buttons:
                 items.append(buttons[0].get_name())
         return items
@@ -1479,6 +1497,33 @@ class App:
         raise Timeout(f"{name!r} never appeared in panel {side}")
 
 
+def has_action(node):
+    """Whether a node offers anything to do over AT-SPI."""
+    action = node.get_action_iface()
+    return action is not None and action.get_n_actions() > 0
+
+
+def role_of(node):
+    """A node's role, by the name this suite uses for it: GTK 4.14's and libatspi 2.52's
+    (Ubuntu 24.04), which the tests were written against.
+
+    Ubuntu 26.04 renamed two, and each failed a run of tests:
+
+    - libatspi 2.60 calls ``ATSPI_ROLE_PUSH_BUTTON`` "button" — the same role, 43 — so
+      every lookup of a button missed;
+    - GTK 4.22 gives a ``GtkSwitch`` a role of its own, "switch", where 4.14 said "check
+      box", and an ``AdwSwitchRow`` that role too, where 4.14 said "list item". Both are
+      named by the row's title; the switch has a ``toggle`` action and the row none, which
+      is what tells them apart here.
+    """
+    role = node.get_role()
+    if role == Atspi.Role.PUSH_BUTTON:
+        return "push button"
+    if role == getattr(Atspi.Role, "SWITCH", None):
+        return "check box" if has_action(node) else "list item"
+    return node.get_role_name()
+
+
 def _children(node):
     """A node's children, skipping the ones AT-SPI hands back as None."""
     return [
@@ -1489,7 +1534,7 @@ def _children(node):
 
 
 def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
-    if node.get_role_name() == role and (label is None or node.get_name() == label):
+    if role_of(node) == role and (label is None or node.get_name() == label):
         return node
     if depth >= limit:
         return None
@@ -1508,7 +1553,7 @@ def _cells(row):
     cells = []
     for i in range(row.get_child_count()):
         child = row.get_child_at_index(i)
-        if child is not None and child.get_role_name() == "table cell":
+        if child is not None and role_of(child) == "table cell":
             cells.append(child.get_name())
     return cells
 
@@ -1535,7 +1580,7 @@ def _menu_text(item):
 
 def _collect_roles(node, roles, out, depth=0, limit=SEARCH_DEPTH):
     """Like _collect, for several roles at once, in the order of the tree."""
-    if node.get_role_name() in roles:
+    if role_of(node) in roles:
         out.append(node)
     if depth >= limit:
         return
@@ -1544,7 +1589,7 @@ def _collect_roles(node, roles, out, depth=0, limit=SEARCH_DEPTH):
 
 
 def _collect(node, role, out, depth=0, limit=SEARCH_DEPTH):
-    if node.get_role_name() == role:
+    if role_of(node) == role:
         out.append(node)
     if depth >= limit:
         return

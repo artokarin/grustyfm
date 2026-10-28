@@ -13,7 +13,10 @@ import time
 
 import pytest
 
-from driver import App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, keyboard_supported
+from driver import (
+    App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, has_action, keyboard_supported,
+    role_of,
+)
 
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
@@ -2395,9 +2398,10 @@ def _open_list_preferences(app):
     """The preferences window, on its "File List" page.
 
     The window opens through its action — menu items have no accessible name — and the
-    page by the keyboard: its tab, like any in a view switcher, has no action over AT-SPI,
-    but it takes the focus with Tab and Space picks it. A page that is not showing has no
-    widgets in the tree at all.
+    page by its tab's ``click``, which GTK 4.22 has. In 4.14 a tab in a view switcher had
+    no action over AT-SPI, but took the focus with Tab, and Space picked it; with 4.22 Tab
+    reaches only the tab showing, the others being a step of the arrows. A page that is not
+    showing has no widgets in the tree at all.
     """
     import gi
     gi.require_version("Atspi", "2.0")
@@ -2406,13 +2410,16 @@ def _open_list_preferences(app):
     app.activate_action("preferences")
     window = app.wait_for_dialog("Настройки")
     tab = app.find("page tab", "Список файлов", root=window, depth=30)
-    for _ in range(12):
-        if tab.get_state_set().contains(Atspi.StateType.FOCUSED):
-            break
-        app.press("Tab")
+    if has_action(tab):
+        tab.do_action(0)
     else:
-        raise AssertionError("the page's tab never took the focus")
-    app.press("space")
+        for _ in range(12):
+            if tab.get_state_set().contains(Atspi.StateType.FOCUSED):
+                break
+            app.press("Tab")
+        else:
+            raise AssertionError("the page's tab never took the focus")
+        app.press("space")
     app.find("check box", "Владелец", root=window, depth=40)
     return window
 
@@ -2437,6 +2444,10 @@ def test_a_column_is_moved_from_its_menu_and_put_back_by_the_defaults():
     with App(files=["a.txt"]) as app:
         window = _open_list_preferences(app)
         menu = app.find("toggle button", "Переместить столбец «Права»", root=window, depth=40)
+        # With GTK 4.22, activating a button below the fold scrolls the page to it, and
+        # the popover opened meanwhile closes again: on screen and in the tree, nothing.
+        # Brought into view by the keyboard first, it opens at the first click.
+        app.tab_to(menu)
         menu.do_action(0)
         app.click("В начало", root=app.app_root(), depth=40)
         _wait_for_columns(app, ["Имя", "Права", "Тип", "Размер", "Изменён"])
@@ -3399,7 +3410,7 @@ def test_the_marks_rows_are_greyed_in_nautilus_s_way():
         rows = []
         for role, name in [("check box", "Щелчок снимает пометки"), ("toggle button", "Акцент")]:
             row = app.find(role, name, root=window, depth=40)
-            while row is not None and row.get_role_name() != "list item":
+            while row is not None and role_of(row) != "list item":
                 row = row.get_parent()
             assert row is not None, f"{name} is in no row"
             assert row.get_state_set().contains(Atspi.StateType.SENSITIVE)

@@ -134,8 +134,8 @@ cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
 # GUI tests — full set, ~14 min → 171 passed.
-# The runtime directory of its own is what the archive tests need; the single test it
-# costs is the external previewer's. See "two runs, not one" below.
+# The runtime directory of its own is what the archive tests need; on 24.04 the single
+# test it costs is the external previewer's, on 26.04 none. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
@@ -288,7 +288,9 @@ directory Sushi starts — because it finds `/run/user/<uid>/wayland-0` and quie
 to the **developer's own desktop**, which is where its window went all along. So the
 previewer test used to pass by leaving the sandbox, and it is `NEEDS_PREVIEWER` that keeps
 this straight: it activates Sushi for real (`Peer.Ping`) rather than merely asking whether
-the name is activatable, and skips when it cannot start.
+the name is activatable, and skips when it cannot start. **On Ubuntu 26.04 one run is
+enough:** Sushi 50 does start on Xvfb's display with a runtime directory of its own, and
+the previewer test passes in the full run; the second run is for 24.04.
 
 **`App.close()` sends SIGTERM**, which kills the process before GTK runs dispose — so
 nothing about teardown is exercised by an ordinary test. `App.close_window_gracefully()`
@@ -333,6 +335,28 @@ gives each run a bus of its own; a probe pointed at the live session (the way to
 share that is already mounted there) does.
 
 **Verified limitations — do not waste time rediscovering them:**
+
+- **The notes below were measured on GTK 4.14 and libatspi 2.52 (Ubuntu 24.04), and the
+  suite still speaks their role names.** Ubuntu 26.04 — GTK 4.22, libadwaita 1.9, libatspi
+  2.60 — changed what follows, each item a set of tests that failed until it was handled:
+  - **Roles were renamed.** libatspi calls `ATSPI_ROLE_PUSH_BUTTON` "button" (the same
+    role, 43), and GTK gives a `GtkSwitch` the role "switch" instead of "check box" — and
+    an `AdwSwitchRow` "switch" too, instead of "list item", without an action, the switch
+    inside it having `toggle`. `driver.role_of` reads a role and gives the old name, and
+    every comparison goes through it, so `find("check box", …)` finds a switch on both.
+  - **A view switcher's tab has a `click` action**, and Tab reaches only the tab showing,
+    so the preferences' second page is picked by its action (`_open_list_preferences`
+    keeps the Tab and Space way for 4.14).
+  - **The rows of an `AdwExpanderRow` are not in the tree at all** — open or closed, to a
+    fresh client too — while they are on screen. The search dialog's number is typed in
+    from its filter's switch by Tab (`set_search_number`).
+  - **A `GtkMenuButton` below the fold opens nothing at its first `click`**: GTK scrolls
+    the page to it, and the popover opened meanwhile closes. `tab_to` brings it into view
+    first. The menu button itself is now a "button" with the "toggle button" inside it,
+    one level deeper than before.
+  - Not used yet, but true there: extents relative to the window are real (`WINDOW`
+    coordinates; `SCREEN` ones are still 0), and the volumes dropdown has a "toggle
+    button" child with a `click` action.
 
 - **No headless.** Under `GDK_BACKEND=broadway` GTK4 creates no AT-SPI context (it does
   so only for X11/Wayland displays) and the app becomes invisible to the driver.
