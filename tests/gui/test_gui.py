@@ -618,12 +618,26 @@ def test_external_previewer_replaces_the_built_in_viewer():
 
     What Sushi then renders is Sushi's business and is not asserted on — its window is
     a nameless panel to AT-SPI, the same way GtkShortcutsWindow is.
+
+    Its window is closed afterwards, through Sushi's own Close: it is another process's
+    and outlives the application. Left open on the Wayland run's shell it took the focus
+    back whenever a test's window closed, and once it held it, the shell gave no later
+    window the keyboard — every test after it that typed failed.
     """
-    with App(files=["beta.txt"], settings={"use-external-previewer": "true"}) as app:
-        _view_the_only_file(app)
-        assert not _built_in_viewer_opened(app), (
-            "the external previewer is enabled, yet the built-in viewer opened: "
-            f"{app.window_titles()}"
+    try:
+        with App(files=["beta.txt"], settings={"use-external-previewer": "true"}) as app:
+            _view_the_only_file(app)
+            assert not _built_in_viewer_opened(app), (
+                "the external previewer is enabled, yet the built-in viewer opened: "
+                f"{app.window_titles()}"
+            )
+    finally:
+        subprocess.run(
+            ["gdbus", "call", "--session",
+             "--dest", "org.gnome.NautilusPreviewer",
+             "--object-path", "/org/gnome/NautilusPreviewer",
+             "--method", "org.gnome.NautilusPreviewer2.Close"],
+            capture_output=True, timeout=30, check=False,
         )
 
 
@@ -3498,7 +3512,8 @@ def test_ctrl_f_and_alt_f7_open_the_search_in_the_panels_folder():
         assert app.field_text(app.search_field(dialog, "Искать в")) == app.home
         app.click("Отмена", root=dialog, depth=DIALOG_DEPTH)
         app.wait_for_dialog_closed("Поиск файлов")
-        # Under openbox nothing keeps Alt+F7; GNOME's window manager does.
+        # Under openbox nothing keeps Alt+F7; GNOME's window manager does, to move a
+        # window, and the Wayland run's shell has it freed (wayland-session.sh).
         dialog = app.open_search("F7", ("alt",))
         app.press("Escape")
         app.wait_for_dialog_closed("Поиск файлов")

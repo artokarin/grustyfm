@@ -5,17 +5,22 @@
 The application is started with an isolated HOME, so both panels open in a prepared
 directory and the starting state is deterministic.
 
-The full set, keyboard scenarios included::
+Two displays, one set of tests (see display.py). On Wayland, under a headless GNOME
+Shell — what a GNOME 50 session is::
 
-    env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \\
-      dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
+    tests/gui/wayland-session.sh pytest tests/gui/ -v
+
+On X11, the legacy run, keyboard scenarios included::
+
+    env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" \\
+      xvfb-run -a dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
 A quick run on the live session (the keyboard tests skip themselves)::
 
     pytest tests/gui/ -v
 
-Why the wrapper looks like that — every part was measured, none of it inferred from
-the documentation:
+The Wayland wrapper explains itself. Why the X11 one looks like that — every part was
+measured, none of it inferred from the documentation:
 
 * ``GDK_BACKEND=x11`` (set by the driver itself) is required. With ``WAYLAND_DISPLAY``
   merely unset, GTK still finds the ``wayland-0`` socket in ``XDG_RUNTIME_DIR`` and
@@ -62,6 +67,8 @@ import gi
 
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
+
+import display  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "target", "debug", "grustyfm")
@@ -215,18 +222,6 @@ class Timeout(AssertionError):
     """The expected UI state did not arrive in the time allowed."""
 
 
-def _has_window_manager():
-    """Whether the current display has a window manager."""
-    try:
-        from Xlib import X, display as xdisplay
-
-        disp = xdisplay.Display()
-        atom = disp.intern_atom("_NET_SUPPORTING_WM_CHECK")
-        return disp.screen().root.get_full_property(atom, X.AnyPropertyType) is not None
-    except Exception:
-        return False
-
-
 def gvfs_dir():
     """Where gvfsd-fuse mounts, which is where a mounted archive appears.
 
@@ -238,20 +233,9 @@ def gvfs_dir():
 
 
 def keyboard_supported():
-    """Whether keys can be sent to the application.
-
-    XTEST delivers events to whichever window holds the X focus, so on a live session
-    the keys would land in the user's own window. The tests must not take that focus
-    away, so keyboard scenarios are enabled explicitly — through
-    ``GRUSTYFM_GUI_KEYBOARD=1``, which the documented Xvfb wrapper sets.
-
-    Without the variable, the keyboard is enabled only on a display with no WM: there
-    is no focus owner there anyway, so there is nobody to take it from.
-    """
-    forced = os.environ.get("GRUSTYFM_GUI_KEYBOARD")
-    if forced is not None:
-        return forced == "1"
-    return not _has_window_manager()
+    """Whether keys can be sent to the application — the display's answer, see
+    :mod:`display`."""
+    return display.keyboard_supported()
 
 
 class App:
@@ -340,8 +324,10 @@ class App:
                 for member, contents in members.items():
                     archive.writestr(member, contents)
 
-        # X11 is required: under Wayland XTEST never reaches the application, and
-        # broadway strips it of its AT-SPI context entirely.
+        # The GDK backend is the display's (see display.py), and never left to GTK: with
+        # WAYLAND_DISPLAY merely unset it still finds wayland-0 in XDG_RUNTIME_DIR, and an
+        # X11 run's window went to the real compositor. Broadway strips the application
+        # of its AT-SPI context entirely.
         #
         # GSETTINGS_BACKEND=keyfile is what keeps the settings inside the temporary
         # HOME. The default dconf backend would not: dconf-service is already running
@@ -352,14 +338,15 @@ class App:
             os.environ,
             HOME=self.home,
             XDG_STATE_HOME=self.state,
-            GDK_BACKEND="x11",
+            GDK_BACKEND=display.gdk_backend(),
             GSETTINGS_BACKEND="keyfile",
             # Where GIO looks for applications and for which one opens a type; pinned so
             # that a developer's own cannot leak in, and so that `apps` lands there.
             XDG_DATA_HOME=os.path.join(self.home, ".local", "share"),
             XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
         )
-        env.pop("WAYLAND_DISPLAY", None)
+        if env["GDK_BACKEND"] == "x11":
+            env.pop("WAYLAND_DISPLAY", None)
         # LANGUAGE would be ignored anyway whenever the locale is C or C.UTF-8, so the
         # locale itself is what gets set. It is cleared so that a LANGUAGE inherited
         # from the developer's session cannot override the locale asked for here.
@@ -384,6 +371,7 @@ class App:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
+        self._display = display.for_app(self.proc.pid)
         try:
             self._accessible = self._wait_for_app()
         except BaseException:
@@ -391,9 +379,6 @@ class App:
             # because the object is never handed over. Clean up after ourselves.
             self.close()
             raise
-
-        self._xdisplay = None
-        self._xwindow = None
 
     def set_setting(self, key, value):
         """Changes a setting while the application runs, as the preferences window does.
@@ -526,104 +511,33 @@ class App:
         shutil.rmtree(self.home, ignore_errors=True)
         shutil.rmtree(self.state, ignore_errors=True)
 
-    def _find_closable_window(self, title=None):
-        """Finds one of our mapped toplevels that accepts WM_DELETE_WINDOW.
-
-        The whole tree, not just the root's children: a window manager reparents the
-        client into a frame. And the window must be mapped — GTK also creates an
-        unmapped group-leader window that carries _NET_WM_PID and WM_PROTOCOLS just
-        like the real one, and silently ignores the close message. Nor may it be
-        override-redirect: a popover is a window of its own on X11, mapped and carrying
-        the same two properties, and it sits before the main window in the tree — with
-        the path entry's completion list up, the close went to the list and nothing
-        closed. No window manager sends WM_DELETE_WINDOW to a window it does not manage.
-
-        With `title` given, only the window whose _NET_WM_NAME matches is returned, which
-        is how a dialog is told from the main window behind it. That property is a
-        UTF8_STRING, so it is decoded rather than compared as bytes — every dialog title
-        in this suite is Russian.
-        """
-        from Xlib import X, display as xdisplay
-
-        d = xdisplay.Display()
-        pid_atom = d.intern_atom("_NET_WM_PID")
-        wm_protocols = d.intern_atom("WM_PROTOCOLS")
-        wm_delete = d.intern_atom("WM_DELETE_WINDOW")
-        name_atom = d.intern_atom("_NET_WM_NAME")
-
-        for _ in _deadline(ACTION_TIMEOUT):
-            stack = [d.screen().root]
-            while stack:
-                win = stack.pop()
-                try:
-                    prop = win.get_full_property(pid_atom, X.AnyPropertyType)
-                    if prop and prop.value[0] == self.proc.pid:
-                        protos = win.get_full_property(wm_protocols, X.AnyPropertyType)
-                        attributes = win.get_attributes()
-                        if (
-                            attributes.map_state == X.IsViewable
-                            and not attributes.override_redirect
-                            and protos is not None
-                            and wm_delete in list(protos.value)
-                        ):
-                            if title is None:
-                                return d, win, wm_protocols, wm_delete
-                            named = win.get_full_property(name_atom, X.AnyPropertyType)
-                            if named is not None:
-                                value = named.value
-                                if isinstance(value, bytes):
-                                    value = value.decode("utf-8", "replace")
-                                if value == title:
-                                    return d, win, wm_protocols, wm_delete
-                    stack.extend(win.query_tree().children)
-                except Exception:
-                    continue
-
-        if title is None:
-            raise Timeout("no mapped toplevel of ours accepts WM_DELETE_WINDOW")
-        raise Timeout(f"no window of ours titled {title!r} accepts WM_DELETE_WINDOW")
-
-    @staticmethod
-    def _send_delete(d, target, wm_protocols, wm_delete):
-        from Xlib import X, protocol
-
-        target.send_event(
-            protocol.event.ClientMessage(
-                window=target,
-                client_type=wm_protocols,
-                data=(32, [wm_delete, X.CurrentTime, 0, 0, 0]),
-            ),
-            event_mask=X.NoEventMask,
-        )
-        d.flush()
-
     def close_dialog_gracefully(self, title):
         """Closes one dialog the way its X button does, and leaves the app running.
 
         :meth:`close_window_gracefully` cannot be used for this: it waits for the process
-        to exit, so it ends the test. This sends the same WM_DELETE_WINDOW and returns,
+        to exit, so it ends the test. This closes the dialog the same way and returns,
         which is the only way to exercise what the application does when a dialog is
         dismissed without any of its buttons being pressed — a path that used to abandon
         a whole copy in silence.
         """
-        self._send_delete(*self._find_closable_window(title))
+        self._display.close(title)
 
     def close_window_gracefully(self, timeout=20):
         """Closes the window the way the X button does, and returns (exit code, output).
 
         SIGTERM — what :meth:`close` sends — kills the process outright, so GTK never
-        runs dispose and a whole class of teardown bugs stays invisible. This sends the
-        WM_DELETE_WINDOW client message instead, which is what a window manager sends
-        and what makes GTK shut the window down properly.
+        runs dispose and a whole class of teardown bugs stays invisible. This asks the
+        display to close the window instead, as its X button does, which is what makes GTK
+        shut the window down properly.
         """
-        self._send_delete(*self._find_closable_window())
+        self._display.close()
 
         try:
             output, _ = self.proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.communicate()
-            raise Timeout("the window did not close on WM_DELETE_WINDOW")
+            raise Timeout("the window did not close as its X button closes it")
         # The pipe is opened in binary mode, and a path in the output need not be UTF-8
         return self.proc.returncode, (output or b"").decode("utf-8", "replace")
 
@@ -774,68 +688,15 @@ class App:
 
     # --- keyboard ---
 
-    def _ensure_x_focus(self):
-        """Gives the application window the X input focus — only if nobody else will.
-
-        With no window manager the focus belongs to nobody and XTEST events go nowhere,
-        so we assign it ourselves. When a WM is present, though, there must be no
-        meddling: it reparents the window into a frame, and focusing that frame takes
-        the focus away from the application instead (measured under openbox — even the
-        window accelerators stopped working).
-        """
-        if self._xwindow is not None or _has_window_manager():
-            return
-        from Xlib import X, display as xdisplay
-
-        self._xdisplay = xdisplay.Display()
-        root = self._xdisplay.screen().root
-        pid_atom = self._xdisplay.intern_atom("_NET_WM_PID")
-
-        best = None
-        for win in root.query_tree().children:
-            try:
-                if win.get_attributes().map_state != X.IsViewable:
-                    continue
-                geom = win.get_geometry()
-                if geom.width < 200 or geom.height < 200:
-                    continue
-                prop = win.get_full_property(pid_atom, X.AnyPropertyType)
-                if prop and prop.value[0] == self.proc.pid:
-                    best = win
-                    break
-                best = best or win
-            except Exception:
-                continue
-        if best is None:
-            raise AssertionError(
-                "The application's X window was not found — are the tests running "
-                "outside X11? env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- … "
-                "is what it takes."
-            )
-        best.set_input_focus(X.RevertToParent, X.CurrentTime)
-        self._xdisplay.sync()
-        self._xwindow = best
-        time.sleep(0.3)
-
-    def _keycode(self, keysym):
-        from Xlib import display as xdisplay
-
-        if self._xdisplay is None:
-            self._xdisplay = xdisplay.Display()
-        return self._xdisplay.keysym_to_keycode(keysym)
-
     def press(self, key, times=1, mods=()):
         """Presses a key: ``press("F5")``, ``press("Down", times=2)``,
         ``press("a", mods=["ctrl"])``.
 
-        Input goes straight through XTEST rather than through
-        ``Atspi.generate_keyboard_event``: that call's argument means a keysym for
+        Input goes through the display (XTEST, or Mutter's RemoteDesktop) rather than
+        through ``Atspi.generate_keyboard_event``: that call's argument means a keysym for
         ``SYM`` but a keycode for ``PRESS``/``RELEASE``, which makes modifier
         combinations impossible to build — they silently never arrive.
         """
-        from Xlib import X
-        from Xlib.ext import xtest
-
         keysym = KEY.get(key)
         if keysym is None:
             raise KeyError(f"unknown key {key!r}; known: {sorted(KEY)}")
@@ -843,48 +704,35 @@ class App:
             if mod not in MODIFIER:
                 raise KeyError(f"unknown modifier {mod!r}; known: {sorted(MODIFIER)}")
 
-        self._ensure_x_focus()
-        self._keycode(keysym)  # makes sure the X connection is open
-        mod_codes = [self._keycode(MODIFIER[m]) for m in mods]
-        key_code = self._keycode(keysym)
-
-        def send(event, code):
-            xtest.fake_input(self._xdisplay, event, code)
-            self._xdisplay.sync()
+        def send(sym, pressed):
+            self._display.key(sym, pressed)
             time.sleep(0.05)
 
         for _ in range(times):
-            for code in mod_codes:
-                send(X.KeyPress, code)
-            send(X.KeyPress, key_code)
-            send(X.KeyRelease, key_code)
-            for code in reversed(mod_codes):
-                send(X.KeyRelease, code)
+            for mod in mods:
+                send(MODIFIER[mod], True)
+            send(keysym, True)
+            send(keysym, False)
+            for mod in reversed(mods):
+                send(MODIFIER[mod], False)
             time.sleep(0.3)
 
     def press_holding(self, mods, *keys):
         """Presses `keys` one after another with the modifiers `mods` held down throughout,
         as a hand holding Shift does — :meth:`press` lets them go after every key."""
-        from Xlib import X
-        from Xlib.ext import xtest
 
-        self._ensure_x_focus()
-        mod_codes = [self._keycode(MODIFIER[m]) for m in mods]
-        key_codes = [self._keycode(KEY[key]) for key in keys]
-
-        def send(event, code):
-            xtest.fake_input(self._xdisplay, event, code)
-            self._xdisplay.sync()
+        def send(sym, pressed):
+            self._display.key(sym, pressed)
             time.sleep(0.05)
 
-        for code in mod_codes:
-            send(X.KeyPress, code)
-        for code in key_codes:
-            send(X.KeyPress, code)
-            send(X.KeyRelease, code)
+        for mod in mods:
+            send(MODIFIER[mod], True)
+        for key in keys:
+            send(KEY[key], True)
+            send(KEY[key], False)
             time.sleep(0.2)
-        for code in reversed(mod_codes):
-            send(X.KeyRelease, code)
+        for mod in reversed(mods):
+            send(MODIFIER[mod], False)
         time.sleep(0.3)
 
     def tab_to(self, node, limit=60):
@@ -948,23 +796,6 @@ class App:
 
     # --- the mouse, where AT-SPI gives no coordinates ---
 
-    def _window_box(self):
-        """The main window's place on the screen: (x, y, width, height)."""
-        d, win, *_ = self._find_closable_window()
-        geometry = win.get_geometry()
-        origin = win.translate_coords(d.screen().root, 0, 0)
-        return -origin.x, -origin.y, geometry.width, geometry.height
-
-    def _snapshot(self, box):
-        """The pixels of `box` on the screen, a row of bytes per line."""
-        from Xlib import X, display as xdisplay
-
-        x, y, width, height = box
-        d = xdisplay.Display()
-        data = d.screen().root.get_image(x, y, width, height, X.ZPixmap, 0xFFFFFFFF).data
-        stride = len(data) // height
-        return [data[line * stride:(line + 1) * stride] for line in range(height)]
-
     def _select_by_typing(self, name):
         """Puts the cursor on `name` and selects it, through the quick search: its first
         letters, as many as tell it from the rest, then Escape."""
@@ -984,24 +815,36 @@ class App:
         into the left panel's names, `top` the middle of its first row (".."), `height` a
         row's, `width` the window's.
 
-        AT-SPI reports (0, 0) for every row, so it is measured off the screen. `first` and
-        `second` are two rows of the left panel with a row between them: each is selected
-        in turn through the quick search, and the lines of pixels that change between the
-        two pictures are those two rows — the first losing its highlight, the second gaining
-        it. Their middles and their places in the list give the rest. The rows of the right
-        panel line up with these, half a window across.
+        On X11 it is measured off the screen, since there AT-SPI reports (0, 0) for every
+        row in GTK 4.14. `first` and `second` are two rows of the left panel with a row
+        between them: each is selected in turn through the quick search, and the lines of
+        pixels that change between the two pictures are those two rows — the first losing
+        its highlight, the second gaining it. Their middles and their places in the list
+        give the rest. The rows of the right panel line up with these, half a window across.
+
+        On Wayland the rows' places in the window are read off AT-SPI (GTK 4.22 has them)
+        and the window's on the screen asked of the shell. The two rows are selected all the
+        same, so that the cursor is left where the tests expect it.
         """
         names = self.panel_files(0)
         i, j = names.index(first), names.index(second)
         if j - i < 2:
             raise ValueError("the two rows must have a row between them")
-        box = self._window_box()
+        if self._display.window_coordinates:
+            self._select_by_typing(first)
+            self._select_by_typing(second)
+            x0, y0, width, _ = self._display.window_box()
+            table = self.find_all("tree table")[0]
+            rows = [row for row in self.find_all("table row", root=table) if _cells(row)]
+            top, below = (row.get_extents(Atspi.CoordType.WINDOW) for row in rows[:2])
+            return x0 + top.x + 40, y0 + top.y + top.height / 2, below.y - top.y, width
+        box = self._display.window_box()
         self._select_by_typing(first)
         time.sleep(0.3)
-        before = self._snapshot(box)
+        before = self._display.snapshot(box)
         self._select_by_typing(second)
         time.sleep(0.3)
-        after = self._snapshot(box)
+        after = self._display.snapshot(box)
 
         half = len(before[0]) // 2
         changed = [line for line in range(len(before)) if before[line][:half] != after[line][:half]]
@@ -1042,62 +885,41 @@ class App:
         x, top, height, width = geometry
         return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
 
-    def mouse_click(self, point, button=1, mods=()):
-        """Presses and releases a mouse button at a screen point, through XTEST, with the
-        modifiers `mods` held ("ctrl", "shift")."""
-        from Xlib import X
-        from Xlib.ext import xtest
-
-        self._ensure_x_focus()
-        self._keycode(KEY["Escape"])  # makes sure the X connection is open
-        d = self._xdisplay
-        mod_codes = [self._keycode(MODIFIER[mod]) for mod in mods]
-        events = (
-            [(X.MotionNotify, 0)]
-            + [(X.KeyPress, code) for code in mod_codes]
-            + [(X.ButtonPress, button), (X.ButtonRelease, button)]
-            + [(X.KeyRelease, code) for code in reversed(mod_codes)]
+    def mouse_click(self, point, button=display.BUTTON_LEFT, mods=()):
+        """Presses and releases a mouse button at a screen point, through the display, with
+        the modifiers `mods` held ("ctrl", "shift")."""
+        steps = (
+            [lambda: self._display.move(*point)]
+            + [lambda mod=mod: self._display.key(MODIFIER[mod], True) for mod in mods]
+            + [lambda: self._display.button(button, True), lambda: self._display.button(button, False)]
+            + [lambda mod=mod: self._display.key(MODIFIER[mod], False) for mod in reversed(mods)]
         )
-        for event, detail in events:
-            xtest.fake_input(d, event, detail, x=point[0], y=point[1])
-            d.sync()
+        for step in steps:
+            step()
             time.sleep(0.1)
         time.sleep(0.3)
 
-    def drag(self, start, end, button=1, mods=()):
-        """Drags with the mouse from `start` to `end`, screen points, through XTEST: down,
-        across in steps past GTK's threshold, a moment over the target, up. `mods` are held
-        throughout, as a user holds Shift to move."""
-        from Xlib import X
-        from Xlib.ext import xtest
-
-        self._ensure_x_focus()
-        self._keycode(KEY["Escape"])  # makes sure the X connection is open
-        d = self._xdisplay
-
-        def send(event, detail=0, x=0, y=0):
-            xtest.fake_input(d, event, detail, x=x, y=y)
-            d.sync()
-
-        mod_codes = [self._keycode(MODIFIER[mod]) for mod in mods]
-        send(X.MotionNotify, x=start[0], y=start[1])
+    def drag(self, start, end, button=display.BUTTON_LEFT, mods=()):
+        """Drags with the mouse from `start` to `end`, screen points, through the display:
+        down, across in steps past GTK's threshold, a moment over the target, up. `mods`
+        are held throughout, as a user holds Shift to move."""
+        self._display.move(*start)
         time.sleep(0.2)
-        for code in mod_codes:
-            send(X.KeyPress, code)
-        send(X.ButtonPress, button)
+        for mod in mods:
+            self._display.key(MODIFIER[mod], True)
+        self._display.button(button, True)
         time.sleep(0.1)
         steps = 20
         for step in range(1, steps + 1):
-            send(
-                X.MotionNotify,
-                x=int(start[0] + (end[0] - start[0]) * step / steps),
-                y=int(start[1] + (end[1] - start[1]) * step / steps),
+            self._display.move(
+                int(start[0] + (end[0] - start[0]) * step / steps),
+                int(start[1] + (end[1] - start[1]) * step / steps),
             )
             time.sleep(0.03)
         time.sleep(0.5)
-        send(X.ButtonRelease, button)
-        for code in reversed(mod_codes):
-            send(X.KeyRelease, code)
+        self._display.button(button, False)
+        for mod in reversed(mods):
+            self._display.key(MODIFIER[mod], False)
         time.sleep(0.3)
 
     def selection_active(self):
@@ -1533,15 +1355,30 @@ def _children(node):
     ]
 
 
+# libatspi's error codes, which its introspection data does not carry (AtspiError):
+# 0 is the application gone, 1 a call that failed — for a node, one that is gone.
+_ATSPI_IPC = 1
+
+
+def _gone(error):
+    """Whether an AT-SPI error says the node itself is gone: a row its list replaced, or
+    any widget destroyed, between being listed and being read — "no interface Accessible
+    on the object". It failed a walk of the tree one run in a few, on X11 and on Wayland
+    alike. The application gone is not this: that is a crash, or a window closing, and
+    is left to the caller."""
+    return error.domain == "atspi_error" and error.code == _ATSPI_IPC
+
+
 def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
-    if role_of(node) == role and (label is None or node.get_name() == label):
-        return node
-    if depth >= limit:
+    try:
+        if role_of(node) == role and (label is None or node.get_name() == label):
+            return node
+        children = _children(node) if depth < limit else []
+    except GLib.Error as error:
+        if not _gone(error):
+            raise
         return None
-    for i in range(node.get_child_count()):
-        child = node.get_child_at_index(i)
-        if child is None:
-            continue
+    for child in children:
         hit = _search(child, role, label, depth + 1, limit)
         if hit is not None:
             return hit
@@ -1549,13 +1386,14 @@ def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
 
 
 def _cells(row):
-    """The text of a file-list row's cells, or [] for a row that has none (the header)."""
-    cells = []
-    for i in range(row.get_child_count()):
-        child = row.get_child_at_index(i)
-        if child is not None and role_of(child) == "table cell":
-            cells.append(child.get_name())
-    return cells
+    """The text of a file-list row's cells, or [] for a row that has none (the header) —
+    or that is gone."""
+    try:
+        return [child.get_name() for child in _children(row) if role_of(child) == "table cell"]
+    except GLib.Error as error:
+        if not _gone(error):
+            raise
+        return []
 
 
 class MenuItem(typing.NamedTuple):
@@ -1580,20 +1418,18 @@ def _menu_text(item):
 
 def _collect_roles(node, roles, out, depth=0, limit=SEARCH_DEPTH):
     """Like _collect, for several roles at once, in the order of the tree."""
-    if role_of(node) in roles:
-        out.append(node)
-    if depth >= limit:
+    try:
+        matches = role_of(node) in roles
+        children = _children(node) if depth < limit else []
+    except GLib.Error as error:
+        if not _gone(error):
+            raise
         return
-    for child in _children(node):
+    if matches:
+        out.append(node)
+    for child in children:
         _collect_roles(child, roles, out, depth + 1, limit)
 
 
 def _collect(node, role, out, depth=0, limit=SEARCH_DEPTH):
-    if role_of(node) == role:
-        out.append(node)
-    if depth >= limit:
-        return
-    for i in range(node.get_child_count()):
-        child = node.get_child_at_index(i)
-        if child is not None:
-            _collect(child, role, out, depth + 1, limit)
+    _collect_roles(node, (role,), out, depth, limit)

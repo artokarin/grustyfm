@@ -1,0 +1,113 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Runs a command — the GUI tests — inside a Wayland session of its own: a headless GNOME
+# Shell on a bus of its own, as on a GNOME 50 desktop, with nothing of the developer's
+# own session reachable from it.
+#
+#   tests/gui/wayland-session.sh pytest tests/gui/ -v
+#
+# Every part was measured:
+#
+# - XDG_RUNTIME_DIR is a directory of its own, set before dbus-run-session: the shell puts
+#   its socket there, and gvfsd — started by D-Bus activation with the bus daemon's
+#   environment — mounts there, which is what the archive tests need (see driver.py).
+#   It is not removed afterwards: gvfsd-fuse mounts in it, and the network tests mount
+#   localtest://, whose share is /tmp — a recursive delete would go through the mount.
+# - The socket is named wayland-0, the name GTK looks for when WAYLAND_DISPLAY is unset:
+#   whatever D-Bus starts on demand — Sushi for F3 — has no WAYLAND_DISPLAY, the bus
+#   daemon having been started before the shell, and finds this shell by that name.
+# - PipeWire and WirePlumber: absolute pointer positions are given relative to a screen
+#   cast, and Mutter starts none without PipeWire. No frame of it is read.
+# - The shell gets a HOME of its own, with settings in a keyfile there: an extension that
+#   turns unsafe mode on (Eval, which the driver asks where a window is and closes it
+#   with, answers nothing without it), no welcome dialog, no hot corner, no banners over
+#   the windows, and Alt+F7 left to the application. The tests themselves run with the
+#   real HOME, as on X11; the application gets a temporary one from the driver.
+# - The command starts only once unsafe mode is on, about a second after the shell.
+
+set -u
+
+runtime=$(mktemp -d /tmp/grustyfm-wayland-runtime-XXXXXX)
+work=$(mktemp -d /tmp/grustyfm-wayland-XXXXXX)
+chmod 700 "$runtime"
+# The logs of the shell, PipeWire and WirePlumber are kept when the command fails.
+trap 'status=$?; if [ $status -eq 0 ]; then rm -rf "$work"; else echo "the session'"'"'s logs: $work" >&2; fi; exit $status' EXIT
+
+shell_home=$work/home
+extension=$shell_home/.local/share/gnome-shell/extensions/grustyfm-tests@grustyfm
+mkdir -p "$extension"
+cat > "$extension/metadata.json" <<'EOF'
+{
+  "uuid": "grustyfm-tests@grustyfm",
+  "name": "grustyfm tests",
+  "description": "Unsafe mode, for grustyfm's GUI tests",
+  "shell-version": ["50"]
+}
+EOF
+# Unsafe mode is put back whenever something takes it away: once, a full run found it off
+# from its eighth test on, every Eval answered nothing and most tests failed, while another
+# run kept it throughout. The shell offers to take it away itself — its notification of
+# unsafe mode has an "Undo" — and it disables extensions when it locks. Neither is wanted
+# in a shell that exists for the tests, so disabling leaves it on too.
+cat > "$extension/extension.js" <<'EOF'
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+export default class GrustyfmTests extends Extension {
+    enable() {
+        global.context.unsafe_mode = true;
+        this._keeping = global.context.connect('notify::unsafe-mode', () => {
+            if (!global.context.unsafe_mode)
+                global.context.unsafe_mode = true;
+        });
+    }
+
+    disable() {
+        global.context.disconnect(this._keeping);
+    }
+}
+EOF
+
+shell_env=(env HOME="$shell_home" XDG_CONFIG_HOME="$shell_home/.config"
+           XDG_DATA_HOME="$shell_home/.local/share" GSETTINGS_BACKEND=keyfile)
+seed() { "${shell_env[@]}" gsettings set "$@"; }
+seed org.gnome.shell enabled-extensions "['grustyfm-tests@grustyfm']"
+seed org.gnome.shell disable-user-extensions false
+seed org.gnome.shell welcome-dialog-last-shown-version "'999'"
+seed org.gnome.desktop.interface enable-hot-corners false
+seed org.gnome.desktop.notifications show-banners false
+# Alt+F7 is the shell's, to move a window from the keyboard: it never reached the
+# application, and the move it started took the keys after it too.
+seed org.gnome.desktop.wm.keybindings begin-move "[]"
+
+export XDG_RUNTIME_DIR=$runtime WORK=$work
+export SHELL_ENV="${shell_env[*]}"
+dbus-run-session -- bash -c '
+    pipewire > "$WORK/pipewire.log" 2>&1 &
+    pipewire=$!
+    wireplumber > "$WORK/wireplumber.log" 2>&1 &
+    wireplumber=$!
+    $SHELL_ENV gnome-shell --headless --wayland --no-x11 --virtual-monitor 1920x1080 \
+        --wayland-display wayland-0 > "$WORK/shell.log" 2>&1 &
+    shell=$!
+    trap "kill \$shell \$wireplumber \$pipewire 2>/dev/null; wait" EXIT
+
+    ready=
+    for _ in $(seq 1 120); do
+        if gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+               --method org.gnome.Shell.Eval "global.context.unsafe_mode" 2>/dev/null \
+               | grep -q true; then
+            ready=1
+            break
+        fi
+        sleep 0.25
+    done
+    if [ -z "$ready" ]; then
+        echo "the headless shell never came up; its log:" >&2
+        tail -n 30 "$WORK/shell.log" >&2
+        exit 1
+    fi
+
+    export WAYLAND_DISPLAY=wayland-0 GRUSTYFM_GUI_DISPLAY=wayland GRUSTYFM_GUI_KEYBOARD=1
+    "$@"
+' bash "$@"

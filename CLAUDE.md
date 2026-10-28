@@ -133,13 +133,17 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests — full set, ~14 min → 171 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 171 passed.
+# What a GNOME 50 session is; see "the Wayland run" below.
+tests/gui/wayland-session.sh pytest tests/gui/ -v
+
+# GUI tests on X11 — the legacy run, full set, ~14 min → 171 passed.
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
 # test it costs is the external previewer's, on 26.04 none. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
 
-# ...and the previewer test, which needs the real runtime directory, ~40 s → 2 passed
+# ...and on 24.04 the previewer test, which needs the real runtime directory, ~40 s → 2 passed
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
   dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v -k previewer'
 
@@ -208,6 +212,57 @@ GIO finds them and a developer's own applications and defaults stay out.
 Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
 `wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
 children are all open windows.
+
+**Two displays, one set of tests: the Wayland run and the X11 run.** Everything the tests
+do through AT-SPI is the same on both; what is not — where keys and clicks go, where a
+window is, how one is closed as its X button closes it — is
+[display.py](tests/gui/display.py), chosen by `GRUSTYFM_GUI_DISPLAY`. The Wayland run is
+what a GNOME 50 session is, where there is no X11 session at all; the X11 run is kept to
+check the application still works where there is X. **The Wayland run is a headless GNOME
+Shell of its own**, started by [wayland-session.sh](tests/gui/wayland-session.sh), which
+says what each of its parts is for. Measured, not assumed:
+
+- **Input is Mutter's RemoteDesktop API**: `NotifyKeyboardKeysym` for keys, modifiers
+  held or not, and for the pointer `NotifyPointerMotionAbsolute`, which takes positions
+  relative to a screen cast — so the session records the monitor (no frame is read), and
+  that needs PipeWire and WirePlumber running in the session. One RemoteDesktop session
+  serves the whole run.
+- **A session's devices come into being with their first event.** Until a key was sent
+  the seat had no keyboard, and GTK never took its window for active: the shell had given
+  it the focus, yet nothing reported `FOCUSED`, and the first key only activated it. The
+  first click went nowhere too until the pointer had moved. So the session taps Shift and
+  moves the pointer once when it starts — to the bottom-right corner: the top-left one is
+  the hot corner, which opens the overview.
+- **Where a window is comes from the shell, through `Eval`**, which answers only in
+  unsafe mode. That is not a command-line flag: an extension in the shell's own temporary
+  HOME sets `global.context.unsafe_mode` — and puts it back whenever it is taken away,
+  since one full run found it off from its eighth test on (the cause unknown; the shell's
+  own notice of unsafe mode carries an "Undo"), and every `Eval` answered nothing. A run
+  that fails keeps the shell's log; the wrapper says where. `Introspect.GetWindows` gives no position at
+  all, and is open only to two portals' names. **A widget's place comes from AT-SPI**:
+  GTK 4.22 gives it relative to the window (`WINDOW`; `SCREEN` is still 0), counted from
+  the window's frame — not its buffer, which is wider by the shadow, 25 pixels round a
+  window that is not maximized: a drag measured from the buffer missed its row. So
+  `row_geometry` needs no screen pictures there.
+- **A window is closed by the shell**, `meta_window.delete()` — `xdg_toplevel.close` to the
+  client, which is what the X button does — so `close_window_gracefully` exercises the
+  same path as `WM_DELETE_WINDOW` does on X11.
+- **Another application's window left on the shell keeps the focus.** Sushi's, from the
+  previewer test, outlived the application; it took the focus back whenever a test's
+  window closed, and once it held it, the shell gave no later window the keyboard — every
+  test after it that typed failed. A test that opens such a window closes it. And the first
+  key sent to an application waits until the shell has given one of its windows the
+  keyboard (`WaylandDisplay._ensure_focus`): it turns up on AT-SPI before its window is
+  mapped, and should the focus not come, the timeout names the window that has it.
+- **The shell keeps keys of its own.** Alt+F7 is GNOME's to move a window from the
+  keyboard: it never reached the application, and the move it began took the keys after
+  it as well. The wrapper frees it (`begin-move`); nothing else the tests press is bound.
+- **The first full run found a real bug.** Picking an operation in the history window left
+  the keyboard on the volumes dropdown instead of the found row: the listing landed while
+  the main window was not active yet — on Wayland the focus comes back a moment after the
+  history window closes — and the scroll that should have moved the keyboard moves it only
+  in an active window (`focus_row_of` in [mod.rs](src/file_panel/mod.rs)). On X11 the
+  window was active first.
 
 **GSettings are seeded, and the backend is `keyfile` — never dconf.** `App(settings={…})`
 merges over `DEFAULT_SETTINGS` and runs `gsettings set` before launching, in the same
@@ -290,7 +345,9 @@ previewer test used to pass by leaving the sandbox, and it is `NEEDS_PREVIEWER` 
 this straight: it activates Sushi for real (`Peer.Ping`) rather than merely asking whether
 the name is activatable, and skips when it cannot start. **On Ubuntu 26.04 one run is
 enough:** Sushi 50 does start on Xvfb's display with a runtime directory of its own, and
-the previewer test passes in the full run; the second run is for 24.04.
+the previewer test passes in the full run; the second run is for 24.04. On the Wayland
+run Sushi comes up on the run's own shell: it finds it as `wayland-0`, the name GTK looks
+for, since nothing D-Bus activates has a `WAYLAND_DISPLAY`.
 
 **`App.close()` sends SIGTERM**, which kills the process before GTK runs dispose — so
 nothing about teardown is exercised by an ordinary test. `App.close_window_gracefully()`
@@ -312,7 +369,7 @@ as "widget not found". `App(lang=C_LOCALE)` gives the untranslated interface, wh
 what `test_interface_is_translated_not_hardcoded` uses to prove the Russian really comes
 from the catalogue and is not baked into the binary.
 
-**Why the invocation is that baroque** — every part was measured, do not simplify it:
+**Why the X11 invocation is that baroque** — every part was measured, do not simplify it:
 
 - `GDK_BACKEND=x11` (set by the driver): with `WAYLAND_DISPLAY` merely unset, GTK still
   finds `wayland-0` in `XDG_RUNTIME_DIR` and connects to the real compositor, so the
@@ -427,7 +484,11 @@ share that is already mounted there) does.
   progress window closing itself made any test polling `wait_for_dialog_closed` flaky.
   Raised about the *application* — `main_window()` or the count itself — it is no race
   but a crash: look at the exit code (`App.proc.poll()`, -11). GTK 4.14 crashes so with
-  a hidden window about; see the shortcuts window under Architecture Notes.
+  a hidden window about; see the shortcuts window under Architecture Notes. A **node**
+  that goes between being listed and being read — a row its list has just replaced —
+  raises another code, 1 ("no interface Accessible on the object"), which failed a walk
+  of the tree one full run in a few on either display; the walks skip such a node and
+  what was under it (`_gone` in the driver), and still raise the application's.
 - **A `GtkSpinner` does not appear in the AT-SPI tree at all**, visible or not — during a
   read the only node that shows up is the scroll bar. So the busy spinner has **no GUI
   test**; it was verified by recording the screen with `ffmpeg -f x11grab` while a slow
@@ -522,7 +583,10 @@ share that is already mounted there) does.
   rows — the toolbar above changes too, its F3 button following the cursor. Their middles
   give the row height and the top; the right panel's rows are half a window across.
   `row_point` and `empty_point` turn a name or "below the last row" into a screen point.
-  Pick the two rows by names the quick search can type: Latin ones, see above.
+  Pick the two rows by names the quick search can type: Latin ones, see above. On the
+  Wayland run the events go through RemoteDesktop and the rows are placed by AT-SPI and the
+  shell instead of pictures (see "Two displays" above); the two rows are still selected, so
+  the cursor ends where the tests expect it.
 - **The search dialog is driven over AT-SPI as it stands** (`App.search`), deeper than a
   popover (`DIALOG_DEPTH`). An `AdwEntryRow`'s `text` is named by its title; a switch is a
   `check box` with a `toggle` action — an `AdwExpanderRow`'s enable switch too, named by
