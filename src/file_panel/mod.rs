@@ -697,6 +697,13 @@ impl FilePanel {
 
     /// Puts the cursor on the row of `path`, if the listing has one, and the keyboard with
     /// it.
+    ///
+    /// The scroll moves the keyboard only while the list holds it in an active window, and
+    /// here it may hold neither: the rows it had are the ones the listing has just replaced,
+    /// and the window may not be active yet — on Wayland the history window, closing, hands
+    /// the focus back after the listing has landed, and the keyboard then went to the first
+    /// widget that takes it, the volumes dropdown. The scroll puts the list's own focus on
+    /// the row all the same, and the grab after it gives the row the window's.
     fn focus_row_of(&self, path: &Path) {
         let imp = self.imp();
         let model = imp.selection_model();
@@ -713,6 +720,7 @@ impl FilePanel {
                 gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
                 None,
             );
+            imp.column_view.grab_focus();
         }
     }
 
