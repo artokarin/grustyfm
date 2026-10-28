@@ -91,7 +91,9 @@ assets/icons/        — application SVG icon
 
 ## Build & Run
 
-System dependencies (Ubuntu 24.04):
+System dependencies (Ubuntu 24.04 and 26.04 alike — and the upgrade from one to the other
+removes every `-dev` package, so run this again after it; the build then fails at linking,
+`unable to find library -lgtk-4`, since the `*-sys` build scripts are not run again):
 ```bash
 sudo apt install -y build-essential libgtk-4-dev libcairo2-dev \
   libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev \
@@ -658,11 +660,20 @@ share that is already mounted there) does.
   ([previewer.rs](src/previewer.rs)), behind the `use-external-previewer` setting, which
   defaults to on. A plugin system was considered for this and is the wrong shape: Sushi
   is a D-Bus service, which is how GNOME extends a file manager, so the integration is
-  one module with no state of its own. Four things it depends on:
+  one module with no state of its own. Five things it depends on:
   - **The interface is `org.gnome.NautilusPreviewer2`**, not the one the shipped `sushi`
-    command-line tool calls. Sushi exports both on `/org/gnome/NautilusPreviewer` and its
-    README says applications are to use the second. The first takes an X11 window id as
-    an `i` and formats `"x11:%d"` from it internally — meaningless under Wayland.
+    command-line tool calls. Sushi 46 exports both on `/org/gnome/NautilusPreviewer` and
+    its README says applications are to use the second. The first takes an X11 window id
+    as an `i` and formats `"x11:%d"` from it internally — meaningless under Wayland.
+    Sushi 50 exports only the second.
+  - **`ShowFile` is `(ssbs)` from Sushi 50 on, `(ssb)` before**, and GDBus refuses the
+    other form with `InvalidArgs` — after the upgrade to Ubuntu 26.04 every F3 fell back
+    to the built-in viewer that way. The call goes in the new form and, on that error
+    alone, again in the old one. The fourth argument is an activation token, which Sushi
+    puts on its window (`set_startup_id`) so that Wayland lets it come up in front; it is
+    asked for as Nautilus 50 does, `startup_notify_id` of the display's launch context
+    with no application and no files. Under X11 GTK gives none, and an empty string is
+    what Sushi takes for "no token".
   - **Nothing is filtered by type on the way out.** Working out what it can render is
     Sushi's job; `view_file`'s `binary_extensions` list is the built-in path only.
   - **The window handle is empty.** Sushi wants `"x11:<xid>"` or `"wayland:<token>"`, and

@@ -44,6 +44,7 @@ impl AppWindow {
         let fallback_path = file_path.to_path_buf();
         crate::previewer::show_file(
             &connection,
+            &WidgetExt::display(self),
             file_path,
             glib::clone!(
                 #[weak(rename_to = window)]

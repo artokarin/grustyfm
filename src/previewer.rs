@@ -12,13 +12,20 @@
 //! id as an `i` and formats `"x11:%d"` out of it internally, which is meaningless under
 //! Wayland.
 //!
+//! **`ShowFile` has two signatures, and the call tries the newer one first.** Sushi 50
+//! (Ubuntu 26.04) added an activation token, `(ssbs)`, and dropped the three-argument
+//! form — GDBus checks the arguments against the introspection data and refuses `(ssb)`
+//! with `InvalidArgs`, which is how F3 fell back to the built-in viewer on every file
+//! after the upgrade. Sushi 46 (24.04) refuses `(ssbs)` the same way, so that error, and
+//! only that one, gets the call again in the older form.
+//!
 //! Unlike every other kind of I/O in this application, these calls do not go to the
 //! thread pool: `g_dbus_connection_call` is already asynchronous and drives itself from
 //! the main loop, so its callback arrives on the main thread and does not have to be
 //! `Send`. That is what lets the error path below touch widgets directly.
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use std::path::Path;
 use tracing::{debug, warn};
 
@@ -53,21 +60,44 @@ const CLOSE_IF_ALREADY_SHOWN: bool = true;
 /// `on_error` runs on the main thread, and only when the call fails — the service being
 /// absent, failing to start, or refusing the file. It is the caller's cue to fall back
 /// to the built-in viewer.
-pub fn show_file<F>(connection: &gio::DBusConnection, path: &Path, on_error: F)
-where
+pub fn show_file<F>(
+    connection: &gio::DBusConnection,
+    display: &gdk::Display,
+    path: &Path,
+    on_error: F,
+) where
     F: FnOnce(glib::Error) + 'static,
 {
     let uri = crate::gfile::file(path).uri().to_string();
     debug!(%uri, "Handing the file to the external previewer");
 
-    let parameters = (
-        uri,
-        WINDOW_HANDLE.to_string(),
-        CLOSE_IF_ALREADY_SHOWN,
-    )
-        .to_variant();
+    // Asked for now, while the key press that brought us here is still the latest
+    // event: on Wayland the compositor grants focus to a token only for a recent one.
+    // Sushi puts it on its window (`set_startup_id`), so the preview comes up in front
+    // rather than behind with a "ready" notification. It is what Nautilus 50 passes too:
+    // no application, no files.
+    let token = display
+        .app_launch_context()
+        .startup_notify_id(None::<&gio::AppInfo>, &[])
+        .map(String::from)
+        .unwrap_or_default();
 
-    connection.call(
+    call_show_file(connection.clone(), uri, Some(token), on_error);
+}
+
+/// `ShowFile`, with the activation token when `token` is given (Sushi 50 and later) or
+/// in the older three-argument form without it.
+fn call_show_file<F>(
+    connection: gio::DBusConnection,
+    uri: String,
+    token: Option<String>,
+    on_error: F,
+) where
+    F: FnOnce(glib::Error) + 'static,
+{
+    let parameters = show_file_parameters(&uri, token.as_deref());
+
+    connection.clone().call(
         Some(BUS_NAME),
         OBJECT_PATH,
         INTERFACE,
@@ -79,13 +109,27 @@ where
         gio::DBusCallFlags::NONE,
         CALL_TIMEOUT_MS,
         gio::Cancellable::NONE,
-        move |result| {
-            if let Err(error) = result {
+        move |result| match result {
+            Ok(_) => {}
+            // A Sushi older than 50: the first call has started it, so the second one
+            // costs a round trip and no activation.
+            Err(error) if token.is_some() && error.matches(gio::DBusError::InvalidArgs) => {
+                debug!(%error, "The previewer predates the activation token, asking again without it");
+                call_show_file(connection, uri, None, on_error);
+            }
+            Err(error) => {
                 warn!(%error, "The external previewer refused the file");
                 on_error(error);
             }
         },
     );
+}
+
+fn show_file_parameters(uri: &str, token: Option<&str>) -> glib::Variant {
+    match token {
+        Some(token) => (uri, WINDOW_HANDLE, CLOSE_IF_ALREADY_SHOWN, token).to_variant(),
+        None => (uri, WINDOW_HANDLE, CLOSE_IF_ALREADY_SHOWN).to_variant(),
+    }
 }
 
 /// Whether the previewer is installed, answered on the main thread.
@@ -126,4 +170,16 @@ where
             callback(available);
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn show_file_takes_the_token_as_a_fourth_argument_or_none_at_all() {
+        let uri = "file:///home/u/a.pdf";
+        assert_eq!(show_file_parameters(uri, Some("")).type_().as_str(), "(ssbs)");
+        assert_eq!(show_file_parameters(uri, None).type_().as_str(), "(ssb)");
+    }
 }
