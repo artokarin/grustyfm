@@ -826,11 +826,11 @@ impl FilePanel {
         let path_str = path.to_string_lossy();
 
         // System filesystems. Mounts inside /home are left alone — those may well be
-        // the user's own.
+        // the user's own. /run/media holds removable media, not housekeeping mounts.
         if path_str.starts_with("/proc")
             || path_str.starts_with("/sys")
             || path_str.starts_with("/dev")
-            || path_str.starts_with("/run")
+            || (path_str.starts_with("/run") && !path.starts_with("/run/media"))
             || path_str.starts_with("/tmp")
             || path_str == "/"
         {
@@ -1136,6 +1136,30 @@ mod tests {
             assert!(
                 !FilePanel::is_system_path(Some(Path::new(path))),
                 "{path} should be in the list"
+            );
+        }
+    }
+
+    #[test]
+    fn removable_media_under_run_is_offered_with_or_without_a_label() {
+        for path in [
+            "/run/media/u/FD14-LITE",
+            "/run/media/u/1234-ABCD",
+            "/run/media/u/System",
+        ] {
+            assert!(
+                !FilePanel::is_system_path(Some(Path::new(path))),
+                "{path} should be in the list"
+            );
+        }
+    }
+
+    #[test]
+    fn runtime_mounts_outside_the_media_directory_are_not_offered() {
+        for path in ["/run", "/run/lock", "/run/user/1000", "/run/media-other/usb"] {
+            assert!(
+                FilePanel::is_system_path(Some(Path::new(path))),
+                "{path} should be kept out of the list"
             );
         }
     }
