@@ -248,7 +248,6 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
             .iter()
             .filter_map(|file| file.expected.as_ref().map(|(algorithm, _)| algorithm.label()))
             .collect();
-        algorithms.dedup();
         algorithms.sort_unstable();
         algorithms.dedup();
         header.set_title_widget(Some(&adw::WindowTitle::new(&title, &algorithms.join(", "))));
@@ -509,8 +508,19 @@ impl Checker {
     fn stop(&self) {
         if let Some(job) = self.job.take() {
             job.cancellable.cancel();
+            // What was read before the call came is kept for when the algorithm comes back.
+            self.take_in(&job.shared);
         }
         self.progress.set_visible(false);
+    }
+
+    /// Moves what the thread has found so far into what is known.
+    fn take_in(&self, shared: &Shared) {
+        let found = std::mem::take(&mut *shared.found.lock().unwrap());
+        let mut known = self.known.borrow_mut();
+        for (index, algorithm, outcome) in found {
+            known.insert((index, algorithm), outcome);
+        }
     }
 
     /// Takes in what the thread has found, ten times a second, until it is over or another
@@ -529,13 +539,7 @@ impl Checker {
             }
             // `over` first: what was found before it was set is all in `found` by then.
             let over = shared.over.load(Ordering::Acquire);
-            let found = std::mem::take(&mut *shared.found.lock().unwrap());
-            {
-                let mut known = checker.known.borrow_mut();
-                for (index, algorithm, outcome) in found {
-                    known.insert((index, algorithm), outcome);
-                }
-            }
+            checker.take_in(&shared);
             if over {
                 checker.stop();
             } else {
@@ -961,6 +965,8 @@ fn bind_row(row: &gtk::Box, view: &RowView) {
     for class in ["error", "success"] {
         mark.remove_css_class(class);
     }
+    // A row is bound again and again: a warning must not keep a tick's name.
+    mark.reset_property(gtk::AccessibleProperty::Label);
     mark.set_visible(false);
     copy.set_visible(false);
     match &view.state {
