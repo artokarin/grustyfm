@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 17:10+0300\n"
+"POT-Creation-Date: 2026-12-04 17:19+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -543,7 +543,7 @@ msgstr "Переместить в другую панель"
 msgid "Rename…"
 msgstr "Переименовать…"
 
-#: src/app/context_menu.rs:157 src/app/delete_ops.rs:101
+#: src/app/context_menu.rs:157 src/app/delete_ops.rs:135
 #: src/app/shortcuts.rs:98 src/app/undo.rs:198
 msgid "Delete"
 msgstr "Удалить"
@@ -653,8 +653,8 @@ msgid "Symbolic links"
 msgstr "Символические ссылки"
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
-#: src/app/create_rename.rs:174 src/app/delete_ops.rs:101
-#: src/app/delete_ops.rs:162 src/app/history_window.rs:399
+#: src/app/create_rename.rs:174 src/app/delete_ops.rs:135
+#: src/app/delete_ops.rs:196 src/app/history_window.rs:399
 #: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:325 src/app/undo.rs:198
 #: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:570
@@ -662,7 +662,7 @@ msgstr "Символические ссылки"
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/app/copy_ops.rs:264 src/app/preferences.rs:129 src/app/shortcuts.rs:92
+#: src/app/copy_ops.rs:264 src/app/preferences.rs:149 src/app/shortcuts.rs:92
 msgid "Copy"
 msgstr "Копировать"
 
@@ -792,89 +792,89 @@ msgstr ""
 "\n"
 "{}"
 
-#: src/app/delete_ops.rs:92
+#: src/app/delete_ops.rs:126
 msgid "Delete the folder \"{}\"?"
 msgstr "Удалить папку \"{}\"?"
 
-#: src/app/delete_ops.rs:93
+#: src/app/delete_ops.rs:127
 msgid "Delete the file \"{}\"?"
 msgstr "Удалить файл \"{}\"?"
 
-#: src/app/delete_ops.rs:94
+#: src/app/delete_ops.rs:128
 msgid "Delete {n} item?"
 msgid_plural "Delete {n} items?"
 msgstr[0] "Удалить {n} элемент?"
 msgstr[1] "Удалить {n} элемента?"
 msgstr[2] "Удалить {n} элементов?"
 
-#: src/app/delete_ops.rs:100
+#: src/app/delete_ops.rs:134
 msgid "The files will be moved to the wastebasket."
 msgstr "Файлы будут перемещены в корзину."
 
-#: src/app/delete_ops.rs:135
+#: src/app/delete_ops.rs:169
 msgid "Delete the folder \"{}\" permanently?"
 msgstr "Удалить папку \"{}\" безвозвратно?"
 
-#: src/app/delete_ops.rs:136
+#: src/app/delete_ops.rs:170
 msgid "Delete the file \"{}\" permanently?"
 msgstr "Удалить файл \"{}\" безвозвратно?"
 
-#: src/app/delete_ops.rs:138
+#: src/app/delete_ops.rs:172
 msgid "Delete {n} item permanently?"
 msgid_plural "Delete {n} items permanently?"
 msgstr[0] "Удалить безвозвратно {n} элемент?"
 msgstr[1] "Удалить безвозвратно {n} элемента?"
 msgstr[2] "Удалить безвозвратно {n} элементов?"
 
-#: src/app/delete_ops.rs:143
+#: src/app/delete_ops.rs:177
 msgid "It will not go to the wastebasket, and it cannot be brought back."
 msgstr "Мимо корзины: вернуть не получится."
 
-#: src/app/delete_ops.rs:146
+#: src/app/delete_ops.rs:180
 msgid "They will not go to the wastebasket, and they cannot be brought back."
 msgstr "Мимо корзины: вернуть их не получится."
 
-#: src/app/delete_ops.rs:149
+#: src/app/delete_ops.rs:183
 msgid "There is no wastebasket here, so it cannot be brought back."
 msgstr "Корзины здесь нет: вернуть не получится."
 
-#: src/app/delete_ops.rs:152
+#: src/app/delete_ops.rs:186
 msgid "There is no wastebasket here, so they cannot be brought back."
 msgstr "Корзины здесь нет: вернуть их не получится."
 
-#: src/app/delete_ops.rs:162
+#: src/app/delete_ops.rs:196
 msgid "Delete permanently"
 msgstr "Удалить безвозвратно"
 
-#: src/app/delete_ops.rs:303
+#: src/app/delete_ops.rs:350
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] "Копирование отменено: удалена {n} копия"
 msgstr[1] "Копирование отменено: удалено {n} копии"
 msgstr[2] "Копирование отменено: удалено {n} копий"
 
-#: src/app/delete_ops.rs:306
+#: src/app/delete_ops.rs:353
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] "Копирование отменено: {n} копия перемещена в корзину"
 msgstr[1] "Копирование отменено: {n} копии перемещены в корзину"
 msgstr[2] "Копирование отменено: {n} копий перемещено в корзину"
 
-#: src/app/delete_ops.rs:352 src/app/history_window.rs:122
+#: src/app/delete_ops.rs:399 src/app/history_window.rs:122
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] "Безвозвратно удалён {n} элемент"
 msgstr[1] "Безвозвратно удалено {n} элемента"
 msgstr[2] "Безвозвратно удалено {n} элементов"
 
-#: src/app/delete_ops.rs:355 src/app/history_window.rs:118
+#: src/app/delete_ops.rs:402 src/app/history_window.rs:118
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] "В корзину перемещён {n} элемент"
 msgstr[1] "В корзину перемещено {n} элемента"
 msgstr[2] "В корзину перемещено {n} элементов"
 
-#: src/app/delete_ops.rs:373
+#: src/app/delete_ops.rs:420
 msgid ""
 "Could not delete:\n"
 "{}"
@@ -882,7 +882,7 @@ msgstr ""
 "Не удалось удалить:\n"
 "{}"
 
-#: src/app/delete_ops.rs:376
+#: src/app/delete_ops.rs:423
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
@@ -890,9 +890,21 @@ msgstr ""
 "Удалено {} из {}. Не удалось:\n"
 "{}"
 
-#: src/app/delete_ops.rs:383
+#: src/app/delete_ops.rs:430
 msgid "Deletion error"
 msgstr "Ошибка удаления"
+
+#: src/app/delete_ops.rs:441
+msgid "To confirm, type the name of the folder:"
+msgstr "Чтобы подтвердить, введите имя папки:"
+
+#: src/app/delete_ops.rs:442
+msgid "To confirm, type the name of the file:"
+msgstr "Чтобы подтвердить, введите имя файла:"
+
+#: src/app/delete_ops.rs:443
+msgid "To confirm, type how many items are deleted:"
+msgstr "Чтобы подтвердить, введите, сколько элементов удаляется:"
 
 #: src/app/dialogs.rs:50
 msgid "A two-pane file manager in the Total Commander style"
@@ -1385,54 +1397,71 @@ msgid ""
 msgstr ""
 "Посещённые папки подсказываются в строке пути; выключение стирает историю"
 
-#: src/app/preferences.rs:123
+#: src/app/preferences.rs:122
+msgctxt "preferences group"
+msgid "Deletion"
+msgstr "Удаление"
+
+#: src/app/preferences.rs:125
+msgid "Ask for the name before deleting permanently"
+msgstr "Спрашивать имя перед безвозвратным удалением"
+
+#: src/app/preferences.rs:127
+msgid ""
+"For one file or folder its name is typed, for several how many there are: "
+"Shift+F8, Shift+Delete, and places with no wastebasket"
+msgstr ""
+"Для одного файла или папки вводится его имя, для нескольких — их число: "
+"Shift+F8, Shift+Delete и места, где нет корзины"
+
+#: src/app/preferences.rs:143
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr "Перетаскивание"
 
-#: src/app/preferences.rs:124
+#: src/app/preferences.rs:144
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
 
-#: src/app/preferences.rs:130
+#: src/app/preferences.rs:150
 msgid "Move within a disk, copy onto another"
 msgstr "Перемещать в пределах диска, на другой — копировать"
 
-#: src/app/preferences.rs:134
+#: src/app/preferences.rs:154
 msgid "Dropping files"
 msgstr "При перетаскивании"
 
-#: src/app/preferences.rs:153
+#: src/app/preferences.rs:173
 msgid "Ask before copying, as F5 does"
 msgstr "Спрашивать перед копированием, как F5"
 
-#: src/app/preferences.rs:154
+#: src/app/preferences.rs:174
 msgid "A move starts at once either way, as F6 does"
 msgstr "Перемещение начинается сразу в любом случае, как F6"
 
-#: src/app/preferences.rs:168
+#: src/app/preferences.rs:188
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:169
+#: src/app/preferences.rs:189
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:172
+#: src/app/preferences.rs:192
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:176
+#: src/app/preferences.rs:196
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:190
+#: src/app/preferences.rs:210
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:192
+#: src/app/preferences.rs:212
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""

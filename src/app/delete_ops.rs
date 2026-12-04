@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, AlertDialog, gio, glib};
 use libadwaita as adw;
@@ -38,6 +39,39 @@ pub(crate) enum Why {
     Asked,
     /// On a server or in an administrator's place, which have none.
     NoWastebasket,
+}
+
+/// Whether a permanent deletion waits for a name or a number to be typed.
+pub(crate) const CONFIRM_PERMANENT_KEY: &str = "confirm-permanent-deletion";
+
+/// What is typed to let a permanent deletion go ahead, with [`CONFIRM_PERMANENT_KEY`] on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Typed {
+    /// One file or folder: its name, as the panel shows it.
+    Name(String),
+    /// Several: how many. It changes from one deletion to the next, so no habit can type
+    /// it without looking — and it is what tells marks scrolled out of sight from the one
+    /// row the user had in mind.
+    Count(usize),
+}
+
+impl Typed {
+    pub fn asked_of(doomed: &[Doomed]) -> Typed {
+        match doomed {
+            [one] => Typed::Name(one.name.clone()),
+            _ => Typed::Count(doomed.len()),
+        }
+    }
+
+    /// Whether `input` lets the deletion go ahead. A name to the letter, case and the
+    /// spaces at its ends included — a name may have those; a number with the spaces
+    /// round it ignored.
+    pub fn accepts(&self, input: &str) -> bool {
+        match self {
+            Typed::Name(name) => input == name,
+            Typed::Count(count) => input.trim().parse::<usize>().is_ok_and(|typed| typed == *count),
+        }
+    }
 }
 
 /// The answers of the question before deleting permanently.
@@ -161,8 +195,21 @@ impl AppWindow {
             .build();
         dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (DELETE, &tr!("Delete permanently"))]);
         dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
+
+        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
         if several {
-            dialog.set_extra_child(Some(&doomed_list(doomed)));
+            extra.append(&doomed_list(doomed));
+        }
+        let asks_for_typing = parent
+            .downcast_ref::<AppWindow>()
+            .and_then(|window| window.imp().settings.get())
+            .is_some_and(|settings| settings.boolean(CONFIRM_PERMANENT_KEY));
+        if asks_for_typing {
+            let entry = typing_field(&extra, doomed, &dialog);
+            dialog.set_focus(Some(&entry));
+        }
+        if extra.first_child().is_some() {
+            dialog.set_extra_child(Some(&extra));
         }
 
         dialog.choose(parent, gio::Cancellable::NONE, move |response| {
@@ -384,6 +431,46 @@ impl AppWindow {
     }
 }
 
+/// The field a name or a number is typed into before the deletion may go ahead, with what
+/// to type above it, put into `extra`. The answer that deletes is greyed until it matches,
+/// and Enter in the field gives that answer only then: an insensitive default does nothing.
+fn typing_field(extra: &gtk::Box, doomed: &[Doomed], dialog: &adw::AlertDialog) -> gtk::Entry {
+    let typed = Typed::asked_of(doomed);
+    let prompt = gtk::Label::builder().wrap(true).xalign(0.0).build();
+    prompt.set_text(&match (&typed, doomed) {
+        (Typed::Name(_), [one]) if one.folder => tr!("To confirm, type the name of the folder:"),
+        (Typed::Name(_), _) => tr!("To confirm, type the name of the file:"),
+        (Typed::Count(_), _) => tr!("To confirm, type how many items are deleted:"),
+    });
+    extra.append(&prompt);
+
+    if let Typed::Name(name) = &typed {
+        // Selectable, so that a name with a character no keyboard has — a name not in
+        // UTF-8 shows one — can still be copied into the field.
+        let shown = gtk::Label::builder()
+            .label(name.as_str())
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .xalign(0.0)
+            .selectable(true)
+            .build();
+        shown.add_css_class("heading");
+        extra.append(&shown);
+    }
+
+    let entry = gtk::Entry::builder().activates_default(true).build();
+    entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[prompt.upcast_ref()])]);
+    extra.append(&entry);
+
+    dialog.set_response_enabled(DELETE, false);
+    entry.connect_changed(glib::clone!(
+        #[weak]
+        dialog,
+        move |entry| dialog.set_response_enabled(DELETE, typed.accepts(&entry.text()))
+    ));
+    entry
+}
+
 /// The list of what a permanent deletion takes: an icon and a name a row, as many rows as
 /// [`ROWS_SHOWN`] before it scrolls.
 ///
@@ -460,5 +547,40 @@ fn bind_doomed_row(row: &gtk::Box, doomed: &Doomed) {
     }
     if let Some(name) = row.last_child().and_downcast::<gtk::Label>() {
         name.set_text(&doomed.name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doomed(name: &str) -> Doomed {
+        Doomed { path: PathBuf::from("/tmp").join(name), name: name.to_owned(), folder: false }
+    }
+
+    #[test]
+    fn one_is_confirmed_by_its_name_to_the_letter() {
+        let typed = Typed::asked_of(&[doomed(" photos 2024 ")]);
+        assert_eq!(typed, Typed::Name(" photos 2024 ".into()));
+        assert!(typed.accepts(" photos 2024 "));
+        assert!(!typed.accepts("photos 2024"), "the spaces of a name are its own");
+        assert!(!typed.accepts(" Photos 2024 "), "the case of a name is its own");
+        assert!(!typed.accepts(" photos 2024"));
+        assert!(!typed.accepts(""));
+        assert!(!typed.accepts("1"), "the count stands for several, not one");
+    }
+
+    #[test]
+    fn several_are_confirmed_by_their_number() {
+        let typed = Typed::asked_of(&[doomed("a"), doomed("b"), doomed("c")]);
+        assert_eq!(typed, Typed::Count(3));
+        assert!(typed.accepts("3"));
+        assert!(typed.accepts(" 3 "));
+        assert!(typed.accepts("03"));
+        assert!(!typed.accepts("4"));
+        assert!(!typed.accepts("2"));
+        assert!(!typed.accepts(""));
+        assert!(!typed.accepts("three"));
+        assert!(!typed.accepts("a"), "a name is not the number");
     }
 }

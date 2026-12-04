@@ -2239,6 +2239,80 @@ def test_shift_f8_deletes_past_the_wastebasket(app):
     assert app.find("label", "Безвозвратно удалён 1 элемент")
 
 
+def _sensitive(node):
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+    return node.get_state_set().contains(Atspi.StateType.SENSITIVE)
+
+
+TYPED = {"confirm-permanent-deletion": "true"}
+
+
+@NEEDS_KEYBOARD
+def test_deleting_permanently_can_wait_for_the_name():
+    with App(files=["alpha.txt", "beta.txt"], settings=TYPED) as app:
+        app.focus_row("alpha.txt")
+        app.press("F8", mods=["shift"])
+        dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
+        button = app.find("push button", "Удалить безвозвратно", root=dialog)
+        field = app.find("text", "Чтобы подтвердить, введите имя файла:", root=dialog, depth=DIALOG_DEPTH)
+        assert not _sensitive(button), "the deletion may go ahead with nothing typed"
+
+        app.type_into(field, "alpha")
+        time.sleep(0.3)
+        assert not _sensitive(button), "a name half typed lets the deletion go ahead"
+        app.type_into(field, "Alpha.txt")
+        time.sleep(0.3)
+        assert not _sensitive(button), "a name in another case lets the deletion go ahead"
+        app.press("Return")
+        time.sleep(0.5)
+        assert app.exists("alpha.txt"), "Enter deleted with the name typed wrong"
+
+        app.type_into(field, "alpha.txt")
+        _wait_until(lambda: _sensitive(button), "the name typed did not let the deletion go ahead")
+        app.press("Return")
+        _wait_until(lambda: not app.exists("alpha.txt"), "Enter did not delete with the name typed")
+        assert _trashed(app) == [], "the file went to the wastebasket"
+        assert app.exists("beta.txt")
+
+
+@NEEDS_KEYBOARD
+def test_deleting_several_permanently_can_wait_for_their_number():
+    with App(files=["alpha.txt", "beta.txt", "gamma.log", "delta.txt"], settings=TYPED) as app:
+        app.focus_row("alpha.txt")
+        for _ in range(3):
+            app.mark_current_row()
+        app.press("Delete", mods=["shift"])
+        dialog = app.wait_for_dialog("Удалить безвозвратно 3 элемента?")
+        button = app.find("push button", "Удалить безвозвратно", root=dialog)
+        field = app.find(
+            "text", "Чтобы подтвердить, введите, сколько элементов удаляется:", root=dialog, depth=DIALOG_DEPTH
+        )
+        app.type_into(field, "4")
+        time.sleep(0.3)
+        assert not _sensitive(button), "a wrong number lets the deletion go ahead"
+        app.type_into(field, "3")
+        _wait_until(lambda: _sensitive(button), "the number typed did not let the deletion go ahead")
+        app.click("Удалить безвозвратно", root=dialog)
+        _wait_until(
+            lambda: not any(app.exists(name) for name in ("alpha.txt", "beta.txt", "delta.txt")),
+            "the files were never deleted",
+        )
+        assert app.exists("gamma.log"), "a file that was not marked went too"
+        assert _trashed(app) == []
+
+
+@NEEDS_KEYBOARD
+def test_without_the_setting_nothing_is_typed(app):
+    app.focus_row("alpha.txt")
+    app.press("F8", mods=["shift"])
+    dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
+    assert _sensitive(app.find("push button", "Удалить безвозвратно", root=dialog))
+    assert not app.find_all("text", root=dialog, depth=DIALOG_DEPTH), "a field to type into"
+    app.press("Escape")
+
+
 @NEEDS_KEYBOARD
 def test_delete_is_f8_and_shift_delete_is_shift_f8(app):
     """Total Commander's and Nautilus's: Delete into the wastebasket, Shift+Delete past it."""

@@ -84,6 +84,7 @@ impl AppWindow {
         history_group.add(&history_row);
         page.add(&history_group);
 
+        page.add(&deletion_group(settings));
         page.add(&drop_group(settings));
         page.add(&terminal_group(settings));
 
@@ -113,6 +114,25 @@ impl AppWindow {
             None => mark_previewer_missing(&viewing_group, &previewer_row),
         }
     }
+}
+
+/// Whether deleting past the wastebasket waits for a name, or a number, to be typed.
+fn deletion_group(settings: &gio::Settings) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(tr!("preferences group" => "Deletion"))
+        .build();
+    let row = adw::SwitchRow::builder()
+        .title(tr!("Ask for the name before deleting permanently"))
+        .subtitle(tr!(
+            "For one file or folder its name is typed, for several how many there are: \
+             Shift+F8, Shift+Delete, and places with no wastebasket"
+        ))
+        .build();
+    settings
+        .bind(super::delete_ops::CONFIRM_PERMANENT_KEY, &row, "active")
+        .build();
+    group.add(&row);
+    group
 }
 
 /// What dropping files does: the action with no key held, and whether a copy asks first.
