@@ -2532,6 +2532,7 @@ FILE_MENU = [
     "Переименовать…",
     "Удалить",
     "Копировать путь",
+    "Контрольная сумма…",
     "Свойства",
 ]
 FOLDER_MENU = [
@@ -2873,6 +2874,126 @@ def test_a_folders_contents_get_permissions_of_their_own():
         assert _mode(app, "box", "f") == 0o640
         assert _mode(app, "box", "inner", "g") == 0o640
 
+
+# --- checksums ----------------------------------------------------------------------
+
+# The digests of "abc": RFC 1321's and FIPS 180's own test vectors.
+MD5_ABC = "900150983cd24fb0d6963f7d28e17f72"
+SHA256_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+def _open_checksums(app, title, name=None):
+    """Opens the checksum window from the menu — of the row `name`, or of the marks — and
+    returns it."""
+    if name is None:
+        app.open_context_menu()
+    else:
+        _open_menu_on(app, name)
+    app.click_menu_item("Контрольная сумма…")
+    return app.wait_for_dialog(title)
+
+
+def _wait_for_text(app, text, what):
+    """Waits for a piece of text in a window other than the main one: a digest, a state."""
+    _wait_until(
+        lambda: text in app.secondary_window_labels(depth=DIALOG_DEPTH),
+        f"{what}: {app.secondary_window_labels(depth=DIALOG_DEPTH)}",
+    )
+
+
+@NEEDS_KEYBOARD
+def test_the_checksum_of_a_file_is_shown_in_the_algorithm_chosen_last():
+    """SHA-256 at first; MD5 once its toggle is pressed, which the next window starts in."""
+    with App(files={"abc.txt": "abc"}) as app:
+        title = "Контрольная сумма «abc.txt»"
+        window = _open_checksums(app, title, "abc.txt")
+        _wait_for_text(app, SHA256_ABC, "no SHA-256")
+        app.find("toggle button", "MD5", root=window, depth=DIALOG_DEPTH).do_action(0)
+        _wait_for_text(app, MD5_ABC, "no MD5")
+        assert app.get_setting("checksum-algorithm") == "'md5'"
+        app.press("Escape")
+        app.wait_for_dialog_closed(title)
+
+        _open_checksums(app, title, "abc.txt")
+        _wait_for_text(app, MD5_ABC, "the MD5 was not remembered")
+
+
+@NEEDS_KEYBOARD
+def test_the_checksums_of_the_marks_say_what_could_not_be_read():
+    """A file, a link that leads nowhere and a FIFO, marked: the file has its digest, and
+    the other two say why they have none — the FIFO without holding the reading for ever,
+    which a plain open of it would."""
+    with App(files={"abc.txt": "abc"}, links={"broken.link": "/nowhere"}) as app:
+        os.mkfifo(app.path("pipe"))
+        app.wait_for_file_in_panel("pipe")
+        app.focus_row("abc.txt")
+        for _ in range(3):
+            app.mark_current_row()
+        assert app.marked_rows() == ["abc.txt", "broken.link", "pipe"]
+        _open_checksums(app, "Контрольные суммы 3 файлов")
+        _wait_for_text(app, SHA256_ABC, "no digest of the file")
+        _wait_for_text(app, "Ссылка, которая никуда не ведёт", "the link said nothing")
+        _wait_for_text(app, "Это не обычный файл", "the FIFO said nothing")
+
+
+
+def _pressed_algorithm(app, window):
+    """The algorithm whose toggle is down: PRESSED, as a plain toggle button reports it."""
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    toggles = app.find_all("toggle button", root=window, depth=DIALOG_DEPTH)
+    return [t.get_name() for t in toggles if t.get_state_set().contains(Atspi.StateType.PRESSED)]
+
+
+@NEEDS_KEYBOARD
+def test_a_checksum_copied_by_its_button_matches_when_pasted_to_compare():
+    """The copy button puts the digest on the clipboard, Ctrl+V in the field below puts it
+    back, and the window says the two are one."""
+    with App(files={"abc.txt": "abc"}) as app:
+        window = _open_checksums(app, "Контрольная сумма «abc.txt»", "abc.txt")
+        _wait_for_text(app, SHA256_ABC, "no SHA-256")
+        copy = app.find("push button", "Скопировать контрольную сумму «abc.txt»", root=window, depth=DIALOG_DEPTH)
+        assert copy.do_action(0)
+        # The click is carried out a moment after AT-SPI answers; pasted before that, the
+        # clipboard held nothing yet.
+        _wait_for_text(app, "Контрольная сумма скопирована", "no word that it was copied")
+        app.tab_to(app.find("text", "Сравнить с", root=window, depth=DIALOG_DEPTH))
+        app.press("v", mods=["ctrl"])
+        _wait_for_text(app, "Контрольные суммы совпадают", "the pasted digest did not match")
+
+
+@NEEDS_KEYBOARD
+def test_a_digest_pasted_to_compare_picks_its_algorithm():
+    """An MD5 pasted while the window reads SHA-256 switches it to MD5, toggle and all, and
+    is remembered; a digest that is not the file's, or text that is no digest, says so."""
+    with App(files={"abc.txt": "abc"}) as app:
+        window = _open_checksums(app, "Контрольная сумма «abc.txt»", "abc.txt")
+        field = app.find("text", "Сравнить с", root=window, depth=DIALOG_DEPTH)
+        app.type_into(field, f"{MD5_ABC.upper()}  abc.txt")
+        _wait_for_text(app, "Контрольные суммы совпадают", "the MD5 did not match")
+        assert _pressed_algorithm(app, window) == ["MD5"]
+        assert app.get_setting("checksum-algorithm") == "'md5'"
+
+        app.type_into(field, MD5_ABC[:-1] + "0")
+        _wait_for_text(app, "Контрольные суммы не совпадают", "a wrong digest matched")
+        app.type_into(field, "not a digest")
+        _wait_for_text(app, "Это не контрольная сумма", "text that is no digest was taken for one")
+
+
+@NEEDS_KEYBOARD
+def test_of_several_files_the_one_a_pasted_digest_is_of_is_named():
+    with App(files={"abc.txt": "abc", "other.txt": "other"}) as app:
+        app.focus_row("abc.txt")
+        app.mark_current_row()
+        app.mark_current_row()
+        window = _open_checksums(app, "Контрольные суммы 2 файлов")
+        field = app.find("text", "Сравнить с", root=window, depth=DIALOG_DEPTH)
+        app.type_into(field, SHA256_ABC)
+        _wait_for_text(app, "Совпадает с «abc.txt»", "the file was not named")
+        app.type_into(field, SHA256_ABC[:-1] + "0")
+        _wait_for_text(app, "Не совпадает ни с одним файлом", "a wrong digest matched a file")
 
 # --- quick search -------------------------------------------------------------------
 

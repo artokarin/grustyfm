@@ -43,6 +43,8 @@ mod action {
     pub const DELETE: &str = "delete";
     pub const NEW_FOLDER: &str = "new-folder";
     pub const COPY_PATH: &str = "copy-path";
+    /// The checksums of the selected files, in a window of their own.
+    pub const CHECKSUM: &str = "checksum";
     /// A terminal in the folder the panel stands in: F9, and the folder's menu.
     pub const TERMINAL_HERE: &str = "terminal-here";
     /// A terminal in the selected folder.
@@ -155,6 +157,9 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
         tr!("Copy the path"),
         Some(super::COPY_PATH_ACCEL),
     )];
+    if subject.folders == 0 {
+        paths.push(item(action::CHECKSUM, tr!("Checksum…"), None));
+    }
     if subject.folders == 1 && subject.files == 0 {
         paths.push(item(action::TERMINAL_IN_FOLDER, tr!("Open in a terminal"), None));
     }
@@ -269,6 +274,7 @@ impl AppWindow {
             simple(action::DELETE, Self::handle_delete),
             simple(action::NEW_FOLDER, Self::handle_create_dir),
             simple(action::COPY_PATH, Self::copy_path),
+            simple(action::CHECKSUM, Self::show_checksums),
             simple(action::TERMINAL_HERE, Self::open_terminal_here),
             simple(action::TERMINAL_IN_FOLDER, Self::open_terminal_in_selection),
             simple(action::PROPERTIES, Self::show_properties),
@@ -513,10 +519,22 @@ mod tests {
                 vec!["open", "<open with>"],
                 vec!["view", "edit"],
                 vec!["copy-to-other", "move-to-other", "rename", "delete"],
-                vec!["copy-path"],
+                vec!["copy-path", "checksum"],
                 vec!["properties"],
             ]
         );
+    }
+
+    /// Of files only: what a folder's checksum would be is not a question with one answer.
+    #[test]
+    fn checksums_are_offered_for_files_and_not_for_folders() {
+        let has = |subject: Subject| actions(subject).concat().contains(&"checksum");
+        assert!(has(Subject { files: 3, ..Subject::default() }));
+        assert!(has(Subject { files: 1, in_archive: true, ..Subject::default() }));
+        assert!(has(Subject { files: 1, in_results: true, ..Subject::default() }));
+        assert!(!has(Subject { folders: 1, ..Subject::default() }));
+        assert!(!has(Subject { files: 1, folders: 1, ..Subject::default() }));
+        assert!(!has(Subject::default()));
     }
 
     #[test]
@@ -612,6 +630,7 @@ mod tests {
             action::DELETE,
             action::NEW_FOLDER,
             action::COPY_PATH,
+            action::CHECKSUM,
             action::TERMINAL_HERE,
             action::TERMINAL_IN_FOLDER,
             action::PROPERTIES,

@@ -3,8 +3,7 @@
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
 use std::path::{Path, PathBuf};
-use std::io::Read;
-use md5::Context;
+use std::sync::atomic::AtomicU64;
 use gtk::glib;
 use tr::tr;
 use tracing::{info, warn, error};
@@ -22,8 +21,12 @@ pub(crate) struct ChecksumResult {
 
 /// Builds the ChecksumResult for one file: the MD5 of the source and of the target.
 pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> ChecksumResult {
-    let source_checksum = AppWindow::calculate_md5_checksum(source_path);
-    let target_checksum = AppWindow::calculate_md5_checksum(target_path);
+    // Through GIO, so a copy on a phone or a server is read back by its backend.
+    let md5 = |path: &Path| {
+        crate::checksum::of_file(path, crate::checksum::Algorithm::Md5, &AtomicU64::new(0), None)
+    };
+    let source_checksum = md5(source_path);
+    let target_checksum = md5(target_path);
 
     match (source_checksum, target_checksum) {
         (Ok(source), Ok(target)) => {
@@ -55,25 +58,6 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
 }
 
 impl AppWindow {
-    // A file's MD5 checksum
-    pub(crate) fn calculate_md5_checksum(file_path: &Path) -> std::io::Result<String> {
-        // Through GIO, so a copy on a phone or a server is read back by its backend.
-        let mut file = crate::gfile::read(file_path, None)?;
-        let mut context = Context::new();
-        let mut buffer = [0; 8192];
-
-        loop {
-            let bytes_read = file.read(&mut buffer)?;
-            if bytes_read == 0 {
-                break;
-            }
-            context.consume(&buffer[..bytes_read]);
-        }
-
-        let digest = context.compute();
-        Ok(format!("{:x}", digest))
-    }
-
     /// Verifies every file the copy actually produced.
     ///
     /// The pairs come from the copy plan, so the contents of a selected folder are

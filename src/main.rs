@@ -3,6 +3,7 @@
 mod admin;
 mod app;
 mod archive;
+mod checksum;
 mod errors;
 mod file_panel;
 mod file_entry;

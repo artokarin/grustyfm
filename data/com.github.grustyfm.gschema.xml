@@ -100,5 +100,16 @@
       <summary>Recently visited servers</summary>
       <description>The addresses of the network locations the panels have been in, newest first, one entry per server. The network menu offers them for reconnecting.</description>
     </key>
+    <key name="checksum-algorithm" type="s">
+      <choices>
+        <choice value="md5"/>
+        <choice value="sha1"/>
+        <choice value="sha256"/>
+        <choice value="sha512"/>
+      </choices>
+      <default>'sha256'</default>
+      <summary>The algorithm of the checksum window</summary>
+      <description>What the checksum window computes when it opens: the algorithm last chosen in it.</description>
+    </key>
   </schema>
 </schemalist>

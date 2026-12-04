@@ -6,6 +6,7 @@ pub(crate) mod dialogs;
 pub(crate) mod file_view_edit;
 pub(crate) mod replace_dialog;
 pub(crate) mod checksum;
+pub(crate) mod checksum_window;
 pub(crate) mod create_rename;
 pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
