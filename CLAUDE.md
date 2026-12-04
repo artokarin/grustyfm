@@ -26,7 +26,7 @@ src/
     mod.rs           — AppWindow GObject subclass, hotkeys, panel switching
     copy_ops.rs      — copy dialog + name-conflict resolution
     move_ops.rs      — move, sequential traversal of the file list
-    delete_ops.rs    — delete to trash
+    delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
@@ -136,11 +136,12 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 178 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 190 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 178 passed.
+# GUI tests on X11 — the legacy run, full set, ~19 min → 189 passed, 1 skipped (a widget's
+# place on the screen, which only the Wayland run knows: `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
 # test it costs is the external previewer's, on 26.04 none. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -587,6 +588,19 @@ share that is already mounted there) does.
   entries have no name, and `App.path_entry` leaves it out by that. While hidden it is not
   in the tree at all; `App.quick_search()` reads it as `(text, found)`, nothing found being
   `INVALID_ENTRY`, which the field sets along with its red.
+- **A modifier held while the test looks is `App.hold(["shift"])`**, a `with` block: down
+  before it, let go after it whatever happened inside. That is how the context menu's
+  "Удалить безвозвратно" and the F8 button's tooltip are read — a tooltip is the widget's
+  AT-SPI *description*, and GTK keeps it in step while it changes.
+- **A widget's place on the screen is `App.widget_point(node)`, on Wayland only**
+  (`widget_points_supported()`): the shell gives the window's frame, AT-SPI the widget's
+  place in it. On X11 under Xvfb and openbox GTK 4.22's `WINDOW` extents are 17–18 pixels
+  off the X window's geometry (measured on the F8 button), so the one test that clicks a
+  toolbar button with the mouse — Shift+click on F8 — is skipped there, and was checked by
+  hand on X11 with that offset added.
+- **libadwaita's `AlertDialog` is a window named by its heading** when its parent is no
+  `AdwWindow`, as the main window is not: `wait_for_dialog('Удалить файл "a.txt"
+  безвозвратно?')` finds it, unlike GTK's `AlertDialog`, which has no title.
 - **An AT-SPI `click` answers before the click is carried out.** The checksum window's copy
   button, clicked so and followed at once by Ctrl+V, pasted what the clipboard held before:
   the test waits for the toast that says it was copied.
@@ -1004,8 +1018,9 @@ share that is already mounted there) does.
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
 - **Five key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F9, `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead
-  of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), `Ctrl+H`,
+  `Capture`, so it runs first) takes F2–F9, `Shift+F8` and `Ctrl+F3`–`Ctrl+F6` (sorting —
+  matched ahead of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), Delete and
+  Shift+Delete (let through while typing: a text field's own), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
   `Alt+Enter`/`Ctrl+I`, `Ctrl+F`/`Alt+F7` (ahead of F7) and `Tab`; the quick search's
   ([quick_search.rs](src/file_panel/quick_search.rs), `Capture` on the list — the list
@@ -1840,6 +1855,44 @@ share that is already mounted there) does.
     the list being read as bytes. The same window, with the list's algorithm under its
     title, and below the rows a line per kind of outcome, each in its colour — all of it red
     made "1 file matches" read as trouble.
+- **Deleting past the wastebasket** ([delete_ops.rs](src/app/delete_ops.rs)) is Shift+F8,
+  Shift+Delete, a Shift+click on the F8 button and the menu's "Delete permanently"; and
+  F8 itself wherever there is no wastebasket — a server, an administrator's place — or the
+  wastebasket refuses one. Delete is F8. It always asks, with libadwaita's `AlertDialog`
+  (1.5): a widget fits under its text and its answer is drawn destructive. Several files
+  are listed there, a `GtkListView` measured on a row beforehand as the checksum window's,
+  so that Ctrl+A over thousands builds a screenful. With `confirm-permanent-deletion` (off
+  by default, "Deletion" in the preferences) the answer is greyed until what is typed
+  matches: one file's or folder's name to the letter, or the number of several — it
+  changes from one deletion to the next, so no habit types it unseen, and it is what tells
+  marks scrolled out of sight from the row the user had in mind. The name is shown
+  selectable, since a name not in UTF-8 shows a character no keyboard has. Measured, not
+  assumed:
+  - **Shift swaps the menu's item, and the menu has to be told.** "Delete" and "Delete
+    permanently" are both in the menu, each `hidden-when` its action is disabled, and
+    Shift decides which action is enabled (`sync_delete_items`): `GtkPopoverMenu` takes the
+    change while it is open, on both displays. While it is up the menu has the keyboard,
+    so a key controller on the panel's popover passes Shift on. A right click starts from
+    the click's own state; the Menu key and Shift+F10 start unshifted — Shift+F10's Shift
+    is the key's, and taken for the deletion's it would offer "permanently" until let go.
+    In an archive both items are greyed, and so both shown: hidden while disabled, neither
+    would be.
+  - **Shift is told by its key, not by the state the event carries**: a modifier's own
+    event carries the state from before it.
+  - **On Wayland the main window stops being active while its own context menu is up.**
+    Forgetting Shift when the window went inactive forgot the Shift held for that menu; so
+    nothing is forgotten on the way out, and on the way back the keyboard is asked what is
+    held (`gdk::Device::modifier_state`) — a Shift let go in another window never reaches
+    this one.
+  - **The F8 button cannot tell a Shift+click from `clicked`**, so a capture-phase gesture
+    on it, claiming nothing, notes the press's modifiers. Its tooltip follows Shift and the
+    place: "permanently" with Shift, and where there is no wastebasket without.
+  - **A wastebasket that refuses says "not supported"** — GLib's word (`g_file_trash`) for a
+    system mount such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no
+    trash folder can be made. For a deletion of the user's that is answered by offering to
+    delete those files past it, as Nautilus does, with what did go into the wastebasket
+    said after the answer; any other refusal is an error, as before. The GUI test deletes
+    in `/dev/shm`.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -2040,7 +2093,9 @@ into a GPLv3 program.
   `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
   they need a display.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
-  F8=Delete, F9=a terminal in the panel's folder (Double Commander's); Tab=switch panel,
+  F8 or Delete=Delete (into the wastebasket), Shift+F8 or Shift+Delete=delete permanently,
+  past it (Total Commander's and Nautilus's), F9=a terminal in the panel's folder (Double
+  Commander's); Tab=switch panel,
   Ctrl+H=hidden files, Alt+←/→=history, Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
