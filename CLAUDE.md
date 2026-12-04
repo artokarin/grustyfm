@@ -136,11 +136,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 197 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 206 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 194 passed, 3 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~19 min → 201 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -597,8 +597,8 @@ share that is already mounted there) does.
   (`widget_points_supported()`): the shell gives the window's frame, AT-SPI the widget's
   place in it. On X11 under Xvfb and openbox GTK 4.22's `WINDOW` extents are 17–18 pixels
   off the X window's geometry (measured on the F8 button), so the tests that click a
-  toolbar button with the mouse — Shift+click on F8, Shift+click and Ctrl+click on F5 —
-  are skipped there, and were checked by hand on X11 with that offset added.
+  toolbar button with the mouse — Shift+click on F8, Shift+click and Ctrl+click on F5
+  and F6 — are skipped there, and were checked by hand on X11 with that offset added.
 - **libadwaita's `AlertDialog` is a window named by its heading** when its parent is no
   `AdwWindow`, as the main window is not: `wait_for_dialog('Удалить файл "a.txt"
   безвозвратно?')` finds it, unlike GTK's `AlertDialog`, which has no title.
@@ -1019,7 +1019,7 @@ share that is already mounted there) does.
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
 - **Five key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F9, `Shift+F5`, `Shift+F8` and
+  `Capture`, so it runs first) takes F2–F9, `Shift+F5`, `Shift+F6`, `Shift+F8` and
   `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead of the F-keys, which ignore modifiers, or
   Ctrl+F5 would copy), Delete and Shift+Delete (let through while typing: a text field's
   own), `Ctrl+H`,
@@ -1361,8 +1361,8 @@ share that is already mounted there) does.
   before Linux 6.6) each block is followed by an `fdatasync` — `O_DSYNC` cannot be turned
   on through `fcntl`. Slower, still honest (exFAT stick, measured: 44.8 MB/s direct,
   30.6 MB/s dsync). That fallback is **not** exercised by anything here: ext4, exFAT and a
-  7.0 kernel's tmpfs all accept `O_DIRECT`. Moves pass `WriteMode::Cached` until they have
-  an options dialog of their own.
+  7.0 kernel's tmpfs all accept `O_DIRECT`. A move that copies writes as the F6 dialog
+  says (`MoveContinuation::write_mode`); one that asks nothing, through the cache.
 
   **On FUSE tools other than gvfs the switch reaches only as far as the daemon**, measured
   on a local-backend `rclone mount` with the user's own flags
@@ -1650,9 +1650,9 @@ share that is already mounted there) does.
 - **Drag and drop is split as the context menu is**: the panel
   ([file_panel/dnd.rs](src/file_panel/dnd.rs)) decides where a drop goes and which action
   it takes, the window ([app/dnd.rs](src/app/dnd.rs)) carries it out — through
-  `check_file_conflicts_and_copy` (or the F5 dialog, with `drop-asks`) and
-  `move_files_multiple`, so a drop asks about conflicts, shows progress, is journalled and
-  is undone by Ctrl+Z like F5 and F6. What it rests on:
+  `check_file_conflicts_and_copy` and `move_files_multiple` (or first the F5 dialog, with
+  `drop-asks`, and the F6 one, with `drop-move-asks`), so a drop asks about conflicts,
+  shows progress, is journalled and is undone by Ctrl+Z like F5 and F6. What it rests on:
   - **A `GdkFileList` of files that exist**, out and in. GTK offers it as `text/uri-list`
     and through the document portal; the receiver reads the files itself. File Roller gave
     drag-out up because a file to be extracted does not exist until the drop lands, and
@@ -1895,16 +1895,26 @@ share that is already mounted there) does.
     delete those files past it, as Nautilus does, with what did go into the wastebasket
     said after the answer; any other refusal is an error, as before. The GUI test deletes
     in `/dev/shm`.
-- **F5 can copy without its dialog** (`copy_targets` in [mod.rs](src/app/mod.rs)): Shift+F5,
-  and a Shift+click or Ctrl+click on the F5 button — noted by a capture-phase gesture, as
-  on F8 — copy at once with what the dialog opens with, `CopyOptions::default()`, which a
-  drop without `drop-asks` takes too and the dialog sets its switches from. Ctrl+F5 stays
-  Total Commander's sorting by date. `copy-at-once` (off by default, "Copying" in the
-  preferences) turns it round: F5 copies at once and Shift+F5 opens the dialog. The
+- **F5 and F6 can do without their dialogs** (`copy_targets` and `move_targets` in
+  [mod.rs](src/app/mod.rs)): Shift+F5 and Shift+F6, and a Shift+click or Ctrl+click on
+  their buttons — noted by a capture-phase gesture, as on F8 — act at once with what the
+  dialog opens with, `CopyOptions::default()`, which a drop that does not ask takes too and
+  the dialog sets its switches from. Ctrl+F5 and Ctrl+F6 stay Total Commander's sorting.
+  `copy-at-once` and `move-at-once` (off by default, "Copying and moving" in the
+  preferences) turn it round: the key acts at once and Shift with it opens the dialog. The
   question about a name already taken is asked either way — it is not the dialog's, and
-  without it a copy would replace. What says so follows the setting: the menu's item
-  loses its ellipsis, which promises a dialog; the F5 button's tooltip follows Shift as
-  F8's does (Shift only — it names the key); the shortcuts window's line is built with it.
+  without it a copy would replace. What says so follows the settings: a menu item loses
+  its ellipsis, which promises a dialog; the buttons' tooltips follow Shift as F8's does
+  (Shift only — it names the key); the shortcuts window's lines are built with them.
+
+  **The F6 dialog is F5's, with only what applies to a move** (`show_transfer_dialog`,
+  `Transfer` in [copy_ops.rs](src/app/copy_ops.rs)): where to, what, and writing past the
+  cache. No MD5 pass — the source is gone before it could be compared — and no choice about
+  links: one skipped by a move would be deleted with its source. The switch is greyed on
+  gvfs, as F5's is, and where every source is on the target's filesystem (`id::filesystem`,
+  `gfile::same_filesystem`): a move there renames and writes nothing. Merging a folder into
+  one already there copies even so, and then through the cache. The GUI test turns it on
+  for a move out of `/dev/shm`, a tmpfs.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -2105,7 +2115,8 @@ into a GPLv3 program.
   `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
   they need a display.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, Shift+F5=copy without the dialog (or,
-  with `copy-at-once`, through it), F6=Move, F7=Create folder,
+  with `copy-at-once`, through it), F6=Move, Shift+F6=move without the dialog (or, with
+  `move-at-once`, through it), F7=Create folder,
   F8 or Delete=Delete (into the wastebasket), Shift+F8 or Shift+Delete=delete permanently,
   past it (Total Commander's and Nautilus's), F9=a terminal in the panel's folder (Double
   Commander's); Tab=switch panel,
