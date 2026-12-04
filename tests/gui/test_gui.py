@@ -2995,6 +2995,40 @@ def test_of_several_files_the_one_a_pasted_digest_is_of_is_named():
         app.type_into(field, SHA256_ABC[:-1] + "0")
         _wait_for_text(app, "Не совпадает ни с одним файлом", "a wrong digest matched a file")
 
+
+@NEEDS_KEYBOARD
+def test_the_checksums_are_saved_as_sha256sum_writes_them(monkeypatch):
+    """Beside the files, under the name of their folder, in the form `sha256sum -c` reads —
+    which the test runs on it.
+
+    The file chooser is GTK's own, in the application, and not the portal's — which is
+    another process (Nautilus's, on GNOME 50) and the one users see: it looks for computers
+    on the network as it opens, gvfs starts `wsdd` for that, and `wsdd` outlived the test
+    session and, confined by AppArmor, could not be killed from it. GTK's own does the
+    same through gvfs, so GIO is kept to local files as well. What is tested — the name
+    offered, the folder, what is written — is the window's either way."""
+    monkeypatch.setenv("GDK_DEBUG", "no-portals")
+    monkeypatch.setenv("GIO_USE_VFS", "local")
+    with App(files={"box/abc.txt": "abc", "box/other.txt": "other"}) as app:
+        app.focus_row("box")
+        app.press("Return")
+        app.wait_for_file_in_panel("abc.txt")
+        app.press("a", mods=["ctrl"])
+        window = _open_checksums(app, "Контрольные суммы 2 файлов")
+        _wait_for_text(app, SHA256_ABC, "no SHA-256")
+        app.click("Сохранить…", root=window, depth=DIALOG_DEPTH)
+        chooser = app.wait_for_dialog("Сохранить контрольные суммы")
+        app.press("Return")
+        app.wait_for_dialog_closed("Сохранить контрольные суммы")
+        saved = app.path("box", "box.sha256")
+        _wait_until(lambda: os.path.exists(saved), "nothing was saved")
+        with open(saved) as text:
+            assert text.read().splitlines()[0] == f"{SHA256_ABC}  abc.txt"
+        _wait_for_text(app, f"Контрольные суммы сохранены в «{saved}»", "no word of where")
+        if shutil.which("sha256sum"):
+            check = subprocess.run(["sha256sum", "-c", "box.sha256"], cwd=app.path("box"), capture_output=True)
+            assert check.returncode == 0, check.stdout
+
 # --- quick search -------------------------------------------------------------------
 
 QUICK_SEARCH_LISTING = dict(

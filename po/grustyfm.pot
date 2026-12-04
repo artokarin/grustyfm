@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 14:37+0300\n"
+"POT-Creation-Date: 2026-12-04 15:15+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -184,100 +184,126 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/app/checksum_window.rs:153
+#: src/app/checksum_window.rs:154
 msgid "Checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:154
+#: src/app/checksum_window.rs:155
 msgid "Checksums of {n} file"
 msgid_plural "Checksums of {n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:207
+#: src/app/checksum_window.rs:208
 msgid "Compare with"
 msgstr ""
 
-#: src/app/checksum_window.rs:211
+#: src/app/checksum_window.rs:212
 msgid "Paste"
 msgstr ""
 
-#: src/app/checksum_window.rs:251
+#: src/app/checksum_window.rs:252
 msgid "Copy all"
 msgstr ""
 
-#: src/app/checksum_window.rs:252
+#: src/app/checksum_window.rs:253
 msgid "Copy every checksum, a line each, as sha256sum writes them"
 msgstr ""
 
-#: src/app/checksum_window.rs:507 src/progress_dialog.rs:633
+#: src/app/checksum_window.rs:255
+msgid "Save…"
+msgstr ""
+
+#: src/app/checksum_window.rs:517 src/progress_dialog.rs:633
 msgid "File {} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:509 src/app/properties.rs:394
+#: src/app/checksum_window.rs:519 src/app/properties.rs:394
 msgid "{} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:530
+#: src/app/checksum_window.rs:534
+msgid ""
+"Not every file could be read, and a list without them would pass a check"
+msgstr ""
+
+#: src/app/checksum_window.rs:536
+msgid ""
+"Save the checksums to a file that sha256sum -c and this window can check"
+msgstr ""
+
+#: src/app/checksum_window.rs:549
 msgid "This is not a checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:533 src/app/checksum_window.rs:740
+#: src/app/checksum_window.rs:552 src/app/checksum_window.rs:819
 msgid "The checksums match"
 msgstr ""
 
-#: src/app/checksum_window.rs:535
+#: src/app/checksum_window.rs:554
 msgid "Matches \"{}\""
 msgstr ""
 
 #. A cross in Adwaita, beside its tick; a stop sign in Yaru.
-#: src/app/checksum_window.rs:541 src/app/checksum_window.rs:743
+#: src/app/checksum_window.rs:560 src/app/checksum_window.rs:822
 msgid "The checksums differ"
 msgstr ""
 
-#: src/app/checksum_window.rs:543
+#: src/app/checksum_window.rs:562
 msgid "Matches none of the files"
 msgstr ""
 
-#: src/app/checksum_window.rs:577
+#: src/app/checksum_window.rs:596
 msgid "The checksums are copied"
 msgstr ""
 
-#: src/app/checksum_window.rs:632
+#: src/app/checksum_window.rs:607
+msgid "Save the checksums"
+msgstr ""
+
+#: src/app/checksum_window.rs:618 src/app/checksum_window.rs:637
+msgid "Could not save the checksums: {}"
+msgstr ""
+
+#: src/app/checksum_window.rs:636
+msgid "The checksums are saved to \"{}\""
+msgstr ""
+
+#: src/app/checksum_window.rs:711
 msgid "This is a folder"
 msgstr ""
 
 #. Followed and still a link: it leads nowhere.
-#: src/app/checksum_window.rs:634
+#: src/app/checksum_window.rs:713
 msgid "A link that leads nowhere"
 msgstr ""
 
-#: src/app/checksum_window.rs:635
+#: src/app/checksum_window.rs:714
 msgid "Not a regular file"
 msgstr ""
 
-#: src/app/checksum_window.rs:679
+#: src/app/checksum_window.rs:758
 msgid "Copy the checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:715
+#: src/app/checksum_window.rs:794
 msgid "Waiting"
 msgstr ""
 
-#: src/app/checksum_window.rs:719
+#: src/app/checksum_window.rs:798
 msgid "Calculating…"
 msgstr ""
 
-#: src/app/checksum_window.rs:730
+#: src/app/checksum_window.rs:809
 msgid "Not found"
 msgstr ""
 
 #. One per row, so its name says which: a screen reader and the tests both ask.
-#: src/app/checksum_window.rs:753
+#: src/app/checksum_window.rs:832
 msgid "Copy the checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:779
+#: src/app/checksum_window.rs:858
 msgid "The checksum is copied"
 msgstr ""
 

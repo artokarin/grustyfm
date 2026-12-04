@@ -318,6 +318,20 @@ pub(crate) fn format_list(digests: &[(PathBuf, String)], list_dir: &Path) -> Vec
     text
 }
 
+/// What a list of digests is called when it is saved: after the file, for one —
+/// `ubuntu.iso.sha256`, as distributions name theirs — and after the folder for several,
+/// as Total Commander does.
+pub(crate) fn list_file_name(one: Option<&str>, folder: &Path, algorithm: Algorithm) -> String {
+    let stem = match one {
+        Some(name) => name.to_string(),
+        None => folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "checksums".to_string()),
+    };
+    format!("{stem}.{}", algorithm.id())
+}
+
 /// Whether a file by this name is a list of digests to check files by: `*.sha256` and
 /// the rest, `SHA256SUMS` (Ubuntu's, Debian's), `*-CHECKSUM` (Fedora's), `checksums.txt`.
 pub(crate) fn is_list_name(name: &str) -> bool {
@@ -537,6 +551,14 @@ mod tests {
         let digests: Vec<_> = names.iter().map(|name| (PathBuf::from(name), empty.clone())).collect();
         let ours = format_list(&digests, Path::new(""));
         assert_eq!(String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&ours));
+    }
+
+    #[test]
+    fn a_list_is_named_after_its_file_or_its_folder() {
+        let folder = Path::new("/home/u/Downloads");
+        assert_eq!(list_file_name(Some("ubuntu.iso"), folder, Algorithm::Sha256), "ubuntu.iso.sha256");
+        assert_eq!(list_file_name(None, folder, Algorithm::Md5), "Downloads.md5");
+        assert_eq!(list_file_name(None, Path::new("/"), Algorithm::Sha512), "checksums.sha512");
     }
 
     #[test]

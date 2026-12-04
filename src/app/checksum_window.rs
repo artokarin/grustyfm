@@ -127,6 +127,7 @@ struct Checker {
     compare: adw::EntryRow,
     verdict: gtk::Label,
     copy_all: gtk::Button,
+    save: gtk::Button,
 }
 
 impl AppWindow {
@@ -250,9 +251,11 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
 
     let copy_all = gtk::Button::with_label(&tr!("Copy all"));
     copy_all.set_tooltip_text(Some(&tr!("Copy every checksum, a line each, as sha256sum writes them")));
+    copy_all.set_visible(files.len() > 1);
+    let save = gtk::Button::with_label(&tr!("Save…"));
     let actions = gtk::ActionBar::new();
+    actions.pack_start(&save);
     actions.pack_end(&copy_all);
-    actions.set_revealed(files.len() > 1);
 
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&content));
@@ -281,6 +284,7 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
         compare: compare.clone(),
         verdict,
         copy_all: copy_all.clone(),
+        save: save.clone(),
     });
 
     view.set_factory(Some(&row_factory(Rc::downgrade(&checker))));
@@ -296,6 +300,12 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
     copy_all.connect_clicked(move |_| {
         if let Some(checker) = weak.upgrade() {
             checker.copy_all();
+        }
+    });
+    let weak = Rc::downgrade(&checker);
+    save.connect_clicked(move |_| {
+        if let Some(checker) = weak.upgrade() {
+            checker.save();
         }
     });
     let weak = Rc::downgrade(&checker);
@@ -515,7 +525,16 @@ impl Checker {
             .borrow()
             .iter()
             .all(|row| !matches!(row.state, State::Waiting | State::Reading));
-        self.copy_all.set_sensitive(all_done && !self.digests().is_empty());
+        let digests = self.digests().len();
+        self.copy_all.set_sensitive(all_done && digests > 0);
+        // A list that leaves a file out would pass `sha256sum -c` all the same.
+        let whole = digests == self.files.len();
+        self.save.set_sensitive(all_done && whole);
+        self.save.set_tooltip_text(Some(&if all_done && !whole {
+            tr!("Not every file could be read, and a list without them would pass a check")
+        } else {
+            tr!("Save the checksums to a file that sha256sum -c and this window can check")
+        }));
         self.show_verdict(all_done);
     }
 
@@ -577,13 +596,73 @@ impl Checker {
         self.copy(&String::from_utf8_lossy(&text), &tr!("The checksums are copied"));
     }
 
+    /// Asks where to save the list, beside the files to begin with, and writes it there.
+    fn save(self: &Rc<Self>) {
+        let Some(window) = self.window.upgrade() else { return };
+        let one = match self.files.as_slice() {
+            [one] => Some(one.name.as_str()),
+            _ => None,
+        };
+        let dialog = gtk::FileDialog::builder()
+            .title(tr!("Save the checksums"))
+            .modal(true)
+            .initial_name(checksum::list_file_name(one, &self.folder, self.algorithm.get()))
+            .initial_folder(&gio::File::for_path(writable_folder(&self.folder)))
+            .build();
+        let weak = Rc::downgrade(self);
+        dialog.save(Some(&window), gio::Cancellable::NONE, move |chosen| {
+            let Some(checker) = weak.upgrade() else { return };
+            match chosen {
+                Ok(file) => checker.write_list(file),
+                Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
+                Err(error) => checker.toast(&tr!("Could not save the checksums: {}", error.message())),
+            }
+        });
+    }
+
+    /// Writes the digests to `file`, the names relative to where it is.
+    fn write_list(self: &Rc<Self>, file: gio::File) {
+        let folder = gfile::path_of(&file)
+            .and_then(|path| path.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| self.folder.clone());
+        let text = checksum::format_list(&self.digests(), &folder);
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let written = file
+                .replace_contents_future(text, None, false, gio::FileCreateFlags::NONE)
+                .await;
+            let Some(checker) = weak.upgrade() else { return };
+            match written {
+                Ok(_) => checker.toast(&tr!("The checksums are saved to \"{}\"", file.parse_name())),
+                Err((_, error)) => checker.toast(&tr!("Could not save the checksums: {}", error.message())),
+            }
+        });
+    }
+
+    fn toast(&self, message: &str) {
+        if let Some(toasts) = self.toasts.upgrade() {
+            toasts.add_toast(adw::Toast::new(message));
+        }
+    }
+
     fn copy(&self, text: &str, done: &str) {
         let Some(window) = self.window.upgrade() else { return };
         window.clipboard().set_text(text);
-        if let Some(toasts) = self.toasts.upgrade() {
-            toasts.add_toast(adw::Toast::new(done));
+        self.toast(done);
+    }
+}
+
+/// Where a list of the digests can be saved to begin with: the files' folder, or, inside
+/// an archive — which is read-only — the folder the archive is in.
+fn writable_folder(folder: &Path) -> PathBuf {
+    let mut folder = folder.to_path_buf();
+    while let Some(location) = crate::archive::enclosing_archive(&folder) {
+        match location.archive.parent() {
+            Some(parent) => folder = parent.to_path_buf(),
+            None => break,
         }
     }
+    crate::admin::local_of(&folder).unwrap_or(folder)
 }
 
 impl Drop for Checker {
