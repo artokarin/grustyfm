@@ -93,8 +93,8 @@ mod imp {
         /// The search last asked for, which the dialog opens with next time.
         pub last_search: std::cell::RefCell<Option<crate::search::Fields>>,
         /// Whether Shift is down, as the last key the window or its context menu saw says.
-        /// Meanwhile the menu offers "Delete permanently" and the F8 button's tooltip says
-        /// so too (`delete_ops::sync_deletion_shows`).
+        /// Meanwhile the menu offers "Delete permanently", and the F8 and F5 buttons'
+        /// tooltips say what a click does (`AppWindow::sync_shift_shows`).
         pub shift_held: Cell<bool>,
         /// Whether the last press on the F8 button had Shift held: its `clicked` cannot tell.
         pub delete_press_shifted: Cell<bool>,
@@ -185,6 +185,15 @@ impl AppWindow {
         window.install_context_actions(settings);
         window.install_help_overlay(app);
         window.open_home(settings);
+        window.sync_copy_tooltip();
+        settings.connect_changed(
+            Some(copy_ops::COPY_AT_ONCE_KEY),
+            glib::clone!(
+                #[weak]
+                window,
+                move |_, _| window.sync_copy_tooltip()
+            ),
+        );
 
         // Only now that the list has contents: focus grabbed on an empty model lands
         // nowhere, and no cursor shows up in the list
@@ -617,6 +626,21 @@ impl AppWindow {
         }
     }
 
+    /// Shift pressed or let go, as the window or its context menu heard it.
+    pub(super) fn set_shift_held(&self, held: bool) {
+        if self.imp().shift_held.replace(held) != held {
+            self.sync_shift_shows();
+        }
+    }
+
+    /// Everything that says what Shift does: the menu's deletion, and the F8 and F5
+    /// buttons' tooltips — which GTK updates on screen while they are shown, and hands on
+    /// to AT-SPI as the buttons' descriptions.
+    pub(super) fn sync_shift_shows(&self) {
+        self.sync_deletion_shows();
+        self.sync_copy_tooltip();
+    }
+
     /// Notes in `held` whether a press on `button` came with any of `modifiers`, which its
     /// `clicked` cannot tell. Caught on the press's way to the button, claimed by nothing.
     fn note_press_modifiers(
@@ -693,8 +717,9 @@ impl AppWindow {
     }
 
     /// F5, or with `other_way` Shift+F5: the active panel's targets into the other panel's
-    /// folder, through the copy dialog or at once with its defaults. Asked about a name
-    /// already taken either way — that question is not the dialog's.
+    /// folder, through the copy dialog or at once with its defaults — which of the two F5
+    /// does is `copy-at-once`'s. Asked about a name already taken either way: that question
+    /// is not the dialog's.
     fn copy_targets(&self, other_way: bool) {
         let (active, target) = self.panels();
         let selected = active.targets();
@@ -707,7 +732,7 @@ impl AppWindow {
             return;
         }
         let window = self.upcast_ref::<ApplicationWindow>();
-        if other_way {
+        if self.copies_at_once() != other_way {
             Self::check_file_conflicts_and_copy(
                 &selected_files,
                 &target_path,

@@ -350,6 +350,70 @@ def test_shift_f5_still_asks_about_a_name_taken(app):
 
 
 @NEEDS_KEYBOARD
+def test_with_the_setting_f5_copies_at_once_and_shift_f5_opens_the_dialog():
+    with App(
+        files=["alpha.txt", "beta.txt", "gamma.log"],
+        dirs=["subdir"],
+        settings={"copy-at-once": "true"},
+    ) as app:
+        _gamma_bound_for_subdir(app)
+        app.press("F5")
+        _wait_for_copy_to_close_itself(app)
+        assert "Копировать файлы" not in app.window_titles()
+
+        app.press("Home")
+        app.focus_row("beta.txt")
+        app.press("F5", mods=["shift"])
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Отмена", root=dialog)
+        app.wait_for_dialog_closed("Копировать файлы")
+        assert not app.exists("subdir", "beta.txt")
+
+
+def _copying(app):
+    """The copy items the open menu shows."""
+    return [item.text for item in app.menu_items() if item.text.startswith("Копировать в")]
+
+
+@NEEDS_KEYBOARD
+def test_the_menus_copy_promises_the_dialog_only_while_f5_opens_one(app):
+    """The ellipsis says a dialog comes first: with the setting none does."""
+    app.focus_row("alpha.txt")
+    app.open_context_menu()
+    assert _copying(app) == ["Копировать в другую панель…"]
+    app.press("Escape")
+
+    app.set_setting("copy-at-once", "true")
+    time.sleep(0.5)
+    app.open_context_menu()
+    assert _copying(app) == ["Копировать в другую панель"]
+    app.press("Escape")
+
+
+@NEEDS_KEYBOARD
+def test_the_f5_buttons_tooltip_says_what_shift_does_and_follows_the_setting(app):
+    button = app.find("push button", "F5 Копия")
+    assert button.get_description() == "Копировать файл (F5)"
+    with app.hold(["shift"]):
+        _wait_until(
+            lambda: button.get_description() == "Копировать сразу, без окна (Shift+F5)",
+            "the tooltip did not follow Shift",
+        )
+    _wait_until(lambda: button.get_description() == "Копировать файл (F5)", "the tooltip stayed")
+
+    app.set_setting("copy-at-once", "true")
+    _wait_until(
+        lambda: button.get_description() == "Копировать сразу, без окна (F5)",
+        f"the tooltip did not follow the setting: {button.get_description()!r}",
+    )
+    with app.hold(["shift"]):
+        _wait_until(
+            lambda: button.get_description() == "Открыть окно копирования (Shift+F5)",
+            "the tooltip did not follow Shift with the setting on",
+        )
+
+
+@NEEDS_KEYBOARD
 @pytest.mark.skipif(not widget_points_supported(), reason="a button's place on the screen is not known here")
 @pytest.mark.parametrize("modifier", ["shift", "ctrl"])
 def test_a_click_on_the_f5_button_with_a_modifier_copies_without_the_dialog(app, modifier):

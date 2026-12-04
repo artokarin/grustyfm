@@ -93,6 +93,8 @@ pub(crate) struct Subject {
     /// The panel stands on a server or in an administrator's place, where there is no
     /// wastebasket and "Delete" deletes permanently.
     pub no_wastebasket: bool,
+    /// F5 copies at once, without the dialog (`copy-at-once`), so its item promises none.
+    pub copies_at_once: bool,
 }
 
 impl Subject {
@@ -163,8 +165,14 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     // second while Shift is held. In an archive both are greyed, and so both are shown.
     let swaps = !subject.in_archive;
     let delete = if subject.no_wastebasket { tr!("Delete permanently") } else { tr!("Delete") };
+    // The ellipsis says a dialog comes first, as GNOME's menus use it.
+    let copy = if subject.copies_at_once {
+        tr!("Copy to the other panel")
+    } else {
+        tr!("Copy to the other panel…")
+    };
     menu.push(vec![
-        item(action::COPY_TO_OTHER, tr!("Copy to the other panel…"), Some("F5")),
+        item(action::COPY_TO_OTHER, copy, Some("F5")),
         item(action::MOVE_TO_OTHER, tr!("Move to the other panel"), Some("F6")),
         item(action::RENAME, tr!("Rename…"), Some("F2")),
         Item::Action { action: action::DELETE, label: delete, accel: Some("F8"), swaps },
@@ -330,6 +338,7 @@ impl AppWindow {
                 [one] if !one.is_dir() && crate::checksum::is_list_name(&one.name())
             ),
             no_wastebasket: crate::remote::deletes_permanently(&panel.current_path()),
+            copies_at_once: self.copies_at_once(),
         };
 
         for name in WRITING {
@@ -338,7 +347,7 @@ impl AppWindow {
         // Shift as the click found it; held afterwards, the menu passes it on.
         self.imp().menu_writable.set(!subject.in_archive);
         self.imp().shift_held.set(shifted);
-        self.sync_deletion_shows();
+        self.sync_shift_shows();
         if subject.in_results {
             self.set_action_enabled(action::NEW_FOLDER, false);
         }
@@ -710,6 +719,25 @@ mod tests {
             ("delete", false),
             ("delete-permanently", false),
         ]);
+    }
+
+    /// The ellipsis promises the dialog, and with `copy-at-once` F5 opens none.
+    #[test]
+    fn the_copy_item_promises_a_dialog_only_where_f5_opens_one() {
+        let copy_label = |subject: Subject| {
+            sections(&subject).concat().into_iter().find_map(|line| match line {
+                Item::Action { action: action::COPY_TO_OTHER, label, .. } => Some(label),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            copy_label(Subject { files: 1, ..Subject::default() }).as_deref(),
+            Some("Copy to the other panel…")
+        );
+        assert_eq!(
+            copy_label(Subject { files: 1, copies_at_once: true, ..Subject::default() }).as_deref(),
+            Some("Copy to the other panel")
+        );
     }
 
     #[test]

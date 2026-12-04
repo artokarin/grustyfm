@@ -76,6 +76,11 @@
       <summary>Ask before copying dropped files</summary>
       <description>Whether a drop that copies opens the copy dialog, as F5 does, rather than starting at once. A move starts at once either way, as F6 does.</description>
     </key>
+    <key name="copy-at-once" type="b">
+      <default>false</default>
+      <summary>Copy with F5 at once, without the dialog</summary>
+      <description>Whether F5 copies at once, with what the copy dialog opens with — no MD5 pass, links copied as links, the cache used — rather than opening the dialog. Shift+F5, and a click on the F5 button with Shift or Ctrl held, do the other. A name already taken at the destination is asked about either way.</description>
+    </key>
     <key name="confirm-permanent-deletion" type="b">
       <default>false</default>
       <summary>Ask for confirmation before deleting permanently</summary>

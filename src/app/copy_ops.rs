@@ -3,6 +3,7 @@
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Switch};
 use gtk::glib;
+use gtk::glib::subclass::prelude::*;
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{info, debug, error, warn};
@@ -29,6 +30,9 @@ use crate::ui;
 
 use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
+
+/// Whether F5 copies at once, and Shift+F5 asks through the dialog — or the other way.
+pub(crate) const COPY_AT_ONCE_KEY: &str = "copy-at-once";
 
 /// What becomes of a directory that already occupies the destination name.
 ///
@@ -141,6 +145,31 @@ impl ConflictResolution {
 }
 
 impl AppWindow {
+    /// Whether F5 copies at once, without the dialog (`copy-at-once`).
+    pub(super) fn copies_at_once(&self) -> bool {
+        self.imp()
+            .settings
+            .get()
+            .is_some_and(|settings| settings.boolean(COPY_AT_ONCE_KEY))
+    }
+
+    /// The F5 button's tooltip, which says what a click does: Shift turns the setting's way
+    /// round. A Ctrl+click does as a Shift+click, but only Shift is followed here — the
+    /// tooltip names the key, and the key is Shift+F5.
+    pub(super) fn sync_copy_tooltip(&self) {
+        let shifted = self.imp().shift_held.get();
+        let tooltip = match (self.copies_at_once(), shifted) {
+            (false, false) => tr!("Copy the file (F5)"),
+            (false, true) => tr!("Copy at once, without the dialog (Shift+F5)"),
+            (true, false) => tr!("Copy at once, without the dialog (F5)"),
+            (true, true) => tr!("Open the copy dialog (Shift+F5)"),
+        };
+        let button = &self.imp().copy_button;
+        if button.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+            button.set_tooltip_text(Some(&tooltip));
+        }
+    }
+
     /// `source_names` are what the source panel shows for `source_paths`, in the same
     /// order — on Google Drive titles, where the paths end in ids.
     pub(crate) fn show_copy_dialog_multiple(

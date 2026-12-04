@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 19:44+0300\n"
+"POT-Creation-Date: 2026-12-04 19:52+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:148
+#: src/app/administrator.rs:91 src/app/context_menu.rs:150
 msgid "Open as the administrator"
 msgstr ""
 
@@ -28,16 +28,16 @@ msgstr ""
 msgid "Act as the Administrator"
 msgstr ""
 
-#: src/app/app_window.blp:31 src/app/shortcuts.rs:104 src/app/undo.rs:38
+#: src/app/app_window.blp:31 src/app/shortcuts.rs:112 src/app/undo.rs:38
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:40 src/app/shortcuts.rs:157 src/app/shortcuts.rs:259
+#: src/app/app_window.blp:40 src/app/shortcuts.rs:165 src/app/shortcuts.rs:267
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/app/app_window.blp:47 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:218
+#: src/app/shortcuts.rs:226
 msgid "History"
 msgstr ""
 
@@ -77,7 +77,7 @@ msgstr ""
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:96
+#: src/app/app_window.blp:96 src/app/copy_ops.rs:162
 msgid "Copy the file (F5)"
 msgstr ""
 
@@ -101,7 +101,7 @@ msgstr ""
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:120 src/app/delete_ops.rs:189
+#: src/app/app_window.blp:120 src/app/delete_ops.rs:182
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -474,175 +474,191 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:130
+#: src/app/context_menu.rs:132
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:132
+#: src/app/context_menu.rs:134
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:133 src/app/context_menu.rs:180
-#: src/app/shortcuts.rs:114 src/file_panel/breadcrumbs.rs:377
+#: src/app/context_menu.rs:135 src/app/context_menu.rs:188
+#: src/app/shortcuts.rs:122 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:135 src/app/preferences.rs:32
+#: src/app/context_menu.rs:137 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:140
+#: src/app/context_menu.rs:142
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:142 src/file_panel/breadcrumbs.rs:361
+#: src/app/context_menu.rs:144 src/file_panel/breadcrumbs.rs:361
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:145
+#: src/app/context_menu.rs:147
 msgid "Show in its folder"
 msgstr ""
 
-#: src/app/context_menu.rs:154
+#: src/app/context_menu.rs:156
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:155
+#: src/app/context_menu.rs:157
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:158
+#: src/app/context_menu.rs:160
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:165 src/app/delete_ops.rs:152
-#: src/app/shortcuts.rs:99 src/app/undo.rs:199
+#: src/app/context_menu.rs:167 src/app/delete_ops.rs:152
+#: src/app/shortcuts.rs:107 src/app/undo.rs:199
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:165 src/app/context_menu.rs:173
-#: src/app/delete_ops.rs:239
+#: src/app/context_menu.rs:167 src/app/context_menu.rs:181
+#: src/app/delete_ops.rs:232
 msgid "Delete permanently"
 msgstr ""
 
-#: src/app/context_menu.rs:167
+#: src/app/context_menu.rs:170
+msgid "Copy to the other panel"
+msgstr ""
+
+#: src/app/context_menu.rs:172
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:168
+#: src/app/context_menu.rs:176
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:169
+#: src/app/context_menu.rs:177
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:184
+#: src/app/context_menu.rs:192
 msgid "Checksum…"
 msgstr ""
 
-#: src/app/context_menu.rs:187
+#: src/app/context_menu.rs:195
 msgid "Verify the checksums"
 msgstr ""
 
-#: src/app/context_menu.rs:190
+#: src/app/context_menu.rs:198
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:198 src/app/shortcuts.rs:119
+#: src/app/context_menu.rs:206 src/app/shortcuts.rs:127
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:365
+#: src/app/context_menu.rs:374
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:425
+#: src/app/context_menu.rs:434
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:448
+#: src/app/context_menu.rs:457
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:537
+#: src/app/context_menu.rs:546
 msgid "Other application…"
 msgstr ""
 
-#: src/app/copy_ops.rs:159
-msgid "Copy the folder \"{}\" to:"
-msgstr ""
-
-#: src/app/copy_ops.rs:161
-msgid "Copy the file \"{}\" to:"
+#: src/app/copy_ops.rs:163
+msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr ""
 
 #: src/app/copy_ops.rs:164
+msgid "Copy at once, without the dialog (F5)"
+msgstr ""
+
+#: src/app/copy_ops.rs:165
+msgid "Open the copy dialog (Shift+F5)"
+msgstr ""
+
+#: src/app/copy_ops.rs:188
+msgid "Copy the folder \"{}\" to:"
+msgstr ""
+
+#: src/app/copy_ops.rs:190
+msgid "Copy the file \"{}\" to:"
+msgstr ""
+
+#: src/app/copy_ops.rs:193
 msgid "Copy {n} item to:"
 msgid_plural "Copy {n} items to:"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:167
+#: src/app/copy_ops.rs:196
 msgid "Copy files"
 msgstr ""
 
-#: src/app/copy_ops.rs:179
+#: src/app/copy_ops.rs:208
 msgid "Destination path"
 msgstr ""
 
-#: src/app/copy_ops.rs:197
+#: src/app/copy_ops.rs:226
 msgid "Files to copy"
 msgstr ""
 
-#: src/app/copy_ops.rs:203
+#: src/app/copy_ops.rs:232
 msgid "Verify checksums after copying (MD5):"
 msgstr ""
 
-#: src/app/copy_ops.rs:212
+#: src/app/copy_ops.rs:241
 msgid "Turn on file integrity checking with MD5"
 msgstr ""
 
-#: src/app/copy_ops.rs:220
+#: src/app/copy_ops.rs:249
 msgid "Write directly to the disk, bypassing the cache"
 msgstr ""
 
-#: src/app/copy_ops.rs:227
+#: src/app/copy_ops.rs:256
 msgid ""
 "Slower on a fast disk, but the speed shown is the real one, and there is no "
 "long wait at the end of each file"
 msgstr ""
 
-#: src/app/copy_ops.rs:241
+#: src/app/copy_ops.rs:270
 msgid ""
 "Not needed here: this location is written to directly, without the cache"
 msgstr ""
 
-#: src/app/copy_ops.rs:249
+#: src/app/copy_ops.rs:278
 msgid "Copy options"
 msgstr ""
 
-#: src/app/copy_ops.rs:254
+#: src/app/copy_ops.rs:283
 msgid "Copy as links"
 msgstr ""
 
-#: src/app/copy_ops.rs:255 src/app/replace_dialog.rs:168
+#: src/app/copy_ops.rs:284 src/app/replace_dialog.rs:168
 msgid "Skip"
 msgstr ""
 
-#: src/app/copy_ops.rs:256
+#: src/app/copy_ops.rs:285
 msgid "Follow (files), skip (directories)"
 msgstr ""
 
-#: src/app/copy_ops.rs:269
+#: src/app/copy_ops.rs:298
 msgid "Symbolic links"
 msgstr ""
 
-#: src/app/copy_ops.rs:274 src/app/create_rename.rs:33
+#: src/app/copy_ops.rs:303 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:152
-#: src/app/delete_ops.rs:239 src/app/history_window.rs:399
+#: src/app/delete_ops.rs:232 src/app/history_window.rs:399
 #: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:325 src/app/undo.rs:199
 #: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:570
@@ -650,26 +666,25 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#. Shift in the words, as F8's (see below).
-#: src/app/copy_ops.rs:275 src/app/preferences.rs:149 src/app/shortcuts.rs:93
+#: src/app/copy_ops.rs:304 src/app/preferences.rs:167 src/app/shortcuts.rs:95
 msgid "Copy"
 msgstr ""
 
-#: src/app/copy_ops.rs:378 src/app/create_rename.rs:139 src/app/move_ops.rs:370
+#: src/app/copy_ops.rs:407 src/app/create_rename.rs:139 src/app/move_ops.rs:370
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:379
+#: src/app/copy_ops.rs:408
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:492
+#: src/app/copy_ops.rs:521
 msgid "Copying files"
 msgstr ""
 
-#: src/app/create_rename.rs:16 src/app/shortcuts.rs:95
+#: src/app/create_rename.rs:16 src/app/shortcuts.rs:103
 msgid "Create a new folder"
 msgstr ""
 
@@ -785,93 +800,93 @@ msgstr[1] ""
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:187
+#: src/app/delete_ops.rs:180
 msgid "Delete permanently, past the wastebasket (Shift+F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:188
+#: src/app/delete_ops.rs:181
 msgid "Delete permanently: there is no wastebasket here (F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:212
+#: src/app/delete_ops.rs:205
 msgid "Delete the folder \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:213
+#: src/app/delete_ops.rs:206
 msgid "Delete the file \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:215
+#: src/app/delete_ops.rs:208
 msgid "Delete {n} item permanently?"
 msgid_plural "Delete {n} items permanently?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:220
+#: src/app/delete_ops.rs:213
 msgid "It will not go to the wastebasket, and it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:223
+#: src/app/delete_ops.rs:216
 msgid "They will not go to the wastebasket, and they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:226
+#: src/app/delete_ops.rs:219
 msgid "There is no wastebasket here, so it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:229
+#: src/app/delete_ops.rs:222
 msgid "There is no wastebasket here, so they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:436
+#: src/app/delete_ops.rs:429
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:439
+#: src/app/delete_ops.rs:432
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:485 src/app/history_window.rs:122
+#: src/app/delete_ops.rs:478 src/app/history_window.rs:122
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:488 src/app/history_window.rs:118
+#: src/app/delete_ops.rs:481 src/app/history_window.rs:118
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:506
+#: src/app/delete_ops.rs:499
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:509
+#: src/app/delete_ops.rs:502
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:516
+#: src/app/delete_ops.rs:509
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/delete_ops.rs:527
+#: src/app/delete_ops.rs:520
 msgid "To confirm, type the name of the folder:"
 msgstr ""
 
-#: src/app/delete_ops.rs:528
+#: src/app/delete_ops.rs:521
 msgid "To confirm, type the name of the file:"
 msgstr ""
 
-#: src/app/delete_ops.rs:529
+#: src/app/delete_ops.rs:522
 msgid "To confirm, type how many items are deleted:"
 msgstr ""
 
@@ -1075,15 +1090,15 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:601
+#: src/app/mod.rs:610
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:613
+#: src/app/mod.rs:622
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:666
+#: src/app/mod.rs:690
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1331,68 +1346,83 @@ msgid ""
 "history"
 msgstr ""
 
-#: src/app/preferences.rs:122
+#: src/app/preferences.rs:123
+msgctxt "preferences group"
+msgid "Copying"
+msgstr ""
+
+#: src/app/preferences.rs:126
+msgid "Copy with F5 at once, without the dialog"
+msgstr ""
+
+#: src/app/preferences.rs:128
+msgid ""
+"With the dialog's defaults. Shift+F5, and a click on the F5 button with "
+"Shift or Ctrl, open the dialog"
+msgstr ""
+
+#: src/app/preferences.rs:140
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr ""
 
-#: src/app/preferences.rs:125
+#: src/app/preferences.rs:143
 msgid "Ask for confirmation before deleting permanently"
 msgstr ""
 
-#: src/app/preferences.rs:127
+#: src/app/preferences.rs:145
 msgid ""
 "For one file or folder its name is typed, for several how many there are: "
 "Shift+F8, Shift+Delete, and places with no wastebasket"
 msgstr ""
 
-#: src/app/preferences.rs:143
+#: src/app/preferences.rs:161
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr ""
 
-#: src/app/preferences.rs:144
+#: src/app/preferences.rs:162
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
-#: src/app/preferences.rs:150
+#: src/app/preferences.rs:168
 msgid "Move within a disk, copy onto another"
 msgstr ""
 
-#: src/app/preferences.rs:154
+#: src/app/preferences.rs:172
 msgid "Dropping files"
 msgstr ""
 
-#: src/app/preferences.rs:173
+#: src/app/preferences.rs:191
 msgid "Ask before copying, as F5 does"
 msgstr ""
 
-#: src/app/preferences.rs:174
+#: src/app/preferences.rs:192
 msgid "A move starts at once either way, as F6 does"
 msgstr ""
 
-#: src/app/preferences.rs:188
+#: src/app/preferences.rs:206
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr ""
 
-#: src/app/preferences.rs:189
+#: src/app/preferences.rs:207
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:192
+#: src/app/preferences.rs:210
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:196
+#: src/app/preferences.rs:214
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:210
+#: src/app/preferences.rs:228
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:212
+#: src/app/preferences.rs:230
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1679,214 +1709,217 @@ msgstr ""
 msgid "Open the file in the editor"
 msgstr ""
 
-#. Shift in the words, as F8's (see below).
-#: src/app/shortcuts.rs:93
+#: src/app/shortcuts.rs:97
+msgid "To the opposite panel, at once; with Shift, through the dialog"
+msgstr ""
+
+#: src/app/shortcuts.rs:99
 msgid "To the opposite panel; with Shift, at once, without the dialog"
 msgstr ""
 
-#: src/app/shortcuts.rs:94
+#: src/app/shortcuts.rs:102
 msgid "Move"
 msgstr ""
 
-#: src/app/shortcuts.rs:94
+#: src/app/shortcuts.rs:102
 msgid "Move to the opposite panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:95
+#: src/app/shortcuts.rs:103
 msgid "New folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:100
+#: src/app/shortcuts.rs:108
 msgid "Into the wastebasket; with Shift, permanently, past it"
 msgstr ""
 
-#: src/app/shortcuts.rs:105
+#: src/app/shortcuts.rs:113
 msgid "Undo the last file operation"
 msgstr ""
 
-#: src/app/shortcuts.rs:109
+#: src/app/shortcuts.rs:117
 msgid "Context menu"
 msgstr ""
 
-#: src/app/shortcuts.rs:110
+#: src/app/shortcuts.rs:118
 msgid ""
 "The menu of the marked files or the one under the cursor, or of the folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:115
+#: src/app/shortcuts.rs:123
 msgid ""
 "Copy the paths of the marked files or the one under the cursor, or the "
 "folder's"
 msgstr ""
 
-#: src/app/shortcuts.rs:120
+#: src/app/shortcuts.rs:128
 msgid ""
 "The properties of the marked files or the one under the cursor, or of the "
 "folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:131
+#: src/app/shortcuts.rs:139
 msgid "Marks"
 msgstr ""
 
-#: src/app/shortcuts.rs:135
+#: src/app/shortcuts.rs:143
 msgid "Mark"
 msgstr ""
 
-#: src/app/shortcuts.rs:136
+#: src/app/shortcuts.rs:144
 msgid "Mark the file under the cursor, or unmark it, and go down a row"
 msgstr ""
 
-#: src/app/shortcuts.rs:140
+#: src/app/shortcuts.rs:148
 msgid "Mark on the way"
 msgstr ""
 
-#: src/app/shortcuts.rs:141
+#: src/app/shortcuts.rs:149
 msgid ""
 "Mark what the cursor passes, with the arrows, Page Up, Page Down, Home or End"
 msgstr ""
 
-#: src/app/shortcuts.rs:145
+#: src/app/shortcuts.rs:153
 msgid "Mark all, unmark all"
 msgstr ""
 
-#: src/app/shortcuts.rs:146
+#: src/app/shortcuts.rs:154
 msgid "Mark every file in the panel, or take the marks off them"
 msgstr ""
 
-#: src/app/shortcuts.rs:154
+#: src/app/shortcuts.rs:162
 msgid "General"
 msgstr ""
 
-#: src/app/shortcuts.rs:158
+#: src/app/shortcuts.rs:166
 msgid "Show this window"
 msgstr ""
 
-#: src/app/shortcuts.rs:163
+#: src/app/shortcuts.rs:171
 msgid "Search"
 msgstr ""
 
-#: src/app/shortcuts.rs:167 src/file_panel/file_panel.blp:48
+#: src/app/shortcuts.rs:175 src/file_panel/file_panel.blp:48
 msgid "Find files"
 msgstr ""
 
-#: src/app/shortcuts.rs:168
+#: src/app/shortcuts.rs:176
 msgid "Search the tree under the panel's folder, the results in the panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:172
+#: src/app/shortcuts.rs:180
 msgid "Stop the search"
 msgstr ""
 
-#: src/app/shortcuts.rs:173
+#: src/app/shortcuts.rs:181
 msgid "Stop a search under way, keeping what it has found"
 msgstr ""
 
-#: src/app/shortcuts.rs:179
+#: src/app/shortcuts.rs:187
 msgid "Navigation"
 msgstr ""
 
-#: src/app/shortcuts.rs:183
+#: src/app/shortcuts.rs:191
 msgid "Switch panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:184
+#: src/app/shortcuts.rs:192
 msgid "Switch between the left and right panels"
 msgstr ""
 
-#: src/app/shortcuts.rs:188
+#: src/app/shortcuts.rs:196
 msgid "Hidden files"
 msgstr ""
 
-#: src/app/shortcuts.rs:189
+#: src/app/shortcuts.rs:197
 msgid "Show or hide hidden files"
 msgstr ""
 
-#: src/app/shortcuts.rs:193
+#: src/app/shortcuts.rs:201
 msgid "Back in history"
 msgstr ""
 
-#: src/app/shortcuts.rs:194
+#: src/app/shortcuts.rs:202
 msgid "Go to the previous folder in the navigation history"
 msgstr ""
 
-#: src/app/shortcuts.rs:198
+#: src/app/shortcuts.rs:206
 msgid "Forward in history"
 msgstr ""
 
-#: src/app/shortcuts.rs:199
+#: src/app/shortcuts.rs:207
 msgid "Go to the next folder in the navigation history"
 msgstr ""
 
-#: src/app/shortcuts.rs:203
+#: src/app/shortcuts.rs:211
 msgid "Go to a location"
 msgstr ""
 
-#: src/app/shortcuts.rs:204
+#: src/app/shortcuts.rs:212
 msgid "Type a path or a server address into the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:208
+#: src/app/shortcuts.rs:216
 msgid "Start a path"
 msgstr ""
 
-#: src/app/shortcuts.rs:209
+#: src/app/shortcuts.rs:217
 msgid "Typed in the file list, starts a path in the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:213
+#: src/app/shortcuts.rs:221
 msgid "Leave the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:214
+#: src/app/shortcuts.rs:222
 msgid "Show where the panel is again and return to the file list"
 msgstr ""
 
-#: src/app/shortcuts.rs:219
+#: src/app/shortcuts.rs:227
 msgid "Show the folders visited"
 msgstr ""
 
-#: src/app/shortcuts.rs:223
+#: src/app/shortcuts.rs:231
 msgid "Terminal"
 msgstr ""
 
-#: src/app/shortcuts.rs:224
+#: src/app/shortcuts.rs:232
 msgid "Open a terminal in the panel's folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:230
+#: src/app/shortcuts.rs:238
 msgid "Sorting"
 msgstr ""
 
-#: src/app/shortcuts.rs:234
+#: src/app/shortcuts.rs:242
 msgid "By name"
 msgstr ""
 
-#: src/app/shortcuts.rs:235
+#: src/app/shortcuts.rs:243
 msgid "Sort the panel by name; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:239
+#: src/app/shortcuts.rs:247
 msgid "By type"
 msgstr ""
 
-#: src/app/shortcuts.rs:240
+#: src/app/shortcuts.rs:248
 msgid "Sort the panel by type; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:244
+#: src/app/shortcuts.rs:252
 msgid "By date"
 msgstr ""
 
-#: src/app/shortcuts.rs:245
+#: src/app/shortcuts.rs:253
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:249
+#: src/app/shortcuts.rs:257
 msgid "By size"
 msgstr ""
 
-#: src/app/shortcuts.rs:250
+#: src/app/shortcuts.rs:258
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 

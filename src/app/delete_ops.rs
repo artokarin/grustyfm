@@ -169,13 +169,6 @@ impl AppWindow {
         });
     }
 
-    /// Shift pressed or let go, as the window or its context menu heard it.
-    pub(super) fn set_shift_held(&self, held: bool) {
-        if self.imp().shift_held.replace(held) != held {
-            self.sync_deletion_shows();
-        }
-    }
-
     /// What says what F8 and the menu's deletion will do: the menu's item, and the F8
     /// button's tooltip — which GTK updates on screen while it is shown, and hands on to
     /// AT-SPI as the button's description.

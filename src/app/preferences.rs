@@ -84,6 +84,7 @@ impl AppWindow {
         history_group.add(&history_row);
         page.add(&history_group);
 
+        page.add(&copying_group(settings));
         page.add(&deletion_group(settings));
         page.add(&drop_group(settings));
         page.add(&terminal_group(settings));
@@ -114,6 +115,23 @@ impl AppWindow {
             None => mark_previewer_missing(&viewing_group, &previewer_row),
         }
     }
+}
+
+/// Whether F5 copies at once, or opens the dialog first.
+fn copying_group(settings: &gio::Settings) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
+        .title(tr!("preferences group" => "Copying"))
+        .build();
+    let row = adw::SwitchRow::builder()
+        .title(tr!("Copy with F5 at once, without the dialog"))
+        .subtitle(tr!(
+            "With the dialog's defaults. Shift+F5, and a click on the F5 button with \
+             Shift or Ctrl, open the dialog"
+        ))
+        .build();
+    settings.bind(super::copy_ops::COPY_AT_ONCE_KEY, &row, "active").build();
+    group.add(&row);
+    group
 }
 
 /// Whether deleting past the wastebasket waits for a name, or a number, to be typed.
