@@ -22,8 +22,9 @@
 # - The shell gets a HOME of its own, with settings in a keyfile there: an extension that
 #   turns unsafe mode on (Eval, which the driver asks where a window is and closes it
 #   with, answers nothing without it), no welcome dialog, no hot corner, no banners over
-#   the windows, and Alt+F7 left to the application. The tests themselves run with the
-#   real HOME, as on X11; the application gets a temporary one from the driver.
+#   the windows, no screen lock, and Alt+F7 left to the application. The tests
+#   themselves run with the real HOME, as on X11; the application gets a temporary one
+#   from the driver.
 # - The command starts only once unsafe mode is on, about a second after the shell.
 
 set -u
@@ -79,6 +80,14 @@ seed org.gnome.desktop.notifications show-banners false
 # Alt+F7 is the shell's, to move a window from the keyboard: it never reached the
 # application, and the move it started took the keys after it too.
 seed org.gnome.desktop.wm.keybindings begin-move "[]"
+# The shell never locks. It takes the logind session of whoever started it — the
+# developer's own desktop session — and locks on that session's Lock signal and on the
+# system going to sleep: a press of the power key on the desktop locked this shell too
+# (50 ms after logind saw the key), no window got the keyboard until the desktop was
+# unlocked, and 47 tests of one full run failed in those five minutes. Locked, it also
+# sets LockedHint on that session, and one that quits locked leaves the desktop marked
+# as locked while it is not.
+seed org.gnome.desktop.lockdown disable-lock-screen true
 
 export XDG_RUNTIME_DIR=$runtime WORK=$work
 export SHELL_ENV="${shell_env[*]}"

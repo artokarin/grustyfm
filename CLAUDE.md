@@ -257,6 +257,16 @@ says what each of its parts is for. Measured, not assumed:
 - **The shell keeps keys of its own.** Alt+F7 is GNOME's to move a window from the
   keyboard: it never reached the application, and the move it began took the keys after
   it as well. The wrapper frees it (`begin-move`); nothing else the tests press is bound.
+- **The shell locks with the developer's desktop.** It takes the logind session of whoever
+  started it — the real desktop session — and listens to its `Lock` and `Unlock`, and to
+  the system going to sleep. A press of the power key locked it 50 ms after logind saw the
+  key, and every test in the five minutes until the desktop was unlocked failed with "the
+  shell never gave our window the keyboard; it is with None". Locked, it also sets
+  `LockedHint` on that session — one that quit locked left the desktop marked locked
+  while it was not (`busctl call org.freedesktop.login1 /org/freedesktop/login1/session/_3<n>
+  org.freedesktop.login1.Session SetLockedHint b false` puts it right). The wrapper sets
+  `org.gnome.desktop.lockdown disable-lock-screen`, which the shield's `lock()` obeys
+  whatever asked for it — checked by calling `lock()` through `Eval` with it and without.
 - **The first full run found a real bug.** Picking an operation in the history window left
   the keyboard on the volumes dropdown instead of the found row: the listing landed while
   the main window was not active yet — on Wayland the focus comes back a moment after the
