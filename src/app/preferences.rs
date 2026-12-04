@@ -122,7 +122,7 @@ fn deletion_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .title(tr!("preferences group" => "Deletion"))
         .build();
     let row = adw::SwitchRow::builder()
-        .title(tr!("Ask for the name before deleting permanently"))
+        .title(tr!("Ask for confirmation before deleting permanently"))
         .subtitle(tr!(
             "For one file or folder its name is typed, for several how many there are: \
              Shift+F8, Shift+Delete, and places with no wastebasket"

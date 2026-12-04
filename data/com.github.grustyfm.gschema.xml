@@ -78,7 +78,7 @@
     </key>
     <key name="confirm-permanent-deletion" type="b">
       <default>false</default>
-      <summary>Ask for the name before deleting permanently</summary>
+      <summary>Ask for confirmation before deleting permanently</summary>
       <description>Whether a deletion past the wastebasket — Shift+F8, Shift+Delete, and anything on a server or in an administrator's place, where there is none — waits for the name of the file or folder to be typed, or with several for how many there are, before it may go ahead.</description>
     </key>
     <key name="selection-style" type="s">
