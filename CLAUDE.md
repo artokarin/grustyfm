@@ -136,12 +136,13 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 190 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 197 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 189 passed, 1 skipped (a widget's
-# place on the screen, which only the Wayland run knows: `widget_points_supported`).
+# GUI tests on X11 — the legacy run, full set, ~19 min → 194 passed, 3 skipped (clicks on
+# toolbar buttons, whose place on the screen only the Wayland run knows:
+# `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
 # test it costs is the external previewer's, on 26.04 none. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -595,9 +596,9 @@ share that is already mounted there) does.
 - **A widget's place on the screen is `App.widget_point(node)`, on Wayland only**
   (`widget_points_supported()`): the shell gives the window's frame, AT-SPI the widget's
   place in it. On X11 under Xvfb and openbox GTK 4.22's `WINDOW` extents are 17–18 pixels
-  off the X window's geometry (measured on the F8 button), so the one test that clicks a
-  toolbar button with the mouse — Shift+click on F8 — is skipped there, and was checked by
-  hand on X11 with that offset added.
+  off the X window's geometry (measured on the F8 button), so the tests that click a
+  toolbar button with the mouse — Shift+click on F8, Shift+click and Ctrl+click on F5 —
+  are skipped there, and were checked by hand on X11 with that offset added.
 - **libadwaita's `AlertDialog` is a window named by its heading** when its parent is no
   `AdwWindow`, as the main window is not: `wait_for_dialog('Удалить файл "a.txt"
   безвозвратно?')` finds it, unlike GTK's `AlertDialog`, which has no title.
@@ -1018,9 +1019,10 @@ share that is already mounted there) does.
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
   it touch widgets directly, with no `ThreadGuard`.
 - **Five key controllers, not one**: the window's ([mod.rs](src/app/mod.rs), phase
-  `Capture`, so it runs first) takes F2–F9, `Shift+F8` and `Ctrl+F3`–`Ctrl+F6` (sorting —
-  matched ahead of the F-keys, which ignore modifiers, or Ctrl+F5 would copy), Delete and
-  Shift+Delete (let through while typing: a text field's own), `Ctrl+H`,
+  `Capture`, so it runs first) takes F2–F9, `Shift+F5`, `Shift+F8` and
+  `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead of the F-keys, which ignore modifiers, or
+  Ctrl+F5 would copy), Delete and Shift+Delete (let through while typing: a text field's
+  own), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
   `Alt+Enter`/`Ctrl+I`, `Ctrl+F`/`Alt+F7` (ahead of F7) and `Tab`; the quick search's
   ([quick_search.rs](src/file_panel/quick_search.rs), `Capture` on the list — the list
@@ -1893,6 +1895,16 @@ share that is already mounted there) does.
     delete those files past it, as Nautilus does, with what did go into the wastebasket
     said after the answer; any other refusal is an error, as before. The GUI test deletes
     in `/dev/shm`.
+- **F5 can copy without its dialog** (`copy_targets` in [mod.rs](src/app/mod.rs)): Shift+F5,
+  and a Shift+click or Ctrl+click on the F5 button — noted by a capture-phase gesture, as
+  on F8 — copy at once with what the dialog opens with, `CopyOptions::default()`, which a
+  drop without `drop-asks` takes too and the dialog sets its switches from. Ctrl+F5 stays
+  Total Commander's sorting by date. `copy-at-once` (off by default, "Copying" in the
+  preferences) turns it round: F5 copies at once and Shift+F5 opens the dialog. The
+  question about a name already taken is asked either way — it is not the dialog's, and
+  without it a copy would replace. What says so follows the setting: the menu's item
+  loses its ellipsis, which promises a dialog; the F5 button's tooltip follows Shift as
+  F8's does (Shift only — it names the key); the shortcuts window's line is built with it.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
@@ -2092,7 +2104,8 @@ into a GPLv3 program.
 - CI: GitHub Actions (`.github/workflows/rust.yml`) — build, unit tests and a
   `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
   they need a display.
-- Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, F6=Move, F7=Create folder,
+- Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, Shift+F5=copy without the dialog (or,
+  with `copy-at-once`, through it), F6=Move, F7=Create folder,
   F8 or Delete=Delete (into the wastebasket), Shift+F8 or Shift+Delete=delete permanently,
   past it (Total Commander's and Nautilus's), F9=a terminal in the panel's folder (Double
   Commander's); Tab=switch panel,
