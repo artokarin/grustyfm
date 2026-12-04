@@ -263,7 +263,7 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     assert "Навигация" in labels
     for key in ("F2", "F5", "F8", "Tab"):
         assert key in labels, f"{key} is missing from the window: {labels}"
-    assert "Копировать в противоположную панель" in labels
+    assert "В противоположную панель; с Shift — сразу, без окна" in labels
     assert "Сортировка" in labels and "По размеру" in labels
     assert "Поиск" in labels and "Найти файлы" in labels
     assert "Пометки" in labels and "Пометить всё, снять пометки" in labels
@@ -308,16 +308,62 @@ def test_copy_selected_file_to_other_panel(app):
         f"expected gamma.log, got {os.listdir(app.path('subdir'))}"
 
 
-def _copy_gamma_into_subdir(app):
-    """Sets up copying gamma.log from the left panel into the right one's subdir."""
+def _gamma_bound_for_subdir(app):
+    """The right panel in subdir, the left one's cursor on gamma.log."""
     app.press("Tab")
     app.focus_row("subdir")
     app.press("Return")
     time.sleep(1.5)
     app.press("Tab")
     app.focus_row("gamma.log")
+
+
+def _copy_gamma_into_subdir(app):
+    """Sets up copying gamma.log from the left panel into the right one's subdir."""
+    _gamma_bound_for_subdir(app)
     app.press("F5")
     return app.wait_for_dialog("Копировать файлы")
+
+
+@NEEDS_KEYBOARD
+def test_shift_f5_copies_without_the_dialog(app):
+    """With the dialog's defaults: the copy cannot arrive while the dialog waits."""
+    _gamma_bound_for_subdir(app)
+    app.press("F5", mods=["shift"])
+    _wait_for_copy_to_close_itself(app)
+    assert "Копировать файлы" not in app.window_titles()
+    _wait_until(lambda: app.panel_files(1) == ["..", "gamma.log"], f"the panel has {app.panel_files(1)}")
+
+
+@NEEDS_KEYBOARD
+def test_shift_f5_still_asks_about_a_name_taken(app):
+    """The question about a conflict is not the dialog's: without it a copy would replace."""
+    with open(app.path("subdir", "gamma.log"), "w") as handle:
+        handle.write("already there")
+    _gamma_bound_for_subdir(app)
+    app.press("F5", mods=["shift"])
+    app.wait_for_dialog("Конфликт при копировании")
+    app.close_dialog_gracefully("Конфликт при копировании")
+    app.wait_for_dialog_closed("Конфликт при копировании")
+    time.sleep(1)
+    assert open(app.path("subdir", "gamma.log")).read() == "already there"
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not widget_points_supported(), reason="a button's place on the screen is not known here")
+@pytest.mark.parametrize("modifier", ["shift", "ctrl"])
+def test_a_click_on_the_f5_button_with_a_modifier_copies_without_the_dialog(app, modifier):
+    _gamma_bound_for_subdir(app)
+    point = app.widget_point(app.find("push button", "F5 Копия"))
+    app.mouse_click(point)
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Отмена", root=dialog)
+    app.wait_for_dialog_closed("Копировать файлы")
+    assert not app.exists("subdir", "gamma.log")
+
+    app.mouse_click(point, mods=[modifier])
+    _wait_for_copy_to_close_itself(app)
+    assert "Копировать файлы" not in app.window_titles()
 
 
 def _wait_for_copy_to_close_itself_as(app, name, timeout=30):

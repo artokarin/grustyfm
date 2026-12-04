@@ -15,7 +15,11 @@ use crate::copy_plan::SymlinkMode;
 ///
 /// One value rather than a parameter each: the walk over conflicts passes these along
 /// untouched through four functions, and every new option used to widen all four.
-#[derive(Debug, Clone, Copy)]
+///
+/// The default is what the dialog opens with — no MD5 pass, links copied as links, the
+/// page cache used — and so what a copy that asks nothing takes: a drop, Shift+F5, or F5
+/// itself with `copy-at-once`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct CopyOptions {
     pub verify_checksums: bool,
     pub symlink_mode: SymlinkMode,
@@ -200,8 +204,11 @@ impl AppWindow {
         checksum_label.set_halign(gtk::Align::Start);
         checksum_label.set_hexpand(true);
 
+        // The dialog opens with what a copy that asks nothing takes.
+        let defaults = CopyOptions::default();
+
         let checksum_switch = Switch::new();
-        checksum_switch.set_active(false);
+        checksum_switch.set_active(defaults.verify_checksums);
         checksum_switch.set_tooltip_text(Some(&tr!("Turn on file integrity checking with MD5")));
 
         checksum_box.append(&checksum_label);
@@ -215,7 +222,7 @@ impl AppWindow {
         direct_label.set_hexpand(true);
 
         let direct_switch = Switch::new();
-        direct_switch.set_active(false);
+        direct_switch.set_active(defaults.write_mode == WriteMode::Direct);
         direct_switch.set_tooltip_text(Some(&tr!(
             "Slower on a fast disk, but the speed shown is the real one, and there is no long wait at the end of each file"
         )));
@@ -250,7 +257,11 @@ impl AppWindow {
 
         radio_skip.set_group(Some(&radio_preserve));
         radio_follow.set_group(Some(&radio_preserve));
-        radio_preserve.set_active(true);
+        match defaults.symlink_mode {
+            SymlinkMode::Preserve => radio_preserve.set_active(true),
+            SymlinkMode::Skip => radio_skip.set_active(true),
+            SymlinkMode::FollowFiles => radio_follow.set_active(true),
+        }
 
         symlink_box.append(&radio_preserve);
         symlink_box.append(&radio_skip);

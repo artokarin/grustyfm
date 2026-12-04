@@ -14,8 +14,6 @@ use gtk::prelude::*;
 use gtk::{glib, ApplicationWindow};
 use std::path::PathBuf;
 
-use crate::copy_manager::WriteMode;
-use crate::copy_plan::SymlinkMode;
 use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY};
 use crate::journal::Journalled;
 
@@ -42,14 +40,13 @@ impl AppWindow {
             DropAction::Copy if self.drop_asks() => {
                 Self::show_copy_dialog_multiple(window, &sources, &names, &place, target)
             }
-            DropAction::Copy => {
-                let options = CopyOptions {
-                    verify_checksums: false,
-                    symlink_mode: SymlinkMode::default(),
-                    write_mode: WriteMode::default(),
-                };
-                Self::check_file_conflicts_and_copy(&sources, &place, target, options, window);
-            }
+            DropAction::Copy => Self::check_file_conflicts_and_copy(
+                &sources,
+                &place,
+                target,
+                CopyOptions::default(),
+                window,
+            ),
             DropAction::Move => {
                 // Read again when the move is done, as F6's source is: the panel the files
                 // were in, if one is there.

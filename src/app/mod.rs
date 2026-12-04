@@ -98,6 +98,8 @@ mod imp {
         pub shift_held: Cell<bool>,
         /// Whether the last press on the F8 button had Shift held: its `clicked` cannot tell.
         pub delete_press_shifted: Cell<bool>,
+        /// Whether the last press on the F5 button had Shift or Ctrl held.
+        pub copy_press_modified: Cell<bool>,
         /// Whether the folder the context menu is about takes writing — not an archive.
         pub menu_writable: Cell<bool>,
     }
@@ -256,7 +258,8 @@ impl AppWindow {
                     _ if chord(gdk::Key::F6, ctrl) => {
                         window.active_panel().sort_by(SortBy::Column(Column::Size))
                     }
-                    // Past the wastebasket, ahead of F8, which takes no notice of modifiers.
+                    // Without the dialog, and past the wastebasket: ahead of F5 and F8.
+                    _ if chord(gdk::Key::F5, shift) => window.copy_targets(true),
                     _ if chord(gdk::Key::F8, shift) => window.delete_targets(true),
                     gdk::Key::F2 => window.handle_rename(),
                     gdk::Key::F3 => window.handle_view(),
@@ -318,18 +321,15 @@ impl AppWindow {
         });
 
         // Shift+click on the F8 button deletes past the wastebasket, as in Total
-        // Commander. The press is caught on its way to the button and claimed by nothing.
-        let press = gtk::GestureClick::new();
-        press.set_propagation_phase(gtk::PropagationPhase::Capture);
-        press.connect_pressed(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |gesture, _n_press, _x, _y| {
-                let shifted = gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
-                window.imp().delete_press_shifted.set(shifted);
-            }
-        ));
-        imp.delete_button.add_controller(press);
+        // Commander; Shift+click or Ctrl+click on F5 copies without the dialog.
+        self.note_press_modifiers(&imp.delete_button, gdk::ModifierType::SHIFT_MASK, |imp| {
+            &imp.delete_press_shifted
+        });
+        self.note_press_modifiers(
+            &imp.copy_button,
+            gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK,
+            |imp| &imp.copy_press_modified,
+        );
 
         // The keyboard's arrival in a list decides which panel is active (`marks`)
         imp.left_panel.set_on_activate_callback(glib::clone!(
@@ -617,6 +617,26 @@ impl AppWindow {
         }
     }
 
+    /// Notes in `held` whether a press on `button` came with any of `modifiers`, which its
+    /// `clicked` cannot tell. Caught on the press's way to the button, claimed by nothing.
+    fn note_press_modifiers(
+        &self,
+        button: &gtk::Button,
+        modifiers: gdk::ModifierType,
+        held: fn(&imp::AppWindow) -> &std::cell::Cell<bool>,
+    ) {
+        let press = gtk::GestureClick::new();
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        press.connect_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |gesture, _n_press, _x, _y| {
+                held(window.imp()).set(gesture.current_event_state().intersects(modifiers));
+            }
+        ));
+        button.add_controller(press);
+    }
+
     /// Turns away a transfer that achieves nothing or destroys data.
     ///
     /// The check lives here rather than on the buttons: F5/F6 arrive from the key
@@ -661,26 +681,43 @@ impl AppWindow {
         true
     }
 
+    /// The F5 button: at once, without the dialog, if Shift or Ctrl was held as it was
+    /// pressed.
     #[template_callback]
+    fn handle_copy_button(&self) {
+        self.copy_targets(self.imp().copy_press_modified.take());
+    }
+
     fn handle_copy(&self) {
+        self.copy_targets(false);
+    }
+
+    /// F5, or with `other_way` Shift+F5: the active panel's targets into the other panel's
+    /// folder, through the copy dialog or at once with its defaults. Asked about a name
+    /// already taken either way — that question is not the dialog's.
+    fn copy_targets(&self, other_way: bool) {
         let (active, target) = self.panels();
         let selected = active.targets();
-        if !selected.is_empty() {
-            let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
-            let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
-            let target_path = target.current_path();
-            if !self.into_a_folder(&target)
-                || !self.transfer_allowed(&selected_files, &target_path, false)
-            {
-                return;
-            }
-            Self::show_copy_dialog_multiple(
-                self.upcast_ref::<ApplicationWindow>(),
+        if selected.is_empty() {
+            return;
+        }
+        let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
+        let target_path = target.current_path();
+        if !self.into_a_folder(&target) || !self.transfer_allowed(&selected_files, &target_path, false) {
+            return;
+        }
+        let window = self.upcast_ref::<ApplicationWindow>();
+        if other_way {
+            Self::check_file_conflicts_and_copy(
                 &selected_files,
-                &selected_names,
                 &target_path,
                 &target,
+                copy_ops::CopyOptions::default(),
+                window,
             );
+        } else {
+            let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
+            Self::show_copy_dialog_multiple(window, &selected_files, &selected_names, &target_path, &target);
         }
     }
 

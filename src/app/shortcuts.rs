@@ -89,7 +89,8 @@ fn shortcuts_window() -> ShortcutsWindow {
             ("F2", tr!("Rename"), tr!("Rename the file or folder")),
             ("F3", tr!("View"), tr!("Open the file in the viewer")),
             ("F4", tr!("Edit"), tr!("Open the file in the editor")),
-            ("F5", tr!("Copy"), tr!("Copy to the opposite panel")),
+            // Shift in the words, as F8's (see below).
+            ("F5", tr!("Copy"), tr!("To the opposite panel; with Shift, at once, without the dialog")),
             ("F6", tr!("Move"), tr!("Move to the opposite panel")),
             ("F7", tr!("New folder"), tr!("Create a new folder")),
             // One line for both, Shift in the words: the columns are full (see above).
