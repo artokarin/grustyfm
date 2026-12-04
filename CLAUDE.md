@@ -12,7 +12,7 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
   feature, so **GTK 4.14 is the minimum**, checked at build time — see
   [shortcuts.rs](src/app/shortcuts.rs) for what needs it.
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
-- **Dependencies**: gio, glib, thiserror, chrono, dirs, md5, threadpool,
+- **Dependencies**: gio, glib, thiserror, chrono, dirs, threadpool,
   tracing + tracing-subscriber, gettext-rs + tr (translation)
 
 ## Project Structure
@@ -37,7 +37,9 @@ src/
     administrator.rs — the main menu's "act as the administrator", the menu items, the offer
     properties.rs    — the properties window: what is known of the marked rows, a folder counted
     permissions.rs   — changing permissions, owner and group there; a folder's contents too
-    create_rename.rs, checksum.rs, dialogs.rs, helpers.rs, …
+    checksum_window.rs — the checksum window: the files' digests, compared, saved; a list checked
+    checksum.rs      — the MD5 pass after a copy, and its results
+    create_rename.rs, dialogs.rs, helpers.rs, …
   file_panel/        — panel UI: navigation, volumes, file list, bookmarks
     file_panel.blp   — the panel's widget tree (blueprint markup)
     mod.rs           — FilePanel GObject subclass, public API, state
@@ -63,6 +65,7 @@ src/
   open_with.rs       — opening a file in the system app or an editor
   terminal.rs        — opening a terminal in a folder: which one, and started there
   folder_size.rs     — how much there is under a folder: the walk the properties window shows
+  checksum.rs        — digests through GChecksum, one pasted read, the lists sha256sum writes
   search.rs          — what a search of the tree asks for, and whether a file answers it
   search_history.rs  — the searches asked for lately: what the search dialog offers again
   modes.rs           — permissions, owners, groups: what a change needs, the walk over contents
@@ -133,11 +136,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 171 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 178 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~14 min → 171 passed.
+# GUI tests on X11 — the legacy run, full set, ~19 min → 178 passed.
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
 # test it costs is the external previewer's, on 26.04 none. See "two runs, not one" below.
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
@@ -584,6 +587,19 @@ share that is already mounted there) does.
   entries have no name, and `App.path_entry` leaves it out by that. While hidden it is not
   in the tree at all; `App.quick_search()` reads it as `(text, found)`, nothing found being
   `INVALID_ENTRY`, which the field sets along with its red.
+- **An AT-SPI `click` answers before the click is carried out.** The checksum window's copy
+  button, clicked so and followed at once by Ctrl+V, pasted what the clipboard held before:
+  the test waits for the toast that says it was copied.
+- **GTK's file dialog is the portal's, and the portal's chooser looks for the network.** GTK
+  4.22 opens `gtk::FileDialog` through xdg-desktop-portal, so the chooser is another
+  process (Nautilus's, on GNOME 50) and in no tree of the application's; and as it opens it
+  browses the network, for which gvfs starts `wsdd` — which outlived the test session and,
+  confined by AppArmor, could not be killed from a terminal in VS Code (`Permission
+  denied`, sandbox or none). GTK's own chooser does the same through the application's
+  gvfs. So the saving test sets `GDK_DEBUG=no-portals` (GTK's chooser, in the application:
+  a titled `frame`, Return takes the name offered) and `GIO_USE_VFS=local` with pytest's
+  `monkeypatch` — `App` takes its environment from `os.environ`. No `wsdd` was left so
+  (looked for after each run). The portal's chooser, which users see, is checked by hand.
 - **Drag and drop is driven by real mouse events through XTEST** (`App.drag`), and GTK on
   X11 drags between two widgets of one application from them as from a hand — measured,
   every case passed first time. The coordinates come off the screen, since AT-SPI has none:
@@ -1787,6 +1803,43 @@ share that is already mounted there) does.
     only what shows (`NEEDS_ADMIN`, `App.admin_buttons`). The entry's lock is shown and
     hidden rather than cleared: GTK keeps an icon's image once made, and an empty one
     still takes its width.
+- **Checksums have a window of their own** ([checksum_window.rs](src/app/checksum_window.rs)),
+  opened by "Checksum…" in the menu of files — any number, no folders — with the digests
+  computed by [checksum.rs](src/checksum.rs) through `GChecksum`: MD5, SHA-1, SHA-256 and
+  SHA-512 with no crate of hashes (the copy's MD5 pass uses it as well, and the `md5` crate
+  went). The algorithm is a row of linked toggles in the header — libadwaita 1.5 has no
+  toggle group — the last one picked kept in `checksum-algorithm`. The reading is **a
+  thread of its own**, not the shared pool: the window is not modal, several can be open,
+  and an image on a server takes minutes; its `Cancellable` is cancelled by the window
+  going and by another algorithm, and what it finds is drained from a `Mutex` ten times a
+  second, kept by file and algorithm so that going back to one is instant. Every file is
+  asked about first (`gfile::query`, links followed): a folder, a link that leads nowhere
+  and whatever is not a regular file get a word instead of a read — a FIFO would hold the
+  reading for ever. Measured, not assumed:
+  - **The rows are a `GtkListView`** of snapshots (`RowView`) replaced where they change,
+    for Ctrl+A over thousands of files. **Its height is a row measured beforehand**
+    (`fit_list`, up to six rows, then it scrolls): a list view's natural height is a guess
+    made before any row exists, and the window took its size from it — a row's worth of
+    blank under one file, the fourth of four cut off. libadwaita styles `boxed-list` on a
+    `GtkListBox` only, so the list is a `card` with the view's own separators.
+  - **A digest is 64 characters wide, at least and at most**, so a SHA-256 takes a line and
+    a SHA-512 two whatever else is in the row: a mark appearing beside one wrapped it past
+    the bottom of its row. Pango's hyphen at a break between characters is turned off
+    (`insert_hyphens`) — it read as a character of the digest.
+  - **"Compare with"** has the keyboard from the start, for Ctrl+V. What is pasted is read
+    by `expected_from` — bare, a line of a list in either form, `sha256:…` — and a digest of
+    another length switches the toggle. Of several files only the one it matches is marked.
+  - **"Save…"** asks where with `gtk::FileDialog` (beside the files; out of an archive, by
+    the archive), offers `<file>.sha256` or `<folder>.sha256`, and writes coreutils' own
+    form, its escapes included — a unit test runs `sha256sum` on such names and compares.
+    Greyed while a file has no digest: a list without it would pass a check.
+  - **"Verify the checksums"** is offered for one file named as a list is
+    (`is_list_name`: `SHA256SUMS`, `*.sha256`, Fedora's `*-CHECKSUM`, …). GNU's form and
+    BSD's, each line in its own algorithm, names relative to the list's folder as
+    `sha256sum -c` takes them, a clearsigned list's armour skipped; non-UTF-8 names survive,
+    the list being read as bytes. The same window, with the list's algorithm under its
+    title, and below the rows a line per kind of outcome, each in its colour — all of it red
+    made "1 file matches" read as trouble.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
