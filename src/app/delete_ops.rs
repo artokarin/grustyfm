@@ -152,6 +152,31 @@ impl AppWindow {
         });
     }
 
+    /// Shift pressed or let go, as the window or its context menu heard it.
+    pub(super) fn set_shift_held(&self, held: bool) {
+        if self.imp().shift_held.replace(held) != held {
+            self.sync_deletion_shows();
+        }
+    }
+
+    /// What says what F8 and the menu's deletion will do: the menu's item, and the F8
+    /// button's tooltip — which GTK updates on screen while it is shown, and hands on to
+    /// AT-SPI as the button's description.
+    pub(super) fn sync_deletion_shows(&self) {
+        self.sync_delete_items();
+        let shifted = self.imp().shift_held.get();
+        let no_wastebasket = crate::remote::deletes_permanently(&self.active_panel().current_path());
+        let tooltip = match (shifted, no_wastebasket) {
+            (true, _) => tr!("Delete permanently, past the wastebasket (Shift+F8)"),
+            (false, true) => tr!("Delete permanently: there is no wastebasket here (F8)"),
+            (false, false) => tr!("Move to the wastebasket (F8)"),
+        };
+        let button = &self.imp().delete_button;
+        if button.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+            button.set_tooltip_text(Some(&tooltip));
+        }
+    }
+
     /// Asks before deleting `doomed` past the wastebasket, and runs `then` on a yes.
     ///
     /// libadwaita's alert rather than GTK's: it takes a widget under its text, which is

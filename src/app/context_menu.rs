@@ -41,6 +41,8 @@ mod action {
     pub const MOVE_TO_OTHER: &str = "move-to-other";
     pub const RENAME: &str = "rename";
     pub const DELETE: &str = "delete";
+    /// Shift+F8's: the item that stands in for "Delete" while Shift is held.
+    pub const DELETE_PERMANENTLY: &str = "delete-permanently";
     pub const NEW_FOLDER: &str = "new-folder";
     pub const COPY_PATH: &str = "copy-path";
     /// The checksums of the selected files, in a window of their own.
@@ -64,10 +66,11 @@ mod action {
 }
 
 /// The actions that write into the folder, which an archive refuses.
-const WRITING: [&str; 4] = [
+const WRITING: [&str; 5] = [
     action::RENAME,
     action::MOVE_TO_OTHER,
     action::DELETE,
+    action::DELETE_PERMANENTLY,
     action::NEW_FOLDER,
 ];
 
@@ -87,6 +90,9 @@ pub(crate) struct Subject {
     pub as_admin: bool,
     /// The one file selected is, by its name, a list of checksums: `SHA256SUMS`, `*.md5`.
     pub checksum_list: bool,
+    /// The panel stands on a server or in an administrator's place, where there is no
+    /// wastebasket and "Delete" deletes permanently.
+    pub no_wastebasket: bool,
 }
 
 impl Subject {
@@ -105,13 +111,16 @@ pub(crate) enum Item {
         action: &'static str,
         label: String,
         accel: Option<&'static str>,
+        /// Shown only while its action is enabled: one of the two deletion items, which
+        /// Shift swaps (`AppWindow::sync_delete_items`).
+        swaps: bool,
     },
     /// "Open with", whose contents depend on what is installed.
     OpenWith,
 }
 
 fn item(action: &'static str, label: String, accel: Option<&'static str>) -> Item {
-    Item::Action { action, label, accel }
+    Item::Action { action, label, accel, swaps: false }
 }
 
 /// What the menu offers, section by section.
@@ -150,11 +159,21 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
         }
         menu.push(looking);
     }
+    // "Delete" and "Delete permanently" are both in the menu, one shown at a time: the
+    // second while Shift is held. In an archive both are greyed, and so both are shown.
+    let swaps = !subject.in_archive;
+    let delete = if subject.no_wastebasket { tr!("Delete permanently") } else { tr!("Delete") };
     menu.push(vec![
         item(action::COPY_TO_OTHER, tr!("Copy to the other panel…"), Some("F5")),
         item(action::MOVE_TO_OTHER, tr!("Move to the other panel"), Some("F6")),
         item(action::RENAME, tr!("Rename…"), Some("F2")),
-        item(action::DELETE, tr!("Delete"), Some("F8")),
+        Item::Action { action: action::DELETE, label: delete, accel: Some("F8"), swaps },
+        Item::Action {
+            action: action::DELETE_PERMANENTLY,
+            label: tr!("Delete permanently"),
+            accel: Some("<Shift>F8"),
+            swaps,
+        },
     ]);
     let mut paths = vec![item(
         action::COPY_PATH,
@@ -279,6 +298,7 @@ impl AppWindow {
             simple(action::MOVE_TO_OTHER, Self::handle_move),
             simple(action::RENAME, Self::handle_rename),
             simple(action::DELETE, Self::handle_delete),
+            simple(action::DELETE_PERMANENTLY, Self::handle_delete_permanently),
             simple(action::NEW_FOLDER, Self::handle_create_dir),
             simple(action::COPY_PATH, Self::copy_path),
             simple(action::CHECKSUM, Self::show_checksums),
@@ -296,7 +316,7 @@ impl AppWindow {
 
     /// Builds the menu for `panel` and hands it back to be shown at `point`: of what the
     /// panel has pinned for it, or of the folder when that is nothing.
-    pub(super) fn show_context_menu(&self, panel: &FilePanel, point: gdk::Rectangle) {
+    pub(super) fn show_context_menu(&self, panel: &FilePanel, point: gdk::Rectangle, shifted: bool) {
         let entries = panel.targets();
         let folders = entries.iter().filter(|entry| entry.is_dir()).count();
         let subject = Subject {
@@ -309,11 +329,16 @@ impl AppWindow {
                 entries.as_slice(),
                 [one] if !one.is_dir() && crate::checksum::is_list_name(&one.name())
             ),
+            no_wastebasket: crate::remote::deletes_permanently(&panel.current_path()),
         };
 
         for name in WRITING {
             self.set_action_enabled(name, !subject.in_archive);
         }
+        // Shift as the click found it; held afterwards, the menu passes it on.
+        self.imp().menu_writable.set(!subject.in_archive);
+        self.imp().shift_held.set(shifted);
+        self.sync_deletion_shows();
         if subject.in_results {
             self.set_action_enabled(action::NEW_FOLDER, false);
         }
@@ -326,10 +351,13 @@ impl AppWindow {
             let part = gio::Menu::new();
             for line in section {
                 match line {
-                    Item::Action { action, label, accel } => {
+                    Item::Action { action, label, accel, swaps } => {
                         let item = gio::MenuItem::new(Some(&label), Some(&format!("win.{action}")));
                         if let Some(accel) = accel {
                             item.set_attribute_value("accel", Some(&accel.to_variant()));
+                        }
+                        if swaps {
+                            item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
                         }
                         part.append_item(&item);
                     }
@@ -342,6 +370,17 @@ impl AppWindow {
         }
 
         panel.popup_context_menu(menu.upcast_ref(), point);
+    }
+
+    /// Which of the two deletion items the menu shows: "Delete permanently" while Shift is
+    /// held, "Delete" otherwise — each hidden while its action is disabled. Out of an
+    /// archive's reach both are disabled, and shown greyed (they do not swap there).
+    pub(super) fn sync_delete_items(&self) {
+        let imp = self.imp();
+        let writable = imp.menu_writable.get();
+        let shifted = imp.shift_held.get();
+        self.set_action_enabled(action::DELETE, writable && !shifted);
+        self.set_action_enabled(action::DELETE_PERMANENTLY, writable && shifted);
     }
 
     fn set_action_enabled(&self, name: &str, enabled: bool) {
@@ -530,7 +569,7 @@ mod tests {
             vec![
                 vec!["open", "<open with>"],
                 vec!["view", "edit"],
-                vec!["copy-to-other", "move-to-other", "rename", "delete"],
+                vec!["copy-to-other", "move-to-other", "rename", "delete", "delete-permanently"],
                 vec!["copy-path", "checksum"],
                 vec!["properties"],
             ]
@@ -563,7 +602,7 @@ mod tests {
             actions(Subject { folders: 1, ..Subject::default() }),
             vec![
                 vec!["open", "<open with>", "open-in-other-panel"],
-                vec!["copy-to-other", "move-to-other", "rename", "delete"],
+                vec!["copy-to-other", "move-to-other", "rename", "delete", "delete-permanently"],
                 vec!["copy-path", "terminal-in-folder"],
                 vec!["properties"],
             ]
@@ -626,6 +665,53 @@ mod tests {
         assert_eq!(actions(inside), actions(outside));
     }
 
+    /// The two deletion items, and whether each is shown only while its action is enabled.
+    fn deletion(subject: Subject) -> Vec<(&'static str, String, bool)> {
+        sections(&subject)
+            .concat()
+            .into_iter()
+            .filter_map(|line| match line {
+                Item::Action { action, label, swaps, .. } if action.starts_with("delete") => {
+                    Some((action, label, swaps))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shift_swaps_delete_for_delete_permanently() {
+        assert_eq!(
+            deletion(Subject { files: 2, ..Subject::default() }),
+            [
+                ("delete", "Delete".to_owned(), true),
+                ("delete-permanently", "Delete permanently".to_owned(), true),
+            ]
+        );
+    }
+
+    /// Where "Delete" deletes permanently anyway, it says so, Shift or none.
+    #[test]
+    fn with_no_wastebasket_both_say_permanently() {
+        assert_eq!(
+            deletion(Subject { folders: 1, no_wastebasket: true, ..Subject::default() }),
+            [
+                ("delete", "Delete permanently".to_owned(), true),
+                ("delete-permanently", "Delete permanently".to_owned(), true),
+            ]
+        );
+    }
+
+    /// Greyed in an archive, both: an item hidden while disabled would never show there.
+    #[test]
+    fn in_an_archive_both_are_shown_and_neither_swaps() {
+        let both = deletion(Subject { files: 1, in_archive: true, ..Subject::default() });
+        assert_eq!(both.iter().map(|(action, _, swaps)| (*action, *swaps)).collect::<Vec<_>>(), [
+            ("delete", false),
+            ("delete-permanently", false),
+        ]);
+    }
+
     #[test]
     fn a_found_row_is_shown_in_its_folder() {
         let found = actions(Subject { files: 1, in_results: true, ..Subject::default() });
@@ -648,6 +734,7 @@ mod tests {
             action::MOVE_TO_OTHER,
             action::RENAME,
             action::DELETE,
+            action::DELETE_PERMANENTLY,
             action::NEW_FOLDER,
             action::COPY_PATH,
             action::CHECKSUM,

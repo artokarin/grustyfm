@@ -79,8 +79,9 @@ mod imp {
     type ErrorCallback = std::boxed::Box<dyn Fn(&str)>;
     /// Reports a folder that would not open for want of permission, with the reason.
     type DeniedCallback = std::boxed::Box<dyn Fn(&std::path::Path, &str)>;
-    /// Asks for the context menu, pointing where it says; what it is about is pinned.
-    type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle)>;
+    /// Asks for the context menu, pointing where it says, and whether Shift was held as it
+    /// was asked for; what it is about is pinned.
+    type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle, bool)>;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
@@ -225,6 +226,8 @@ mod imp {
         pub crumb_popover: RefCell<Option<gtk::Popover>>,
         pub on_open_in_other_panel_callback: RefCell<Option<std::boxed::Box<dyn Fn(&Path)>>>,
         pub on_context_menu_callback: RefCell<Option<ContextMenuCallback>>,
+        /// Shift pressed (true) or let go while the context menu has the keyboard.
+        pub on_menu_shift_callback: RefCell<Option<std::boxed::Box<dyn Fn(bool)>>>,
         /// The context menu, made the first time it is wanted and kept: parented to the
         /// panel by hand, so unparented by hand in `dispose`.
         pub context_popover: RefCell<Option<gtk::PopoverMenu>>,

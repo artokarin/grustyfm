@@ -113,7 +113,8 @@ impl FilePanel {
                 if panel.spot_at(x, y) != Spot::Elsewhere {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
                 }
-                panel.context_menu_at(x, y)
+                let shifted = gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
+                panel.context_menu_at(x, y, shifted)
             }
         ));
         self.imp().column_view.add_controller(click);
@@ -144,9 +145,24 @@ impl FilePanel {
     /// is about from [`FilePanel::targets`] — none at all being the folder's menu.
     pub fn set_on_context_menu_callback<F>(&self, callback: F)
     where
-        F: Fn(gdk::Rectangle) + 'static,
+        F: Fn(gdk::Rectangle, bool) + 'static,
     {
         *self.imp().on_context_menu_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    /// Told when Shift is pressed or let go while the context menu is up. The menu has the
+    /// keyboard then, so the window's own controller hears nothing of it.
+    pub fn set_on_menu_shift_callback<F>(&self, callback: F)
+    where
+        F: Fn(bool) + 'static,
+    {
+        *self.imp().on_menu_shift_callback.borrow_mut() = Some(std::boxed::Box::new(callback));
+    }
+
+    fn report_menu_shift(&self, held: bool) {
+        if let Some(callback) = self.imp().on_menu_shift_callback.borrow().as_ref() {
+            callback(held);
+        }
     }
 
     /// The right click at `(x, y)` on the column view. Nothing if it was not on the list —
@@ -155,10 +171,10 @@ impl FilePanel {
     /// The cursor goes to the row. A marked row's menu is about all the marks; a row not
     /// marked is about itself alone, and the marks stay as they are for the next F5. Empty
     /// space and ".." are about the folder.
-    fn context_menu_at(&self, x: f64, y: f64) {
+    fn context_menu_at(&self, x: f64, y: f64, shifted: bool) {
         let imp = self.imp();
         if self.selection_style() == super::SelectionStyle::Selection {
-            return self.nautilus_menu_at(x, y);
+            return self.nautilus_menu_at(x, y, shifted);
         }
         let subject = match self.spot_at(x, y) {
             Spot::Elsewhere => return,
@@ -184,13 +200,13 @@ impl FilePanel {
         // already would not.
         self.announce_activation();
         let point = gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-        self.request_context_menu(point, subject);
+        self.request_context_menu(point, subject, shifted);
     }
 
     /// Nautilus's rules, for `selection-style` = `selection`: a row not yet selected becomes
     /// the whole selection, a row already selected keeps it, and empty space and ".." clear
     /// it and are about the folder.
-    fn nautilus_menu_at(&self, x: f64, y: f64) {
+    fn nautilus_menu_at(&self, x: f64, y: f64, shifted: bool) {
         let imp = self.imp();
         let column_view = imp.column_view.get();
         let subject = match self.spot_at(x, y) {
@@ -212,7 +228,7 @@ impl FilePanel {
         };
         self.announce_activation();
         let point = gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-        self.request_context_menu(point, subject);
+        self.request_context_menu(point, subject, shifted);
     }
 
     /// The Menu key or Shift+F10 in the list: the menu of what F5 would take — the marks,
@@ -250,7 +266,9 @@ impl FilePanel {
                 )
             });
         self.announce_activation();
-        self.request_context_menu(point, subject);
+        // Not shifted, Shift+F10 though it is: the Shift is the key's, and taken for the
+        // deletion's it would offer "Delete permanently" until it was let go.
+        self.request_context_menu(point, subject, false);
     }
 
     /// The position of the row the keyboard is on, while it is in this panel's list.
@@ -309,6 +327,31 @@ impl FilePanel {
                     ));
                 }
             ));
+            // While it is up the menu has the keyboard, and the window hears no Shift: the
+            // menu passes it on, for its "Delete" to turn into "Delete permanently".
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            keys.connect_key_pressed(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, key, _code, state| {
+                    let shift = matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R);
+                    panel.report_menu_shift(shift || state.contains(gdk::ModifierType::SHIFT_MASK));
+                    glib::Propagation::Proceed
+                }
+            ));
+            keys.connect_key_released(glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_, key, _code, _state| {
+                    if matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R) {
+                        panel.report_menu_shift(false);
+                    }
+                }
+            ));
+            popover.add_controller(keys);
             imp.context_popover.replace(Some(popover.clone()));
             popover
         });
@@ -342,10 +385,10 @@ impl FilePanel {
         }
     }
 
-    fn request_context_menu(&self, point: gdk::Rectangle, subject: Vec<FileEntry>) {
+    fn request_context_menu(&self, point: gdk::Rectangle, subject: Vec<FileEntry>, shifted: bool) {
         self.pin_subject(subject);
         if let Some(callback) = self.imp().on_context_menu_callback.borrow().as_ref() {
-            callback(point);
+            callback(point, shifted);
         }
     }
 }

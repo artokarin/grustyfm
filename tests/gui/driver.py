@@ -53,6 +53,7 @@ from the ``FOCUSED`` state. With nothing marked the operations take the row unde
 cursor, so most tests need no marks at all.
 """
 
+import contextlib
 import glob
 import os
 import shutil
@@ -230,6 +231,14 @@ def gvfs_dir():
     module for the case where it never appears at all.
     """
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "gvfs")
+
+
+def widget_points_supported():
+    """Whether :meth:`App.widget_point` can place a widget on the screen: on Wayland. On
+    X11, under Xvfb and openbox, GTK 4.22 counts a widget's place in the window from a
+    corner 17 pixels off the window's geometry (measured on the F8 button), and the rows
+    are found by pictures instead."""
+    return display.DISPLAYS[display.kind()].window_coordinates
 
 
 def keyboard_supported():
@@ -735,6 +744,23 @@ class App:
             send(MODIFIER[mod], False)
         time.sleep(0.3)
 
+    @contextlib.contextmanager
+    def hold(self, mods):
+        """Holds the modifiers `mods` down while the block runs, and lets them go after it,
+        whatever happens in it: what the test reads meanwhile is what a hand holding Shift
+        sees — the context menu's "Delete permanently", the F8 button's tooltip."""
+        for mod in mods:
+            self._display.key(MODIFIER[mod], True)
+            time.sleep(0.05)
+        try:
+            time.sleep(0.3)
+            yield
+        finally:
+            for mod in reversed(mods):
+                self._display.key(MODIFIER[mod], False)
+                time.sleep(0.05)
+            time.sleep(0.3)
+
     def tab_to(self, node, limit=60):
         """Presses Tab until `node` has the keyboard.
 
@@ -884,6 +910,17 @@ class App:
         """A screen point below the last row of panel `side`: its folder, for a drop."""
         x, top, height, width = geometry
         return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
+
+    def widget_point(self, node):
+        """The screen point at the middle of `node`, a widget of the main window.
+
+        Only where :func:`widget_points_supported`: there the shell says where the window is
+        and AT-SPI where the widget is in it (see :meth:`row_geometry`)."""
+        if not self._display.window_coordinates:
+            raise NotImplementedError("a widget's place is not known on this display")
+        x0, y0, _, _ = self._display.window_box()
+        extents = node.get_extents(Atspi.CoordType.WINDOW)
+        return int(x0 + extents.x + extents.width / 2), int(y0 + extents.y + extents.height / 2)
 
     def mouse_click(self, point, button=display.BUTTON_LEFT, mods=()):
         """Presses and releases a mouse button at a screen point, through the display, with

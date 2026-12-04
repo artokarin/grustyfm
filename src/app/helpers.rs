@@ -25,6 +25,8 @@ impl AppWindow {
             imp.view_button.set_sensitive(false);
             imp.edit_button.set_sensitive(false);
         }
+        // The panel may have gone where there is no wastebasket, or come back from there.
+        self.sync_deletion_shows();
     }
 
     // A file's details (size, modification date). Through GIO, so that a share and an

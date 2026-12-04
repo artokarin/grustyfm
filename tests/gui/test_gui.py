@@ -15,7 +15,7 @@ import pytest
 
 from driver import (
     App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, has_action, keyboard_supported,
-    role_of,
+    role_of, widget_points_supported,
 )
 
 
@@ -2313,6 +2313,61 @@ def test_without_the_setting_nothing_is_typed(app):
     app.press("Escape")
 
 
+def _deleting(app):
+    """The deletion items the open menu shows."""
+    return [item.text for item in app.menu_items() if item.text.startswith("Удалить")]
+
+
+@NEEDS_KEYBOARD
+def test_shift_turns_the_menus_delete_into_delete_permanently(app):
+    """While Shift is held the menu says what Shift+F8 does; it has the keyboard then, and
+    passes Shift on."""
+    app.focus_row("alpha.txt")
+    app.open_context_menu()
+    assert _deleting(app) == ["Удалить"]
+    with app.hold(["shift"]):
+        _wait_until(lambda: _deleting(app) == ["Удалить безвозвратно"], "Shift left the menu as it was")
+    _wait_until(lambda: _deleting(app) == ["Удалить"], "the menu still says permanently, Shift let go")
+
+    with app.hold(["shift"]):
+        _wait_until(lambda: _deleting(app) == ["Удалить безвозвратно"], "Shift left the menu as it was")
+        app.click_menu_item("Удалить безвозвратно")
+    app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
+    app.press("Escape")
+    app.wait_for_dialog_closed('Удалить файл "alpha.txt" безвозвратно?')
+    assert app.exists("alpha.txt")
+
+
+@NEEDS_KEYBOARD
+def test_the_f8_buttons_tooltip_says_what_shift_does(app):
+    """GTK hands a tooltip on to AT-SPI as the widget's description."""
+    button = app.find("push button", "F8 Удалить")
+    assert button.get_description() == "Удалить в корзину (F8)"
+    with app.hold(["shift"]):
+        _wait_until(
+            lambda: button.get_description() == "Удалить безвозвратно, мимо корзины (Shift+F8)",
+            "the tooltip did not follow Shift",
+        )
+    _wait_until(lambda: button.get_description() == "Удалить в корзину (F8)", "the tooltip stayed")
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not widget_points_supported(), reason="a button's place on the screen is not known here")
+def test_shift_click_on_the_f8_button_deletes_permanently(app):
+    app.focus_row("alpha.txt")
+    point = app.widget_point(app.find("push button", "F8 Удалить"))
+    app.mouse_click(point, mods=["shift"])
+    title = 'Удалить файл "alpha.txt" безвозвратно?'
+    app.wait_for_dialog(title)
+    app.press("Escape")
+    app.wait_for_dialog_closed(title)
+
+    app.mouse_click(point)
+    assert app.find("label", "Файлы будут перемещены в корзину.", root=app.app_root())
+    assert title not in app.window_titles(), "a plain click deleted past the wastebasket"
+    app.press("Escape")
+
+
 @NEEDS_KEYBOARD
 def test_delete_is_f8_and_shift_delete_is_shift_f8(app):
     """Total Commander's and Nautilus's: Delete into the wastebasket, Shift+Delete past it."""
@@ -3510,6 +3565,18 @@ def test_a_right_click_with_the_mouse_opens_the_menu():
         app.press("Escape")
         app.wait_for_menu_closed()
         assert app.focused_row() == "gamma.log"
+
+
+@NEEDS_KEYBOARD
+def test_a_right_click_with_shift_offers_delete_permanently():
+    """The menu starts as the click found Shift — through the press's own state."""
+    with App(**DND_LISTING) as app:
+        geometry = app.row_geometry("box", "alpha.txt")
+        with app.hold(["shift"]):
+            app.mouse_click(app.row_point(geometry, "gamma.log"), button=3)
+            assert _deleting(app) == ["Удалить безвозвратно"]
+        app.press("Escape")
+        app.wait_for_menu_closed()
 
 
 @NEEDS_KEYBOARD

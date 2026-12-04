@@ -92,6 +92,14 @@ mod imp {
         pub settings: OnceCell<gio::Settings>,
         /// The search last asked for, which the dialog opens with next time.
         pub last_search: std::cell::RefCell<Option<crate::search::Fields>>,
+        /// Whether Shift is down, as the last key the window or its context menu saw says.
+        /// Meanwhile the menu offers "Delete permanently" and the F8 button's tooltip says
+        /// so too (`delete_ops::sync_deletion_shows`).
+        pub shift_held: Cell<bool>,
+        /// Whether the last press on the F8 button had Shift held: its `clicked` cannot tell.
+        pub delete_press_shifted: Cell<bool>,
+        /// Whether the folder the context menu is about takes writing — not an archive.
+        pub menu_writable: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -202,7 +210,15 @@ impl AppWindow {
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |controller, key, _code, _state| {
+            move |controller, key, _code, state| {
+                // Shift alone changes nothing but what the deletion items and the F8
+                // button say. Told by the key itself: a modifier's own event carries the
+                // state from before it.
+                if matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R) {
+                    window.set_shift_held(true);
+                    return glib::Propagation::Proceed;
+                }
+                window.set_shift_held(state.contains(gdk::ModifierType::SHIFT_MASK));
                 let chord = |wanted, modifiers| crate::ui::is_chord(controller, wanted, modifiers);
                 let ctrl = gdk::ModifierType::CONTROL_MASK;
                 let alt = gdk::ModifierType::ALT_MASK;
@@ -275,7 +291,45 @@ impl AppWindow {
                 glib::Propagation::Stop
             }
         ));
+        key_controller.connect_key_released(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, key, _code, _state| {
+                if matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R) {
+                    window.set_shift_held(false);
+                }
+            }
+        ));
         self.add_controller(key_controller);
+        // A Shift let go in another window never reaches this one: on coming back, the
+        // keyboard says what is held. Not on going: on Wayland the window stops being
+        // active while its own context menu is up, and the Shift held for that menu went
+        // with it (measured).
+        self.connect_is_active_notify(|window| {
+            if window.is_active() {
+                let held = WidgetExt::display(window)
+                    .default_seat()
+                    .and_then(|seat| seat.keyboard())
+                    .is_some_and(|keyboard| {
+                        keyboard.modifier_state().contains(gdk::ModifierType::SHIFT_MASK)
+                    });
+                window.set_shift_held(held);
+            }
+        });
+
+        // Shift+click on the F8 button deletes past the wastebasket, as in Total
+        // Commander. The press is caught on its way to the button and claimed by nothing.
+        let press = gtk::GestureClick::new();
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        press.connect_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |gesture, _n_press, _x, _y| {
+                let shifted = gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
+                window.imp().delete_press_shifted.set(shifted);
+            }
+        ));
+        imp.delete_button.add_controller(press);
 
         // The keyboard's arrival in a list decides which panel is active (`marks`)
         imp.left_panel.set_on_activate_callback(glib::clone!(
@@ -326,7 +380,13 @@ impl AppWindow {
                 self,
                 #[weak]
                 panel,
-                move |point| window.show_context_menu(&panel, point)
+                move |point, shifted| window.show_context_menu(&panel, point, shifted)
+            ));
+            // Shift pressed or let go while the menu is up: the menu has the keyboard then.
+            panel.set_on_menu_shift_callback(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |held| window.set_shift_held(held)
             ));
         }
 
@@ -678,9 +738,18 @@ impl AppWindow {
         );
     }
 
+    /// The F8 button: past the wastebasket if Shift was held as it was pressed.
     #[template_callback]
+    fn handle_delete_button(&self) {
+        self.delete_targets(self.imp().delete_press_shifted.take());
+    }
+
     fn handle_delete(&self) {
         self.delete_targets(false);
+    }
+
+    fn handle_delete_permanently(&self) {
+        self.delete_targets(true);
     }
 
     /// F8, or with `permanent` Shift+F8: the active panel's targets, into the wastebasket
