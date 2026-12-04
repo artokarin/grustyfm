@@ -167,7 +167,14 @@ impl AppWindow {
             .filter_map(|item| item.to.clone())
             .collect();
         let (active, other) = self.panels();
-        Self::move_files_multiple(&moved, &home, &active, &other, Journalled::UndoOf(op.id));
+        Self::move_files_multiple(
+            &moved,
+            &home,
+            &active,
+            &other,
+            Journalled::UndoOf(op.id),
+            crate::copy_manager::WriteMode::default(),
+        );
     }
 
     /// Takes away the copies that were made where nothing stood.

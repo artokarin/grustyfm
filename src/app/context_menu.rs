@@ -95,6 +95,8 @@ pub(crate) struct Subject {
     pub no_wastebasket: bool,
     /// F5 copies at once, without the dialog (`copy-at-once`), so its item promises none.
     pub copies_at_once: bool,
+    /// F6 moves at once, without the dialog (`move-at-once`), so its item promises none.
+    pub moves_at_once: bool,
 }
 
 impl Subject {
@@ -171,9 +173,14 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     } else {
         tr!("Copy to the other panel…")
     };
+    let mov = if subject.moves_at_once {
+        tr!("Move to the other panel")
+    } else {
+        tr!("Move to the other panel…")
+    };
     menu.push(vec![
         item(action::COPY_TO_OTHER, copy, Some("F5")),
-        item(action::MOVE_TO_OTHER, tr!("Move to the other panel"), Some("F6")),
+        item(action::MOVE_TO_OTHER, mov, Some("F6")),
         item(action::RENAME, tr!("Rename…"), Some("F2")),
         Item::Action { action: action::DELETE, label: delete, accel: Some("F8"), swaps },
         Item::Action {
@@ -339,6 +346,7 @@ impl AppWindow {
             ),
             no_wastebasket: crate::remote::deletes_permanently(&panel.current_path()),
             copies_at_once: self.copies_at_once(),
+            moves_at_once: self.moves_at_once(),
         };
 
         for name in WRITING {
@@ -721,23 +729,30 @@ mod tests {
         ]);
     }
 
+    fn label_of(subject: Subject, wanted: &str) -> Option<String> {
+        sections(&subject).concat().into_iter().find_map(|line| match line {
+            Item::Action { action, label, .. } if action == wanted => Some(label),
+            _ => None,
+        })
+    }
+
     /// The ellipsis promises the dialog, and with `copy-at-once` F5 opens none.
     #[test]
     fn the_copy_item_promises_a_dialog_only_where_f5_opens_one() {
-        let copy_label = |subject: Subject| {
-            sections(&subject).concat().into_iter().find_map(|line| match line {
-                Item::Action { action: action::COPY_TO_OTHER, label, .. } => Some(label),
-                _ => None,
-            })
-        };
-        assert_eq!(
-            copy_label(Subject { files: 1, ..Subject::default() }).as_deref(),
-            Some("Copy to the other panel…")
-        );
-        assert_eq!(
-            copy_label(Subject { files: 1, copies_at_once: true, ..Subject::default() }).as_deref(),
-            Some("Copy to the other panel")
-        );
+        let one = Subject { files: 1, ..Subject::default() };
+        assert_eq!(label_of(one, action::COPY_TO_OTHER).as_deref(), Some("Copy to the other panel…"));
+        let at_once = Subject { copies_at_once: true, ..one };
+        assert_eq!(label_of(at_once, action::COPY_TO_OTHER).as_deref(), Some("Copy to the other panel"));
+    }
+
+    /// The same for F6 and `move-at-once`, each item following its own setting.
+    #[test]
+    fn the_move_item_promises_a_dialog_only_where_f6_opens_one() {
+        let one = Subject { files: 1, ..Subject::default() };
+        assert_eq!(label_of(one, action::MOVE_TO_OTHER).as_deref(), Some("Move to the other panel…"));
+        let at_once = Subject { moves_at_once: true, ..one };
+        assert_eq!(label_of(at_once, action::MOVE_TO_OTHER).as_deref(), Some("Move to the other panel"));
+        assert_eq!(label_of(at_once, action::COPY_TO_OTHER).as_deref(), Some("Copy to the other panel…"));
     }
 
     #[test]

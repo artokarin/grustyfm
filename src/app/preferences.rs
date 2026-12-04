@@ -117,20 +117,29 @@ impl AppWindow {
     }
 }
 
-/// Whether F5 copies at once, or opens the dialog first.
+/// Whether F5 and F6 act at once, or open their dialogs first.
 fn copying_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(tr!("preferences group" => "Copying"))
+        .title(tr!("preferences group" => "Copying and moving"))
         .build();
-    let row = adw::SwitchRow::builder()
+    let copy_row = adw::SwitchRow::builder()
         .title(tr!("Copy with F5 at once, without the dialog"))
         .subtitle(tr!(
             "With the dialog's defaults. Shift+F5, and a click on the F5 button with \
              Shift or Ctrl, open the dialog"
         ))
         .build();
-    settings.bind(super::copy_ops::COPY_AT_ONCE_KEY, &row, "active").build();
-    group.add(&row);
+    settings.bind(super::copy_ops::COPY_AT_ONCE_KEY, &copy_row, "active").build();
+    group.add(&copy_row);
+    let move_row = adw::SwitchRow::builder()
+        .title(tr!("Move with F6 at once, without the dialog"))
+        .subtitle(tr!(
+            "With the dialog's defaults. Shift+F6, and a click on the F6 button with \
+             Shift or Ctrl, open the dialog"
+        ))
+        .build();
+    settings.bind(super::move_ops::MOVE_AT_ONCE_KEY, &move_row, "active").build();
+    group.add(&move_row);
     group
 }
 
@@ -153,9 +162,10 @@ fn deletion_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     group
 }
 
-/// What dropping files does: the action with no key held, and whether a copy asks first.
+/// What dropping files does: the action with no key held, and whether a copy or a move
+/// asks first.
 fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
-    use crate::file_panel::{DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
+    use crate::file_panel::{DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 
     let group = adw::PreferencesGroup::builder()
         .title(tr!("preferences group" => "Drag and drop"))
@@ -188,11 +198,18 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     group.add(&action_row);
 
     let asks_row = adw::SwitchRow::builder()
-        .title(tr!("Ask before copying, as F5 does"))
-        .subtitle(tr!("A move starts at once either way, as F6 does"))
+        .title(tr!("Ask before copying"))
+        .subtitle(tr!("The copy dialog first, as F5 has it"))
         .build();
     settings.bind(DROP_ASKS_KEY, &asks_row, "active").build();
     group.add(&asks_row);
+
+    let move_asks_row = adw::SwitchRow::builder()
+        .title(tr!("Ask before moving"))
+        .subtitle(tr!("The move dialog first, as F6 has it"))
+        .build();
+    settings.bind(DROP_MOVE_ASKS_KEY, &move_asks_row, "active").build();
+    group.add(&move_asks_row);
 
     group
 }

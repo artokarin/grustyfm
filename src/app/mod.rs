@@ -93,13 +93,15 @@ mod imp {
         /// The search last asked for, which the dialog opens with next time.
         pub last_search: std::cell::RefCell<Option<crate::search::Fields>>,
         /// Whether Shift is down, as the last key the window or its context menu saw says.
-        /// Meanwhile the menu offers "Delete permanently", and the F8 and F5 buttons'
+        /// Meanwhile the menu offers "Delete permanently", and the F5, F6 and F8 buttons'
         /// tooltips say what a click does (`AppWindow::sync_shift_shows`).
         pub shift_held: Cell<bool>,
         /// Whether the last press on the F8 button had Shift held: its `clicked` cannot tell.
         pub delete_press_shifted: Cell<bool>,
         /// Whether the last press on the F5 button had Shift or Ctrl held.
         pub copy_press_modified: Cell<bool>,
+        /// Whether the last press on the F6 button had Shift or Ctrl held.
+        pub move_press_modified: Cell<bool>,
         /// Whether the folder the context menu is about takes writing — not an archive.
         pub menu_writable: Cell<bool>,
     }
@@ -186,12 +188,21 @@ impl AppWindow {
         window.install_help_overlay(app);
         window.open_home(settings);
         window.sync_copy_tooltip();
+        window.sync_move_tooltip();
         settings.connect_changed(
             Some(copy_ops::COPY_AT_ONCE_KEY),
             glib::clone!(
                 #[weak]
                 window,
                 move |_, _| window.sync_copy_tooltip()
+            ),
+        );
+        settings.connect_changed(
+            Some(move_ops::MOVE_AT_ONCE_KEY),
+            glib::clone!(
+                #[weak]
+                window,
+                move |_, _| window.sync_move_tooltip()
             ),
         );
 
@@ -267,8 +278,10 @@ impl AppWindow {
                     _ if chord(gdk::Key::F6, ctrl) => {
                         window.active_panel().sort_by(SortBy::Column(Column::Size))
                     }
-                    // Without the dialog, and past the wastebasket: ahead of F5 and F8.
+                    // The other way round from the dialog, and past the wastebasket: ahead
+                    // of F5, F6 and F8.
                     _ if chord(gdk::Key::F5, shift) => window.copy_targets(true),
+                    _ if chord(gdk::Key::F6, shift) => window.move_targets(true),
                     _ if chord(gdk::Key::F8, shift) => window.delete_targets(true),
                     gdk::Key::F2 => window.handle_rename(),
                     gdk::Key::F3 => window.handle_view(),
@@ -330,7 +343,8 @@ impl AppWindow {
         });
 
         // Shift+click on the F8 button deletes past the wastebasket, as in Total
-        // Commander; Shift+click or Ctrl+click on F5 copies without the dialog.
+        // Commander; Shift+click or Ctrl+click on F5 and F6 skips their dialog (or, with
+        // `copy-at-once` or `move-at-once`, opens it).
         self.note_press_modifiers(&imp.delete_button, gdk::ModifierType::SHIFT_MASK, |imp| {
             &imp.delete_press_shifted
         });
@@ -338,6 +352,11 @@ impl AppWindow {
             &imp.copy_button,
             gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK,
             |imp| &imp.copy_press_modified,
+        );
+        self.note_press_modifiers(
+            &imp.move_button,
+            gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK,
+            |imp| &imp.move_press_modified,
         );
 
         // The keyboard's arrival in a list decides which panel is active (`marks`)
@@ -633,12 +652,13 @@ impl AppWindow {
         }
     }
 
-    /// Everything that says what Shift does: the menu's deletion, and the F8 and F5
+    /// Everything that says what Shift does: the menu's deletion, and the F5, F6 and F8
     /// buttons' tooltips — which GTK updates on screen while they are shown, and hands on
     /// to AT-SPI as the buttons' descriptions.
     pub(super) fn sync_shift_shows(&self) {
         self.sync_deletion_shows();
         self.sync_copy_tooltip();
+        self.sync_move_tooltip();
     }
 
     /// Notes in `held` whether a press on `button` came with any of `modifiers`, which its
@@ -746,23 +766,48 @@ impl AppWindow {
         }
     }
 
+    /// The F6 button: at once, without the dialog, if Shift or Ctrl was held as it was
+    /// pressed.
     #[template_callback]
+    fn handle_move_button(&self) {
+        self.move_targets(self.imp().move_press_modified.take());
+    }
+
     fn handle_move(&self) {
+        self.move_targets(false);
+    }
+
+    /// F6, or with `other_way` Shift+F6: as `copy_targets`, for a move — `move-at-once`
+    /// decides which of the two F6 does.
+    fn move_targets(&self, other_way: bool) {
         let (active, target) = self.panels();
-        let selected_files = active.target_paths();
-        if !selected_files.is_empty() {
-            let target_path = target.current_path();
-            if !self.into_a_folder(&target)
-                || !self.transfer_allowed(&selected_files, &target_path, true)
-            {
-                return;
-            }
+        let selected = active.targets();
+        if selected.is_empty() {
+            return;
+        }
+        let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
+        let target_path = target.current_path();
+        if !self.into_a_folder(&target) || !self.transfer_allowed(&selected_files, &target_path, true) {
+            return;
+        }
+        if self.moves_at_once() != other_way {
             Self::move_files_multiple(
                 &selected_files,
                 &target_path,
                 &active,
                 &target,
                 crate::journal::Journalled::New,
+                crate::copy_manager::WriteMode::default(),
+            );
+        } else {
+            let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
+            Self::show_move_dialog(
+                self.upcast_ref::<ApplicationWindow>(),
+                &selected_files,
+                &selected_names,
+                &target_path,
+                &active,
+                &target,
             );
         }
     }

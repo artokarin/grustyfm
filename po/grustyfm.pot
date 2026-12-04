@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 19:52+0300\n"
+"POT-Creation-Date: 2026-12-04 21:01+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:150
+#: src/app/administrator.rs:91 src/app/context_menu.rs:152
 msgid "Open as the administrator"
 msgstr ""
 
@@ -77,7 +77,7 @@ msgstr ""
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:96 src/app/copy_ops.rs:162
+#: src/app/app_window.blp:96 src/app/copy_ops.rs:169
 msgid "Copy the file (F5)"
 msgstr ""
 
@@ -85,7 +85,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:104
+#: src/app/app_window.blp:104 src/app/move_ops.rs:325
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -474,213 +474,255 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:132
+#: src/app/context_menu.rs:134
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:134
+#: src/app/context_menu.rs:136
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:135 src/app/context_menu.rs:188
+#: src/app/context_menu.rs:137 src/app/context_menu.rs:195
 #: src/app/shortcuts.rs:122 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:137 src/app/preferences.rs:32
+#: src/app/context_menu.rs:139 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:142
+#: src/app/context_menu.rs:144
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:144 src/file_panel/breadcrumbs.rs:361
+#: src/app/context_menu.rs:146 src/file_panel/breadcrumbs.rs:361
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:147
+#: src/app/context_menu.rs:149
 msgid "Show in its folder"
 msgstr ""
 
-#: src/app/context_menu.rs:156
+#: src/app/context_menu.rs:158
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:157
+#: src/app/context_menu.rs:159
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:160
+#: src/app/context_menu.rs:162
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:167 src/app/delete_ops.rs:152
-#: src/app/shortcuts.rs:107 src/app/undo.rs:199
+#: src/app/context_menu.rs:169 src/app/delete_ops.rs:152
+#: src/app/shortcuts.rs:107 src/app/undo.rs:206
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:167 src/app/context_menu.rs:181
+#: src/app/context_menu.rs:169 src/app/context_menu.rs:188
 #: src/app/delete_ops.rs:232
 msgid "Delete permanently"
 msgstr ""
 
-#: src/app/context_menu.rs:170
+#: src/app/context_menu.rs:172
 msgid "Copy to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:172
+#: src/app/context_menu.rs:174
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:176
+#: src/app/context_menu.rs:177
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:177
+#: src/app/context_menu.rs:179
+msgid "Move to the other panel…"
+msgstr ""
+
+#: src/app/context_menu.rs:184
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:192
+#: src/app/context_menu.rs:199
 msgid "Checksum…"
 msgstr ""
 
-#: src/app/context_menu.rs:195
+#: src/app/context_menu.rs:202
 msgid "Verify the checksums"
 msgstr ""
 
-#: src/app/context_menu.rs:198
+#: src/app/context_menu.rs:205
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:206 src/app/shortcuts.rs:127
+#: src/app/context_menu.rs:213 src/app/shortcuts.rs:127
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:374
+#: src/app/context_menu.rs:382
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:434
+#: src/app/context_menu.rs:442
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:457
+#: src/app/context_menu.rs:465
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:546
+#: src/app/context_menu.rs:554
 msgid "Other application…"
 msgstr ""
 
-#: src/app/copy_ops.rs:163
+#: src/app/copy_ops.rs:170
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:164
+#: src/app/copy_ops.rs:171
 msgid "Copy at once, without the dialog (F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:165
+#: src/app/copy_ops.rs:172
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:188
+#: src/app/copy_ops.rs:202
 msgid "Copy the folder \"{}\" to:"
 msgstr ""
 
-#: src/app/copy_ops.rs:190
+#: src/app/copy_ops.rs:204
 msgid "Copy the file \"{}\" to:"
 msgstr ""
 
-#: src/app/copy_ops.rs:193
+#: src/app/copy_ops.rs:205
 msgid "Copy {n} item to:"
 msgid_plural "Copy {n} items to:"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:196
+#: src/app/copy_ops.rs:207
+msgid "Move the folder \"{}\" to:"
+msgstr ""
+
+#: src/app/copy_ops.rs:209
+msgid "Move the file \"{}\" to:"
+msgstr ""
+
+#: src/app/copy_ops.rs:210
+msgid "Move {n} item to:"
+msgid_plural "Move {n} items to:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/copy_ops.rs:212
 msgid "Copy files"
 msgstr ""
 
-#: src/app/copy_ops.rs:208
-msgid "Destination path"
+#: src/app/copy_ops.rs:212
+msgid "Move files"
 msgstr ""
 
 #: src/app/copy_ops.rs:226
+msgid "Destination path"
+msgstr ""
+
+#: src/app/copy_ops.rs:244
 msgid "Files to copy"
 msgstr ""
 
-#: src/app/copy_ops.rs:232
+#: src/app/copy_ops.rs:244
+msgid "Files to move"
+msgstr ""
+
+#: src/app/copy_ops.rs:254
 msgid "Verify checksums after copying (MD5):"
 msgstr ""
 
-#: src/app/copy_ops.rs:241
+#: src/app/copy_ops.rs:260
 msgid "Turn on file integrity checking with MD5"
 msgstr ""
 
-#: src/app/copy_ops.rs:249
+#: src/app/copy_ops.rs:268
 msgid "Write directly to the disk, bypassing the cache"
 msgstr ""
 
-#: src/app/copy_ops.rs:256
+#: src/app/copy_ops.rs:275
 msgid ""
 "Slower on a fast disk, but the speed shown is the real one, and there is no "
 "long wait at the end of each file"
 msgstr ""
 
-#: src/app/copy_ops.rs:270
+#: src/app/copy_ops.rs:287
 msgid ""
 "Not needed here: this location is written to directly, without the cache"
 msgstr ""
 
-#: src/app/copy_ops.rs:278
+#. Within one disk a move renames, and writes nothing. Merging a folder into
+#. one already there copies even so, and then through the cache.
+#: src/app/copy_ops.rs:293
+msgid "Not needed here: on one disk the files are only renamed"
+msgstr ""
+
+#: src/app/copy_ops.rs:309
 msgid "Copy options"
 msgstr ""
 
-#: src/app/copy_ops.rs:283
+#: src/app/copy_ops.rs:309
+msgid "Move options"
+msgstr ""
+
+#: src/app/copy_ops.rs:315
 msgid "Copy as links"
 msgstr ""
 
-#: src/app/copy_ops.rs:284 src/app/replace_dialog.rs:168
+#: src/app/copy_ops.rs:316 src/app/replace_dialog.rs:168
 msgid "Skip"
 msgstr ""
 
-#: src/app/copy_ops.rs:285
+#: src/app/copy_ops.rs:317
 msgid "Follow (files), skip (directories)"
 msgstr ""
 
-#: src/app/copy_ops.rs:298
+#: src/app/copy_ops.rs:331
 msgid "Symbolic links"
 msgstr ""
 
-#: src/app/copy_ops.rs:303 src/app/create_rename.rs:33
+#: src/app/copy_ops.rs:337 src/app/create_rename.rs:33
 #: src/app/create_rename.rs:174 src/app/delete_ops.rs:152
 #: src/app/delete_ops.rs:232 src/app/history_window.rs:399
 #: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
-#: src/app/search_dialog.rs:325 src/app/undo.rs:199
-#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:570
+#: src/app/search_dialog.rs:325 src/app/undo.rs:206
+#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:572
 #: src/file_panel/volumes.rs:987
 msgid "Cancel"
 msgstr ""
 
-#: src/app/copy_ops.rs:304 src/app/preferences.rs:167 src/app/shortcuts.rs:95
+#: src/app/copy_ops.rs:339 src/app/preferences.rs:177 src/app/shortcuts.rs:101
 msgid "Copy"
 msgstr ""
 
-#: src/app/copy_ops.rs:407 src/app/create_rename.rs:139 src/app/move_ops.rs:370
+#. In a context of its own: the shortcuts window's "Move" is a noun in Russian.
+#: src/app/copy_ops.rs:339
+msgctxt "button"
+msgid "Move"
+msgstr ""
+
+#: src/app/copy_ops.rs:458 src/app/create_rename.rs:139 src/app/move_ops.rs:440
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:408
+#: src/app/copy_ops.rs:459
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:521
+#: src/app/copy_ops.rs:572
 msgid "Copying files"
 msgstr ""
 
@@ -756,7 +798,7 @@ msgstr ""
 msgid "Enter a new name for the file:"
 msgstr ""
 
-#: src/app/create_rename.rs:175 src/app/shortcuts.rs:89
+#: src/app/create_rename.rs:175 src/app/shortcuts.rs:98
 msgid "Rename"
 msgstr ""
 
@@ -1090,40 +1132,52 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:610
+#: src/app/mod.rs:629
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:622
+#: src/app/mod.rs:641
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:690
+#: src/app/mod.rs:710
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:117
+#: src/app/move_ops.rs:121
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:121
+#: src/app/move_ops.rs:125
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:372 src/app/move_ops.rs:403 src/app/move_ops.rs:781
-#: src/app/move_ops.rs:790
+#: src/app/move_ops.rs:326
+msgid "Move at once, without the dialog (Shift+F6)"
+msgstr ""
+
+#: src/app/move_ops.rs:327
+msgid "Move at once, without the dialog (F6)"
+msgstr ""
+
+#: src/app/move_ops.rs:328
+msgid "Open the move dialog (Shift+F6)"
+msgstr ""
+
+#: src/app/move_ops.rs:442 src/app/move_ops.rs:473 src/app/move_ops.rs:853
+#: src/app/move_ops.rs:862
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:657
+#: src/app/move_ops.rs:728
 msgid "Moving a file"
 msgstr ""
 
-#: src/app/move_ops.rs:776
+#: src/app/move_ops.rs:848
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1132,28 +1186,28 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:826
+#: src/app/move_ops.rs:898
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:828
+#: src/app/move_ops.rs:900
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:857
+#: src/app/move_ops.rs:929
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:859
+#: src/app/move_ops.rs:931
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:862
+#: src/app/move_ops.rs:934
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -1348,7 +1402,7 @@ msgstr ""
 
 #: src/app/preferences.rs:123
 msgctxt "preferences group"
-msgid "Copying"
+msgid "Copying and moving"
 msgstr ""
 
 #: src/app/preferences.rs:126
@@ -1361,68 +1415,86 @@ msgid ""
 "Shift or Ctrl, open the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:140
+#: src/app/preferences.rs:135
+msgid "Move with F6 at once, without the dialog"
+msgstr ""
+
+#: src/app/preferences.rs:137
+msgid ""
+"With the dialog's defaults. Shift+F6, and a click on the F6 button with "
+"Shift or Ctrl, open the dialog"
+msgstr ""
+
+#: src/app/preferences.rs:149
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr ""
 
-#: src/app/preferences.rs:143
+#: src/app/preferences.rs:152
 msgid "Ask for confirmation before deleting permanently"
 msgstr ""
 
-#: src/app/preferences.rs:145
+#: src/app/preferences.rs:154
 msgid ""
 "For one file or folder its name is typed, for several how many there are: "
 "Shift+F8, Shift+Delete, and places with no wastebasket"
 msgstr ""
 
-#: src/app/preferences.rs:161
+#: src/app/preferences.rs:171
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr ""
 
-#: src/app/preferences.rs:162
+#: src/app/preferences.rs:172
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
-#: src/app/preferences.rs:168
+#: src/app/preferences.rs:178
 msgid "Move within a disk, copy onto another"
 msgstr ""
 
-#: src/app/preferences.rs:172
+#: src/app/preferences.rs:182
 msgid "Dropping files"
 msgstr ""
 
-#: src/app/preferences.rs:191
-msgid "Ask before copying, as F5 does"
+#: src/app/preferences.rs:201
+msgid "Ask before copying"
 msgstr ""
 
-#: src/app/preferences.rs:192
-msgid "A move starts at once either way, as F6 does"
+#: src/app/preferences.rs:202
+msgid "The copy dialog first, as F5 has it"
 msgstr ""
 
-#: src/app/preferences.rs:206
+#: src/app/preferences.rs:208
+msgid "Ask before moving"
+msgstr ""
+
+#: src/app/preferences.rs:209
+msgid "The move dialog first, as F6 has it"
+msgstr ""
+
+#: src/app/preferences.rs:223
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr ""
 
-#: src/app/preferences.rs:207
+#: src/app/preferences.rs:224
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:210
+#: src/app/preferences.rs:227
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:214
+#: src/app/preferences.rs:231
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:228
+#: src/app/preferences.rs:245
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:230
+#: src/app/preferences.rs:247
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1442,7 +1514,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:135 src/app/properties.rs:331
-#: src/file_panel/dnd.rs:615
+#: src/file_panel/dnd.rs:617
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -1681,48 +1753,44 @@ msgstr ""
 msgid "date"
 msgstr ""
 
-#: src/app/shortcuts.rs:82
-msgid "Shortcuts"
-msgstr ""
-
-#: src/app/shortcuts.rs:87
-msgid "File operations"
-msgstr ""
-
-#: src/app/shortcuts.rs:89
-msgid "Rename the file or folder"
-msgstr ""
-
-#: src/app/shortcuts.rs:90
-msgid "Open the file in the viewer"
-msgstr ""
-
-#: src/app/shortcuts.rs:90
-msgid "View"
-msgstr ""
-
-#: src/app/shortcuts.rs:91
-msgid "Edit"
-msgstr ""
-
-#: src/app/shortcuts.rs:91
-msgid "Open the file in the editor"
-msgstr ""
-
-#: src/app/shortcuts.rs:97
+#: src/app/shortcuts.rs:78
 msgid "To the opposite panel, at once; with Shift, through the dialog"
 msgstr ""
 
-#: src/app/shortcuts.rs:99
+#: src/app/shortcuts.rs:80
 msgid "To the opposite panel; with Shift, at once, without the dialog"
+msgstr ""
+
+#: src/app/shortcuts.rs:91
+msgid "Shortcuts"
+msgstr ""
+
+#: src/app/shortcuts.rs:96
+msgid "File operations"
+msgstr ""
+
+#: src/app/shortcuts.rs:98
+msgid "Rename the file or folder"
+msgstr ""
+
+#: src/app/shortcuts.rs:99
+msgid "Open the file in the viewer"
+msgstr ""
+
+#: src/app/shortcuts.rs:99
+msgid "View"
+msgstr ""
+
+#: src/app/shortcuts.rs:100
+msgid "Edit"
+msgstr ""
+
+#: src/app/shortcuts.rs:100
+msgid "Open the file in the editor"
 msgstr ""
 
 #: src/app/shortcuts.rs:102
 msgid "Move"
-msgstr ""
-
-#: src/app/shortcuts.rs:102
-msgid "Move to the opposite panel"
 msgstr ""
 
 #: src/app/shortcuts.rs:103
@@ -1949,33 +2017,33 @@ msgstr[1] ""
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:195
+#: src/app/undo.rs:202
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:197
+#: src/app/undo.rs:204
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:222 src/app/undo.rs:236
+#: src/app/undo.rs:229 src/app/undo.rs:243
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:225 src/app/undo.rs:245
+#: src/app/undo.rs:232 src/app/undo.rs:252
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:228 src/trash.rs:51
+#: src/app/undo.rs:235 src/trash.rs:51
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:242
+#: src/app/undo.rs:249
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:254
+#: src/app/undo.rs:261
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -2232,11 +2300,11 @@ msgstr ""
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:566
+#: src/file_panel/dnd.rs:568
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:567
+#: src/file_panel/dnd.rs:569
 msgid "Move here"
 msgstr ""
 

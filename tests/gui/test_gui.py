@@ -308,6 +308,13 @@ def test_copy_selected_file_to_other_panel(app):
         f"expected gamma.log, got {os.listdir(app.path('subdir'))}"
 
 
+def _confirm_move(app):
+    """Answers F6's dialog with its button, as Enter would."""
+    dialog = app.wait_for_dialog("Переместить файлы")
+    app.click("Переместить", root=dialog)
+    app.wait_for_dialog_closed("Переместить файлы")
+
+
 def _gamma_bound_for_subdir(app):
     """The right panel in subdir, the left one's cursor on gamma.log."""
     app.press("Tab")
@@ -370,64 +377,190 @@ def test_with_the_setting_f5_copies_at_once_and_shift_f5_opens_the_dialog():
         assert not app.exists("subdir", "beta.txt")
 
 
-def _copying(app):
-    """The copy items the open menu shows."""
-    return [item.text for item in app.menu_items() if item.text.startswith("Копировать в")]
+# F5 and F6 alike: their dialogs, the keys and clicks that skip them, the settings that
+# turn that round, and what says so.
+TRANSFERS = {
+    "copy": {
+        "button": "F5 Копия",
+        "key": "F5",
+        "setting": "copy-at-once",
+        "dialog": "Копировать файлы",
+        "menu": "Копировать в другую панель",
+        "plain": "Копировать файл (F5)",
+        "verb": "Копировать",
+        "noun": "копирования",
+    },
+    "move": {
+        "button": "F6 Переместить",
+        "key": "F6",
+        "setting": "move-at-once",
+        "dialog": "Переместить файлы",
+        "menu": "Переместить в другую панель",
+        "plain": "Переместить файл (F6)",
+        "verb": "Переместить",
+        "noun": "перемещения",
+    },
+}
+
+
+def _menu_items_starting(app, prefix):
+    """The items of the open menu whose text begins with `prefix`."""
+    return [item.text for item in app.menu_items() if item.text.startswith(prefix)]
 
 
 @NEEDS_KEYBOARD
-def test_the_menus_copy_promises_the_dialog_only_while_f5_opens_one(app):
+@pytest.mark.parametrize("kind", TRANSFERS)
+def test_the_menus_item_promises_the_dialog_only_while_its_key_opens_one(app, kind):
     """The ellipsis says a dialog comes first: with the setting none does."""
+    transfer = TRANSFERS[kind]
     app.focus_row("alpha.txt")
     app.open_context_menu()
-    assert _copying(app) == ["Копировать в другую панель…"]
+    assert _menu_items_starting(app, transfer["menu"]) == [transfer["menu"] + "…"]
     app.press("Escape")
 
-    app.set_setting("copy-at-once", "true")
+    app.set_setting(transfer["setting"], "true")
     time.sleep(0.5)
     app.open_context_menu()
-    assert _copying(app) == ["Копировать в другую панель"]
+    assert _menu_items_starting(app, transfer["menu"]) == [transfer["menu"]]
     app.press("Escape")
 
 
 @NEEDS_KEYBOARD
-def test_the_f5_buttons_tooltip_says_what_shift_does_and_follows_the_setting(app):
-    button = app.find("push button", "F5 Копия")
-    assert button.get_description() == "Копировать файл (F5)"
+@pytest.mark.parametrize("kind", TRANSFERS)
+def test_the_buttons_tooltip_says_what_shift_does_and_follows_the_setting(app, kind):
+    transfer = TRANSFERS[kind]
+    verb, key = transfer["verb"], transfer["key"]
+    button = app.find("push button", transfer["button"])
+    assert button.get_description() == transfer["plain"]
     with app.hold(["shift"]):
         _wait_until(
-            lambda: button.get_description() == "Копировать сразу, без окна (Shift+F5)",
+            lambda: button.get_description() == f"{verb} сразу, без окна (Shift+{key})",
             "the tooltip did not follow Shift",
         )
-    _wait_until(lambda: button.get_description() == "Копировать файл (F5)", "the tooltip stayed")
+    _wait_until(lambda: button.get_description() == transfer["plain"], "the tooltip stayed")
 
-    app.set_setting("copy-at-once", "true")
+    app.set_setting(transfer["setting"], "true")
     _wait_until(
-        lambda: button.get_description() == "Копировать сразу, без окна (F5)",
+        lambda: button.get_description() == f"{verb} сразу, без окна ({key})",
         f"the tooltip did not follow the setting: {button.get_description()!r}",
     )
     with app.hold(["shift"]):
         _wait_until(
-            lambda: button.get_description() == "Открыть окно копирования (Shift+F5)",
+            lambda: button.get_description() == f"Открыть окно {transfer['noun']} (Shift+{key})",
             "the tooltip did not follow Shift with the setting on",
         )
 
 
 @NEEDS_KEYBOARD
 @pytest.mark.skipif(not widget_points_supported(), reason="a button's place on the screen is not known here")
+@pytest.mark.parametrize("kind", TRANSFERS)
 @pytest.mark.parametrize("modifier", ["shift", "ctrl"])
-def test_a_click_on_the_f5_button_with_a_modifier_copies_without_the_dialog(app, modifier):
+def test_a_click_on_the_button_with_a_modifier_skips_the_dialog(app, kind, modifier):
+    transfer = TRANSFERS[kind]
     _gamma_bound_for_subdir(app)
-    point = app.widget_point(app.find("push button", "F5 Копия"))
+    point = app.widget_point(app.find("push button", transfer["button"]))
     app.mouse_click(point)
-    dialog = app.wait_for_dialog("Копировать файлы")
+    dialog = app.wait_for_dialog(transfer["dialog"])
     app.click("Отмена", root=dialog)
-    app.wait_for_dialog_closed("Копировать файлы")
+    app.wait_for_dialog_closed(transfer["dialog"])
     assert not app.exists("subdir", "gamma.log")
 
     app.mouse_click(point, mods=[modifier])
-    _wait_for_copy_to_close_itself(app)
-    assert "Копировать файлы" not in app.window_titles()
+    _wait_until(lambda: app.exists("subdir", "gamma.log"), "nothing arrived")
+    assert transfer["dialog"] not in app.window_titles()
+    assert app.exists("gamma.log") == (kind == "copy")
+
+
+# What F6's dialog shows of the switch for writing past the cache: by its tooltip, which
+# says why it is greyed where it is.
+DIRECT_WRITE = ("На быстром диске медленнее, зато скорость показывается настоящая и в конце "
+                "каждого файла не приходится долго ждать")
+RENAMED_ONLY = "Здесь не нужно: на одном диске файлы только переименовываются"
+
+
+@NEEDS_KEYBOARD
+def test_f6_asks_first_and_shift_f6_moves_at_once(app):
+    """The dialog offers a move only what applies to it: no MD5, no choice about links —
+    and on one disk, where a move only renames, writing past the cache greyed."""
+    _gamma_bound_for_subdir(app)
+    app.press("F6")
+    dialog = app.wait_for_dialog("Переместить файлы")
+    assert app.find("label", 'Переместить файл "gamma.log" в:', root=dialog)
+    switches = app.find_all("check box", root=dialog)
+    assert [switch.get_name() for switch in switches] == [RENAMED_ONLY]
+    assert not _sensitive(switches[0])
+    app.click("Отмена", root=dialog)
+    app.wait_for_dialog_closed("Переместить файлы")
+    time.sleep(1)
+    assert app.exists("gamma.log") and not app.exists("subdir", "gamma.log")
+
+    app.press("F6", mods=["shift"])
+    _wait_until(lambda: app.exists("subdir", "gamma.log"), "Shift+F6 moved nothing")
+    assert not app.exists("gamma.log")
+    assert "Переместить файлы" not in app.window_titles()
+    assert app.find("label", "Перемещён 1 элемент")
+
+
+@NEEDS_KEYBOARD
+def test_shift_f6_still_asks_about_a_name_taken(app):
+    with open(app.path("subdir", "gamma.log"), "w") as handle:
+        handle.write("already there")
+    _gamma_bound_for_subdir(app)
+    app.press("F6", mods=["shift"])
+    app.wait_for_dialog("Конфликт при перемещении")
+    app.close_dialog_gracefully("Конфликт при перемещении")
+    app.wait_for_dialog_closed("Конфликт при перемещении")
+    time.sleep(1)
+    assert open(app.path("subdir", "gamma.log")).read() == "already there"
+    assert app.exists("gamma.log")
+
+
+@NEEDS_KEYBOARD
+def test_with_the_setting_f6_moves_at_once_and_shift_f6_opens_the_dialog():
+    with App(
+        files=["alpha.txt", "beta.txt", "gamma.log"],
+        dirs=["subdir"],
+        settings={"move-at-once": "true"},
+    ) as app:
+        _gamma_bound_for_subdir(app)
+        app.press("F6")
+        _wait_until(lambda: app.exists("subdir", "gamma.log"), "F6 moved nothing")
+        assert "Переместить файлы" not in app.window_titles()
+
+        app.press("Home")
+        app.focus_row("beta.txt")
+        app.press("F6", mods=["shift"])
+        dialog = app.wait_for_dialog("Переместить файлы")
+        app.click("Отмена", root=dialog)
+        app.wait_for_dialog_closed("Переместить файлы")
+        assert app.exists("beta.txt")
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_a_move_onto_another_disk_can_write_past_the_cache():
+    """From /dev/shm, a tmpfs, into the home: the move copies, so the switch is there to
+    be turned on, and the file comes out whole — its size no whole number of sectors."""
+    content = bytes(range(256)) * 20000 + b"tail"
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        with open(os.path.join(shm, "big.bin"), "wb") as fh:
+            fh.write(content)
+        with App() as app:
+            app.go_to(shm)
+            app.wait_for_file_in_panel("big.bin")
+            app.focus_row("big.bin")
+            app.press("F6")
+            dialog = app.wait_for_dialog("Переместить файлы")
+            switch = app.find("check box", DIRECT_WRITE, root=dialog)
+            assert _sensitive(switch)
+            switch.do_action(0)
+            app.click("Переместить", root=dialog)
+            _wait_until(lambda: not os.path.exists(os.path.join(shm, "big.bin")), "the source stayed")
+            with open(app.path("big.bin"), "rb") as fh:
+                assert fh.read() == content
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
 
 
 def _wait_for_copy_to_close_itself_as(app, name, timeout=30):
@@ -569,6 +702,7 @@ def test_toolbar_buttons_are_wired(app):
 
     # F6 carries the file away, so it comes after the dialogs
     app.click("F6 Переместить")
+    _confirm_move(app)
     assert app.find("label", "Перемещён 1 элемент") is not None
     assert app.exists("subdir", "gamma.log")
 
@@ -594,6 +728,7 @@ def test_move_reports_result_with_toast(app):
     app.press("Tab")
     app.focus_row("gamma.log")
     app.press("F6")
+    _confirm_move(app)
 
     # find waits for it to appear, so no separate pause is needed.
     # The count is part of the text: the toast goes through ngettext, and Russian
@@ -957,6 +1092,7 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
     app.press("Tab")
     app.focus_row("tree")
     app.press("F6")
+    _confirm_move(app)
 
     conflict = app.wait_for_dialog("Конфликт при перемещении")
     # Merging is offered for a move now, and it is a different answer from replacing.
@@ -1083,6 +1219,7 @@ def test_moving_onto_a_broken_link_asks_first(app_with_link_in_the_way):
     app.press("Tab")
     app.focus_row("alpha.txt")
     app.press("F6")
+    _confirm_move(app)
 
     app.wait_for_dialog("Конфликт при перемещении")
 
@@ -1644,6 +1781,7 @@ def test_moving_onto_a_share_and_back(app_on_a_share):
 
     app.focus_row("beta.txt")
     app.press("F6")
+    _confirm_move(app)
 
     for _ in range(100):
         if app.exists("subdir", "beta.txt") and not app.exists("beta.txt"):
@@ -2172,6 +2310,7 @@ def _do_the_four_operations(app):
     app.press("Tab")
     app.focus_row("gamma.log")
     app.press("F6")
+    _confirm_move(app)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
 
     # The cursor stays where the move left it, below alpha.txt.
@@ -2276,6 +2415,7 @@ def test_ctrl_z_moves_back(app):
     _right_panel_into_subdir(app)
     app.focus_row("gamma.log")
     app.press("F6")
+    _confirm_move(app)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
 
     _undo(app)
@@ -2863,7 +3003,7 @@ FILE_MENU = [
     "Править",
     *(["Изменить как администратор"] if ADMIN_INSTALLED else []),
     "Копировать в другую панель…",
-    "Переместить в другую панель",
+    "Переместить в другую панель…",
     "Переименовать…",
     "Удалить",
     "Копировать путь",
@@ -2962,7 +3102,8 @@ def test_the_menus_items_are_wired(app):
     assert app.exists("gamma.log"), "the deletion was cancelled — the file must survive"
 
     _open_menu_on(app, "gamma.log")
-    app.click_menu_item("Переместить в другую панель")
+    app.click_menu_item("Переместить в другую панель…")
+    _confirm_move(app)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
 
 
@@ -3015,7 +3156,7 @@ def test_inside_an_archive_the_items_that_write_are_greyed_out(app_with_archive)
     sensitive = {item.text: item.sensitive for item in _open_menu_on(app, "top.txt")}
     assert not sensitive["Переименовать…"]
     assert not sensitive["Удалить"]
-    assert not sensitive["Переместить в другую панель"]
+    assert not sensitive["Переместить в другую панель…"]
     assert sensitive["Копировать в другую панель…"]
 
 
@@ -3625,6 +3766,23 @@ def test_the_setting_moves_a_drop_within_a_disk():
         app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
         _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
         assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
+
+
+@NEEDS_KEYBOARD
+def test_the_setting_asks_before_moving_as_f6_does():
+    """Its own switch: a move asks while a copy, its switch off, does not."""
+    with App(**DND_LISTING, settings={"drop-move-asks": "true"}) as app:
+        geometry = _measure_and_open_dest(app)
+        app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1), mods=["shift"])
+        dialog = app.wait_for_dialog("Переместить файлы")
+        app.click("Переместить", root=dialog)
+        _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
+        assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
+
+        _wait_until(lambda: "alpha.txt" not in app.panel_files(0), "the left panel kept it")
+        app.drag(app.row_point(geometry, "beta.txt"), app.empty_point(geometry, side=1))
+        _wait_until(lambda: _in_dest(app, "beta.txt"), "the copy asked, or did nothing")
+        assert os.path.exists(os.path.join(app.home, "beta.txt"))
 
 
 @NEEDS_KEYBOARD

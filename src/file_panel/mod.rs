@@ -56,7 +56,7 @@ use history::{NavigationHistory, Place};
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
-pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY};
+pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 pub use mark_color::{
     palette_names, rgb_of, rgba_of, swatch_class, MarkColor, MARK_COLOR_KEY, PALETTE,
 };

@@ -74,12 +74,22 @@
     <key name="drop-asks" type="b">
       <default>false</default>
       <summary>Ask before copying dropped files</summary>
-      <description>Whether a drop that copies opens the copy dialog, as F5 does, rather than starting at once. A move starts at once either way, as F6 does.</description>
+      <description>Whether a drop that copies opens the copy dialog first, as F5 does unless copy-at-once is set, rather than starting at once with the dialog's defaults.</description>
+    </key>
+    <key name="drop-move-asks" type="b">
+      <default>false</default>
+      <summary>Ask before moving dropped files</summary>
+      <description>Whether a drop that moves opens the move dialog first, as F6 does unless move-at-once is set, rather than starting at once with the dialog's defaults.</description>
     </key>
     <key name="copy-at-once" type="b">
       <default>false</default>
       <summary>Copy with F5 at once, without the dialog</summary>
       <description>Whether F5 copies at once, with what the copy dialog opens with — no MD5 pass, links copied as links, the cache used — rather than opening the dialog. Shift+F5, and a click on the F5 button with Shift or Ctrl held, do the other. A name already taken at the destination is asked about either way.</description>
+    </key>
+    <key name="move-at-once" type="b">
+      <default>false</default>
+      <summary>Move with F6 at once, without the dialog</summary>
+      <description>Whether F6 moves at once, with what the move dialog opens with — through the cache — rather than opening the dialog. Shift+F6, and a click on the F6 button with Shift or Ctrl held, do the other. A name already taken at the destination is asked about either way.</description>
     </key>
     <key name="confirm-permanent-deletion" type="b">
       <default>false</default>

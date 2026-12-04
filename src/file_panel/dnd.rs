@@ -36,6 +36,8 @@ use super::FilePanel;
 pub const DROP_ACTION_KEY: &str = "drop-action";
 /// Whether a drop that copies opens the copy dialog first.
 pub const DROP_ASKS_KEY: &str = "drop-asks";
+/// Whether a drop that moves opens the move dialog first.
+pub const DROP_MOVE_ASKS_KEY: &str = "drop-move-asks";
 
 /// The `drop-action` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

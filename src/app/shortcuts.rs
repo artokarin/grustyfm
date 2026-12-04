@@ -55,7 +55,7 @@ impl AppWindow {
                     open.present();
                     return;
                 }
-                let overlay = shortcuts_window(window.copies_at_once());
+                let overlay = shortcuts_window(window.copies_at_once(), window.moves_at_once());
                 // As a help overlay has it: over the window, and gone with it.
                 overlay.set_transient_for(Some(&window));
                 overlay.set_modal(true);
@@ -69,8 +69,17 @@ impl AppWindow {
     }
 }
 
-/// The window, with every shortcut in it; F5's line as `copy-at-once` has it.
-fn shortcuts_window(copies_at_once: bool) -> ShortcutsWindow {
+/// The window, with every shortcut in it; F5's and F6's lines as `copy-at-once` and
+/// `move-at-once` have them.
+fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindow {
+    // Shift in the words, as on F8's line: the columns are full (see below).
+    let at_once_or_not = |at_once| {
+        if at_once {
+            tr!("To the opposite panel, at once; with Shift, through the dialog")
+        } else {
+            tr!("To the opposite panel; with Shift, at once, without the dialog")
+        }
+    };
     // One section. The window puts a view switcher in its header as soon as there
     // are several, and a file manager has no modes to split the list by.
     // Eighteen lines a column, not GTK's fifteen, a group's title counting as one: the
@@ -89,17 +98,8 @@ fn shortcuts_window(copies_at_once: bool) -> ShortcutsWindow {
             ("F2", tr!("Rename"), tr!("Rename the file or folder")),
             ("F3", tr!("View"), tr!("Open the file in the viewer")),
             ("F4", tr!("Edit"), tr!("Open the file in the editor")),
-            // Shift in the words, as on F8's line (see below).
-            (
-                "F5",
-                tr!("Copy"),
-                if copies_at_once {
-                    tr!("To the opposite panel, at once; with Shift, through the dialog")
-                } else {
-                    tr!("To the opposite panel; with Shift, at once, without the dialog")
-                },
-            ),
-            ("F6", tr!("Move"), tr!("Move to the opposite panel")),
+            ("F5", tr!("Copy"), at_once_or_not(copies_at_once)),
+            ("F6", tr!("Move"), at_once_or_not(moves_at_once)),
             ("F7", tr!("New folder"), tr!("Create a new folder")),
             // One line for both, Shift in the words: the columns are full (see above).
             (

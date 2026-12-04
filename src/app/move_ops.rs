@@ -3,6 +3,7 @@
 use gtk::prelude::*;
 use gtk::ApplicationWindow;
 use gtk::glib;
+use gtk::glib::subclass::prelude::*;
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{info, debug, warn, error};
@@ -12,9 +13,12 @@ use crate::copy_plan::SymlinkMode;
 use crate::copy_manager::WriteMode;
 
 use super::AppWindow;
-use super::copy_ops::ExistingDir;
+use super::copy_ops::{ExistingDir, Transfer};
 use crate::journal::Journalled;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
+
+/// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
+pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
 
 /// How one file fared.
 ///
@@ -272,6 +276,9 @@ struct MoveContinuation {
     current: Option<(PathBuf, PathBuf)>,
     /// A move of the user's, or a move back that undoes one.
     journalled: Journalled,
+    /// How a move that copies writes: through the cache, or past it as the F6 dialog
+    /// can ask.
+    write_mode: WriteMode,
 }
 
 impl MoveContinuation {
@@ -286,6 +293,7 @@ impl MoveContinuation {
             self.replace_all_mode,
             self.tally,
             self.journalled,
+            self.write_mode,
         );
     }
 
@@ -302,13 +310,71 @@ impl MoveContinuation {
 }
 
 impl AppWindow {
-    /// `journalled` says whether this is the user's move or the undoing of one.
+    /// Whether F6 moves at once, without the dialog (`move-at-once`).
+    pub(super) fn moves_at_once(&self) -> bool {
+        self.imp()
+            .settings
+            .get()
+            .is_some_and(|settings| settings.boolean(MOVE_AT_ONCE_KEY))
+    }
+
+    /// The F6 button's tooltip, as `sync_copy_tooltip` keeps F5's.
+    pub(super) fn sync_move_tooltip(&self) {
+        let shifted = self.imp().shift_held.get();
+        let tooltip = match (self.moves_at_once(), shifted) {
+            (false, false) => tr!("Move the file (F6)"),
+            (false, true) => tr!("Move at once, without the dialog (Shift+F6)"),
+            (true, false) => tr!("Move at once, without the dialog (F6)"),
+            (true, true) => tr!("Open the move dialog (Shift+F6)"),
+        };
+        let button = &self.imp().move_button;
+        if button.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+            button.set_tooltip_text(Some(&tooltip));
+        }
+    }
+
+    /// F6's dialog, and the move it starts: `source_panel` is read again when it is done,
+    /// as the panel the files left.
+    pub(crate) fn show_move_dialog(
+        parent_window: &ApplicationWindow,
+        source_paths: &[PathBuf],
+        source_names: &[String],
+        target_dir: &Path,
+        source_panel: &FilePanel,
+        target_panel: &FilePanel,
+    ) {
+        let sources = source_paths.to_vec();
+        let target_dir_for_start = target_dir.to_path_buf();
+        let source_panel = source_panel.clone();
+        let target_panel = target_panel.clone();
+        Self::show_transfer_dialog(
+            parent_window,
+            Transfer::Move,
+            source_paths,
+            source_names,
+            target_dir,
+            move |options| {
+                Self::move_files_multiple(
+                    &sources,
+                    &target_dir_for_start,
+                    &source_panel,
+                    &target_panel,
+                    Journalled::New,
+                    options.write_mode,
+                )
+            },
+        );
+    }
+
+    /// `journalled` says whether this is the user's move or the undoing of one;
+    /// `write_mode` how what is moved by copying is written.
     pub(crate) fn move_files_multiple(
         source_paths: &[std::path::PathBuf],
         target_dir: &Path,
         source_panel: &FilePanel,
         target_panel: &FilePanel,
         journalled: Journalled,
+        write_mode: WriteMode,
     ) {
         Self::process_move_files_sequentially(
             source_paths.to_vec(),
@@ -322,9 +388,11 @@ impl AppWindow {
                 ..MoveTally::default()
             },
             journalled,
+            write_mode,
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn process_move_files_sequentially(
         source_paths: Vec<PathBuf>,
         target_dir: PathBuf,
@@ -334,6 +402,7 @@ impl AppWindow {
         replace_all_mode: bool,
         tally: MoveTally,
         journalled: Journalled,
+        write_mode: WriteMode,
     ) {
         if index >= source_paths.len() {
             // Every file is done — the one place where the whole outcome is visible
@@ -364,6 +433,7 @@ impl AppWindow {
             tally: tally.clone(),
             current: None,
             journalled,
+            write_mode,
         };
 
         if !crate::utils::path_exists(&source_path) {
@@ -444,6 +514,7 @@ impl AppWindow {
                             tally: tally.clone(),
                             current: None,
                             journalled,
+                            write_mode,
                         };
 
                         match replace_decision {
@@ -662,14 +733,15 @@ impl AppWindow {
         let dialog_for_done = glib::thread_guard::ThreadGuard::new(dialog);
         let source_path_clone = source_path.to_path_buf();
         let target_path_clone = target_path.to_path_buf();
+        let write_mode = finish.get_ref().0.write_mode;
 
         crate::copy_manager::copy_async(
             vec![source_path.to_path_buf()],
             target_dir.to_path_buf(),
+            // A link moved is a link: skipped, it would go with its source.
             SymlinkMode::Preserve,
             if replace_existing_dir { vec![target_path.to_path_buf()] } else { Vec::new() },
-            // Moves have no options dialog yet, so nothing to ask the user with.
-            WriteMode::Cached,
+            write_mode,
             reporter,
             move |copy_outcome| {
                 let outcome = match copy_outcome.result {

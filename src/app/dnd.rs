@@ -5,16 +5,16 @@
 //! A panel says what was dropped, where, and whether to copy or move
 //! ([`crate::file_panel::DropAction`]); this runs the very paths F5 and F6 run, so a drop
 //! asks about conflicts, shows its progress, goes into the journal and is undone by Ctrl+Z
-//! like any other copy or move. A copy starts at once with the dialog's defaults unless
-//! the `drop-asks` setting wants the F5 dialog first; a move starts at once either way, as
-//! F6 has no dialog.
+//! like any other copy or move. Each starts at once with its dialog's defaults unless its
+//! setting wants the dialog first: `drop-asks` the F5 one, `drop-move-asks` the F6 one.
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{glib, ApplicationWindow};
 use std::path::PathBuf;
 
-use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY};
+use crate::copy_manager::WriteMode;
+use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 use crate::journal::Journalled;
 
 use super::copy_ops::CopyOptions;
@@ -37,7 +37,7 @@ impl AppWindow {
         }
         let window = self.upcast_ref::<ApplicationWindow>();
         match action {
-            DropAction::Copy if self.drop_asks() => {
+            DropAction::Copy if self.drop_asks(DROP_ASKS_KEY) => {
                 Self::show_copy_dialog_multiple(window, &sources, &names, &place, target)
             }
             DropAction::Copy => Self::check_file_conflicts_and_copy(
@@ -51,15 +51,27 @@ impl AppWindow {
                 // Read again when the move is done, as F6's source is: the panel the files
                 // were in, if one is there.
                 let source = self.panel_showing(sources.first().and_then(|first| first.parent()));
-                Self::move_files_multiple(&sources, &place, &source, target, Journalled::New);
+                if self.drop_asks(DROP_MOVE_ASKS_KEY) {
+                    Self::show_move_dialog(window, &sources, &names, &place, &source, target);
+                } else {
+                    Self::move_files_multiple(
+                        &sources,
+                        &place,
+                        &source,
+                        target,
+                        Journalled::New,
+                        WriteMode::default(),
+                    );
+                }
             }
         }
     }
 
-    fn drop_asks(&self) -> bool {
+    /// Whether `key`, `drop-asks` or `drop-move-asks`, wants the dialog first.
+    fn drop_asks(&self, key: &str) -> bool {
         self.imp()
             .settings
             .get()
-            .is_some_and(|settings| settings.boolean(DROP_ASKS_KEY))
+            .is_some_and(|settings| settings.boolean(key))
     }
 }
