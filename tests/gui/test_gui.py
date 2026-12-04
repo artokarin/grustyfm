@@ -9,6 +9,7 @@ Requires a built debug binary and a real display (see driver.py).
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 
 import pytest
@@ -2366,6 +2367,33 @@ def test_shift_click_on_the_f8_button_deletes_permanently(app):
     assert app.find("label", "Файлы будут перемещены в корзину.", root=app.app_root())
     assert title not in app.window_titles(), "a plain click deleted past the wastebasket"
     app.press("Escape")
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_where_the_wastebasket_refuses_f8_offers_to_delete_permanently():
+    """GLib keeps system mounts out of the wastebasket — /dev/shm is one — and says so with
+    "not supported". F8 there used to end in an error with the file still in place."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        for name in ("a.txt", "b.txt"):
+            with open(os.path.join(shm, name), "w") as fh:
+                fh.write(name)
+        with App() as app:
+            app.go_to(shm)
+            app.wait_for_file_in_panel("a.txt")
+            app.focus_row("a.txt")
+            app.press("F8")
+            app.click("Удалить", root=app.app_root())
+
+            dialog = app.wait_for_dialog('Удалить файл "a.txt" безвозвратно?')
+            assert app.find("label", "Корзины здесь нет: вернуть не получится.", root=dialog)
+            app.click("Удалить безвозвратно", root=dialog)
+            _wait_until(lambda: not os.path.exists(os.path.join(shm, "a.txt")), "the file was never deleted")
+            assert os.path.exists(os.path.join(shm, "b.txt"))
+            assert app.find("label", "Безвозвратно удалён 1 элемент")
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
 
 
 @NEEDS_KEYBOARD

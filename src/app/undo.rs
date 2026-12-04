@@ -184,6 +184,7 @@ impl AppWindow {
         let id = op.id;
 
         if !copies.iter().any(|copy| crate::remote::deletes_permanently(copy)) {
+            let copies = copies.into_iter().map(super::delete_ops::Doomed::at).collect();
             Self::move_to_wastebasket(copies, panel, window, overlay, Journalled::UndoOf(id));
             return;
         }

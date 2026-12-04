@@ -30,6 +30,21 @@ impl Doomed {
     pub fn of(entry: &FileEntry) -> Self {
         Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir() }
     }
+
+    /// What is known of a path with no row behind it — the copies an undo takes away. It is
+    /// never asked about by name: their deletion asks nothing.
+    pub fn at(path: PathBuf) -> Self {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        Doomed { path, name, folder: false }
+    }
+}
+
+/// Whether the wastebasket refused a file because there is none where it is, rather than
+/// for something about the file. GIO's own word for it (`g_file_trash`): a system mount
+/// such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no trash folder can be
+/// made.
+fn no_wastebasket_there(error: &glib::Error) -> bool {
+    error.matches(gio::IOErrorEnum::NotSupported)
 }
 
 /// Why a deletion goes past the wastebasket — which is what its question says.
@@ -108,14 +123,16 @@ impl AppWindow {
         let no_wastebasket = file_paths.iter().any(|path| crate::remote::deletes_permanently(path));
         if permanent || no_wastebasket {
             let why = if no_wastebasket { Why::NoWastebasket } else { Why::Asked };
-            Self::confirm_permanent(parent_window, &doomed, why, move || {
-                Self::delete_permanently(
-                    file_paths,
-                    &source_panel,
-                    &window_for_report,
-                    &toast_overlay,
-                    Journalled::New,
-                );
+            Self::confirm_permanent(parent_window, &doomed, why, move |yes| {
+                if yes {
+                    Self::delete_permanently(
+                        file_paths,
+                        &source_panel,
+                        &window_for_report,
+                        &toast_overlay,
+                        Journalled::New,
+                    );
+                }
             });
             return;
         }
@@ -143,7 +160,7 @@ impl AppWindow {
                 return;
             }
             Self::move_to_wastebasket(
-                file_paths,
+                doomed,
                 source_panel,
                 window_for_report,
                 toast_overlay,
@@ -177,7 +194,8 @@ impl AppWindow {
         }
     }
 
-    /// Asks before deleting `doomed` past the wastebasket, and runs `then` on a yes.
+    /// Asks before deleting `doomed` past the wastebasket, and gives `answer` the yes or
+    /// the no.
     ///
     /// libadwaita's alert rather than GTK's: it takes a widget under its text, which is
     /// where the list of what goes stands, and it marks the answer destructive — red, as
@@ -187,7 +205,7 @@ impl AppWindow {
         parent: &ApplicationWindow,
         doomed: &[Doomed],
         why: Why,
-        then: impl FnOnce() + 'static,
+        answer: impl FnOnce(bool) + 'static,
     ) {
         let several = doomed.len() > 1;
         let heading = match doomed {
@@ -238,11 +256,10 @@ impl AppWindow {
         }
 
         dialog.choose(parent, gio::Cancellable::NONE, move |response| {
-            if response == DELETE {
-                then();
-            } else {
+            if response != DELETE {
                 debug!("Permanent deletion cancelled");
             }
+            answer(response == DELETE);
         });
     }
 
@@ -252,8 +269,14 @@ impl AppWindow {
     /// which froze the window for the whole operation.
     ///
     /// `journalled` says whether this is a deletion of the user's or the undoing of a copy.
+    ///
+    /// What the wastebasket refuses for want of one where it is — `/dev/shm`, a disk with no
+    /// room for a trash folder — a deletion of the user's offers to delete past it, as
+    /// Nautilus does, rather than ending in an error with the file still there. What went
+    /// into the wastebasket is said after the answer, and is undone as ever; what was
+    /// deleted past it is an operation of its own.
     pub(super) fn move_to_wastebasket(
-        file_paths: Vec<PathBuf>,
+        doomed: Vec<Doomed>,
         source_panel: FilePanel,
         parent_window: ApplicationWindow,
         toast_overlay: ToastOverlay,
@@ -262,30 +285,68 @@ impl AppWindow {
         glib::spawn_future_local(async move {
             let began = crate::utils::now();
             let mut failures = Vec::new();
+            let mut refused = Vec::new();
 
-            for file_path in &file_paths {
-                match crate::gfile::file(file_path)
+            for each in &doomed {
+                match crate::gfile::file(&each.path)
                     .trash_future(glib::Priority::DEFAULT)
                     .await
                 {
-                    Ok(()) => info!(path = %file_path.display(), "File moved to trash"),
+                    Ok(()) => info!(path = %each.path.display(), "File moved to trash"),
                     Err(error) => {
-                        error!(path = %file_path.display(), %error, "Failed to move file to trash");
-                        failures.push((file_path.clone(), error.to_string()));
+                        error!(path = %each.path.display(), %error, "Failed to move file to trash");
+                        if journalled == Journalled::New && no_wastebasket_there(&error) {
+                            refused.push(each.clone());
+                        } else {
+                            failures.push((each.path.clone(), error.to_string()));
+                        }
                     }
                 }
             }
 
             source_panel.refresh();
-            Self::finish_deletion(
-                journalled,
-                Kind::Trash,
-                began,
-                &file_paths,
-                &failures,
-                &parent_window,
-                &toast_overlay,
+            let rest: Vec<PathBuf> = doomed
+                .iter()
+                .filter(|each| !refused.iter().any(|other: &Doomed| other.path == each.path))
+                .map(|each| each.path.clone())
+                .collect();
+            let finish = glib::clone!(
+                #[strong]
+                parent_window,
+                #[strong]
+                toast_overlay,
+                move || {
+                    if !rest.is_empty() {
+                        Self::finish_deletion(
+                            journalled,
+                            Kind::Trash,
+                            began,
+                            &rest,
+                            &failures,
+                            &parent_window,
+                            &toast_overlay,
+                        );
+                    }
+                }
             );
+            if refused.is_empty() {
+                finish();
+                return;
+            }
+
+            let paths: Vec<PathBuf> = refused.iter().map(|each| each.path.clone()).collect();
+            Self::confirm_permanent(&parent_window.clone(), &refused, Why::NoWastebasket, move |yes| {
+                if yes {
+                    Self::delete_permanently(
+                        paths,
+                        &source_panel,
+                        &parent_window,
+                        &toast_overlay,
+                        Journalled::New,
+                    );
+                }
+                finish();
+            });
         });
     }
 
@@ -581,6 +642,15 @@ mod tests {
 
     fn doomed(name: &str) -> Doomed {
         Doomed { path: PathBuf::from("/tmp").join(name), name: name.to_owned(), folder: false }
+    }
+
+    #[test]
+    fn only_the_want_of_a_wastebasket_offers_deleting_past_it() {
+        let error = |kind| glib::Error::new(kind, "whatever the backend says");
+        assert!(no_wastebasket_there(&error(gio::IOErrorEnum::NotSupported)));
+        assert!(!no_wastebasket_there(&error(gio::IOErrorEnum::PermissionDenied)));
+        assert!(!no_wastebasket_there(&error(gio::IOErrorEnum::NotFound)));
+        assert!(!no_wastebasket_there(&error(gio::IOErrorEnum::Busy)));
     }
 
     #[test]
