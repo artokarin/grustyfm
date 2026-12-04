@@ -45,6 +45,8 @@ mod action {
     pub const COPY_PATH: &str = "copy-path";
     /// The checksums of the selected files, in a window of their own.
     pub const CHECKSUM: &str = "checksum";
+    /// The files a list of checksums names, checked against it.
+    pub const VERIFY_CHECKSUMS: &str = "verify-checksums";
     /// A terminal in the folder the panel stands in: F9, and the folder's menu.
     pub const TERMINAL_HERE: &str = "terminal-here";
     /// A terminal in the selected folder.
@@ -83,6 +85,8 @@ pub(crate) struct Subject {
     /// The rows are this computer's, and gvfs's admin backend is there: one can be opened
     /// as the administrator. Not in an administrator's place, where it already is.
     pub as_admin: bool,
+    /// The one file selected is, by its name, a list of checksums: `SHA256SUMS`, `*.md5`.
+    pub checksum_list: bool,
 }
 
 impl Subject {
@@ -159,6 +163,9 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     )];
     if subject.folders == 0 {
         paths.push(item(action::CHECKSUM, tr!("Checksum…"), None));
+    }
+    if subject.checksum_list && subject.files == 1 && subject.folders == 0 {
+        paths.push(item(action::VERIFY_CHECKSUMS, tr!("Verify the checksums"), None));
     }
     if subject.folders == 1 && subject.files == 0 {
         paths.push(item(action::TERMINAL_IN_FOLDER, tr!("Open in a terminal"), None));
@@ -275,6 +282,7 @@ impl AppWindow {
             simple(action::NEW_FOLDER, Self::handle_create_dir),
             simple(action::COPY_PATH, Self::copy_path),
             simple(action::CHECKSUM, Self::show_checksums),
+            simple(action::VERIFY_CHECKSUMS, Self::verify_checksums),
             simple(action::TERMINAL_HERE, Self::open_terminal_here),
             simple(action::TERMINAL_IN_FOLDER, Self::open_terminal_in_selection),
             simple(action::PROPERTIES, Self::show_properties),
@@ -297,6 +305,10 @@ impl AppWindow {
             in_archive: crate::archive::is_inside(&panel.current_path()),
             in_results: panel.showing_results(),
             as_admin: crate::admin::available() && crate::admin::path_of(&panel.current_path()).is_some(),
+            checksum_list: matches!(
+                entries.as_slice(),
+                [one] if !one.is_dir() && crate::checksum::is_list_name(&one.name())
+            ),
         };
 
         for name in WRITING {
@@ -538,6 +550,14 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_checksums_is_offered_for_checking_by() {
+        let list = actions(Subject { files: 1, checksum_list: true, ..Subject::default() });
+        assert_eq!(list[3], ["copy-path", "checksum", "verify-checksums"]);
+        let file = actions(Subject { files: 1, ..Subject::default() });
+        assert!(!file.concat().contains(&"verify-checksums"));
+    }
+
+    #[test]
     fn a_folder_opens_in_the_other_panel_and_is_not_viewed() {
         assert_eq!(
             actions(Subject { folders: 1, ..Subject::default() }),
@@ -631,6 +651,7 @@ mod tests {
             action::NEW_FOLDER,
             action::COPY_PATH,
             action::CHECKSUM,
+            action::VERIFY_CHECKSUMS,
             action::TERMINAL_HERE,
             action::TERMINAL_IN_FOLDER,
             action::PROPERTIES,
@@ -642,6 +663,7 @@ mod tests {
             Subject { files: 1, ..Subject::default() },
             Subject { folders: 1, ..Subject::default() },
             Subject { files: 1, in_results: true, ..Subject::default() },
+            Subject { files: 1, checksum_list: true, ..Subject::default() },
         ];
         for subject in subjects {
             for name in actions(subject).concat() {

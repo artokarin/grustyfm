@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 15:15+0300\n"
+"POT-Creation-Date: 2026-12-04 15:17+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:135
+#: src/app/administrator.rs:91 src/app/context_menu.rs:139
 msgid "Open as the administrator"
 msgstr "Открыть как администратор"
 
@@ -186,130 +186,188 @@ msgstr "Целевой: "
 msgid "Close"
 msgstr "Закрыть"
 
-#: src/app/checksum_window.rs:154
+#: src/app/checksum_window.rs:185
+msgid "Could not read \"{}\": {}"
+msgstr "Не удалось прочитать «{}»: {}"
+
+#: src/app/checksum_window.rs:191
+msgid "There are no checksums in \"{}\""
+msgstr "В «{}» нет контрольных сумм"
+
+#: src/app/checksum_window.rs:213
+msgid "Checking by \"{}\""
+msgstr "Проверка по «{}»"
+
+#: src/app/checksum_window.rs:214
 msgid "Checksum of \"{}\""
 msgstr "Контрольная сумма «{}»"
 
-#: src/app/checksum_window.rs:155
+#: src/app/checksum_window.rs:216
 msgid "Checksums of {n} file"
 msgid_plural "Checksums of {n} files"
 msgstr[0] "Контрольные суммы {n} файла"
 msgstr[1] "Контрольные суммы {n} файлов"
 msgstr[2] "Контрольные суммы {n} файлов"
 
-#: src/app/checksum_window.rs:208
+#: src/app/checksum_window.rs:284
 msgid "Compare with"
 msgstr "Сравнить с"
 
-#: src/app/checksum_window.rs:212
+#: src/app/checksum_window.rs:288
 msgid "Paste"
 msgstr "Вставить"
 
-#: src/app/checksum_window.rs:252
+#: src/app/checksum_window.rs:329
 msgid "Copy all"
 msgstr "Скопировать все"
 
-#: src/app/checksum_window.rs:253
+#: src/app/checksum_window.rs:330
 msgid "Copy every checksum, a line each, as sha256sum writes them"
 msgstr ""
 "Скопировать все контрольные суммы, по строке на файл, как их пишет sha256sum"
 
-#: src/app/checksum_window.rs:255
+#: src/app/checksum_window.rs:332
 msgid "Save…"
 msgstr "Сохранить…"
 
-#: src/app/checksum_window.rs:517 src/progress_dialog.rs:633
+#: src/app/checksum_window.rs:614 src/progress_dialog.rs:633
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
-#: src/app/checksum_window.rs:519 src/app/properties.rs:394
+#: src/app/checksum_window.rs:616 src/app/properties.rs:394
 msgid "{} of {}"
 msgstr "{} из {}"
 
-#: src/app/checksum_window.rs:534
+#: src/app/checksum_window.rs:631
 msgid ""
 "Not every file could be read, and a list without them would pass a check"
 msgstr "Не все файлы удалось прочитать, а список без них прошёл бы проверку"
 
-#: src/app/checksum_window.rs:536
+#: src/app/checksum_window.rs:633
 msgid ""
 "Save the checksums to a file that sha256sum -c and this window can check"
 msgstr ""
 "Сохранить контрольные суммы в файл, который могут проверить sha256sum -c и "
 "это окно"
 
-#: src/app/checksum_window.rs:549
+#: src/app/checksum_window.rs:651
 msgid "This is not a checksum"
 msgstr "Это не контрольная сумма"
 
-#: src/app/checksum_window.rs:552 src/app/checksum_window.rs:819
+#: src/app/checksum_window.rs:654 src/app/checksum_window.rs:970
 msgid "The checksums match"
 msgstr "Контрольные суммы совпадают"
 
-#: src/app/checksum_window.rs:554
+#: src/app/checksum_window.rs:656
 msgid "Matches \"{}\""
 msgstr "Совпадает с «{}»"
 
 #. A cross in Adwaita, beside its tick; a stop sign in Yaru.
-#: src/app/checksum_window.rs:560 src/app/checksum_window.rs:822
+#: src/app/checksum_window.rs:662 src/app/checksum_window.rs:973
 msgid "The checksums differ"
 msgstr "Контрольные суммы не совпадают"
 
-#: src/app/checksum_window.rs:562
+#: src/app/checksum_window.rs:664
 msgid "Matches none of the files"
 msgstr "Не совпадает ни с одним файлом"
 
-#: src/app/checksum_window.rs:596
+#: src/app/checksum_window.rs:694
+msgid "The file matches"
+msgstr "Файл совпадает"
+
+#: src/app/checksum_window.rs:696
+msgid "All {n} file match"
+msgid_plural "All {n} files match"
+msgstr[0] "Все {n} файл совпадают"
+msgstr[1] "Все {n} файла совпадают"
+msgstr[2] "Все {n} файлов совпадают"
+
+#: src/app/checksum_window.rs:700
+msgid "{n} file matches"
+msgid_plural "{n} files match"
+msgstr[0] "{n} файл совпадает"
+msgstr[1] "{n} файла совпадают"
+msgstr[2] "{n} файлов совпадают"
+
+#: src/app/checksum_window.rs:703
+msgid "{n} file does not match"
+msgid_plural "{n} files do not match"
+msgstr[0] "{n} файл не совпадает"
+msgstr[1] "{n} файла не совпадают"
+msgstr[2] "{n} файлов не совпадают"
+
+#: src/app/checksum_window.rs:706
+msgid "{n} file is not found"
+msgid_plural "{n} files are not found"
+msgstr[0] "{n} файл не найден"
+msgstr[1] "{n} файла не найдены"
+msgstr[2] "{n} файлов не найдены"
+
+#: src/app/checksum_window.rs:709
+msgid "{n} file could not be read"
+msgid_plural "{n} files could not be read"
+msgstr[0] "{n} файл не удалось прочитать"
+msgstr[1] "{n} файла не удалось прочитать"
+msgstr[2] "{n} файлов не удалось прочитать"
+
+#: src/app/checksum_window.rs:715
+msgid "{n} line of the list was not understood"
+msgid_plural "{n} lines of the list were not understood"
+msgstr[0] "{n} строку списка не удалось разобрать"
+msgstr[1] "{n} строки списка не удалось разобрать"
+msgstr[2] "{n} строк списка не удалось разобрать"
+
+#: src/app/checksum_window.rs:747
 msgid "The checksums are copied"
 msgstr "Контрольные суммы скопированы"
 
-#: src/app/checksum_window.rs:607
+#: src/app/checksum_window.rs:758
 msgid "Save the checksums"
 msgstr "Сохранить контрольные суммы"
 
-#: src/app/checksum_window.rs:618 src/app/checksum_window.rs:637
+#: src/app/checksum_window.rs:769 src/app/checksum_window.rs:788
 msgid "Could not save the checksums: {}"
 msgstr "Не удалось сохранить контрольные суммы: {}"
 
-#: src/app/checksum_window.rs:636
+#: src/app/checksum_window.rs:787
 msgid "The checksums are saved to \"{}\""
 msgstr "Контрольные суммы сохранены в «{}»"
 
-#: src/app/checksum_window.rs:711
+#: src/app/checksum_window.rs:862
 msgid "This is a folder"
 msgstr "Это папка"
 
 #. Followed and still a link: it leads nowhere.
-#: src/app/checksum_window.rs:713
+#: src/app/checksum_window.rs:864
 msgid "A link that leads nowhere"
 msgstr "Ссылка, которая никуда не ведёт"
 
-#: src/app/checksum_window.rs:714
+#: src/app/checksum_window.rs:865
 msgid "Not a regular file"
 msgstr "Это не обычный файл"
 
-#: src/app/checksum_window.rs:758
+#: src/app/checksum_window.rs:909
 msgid "Copy the checksum"
 msgstr "Скопировать контрольную сумму"
 
-#: src/app/checksum_window.rs:794
+#: src/app/checksum_window.rs:945
 msgid "Waiting"
 msgstr "Ожидает"
 
-#: src/app/checksum_window.rs:798
+#: src/app/checksum_window.rs:949
 msgid "Calculating…"
 msgstr "Считается…"
 
-#: src/app/checksum_window.rs:809
+#: src/app/checksum_window.rs:960
 msgid "Not found"
 msgstr "Не найден"
 
 #. One per row, so its name says which: a screen reader and the tests both ask.
-#: src/app/checksum_window.rs:832
+#: src/app/checksum_window.rs:983
 msgid "Copy the checksum of \"{}\""
 msgstr "Скопировать контрольную сумму «{}»"
 
-#: src/app/checksum_window.rs:858
+#: src/app/checksum_window.rs:1009
 msgid "The checksum is copied"
 msgstr "Контрольная сумма скопирована"
 
@@ -430,91 +488,95 @@ msgstr "В конец"
 msgid "Move the column \"{}\""
 msgstr "Переместить столбец «{}»"
 
-#: src/app/context_menu.rs:117
+#: src/app/context_menu.rs:121
 msgid "New folder…"
 msgstr "Новая папка…"
 
-#: src/app/context_menu.rs:119
+#: src/app/context_menu.rs:123
 msgid "Open a terminal here"
 msgstr "Открыть терминал здесь"
 
-#: src/app/context_menu.rs:120 src/app/context_menu.rs:157
+#: src/app/context_menu.rs:124 src/app/context_menu.rs:161
 #: src/app/shortcuts.rs:108 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr "Копировать путь"
 
-#: src/app/context_menu.rs:122 src/app/preferences.rs:32
+#: src/app/context_menu.rs:126 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr "Показывать скрытые файлы"
 
-#: src/app/context_menu.rs:127
+#: src/app/context_menu.rs:131
 msgid "Open"
 msgstr "Открыть"
 
-#: src/app/context_menu.rs:129 src/file_panel/breadcrumbs.rs:361
+#: src/app/context_menu.rs:133 src/file_panel/breadcrumbs.rs:361
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
-#: src/app/context_menu.rs:132
+#: src/app/context_menu.rs:136
 msgid "Show in its folder"
 msgstr "Показать в папке"
 
-#: src/app/context_menu.rs:141
+#: src/app/context_menu.rs:145
 msgctxt "context menu item"
 msgid "View"
 msgstr "Просмотреть"
 
-#: src/app/context_menu.rs:142
+#: src/app/context_menu.rs:146
 msgctxt "context menu item"
 msgid "Edit"
 msgstr "Править"
 
-#: src/app/context_menu.rs:145
+#: src/app/context_menu.rs:149
 msgid "Edit as the administrator"
 msgstr "Изменить как администратор"
 
-#: src/app/context_menu.rs:150
+#: src/app/context_menu.rs:154
 msgid "Copy to the other panel…"
 msgstr "Копировать в другую панель…"
 
-#: src/app/context_menu.rs:151
+#: src/app/context_menu.rs:155
 msgid "Move to the other panel"
 msgstr "Переместить в другую панель"
 
-#: src/app/context_menu.rs:152
+#: src/app/context_menu.rs:156
 msgid "Rename…"
 msgstr "Переименовать…"
 
-#: src/app/context_menu.rs:153 src/app/delete_ops.rs:57 src/app/shortcuts.rs:95
+#: src/app/context_menu.rs:157 src/app/delete_ops.rs:57 src/app/shortcuts.rs:95
 #: src/app/undo.rs:198
 msgid "Delete"
 msgstr "Удалить"
 
-#: src/app/context_menu.rs:161
+#: src/app/context_menu.rs:165
 msgid "Checksum…"
 msgstr "Контрольная сумма…"
 
-#: src/app/context_menu.rs:164
+#: src/app/context_menu.rs:168
+msgid "Verify the checksums"
+msgstr "Проверить контрольные суммы"
+
+#: src/app/context_menu.rs:171
 msgid "Open in a terminal"
 msgstr "Открыть в терминале"
 
-#: src/app/context_menu.rs:172 src/app/shortcuts.rs:113
+#: src/app/context_menu.rs:179 src/app/shortcuts.rs:113
 msgid "Properties"
 msgstr "Свойства"
 
-#: src/app/context_menu.rs:325
+#: src/app/context_menu.rs:337
 msgid "Open with"
 msgstr "Открыть с помощью"
 
-#: src/app/context_menu.rs:374
+#: src/app/context_menu.rs:386
 msgid "Could not start {}"
 msgstr "Не удалось запустить {}"
 
-#: src/app/context_menu.rs:397
+#: src/app/context_menu.rs:409
 msgid "Could not open the file"
 msgstr "Не удалось открыть файл"
 
-#: src/app/context_menu.rs:486
+#: src/app/context_menu.rs:498
 msgid "Other application…"
 msgstr "Другое приложение…"
 

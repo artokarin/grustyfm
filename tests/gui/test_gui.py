@@ -3029,6 +3029,48 @@ def test_the_checksums_are_saved_as_sha256sum_writes_them(monkeypatch):
             check = subprocess.run(["sha256sum", "-c", "box.sha256"], cwd=app.path("box"), capture_output=True)
             assert check.returncode == 0, check.stdout
 
+        # And the window checks by what it saved. Closed as its X closes it: on Wayland
+        # the keyboard comes back to it a moment after the chooser has gone.
+        app.close_dialog_gracefully("Контрольные суммы 2 файлов")
+        app.wait_for_dialog_closed("Контрольные суммы 2 файлов")
+        app.wait_for_file_in_panel("box.sha256")
+        # The menu key's menu is the marks' while there are any.
+        app.press("a", mods=["ctrl", "shift"])
+        _open_menu_on(app, "box.sha256")
+        app.click_menu_item("Проверить контрольные суммы")
+        app.wait_for_dialog("Проверка по «box.sha256»")
+        _wait_for_text(app, "Все 2 файла совпадают", "the saved list did not check")
+
+
+@NEEDS_KEYBOARD
+def test_the_files_a_list_names_are_checked_against_it():
+    """A list naming a file as it is, one changed since, one gone and a line that is none:
+    each row says which, and the summary counts them. Only a list is offered for this."""
+    listing = (
+        f"{SHA256_ABC}  abc.txt\n"
+        f"SHA256 (changed.txt) = {SHA256_ABC}\n"
+        f"{SHA256_ABC}  sub/gone.txt\n"
+        "no line of a list\n"
+    )
+    with App(files={"abc.txt": "abc", "changed.txt": "abd", "SHA256SUMS": listing}) as app:
+        _open_menu_on(app, "abc.txt")
+        assert "Проверить контрольные суммы" not in app.menu_texts()
+        app.press("Escape")
+        app.wait_for_menu_closed()
+
+        _open_menu_on(app, "SHA256SUMS")
+        app.click_menu_item("Проверить контрольные суммы")
+        app.wait_for_dialog("Проверка по «SHA256SUMS»")
+        for line in [
+            "1 файл совпадает",
+            "1 файл не совпадает",
+            "1 файл не найден",
+            "1 строку списка не удалось разобрать",
+        ]:
+            _wait_for_text(app, line, f"the summary does not say {line!r}")
+        texts = app.secondary_window_labels(depth=DIALOG_DEPTH)
+        assert "sub/gone.txt" in texts and "Не найден" in texts
+
 # --- quick search -------------------------------------------------------------------
 
 QUICK_SEARCH_LISTING = dict(

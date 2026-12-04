@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 15:15+0300\n"
+"POT-Creation-Date: 2026-12-04 15:17+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:135
+#: src/app/administrator.rs:91 src/app/context_menu.rs:139
 msgid "Open as the administrator"
 msgstr ""
 
@@ -184,126 +184,178 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/app/checksum_window.rs:154
+#: src/app/checksum_window.rs:185
+msgid "Could not read \"{}\": {}"
+msgstr ""
+
+#: src/app/checksum_window.rs:191
+msgid "There are no checksums in \"{}\""
+msgstr ""
+
+#: src/app/checksum_window.rs:213
+msgid "Checking by \"{}\""
+msgstr ""
+
+#: src/app/checksum_window.rs:214
 msgid "Checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:155
+#: src/app/checksum_window.rs:216
 msgid "Checksums of {n} file"
 msgid_plural "Checksums of {n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:208
+#: src/app/checksum_window.rs:284
 msgid "Compare with"
 msgstr ""
 
-#: src/app/checksum_window.rs:212
+#: src/app/checksum_window.rs:288
 msgid "Paste"
 msgstr ""
 
-#: src/app/checksum_window.rs:252
+#: src/app/checksum_window.rs:329
 msgid "Copy all"
 msgstr ""
 
-#: src/app/checksum_window.rs:253
+#: src/app/checksum_window.rs:330
 msgid "Copy every checksum, a line each, as sha256sum writes them"
 msgstr ""
 
-#: src/app/checksum_window.rs:255
+#: src/app/checksum_window.rs:332
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:517 src/progress_dialog.rs:633
+#: src/app/checksum_window.rs:614 src/progress_dialog.rs:633
 msgid "File {} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:519 src/app/properties.rs:394
+#: src/app/checksum_window.rs:616 src/app/properties.rs:394
 msgid "{} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:534
+#: src/app/checksum_window.rs:631
 msgid ""
 "Not every file could be read, and a list without them would pass a check"
 msgstr ""
 
-#: src/app/checksum_window.rs:536
+#: src/app/checksum_window.rs:633
 msgid ""
 "Save the checksums to a file that sha256sum -c and this window can check"
 msgstr ""
 
-#: src/app/checksum_window.rs:549
+#: src/app/checksum_window.rs:651
 msgid "This is not a checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:552 src/app/checksum_window.rs:819
+#: src/app/checksum_window.rs:654 src/app/checksum_window.rs:970
 msgid "The checksums match"
 msgstr ""
 
-#: src/app/checksum_window.rs:554
+#: src/app/checksum_window.rs:656
 msgid "Matches \"{}\""
 msgstr ""
 
 #. A cross in Adwaita, beside its tick; a stop sign in Yaru.
-#: src/app/checksum_window.rs:560 src/app/checksum_window.rs:822
+#: src/app/checksum_window.rs:662 src/app/checksum_window.rs:973
 msgid "The checksums differ"
 msgstr ""
 
-#: src/app/checksum_window.rs:562
+#: src/app/checksum_window.rs:664
 msgid "Matches none of the files"
 msgstr ""
 
-#: src/app/checksum_window.rs:596
+#: src/app/checksum_window.rs:694
+msgid "The file matches"
+msgstr ""
+
+#: src/app/checksum_window.rs:696
+msgid "All {n} file match"
+msgid_plural "All {n} files match"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum_window.rs:700
+msgid "{n} file matches"
+msgid_plural "{n} files match"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum_window.rs:703
+msgid "{n} file does not match"
+msgid_plural "{n} files do not match"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum_window.rs:706
+msgid "{n} file is not found"
+msgid_plural "{n} files are not found"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum_window.rs:709
+msgid "{n} file could not be read"
+msgid_plural "{n} files could not be read"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum_window.rs:715
+msgid "{n} line of the list was not understood"
+msgid_plural "{n} lines of the list were not understood"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum_window.rs:747
 msgid "The checksums are copied"
 msgstr ""
 
-#: src/app/checksum_window.rs:607
+#: src/app/checksum_window.rs:758
 msgid "Save the checksums"
 msgstr ""
 
-#: src/app/checksum_window.rs:618 src/app/checksum_window.rs:637
+#: src/app/checksum_window.rs:769 src/app/checksum_window.rs:788
 msgid "Could not save the checksums: {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:636
+#: src/app/checksum_window.rs:787
 msgid "The checksums are saved to \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:711
+#: src/app/checksum_window.rs:862
 msgid "This is a folder"
 msgstr ""
 
 #. Followed and still a link: it leads nowhere.
-#: src/app/checksum_window.rs:713
+#: src/app/checksum_window.rs:864
 msgid "A link that leads nowhere"
 msgstr ""
 
-#: src/app/checksum_window.rs:714
+#: src/app/checksum_window.rs:865
 msgid "Not a regular file"
 msgstr ""
 
-#: src/app/checksum_window.rs:758
+#: src/app/checksum_window.rs:909
 msgid "Copy the checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:794
+#: src/app/checksum_window.rs:945
 msgid "Waiting"
 msgstr ""
 
-#: src/app/checksum_window.rs:798
+#: src/app/checksum_window.rs:949
 msgid "Calculating…"
 msgstr ""
 
-#: src/app/checksum_window.rs:809
+#: src/app/checksum_window.rs:960
 msgid "Not found"
 msgstr ""
 
 #. One per row, so its name says which: a screen reader and the tests both ask.
-#: src/app/checksum_window.rs:832
+#: src/app/checksum_window.rs:983
 msgid "Copy the checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:858
+#: src/app/checksum_window.rs:1009
 msgid "The checksum is copied"
 msgstr ""
 
@@ -422,91 +474,95 @@ msgstr ""
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:117
+#: src/app/context_menu.rs:121
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:119
+#: src/app/context_menu.rs:123
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:120 src/app/context_menu.rs:157
+#: src/app/context_menu.rs:124 src/app/context_menu.rs:161
 #: src/app/shortcuts.rs:108 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:122 src/app/preferences.rs:32
+#: src/app/context_menu.rs:126 src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:127
+#: src/app/context_menu.rs:131
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:129 src/file_panel/breadcrumbs.rs:361
+#: src/app/context_menu.rs:133 src/file_panel/breadcrumbs.rs:361
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:132
+#: src/app/context_menu.rs:136
 msgid "Show in its folder"
 msgstr ""
 
-#: src/app/context_menu.rs:141
+#: src/app/context_menu.rs:145
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:142
+#: src/app/context_menu.rs:146
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:145
+#: src/app/context_menu.rs:149
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:150
+#: src/app/context_menu.rs:154
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:151
+#: src/app/context_menu.rs:155
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:152
+#: src/app/context_menu.rs:156
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:153 src/app/delete_ops.rs:57 src/app/shortcuts.rs:95
+#: src/app/context_menu.rs:157 src/app/delete_ops.rs:57 src/app/shortcuts.rs:95
 #: src/app/undo.rs:198
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:161
+#: src/app/context_menu.rs:165
 msgid "Checksum…"
 msgstr ""
 
-#: src/app/context_menu.rs:164
+#: src/app/context_menu.rs:168
+msgid "Verify the checksums"
+msgstr ""
+
+#: src/app/context_menu.rs:171
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:172 src/app/shortcuts.rs:113
+#: src/app/context_menu.rs:179 src/app/shortcuts.rs:113
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:325
+#: src/app/context_menu.rs:337
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:374
+#: src/app/context_menu.rs:386
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:397
+#: src/app/context_menu.rs:409
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:486
+#: src/app/context_menu.rs:498
 msgid "Other application…"
 msgstr ""
 

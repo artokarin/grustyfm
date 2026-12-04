@@ -54,7 +54,23 @@ const ROW_FRAME: i32 = 5;
 struct File {
     path: PathBuf,
     /// As the panel showed it: on Google Drive the title, not the id the path is made of.
+    /// From a list, as the list has it.
     name: String,
+    /// What a list says the digest is, in which algorithm: when checking by one.
+    expected: Option<(Algorithm, String)>,
+}
+
+/// Which of its two uses the window is put to.
+enum Mode {
+    /// The digests of the files picked, in the algorithm chosen at the top.
+    Calculate,
+    /// The files a list names, each against its digest there.
+    Verify {
+        /// The list's name, for the title.
+        list: String,
+        /// Its lines that were neither an entry nor a comment.
+        not_understood: usize,
+    },
 }
 
 /// What reading a file came to.
@@ -128,6 +144,11 @@ struct Checker {
     verdict: gtk::Label,
     copy_all: gtk::Button,
     save: gtk::Button,
+    /// Lines of a list that could not be read, when checking by one.
+    not_understood: Option<usize>,
+    /// What checking by a list came to: a line for each kind of outcome, in its colour.
+    summary: gtk::Box,
+    summarized: RefCell<Vec<(String, &'static str)>>,
 }
 
 impl AppWindow {
@@ -139,21 +160,66 @@ impl AppWindow {
             .targets()
             .iter()
             .filter(|entry| !entry.is_dir())
-            .map(|entry| File { path: entry.path(), name: entry.name() })
+            .map(|entry| File { path: entry.path(), name: entry.name(), expected: None })
             .collect();
         if files.is_empty() {
             return;
         }
         let Some(settings) = self.imp().settings.get().cloned() else { return };
-        present(self, settings, files, panel.current_path());
+        present(self, settings, files, panel.current_path(), Mode::Calculate);
+    }
+
+    /// "Verify the checksums": the list under the cursor is read — through GIO, off the
+    /// main thread — and the files it names are checked against it, each name taken
+    /// relative to the list's own folder, as `sha256sum -c` takes it.
+    pub(super) fn verify_checksums(&self) {
+        let Ok([entry]) = <[_; 1]>::try_from(self.active_panel().targets()) else { return };
+        let Some(settings) = self.imp().settings.get().cloned() else { return };
+        let path = entry.path();
+        let name = entry.name();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let read = gfile::file(&path).load_contents_future().await;
+                let text = match read {
+                    Ok((text, _)) => text,
+                    Err(error) => {
+                        window.show_toast(&tr!("Could not read \"{}\": {}", name, error.message()));
+                        return;
+                    }
+                };
+                let list = checksum::parse_list(&text);
+                if list.entries.is_empty() {
+                    window.show_toast(&tr!("There are no checksums in \"{}\"", name));
+                    return;
+                }
+                let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                let files = list
+                    .entries
+                    .into_iter()
+                    .map(|entry| File {
+                        path: folder.join(&entry.name),
+                        name: entry.name.to_string_lossy().into_owned(),
+                        expected: Some((entry.algorithm, entry.digest)),
+                    })
+                    .collect();
+                let mode = Mode::Verify { list: name, not_understood: list.not_understood };
+                present(&window, settings, files, folder, mode);
+            }
+        ));
     }
 }
 
-fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder: PathBuf) {
-    let title = match files.as_slice() {
-        [one] => tr!("Checksum of \"{}\"", one.name),
-        several => tr!("Checksums of {n} file" | "Checksums of {n} files" % several.len()),
+fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder: PathBuf, mode: Mode) {
+    let title = match (&mode, files.as_slice()) {
+        (Mode::Verify { list, .. }, _) => tr!("Checking by \"{}\"", list),
+        (Mode::Calculate, [one]) => tr!("Checksum of \"{}\"", one.name),
+        (Mode::Calculate, several) => {
+            tr!("Checksums of {n} file" | "Checksums of {n} files" % several.len())
+        }
     };
+    let verifying = matches!(mode, Mode::Verify { .. });
     let window = adw::Window::builder()
         .transient_for(parent)
         .title(&title)
@@ -176,7 +242,20 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
         toggles.push((choice, toggle));
     }
     let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&switcher));
+    if verifying {
+        // The list says which algorithm; there is nothing to choose.
+        let mut algorithms: Vec<&str> = files
+            .iter()
+            .filter_map(|file| file.expected.as_ref().map(|(algorithm, _)| algorithm.label()))
+            .collect();
+        algorithms.dedup();
+        algorithms.sort_unstable();
+        algorithms.dedup();
+        header.set_title_widget(Some(&adw::WindowTitle::new(&title, &algorithms.join(", "))));
+        toggles.clear();
+    } else {
+        header.set_title_widget(Some(&switcher));
+    }
 
     let progress_label = gtk::Label::new(None);
     progress_label.set_halign(gtk::Align::Start);
@@ -192,7 +271,8 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
         .model(&gtk::NoSelection::new(Some(rows.clone())))
         .show_separators(true)
         .build();
-    // The rows' buttons take the keyboard; the list itself has nothing to offer it.
+    // The rows' buttons take the keyboard; the list itself has nothing to offer it, and
+    // with nothing else in the window it took the keyboard and drew its ring round the card.
     view.set_focusable(false);
     // Its height is set from a row measured beforehand (`fit_list`): what a list view
     // reports as its natural height is a guess made before any row exists, and the window
@@ -204,6 +284,7 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
         .build();
     scroller.add_css_class("card");
     scroller.set_overflow(gtk::Overflow::Hidden);
+    scroller.set_focusable(false);
 
     let compare = adw::EntryRow::builder().title(tr!("Compare with")).build();
     let paste = gtk::Button::from_icon_name("edit-paste-symbolic");
@@ -233,6 +314,7 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
     compare_list.add_css_class("boxed-list");
     compare_list.set_selection_mode(gtk::SelectionMode::None);
     compare_list.append(&compare);
+    compare_list.set_visible(!verifying);
     let verdict = gtk::Label::builder()
         .halign(gtk::Align::Start)
         .wrap(true)
@@ -248,6 +330,9 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
     content.append(&scroller);
     content.append(&compare_list);
     content.append(&verdict);
+    let summary = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    summary.set_visible(false);
+    content.append(&summary);
 
     let copy_all = gtk::Button::with_label(&tr!("Copy all"));
     copy_all.set_tooltip_text(Some(&tr!("Copy every checksum, a line each, as sha256sum writes them")));
@@ -256,6 +341,7 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
     let actions = gtk::ActionBar::new();
     actions.pack_start(&save);
     actions.pack_end(&copy_all);
+    actions.set_revealed(!verifying);
 
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&content));
@@ -285,6 +371,12 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
         verdict,
         copy_all: copy_all.clone(),
         save: save.clone(),
+        not_understood: match mode {
+            Mode::Verify { not_understood, .. } => Some(not_understood),
+            Mode::Calculate => None,
+        },
+        summary,
+        summarized: RefCell::new(Vec::new()),
     });
 
     view.set_factory(Some(&row_factory(Rc::downgrade(&checker))));
@@ -332,8 +424,10 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
 
     checker.start();
     window.present();
-    // Where a digest copied from a web page goes: Ctrl+V straight away.
-    compare.grab_focus();
+    if !verifying {
+        // Where a digest copied from a web page goes: Ctrl+V straight away.
+        compare.grab_focus();
+    }
 }
 
 impl Checker {
@@ -371,7 +465,11 @@ impl Checker {
     /// a row like theirs with a digest of the algorithm's length; past that it scrolls,
     /// and takes whatever height the window is given.
     fn fit_list(&self) {
-        let sample = "0".repeat(self.algorithm.get().hex_len());
+        let longest = (0..self.files.len())
+            .map(|index| self.algorithm_of(index).hex_len())
+            .max()
+            .unwrap_or_default();
+        let sample = "0".repeat(longest);
         let row = build_row();
         bind_row(&row, &RowView { name: "Xg".into(), state: State::Done(sample), verdict: None });
         let width = self.scroller.width().max(600);
@@ -388,17 +486,16 @@ impl Checker {
     fn start(self: &Rc<Self>) {
         self.stop();
         self.fit_list();
-        let algorithm = self.algorithm.get();
         let order: Vec<usize> = {
             let known = self.known.borrow();
             (0..self.files.len())
-                .filter(|index| !known.contains_key(&(*index, algorithm)))
+                .filter(|index| !known.contains_key(&(*index, self.algorithm_of(*index))))
                 .collect()
         };
         if !order.is_empty() {
             let work: Vec<(usize, PathBuf, Algorithm)> = order
                 .iter()
-                .map(|index| (*index, self.files[*index].path.clone(), algorithm))
+                .map(|index| (*index, self.files[*index].path.clone(), self.algorithm_of(*index)))
                 .collect();
             let cancellable = gio::Cancellable::new();
             let shared = Arc::new(Shared::default());
@@ -454,9 +551,17 @@ impl Checker {
         });
     }
 
+    /// The algorithm file `index` is read in: its list's, or the one chosen.
+    fn algorithm_of(&self, index: usize) -> Algorithm {
+        match &self.files[index].expected {
+            Some((algorithm, _)) => *algorithm,
+            None => self.algorithm.get(),
+        }
+    }
+
     /// The row of file `index` as it stands; `expected` is the digest pasted.
     fn view(&self, index: usize, expected: Option<&str>) -> RowView {
-        let algorithm = self.algorithm.get();
+        let algorithm = self.algorithm_of(index);
         let state = match self.known.borrow().get(&(index, algorithm)) {
             Some(Outcome::Digest(digest)) => State::Done(digest.clone()),
             Some(Outcome::Missing) => State::Missing,
@@ -474,8 +579,10 @@ impl Checker {
         };
         // A digest pasted is somebody's: with several files, a row that is not it says
         // nothing, the one that is says so.
-        let verdict = match (&state, expected) {
-            (State::Done(digest), Some(expected)) => {
+        let verdict = match (&state, &self.files[index].expected, expected) {
+            // Checking by a list: every file has its own.
+            (State::Done(digest), Some((_, listed)), _) => Some(digest == listed),
+            (State::Done(digest), None, Some(expected)) => {
                 let matches = digest == expected;
                 (matches || self.files.len() == 1).then_some(matches)
             }
@@ -538,8 +645,13 @@ impl Checker {
         self.show_verdict(all_done);
     }
 
-    /// What the digest pasted came to, under the field, and the field's colour.
+    /// What the digest pasted came to, under the field, and the field's colour — or, when
+    /// checking by a list, what the check came to.
     fn show_verdict(&self, all_done: bool) {
+        if let Some(not_understood) = self.not_understood {
+            self.show_summary(all_done, not_understood);
+            return;
+        }
         let text = self.compare.text();
         let shown = self.shown.borrow();
         let matched = shown.iter().find(|row| row.verdict == Some(true));
@@ -573,6 +685,68 @@ impl Checker {
         }
         self.verdict.set_visible(message.is_some());
         self.verdict.set_text(message.as_deref().unwrap_or_default());
+    }
+
+    /// What checking by a list came to, once it is over: a sentence for each kind of
+    /// trouble, a whole one, as the plural forms of other languages need.
+    fn show_summary(&self, all_done: bool, not_understood: usize) {
+        let shown = self.shown.borrow();
+        let count = |wanted: fn(&RowView) -> bool| shown.iter().filter(|row| wanted(row)).count();
+        let matching = count(|row| row.verdict == Some(true));
+        let differing = count(|row| row.verdict == Some(false));
+        let missing = count(|row| row.state == State::Missing);
+        let unreadable = count(|row| matches!(row.state, State::Failed(_)));
+
+        // Each line in the colour of what it says: a red "1 file matches" read as trouble.
+        let mut lines = Vec::new();
+        if all_done {
+            if matching == shown.len() {
+                lines.push((
+                    if matching == 1 {
+                        tr!("The file matches")
+                    } else {
+                        tr!("All {n} file match" | "All {n} files match" % matching)
+                    },
+                    "success",
+                ));
+            } else {
+                if matching > 0 {
+                    lines.push((tr!("{n} file matches" | "{n} files match" % matching), "success"));
+                }
+                if differing > 0 {
+                    lines.push((tr!("{n} file does not match" | "{n} files do not match" % differing), "error"));
+                }
+                if missing > 0 {
+                    lines.push((tr!("{n} file is not found" | "{n} files are not found" % missing), "error"));
+                }
+                if unreadable > 0 {
+                    lines.push((
+                        tr!("{n} file could not be read" | "{n} files could not be read" % unreadable),
+                        "error",
+                    ));
+                }
+            }
+        }
+        if not_understood > 0 {
+            lines.push((
+                tr!("{n} line of the list was not understood" | "{n} lines of the list were not understood" % not_understood),
+                "dim-label",
+            ));
+        }
+
+        if *self.summarized.borrow() == lines {
+            return;
+        }
+        while let Some(child) = self.summary.first_child() {
+            self.summary.remove(&child);
+        }
+        for (text, class) in &lines {
+            let line = gtk::Label::builder().label(text).halign(gtk::Align::Start).wrap(true).build();
+            line.add_css_class(class);
+            self.summary.append(&line);
+        }
+        self.summary.set_visible(!lines.is_empty());
+        self.summarized.replace(lines);
     }
 
     /// The files read in the algorithm chosen, with their digests.
