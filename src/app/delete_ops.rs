@@ -2,75 +2,79 @@
 
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, AlertDialog, gio, glib};
+use libadwaita as adw;
+use adw::prelude::*;
 use libadwaita::{Toast, ToastOverlay};
 use std::path::PathBuf;
 use tr::tr;
 use tracing::{info, debug, error};
+use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::journal::{Journalled, Kind};
 
 use super::AppWindow;
 
+/// A row picked for deletion, as the panel shows it.
+#[derive(Debug, Clone)]
+pub(crate) struct Doomed {
+    pub path: PathBuf,
+    /// What the panel calls it. Not its path's last component: on Google Drive that is an
+    /// id, and the user would be asked about a file they cannot recognise.
+    pub name: String,
+    /// A folder, or a link to one: what the row knows, with no `stat` on the main thread.
+    pub folder: bool,
+}
+
+impl Doomed {
+    pub fn of(entry: &FileEntry) -> Self {
+        Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir() }
+    }
+}
+
+/// Why a deletion goes past the wastebasket — which is what its question says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// Asked for: Shift+F8, Shift+Delete.
+    Asked,
+    /// On a server or in an administrator's place, which have none.
+    NoWastebasket,
+}
+
+/// The answers of the question before deleting permanently.
+const CANCEL: &str = "cancel";
+const DELETE: &str = "delete";
+
+/// How many rows the list of what goes is made tall enough for; more scroll.
+const ROWS_SHOWN: usize = 6;
+
+/// What a row of a `GtkListView` adds to what it holds: Adwaita's 2 px of padding above
+/// and below, and the separator's 1 px.
+const ROW_FRAME: i32 = 5;
+
 impl AppWindow {
-    /// `first_name` is what the panel calls the first of `file_paths` — the one the
-    /// question names when it is alone. Not its path's last component: on Google Drive
-    /// that is an id, and the user is asked about a file they cannot recognise.
+    /// Deletes `doomed` after asking: into the wastebasket, or past it when `permanent`
+    /// asks for that or there is none where they are.
     pub(crate) fn delete_files_multiple(
         parent_window: &ApplicationWindow,
-        file_paths: &[PathBuf],
-        first_name: &str,
+        doomed: Vec<Doomed>,
+        permanent: bool,
         source_panel: &FilePanel,
         toast_overlay: &ToastOverlay,
     ) {
-        // A whole question per case, rather than one built from a verb and a noun
-        // the translator cannot inflect.
-        let count = file_paths.len();
-        let question = if count == 1 {
-            let file_name = first_name;
-            if crate::gfile::leads_to_dir(&file_paths[0]) {
-                tr!("Delete the folder \"{}\"?", file_name)
-            } else {
-                tr!("Delete the file \"{}\"?", file_name)
-            }
-        } else {
-            tr!("Delete {n} item?" | "Delete {n} items?" % count)
-        };
+        let file_paths: Vec<PathBuf> = doomed.iter().map(|each| each.path.clone()).collect();
+        let source_panel = source_panel.clone();
+        let window_for_report = parent_window.clone();
+        let toast_overlay = toast_overlay.clone();
 
         // There is no wastebasket on a server: gvfs answers `trash` with "operation not
         // supported" while deleting works (measured on WebDAV). The selection comes from
         // one directory, so it is all on a server or none of it is — and deciding by
         // location rather than by trying is what lets the confirmation say what will
         // happen *before* the user agrees to it.
-        let permanent = file_paths.iter().any(|path| crate::remote::deletes_permanently(path));
-
-        let detail = if permanent {
-            tr!("The files are on a server and will be deleted permanently, without going to the wastebasket.")
-        } else {
-            tr!("The files will be moved to the wastebasket.")
-        };
-
-        // The confirmation dialog
-        let dialog = AlertDialog::builder()
-            .modal(true)
-            .message(question)
-            .detail(detail)
-            .buttons(vec![tr!("Cancel"), tr!("Delete")])
-            .cancel_button(0)
-            .default_button(1)
-            .build();
-
-        let file_paths = file_paths.to_vec();
-        let source_panel = source_panel.clone();
-        let window_for_report = parent_window.clone();
-        let toast_overlay = toast_overlay.clone();
-
-        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), move |result| {
-            if !matches!(result, Ok(1)) {
-                debug!("Delete cancelled");
-                return;
-            }
-
-            if permanent {
+        let no_wastebasket = file_paths.iter().any(|path| crate::remote::deletes_permanently(path));
+        if permanent || no_wastebasket {
+            let why = if no_wastebasket { Why::NoWastebasket } else { Why::Asked };
+            Self::confirm_permanent(parent_window, &doomed, why, move || {
                 Self::delete_permanently(
                     file_paths,
                     &source_panel,
@@ -78,14 +82,94 @@ impl AppWindow {
                     &toast_overlay,
                     Journalled::New,
                 );
+            });
+            return;
+        }
+
+        // A whole question per case, rather than one built from a verb and a noun
+        // the translator cannot inflect.
+        let question = match doomed.as_slice() {
+            [one] if one.folder => tr!("Delete the folder \"{}\"?", one.name),
+            [one] => tr!("Delete the file \"{}\"?", one.name),
+            _ => tr!("Delete {n} item?" | "Delete {n} items?" % doomed.len()),
+        };
+
+        let dialog = AlertDialog::builder()
+            .modal(true)
+            .message(question)
+            .detail(tr!("The files will be moved to the wastebasket."))
+            .buttons(vec![tr!("Cancel"), tr!("Delete")])
+            .cancel_button(0)
+            .default_button(1)
+            .build();
+
+        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), move |result| {
+            if !matches!(result, Ok(1)) {
+                debug!("Delete cancelled");
+                return;
+            }
+            Self::move_to_wastebasket(
+                file_paths,
+                source_panel,
+                window_for_report,
+                toast_overlay,
+                Journalled::New,
+            );
+        });
+    }
+
+    /// Asks before deleting `doomed` past the wastebasket, and runs `then` on a yes.
+    ///
+    /// libadwaita's alert rather than GTK's: it takes a widget under its text, which is
+    /// where the list of what goes stands, and it marks the answer destructive — red, as
+    /// GNOME draws an answer that cannot be taken back. Shown in a window of its own, the
+    /// main window being no `AdwWindow`.
+    pub(super) fn confirm_permanent(
+        parent: &ApplicationWindow,
+        doomed: &[Doomed],
+        why: Why,
+        then: impl FnOnce() + 'static,
+    ) {
+        let several = doomed.len() > 1;
+        let heading = match doomed {
+            [one] if one.folder => tr!("Delete the folder \"{}\" permanently?", one.name),
+            [one] => tr!("Delete the file \"{}\" permanently?", one.name),
+            _ => tr!(
+                "Delete {n} item permanently?" | "Delete {n} items permanently?" % doomed.len()
+            ),
+        };
+        let body = match (why, several) {
+            (Why::Asked, false) => {
+                tr!("It will not go to the wastebasket, and it cannot be brought back.")
+            }
+            (Why::Asked, true) => {
+                tr!("They will not go to the wastebasket, and they cannot be brought back.")
+            }
+            (Why::NoWastebasket, false) => {
+                tr!("There is no wastebasket here, so it cannot be brought back.")
+            }
+            (Why::NoWastebasket, true) => {
+                tr!("There is no wastebasket here, so they cannot be brought back.")
+            }
+        };
+
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .body(body)
+            .close_response(CANCEL)
+            .default_response(DELETE)
+            .build();
+        dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (DELETE, &tr!("Delete permanently"))]);
+        dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
+        if several {
+            dialog.set_extra_child(Some(&doomed_list(doomed)));
+        }
+
+        dialog.choose(parent, gio::Cancellable::NONE, move |response| {
+            if response == DELETE {
+                then();
             } else {
-                Self::move_to_wastebasket(
-                    file_paths,
-                    source_panel,
-                    window_for_report,
-                    toast_overlay,
-                    Journalled::New,
-                );
+                debug!("Permanent deletion cancelled");
             }
         });
     }
@@ -297,5 +381,84 @@ impl AppWindow {
         };
 
         Self::show_error_dialog(parent_window, &tr!("Deletion error"), &message);
+    }
+}
+
+/// The list of what a permanent deletion takes: an icon and a name a row, as many rows as
+/// [`ROWS_SHOWN`] before it scrolls.
+///
+/// A `GtkListView`, so that Ctrl+A over thousands of files builds a screenful of rows and
+/// not thousands. Its height is a row measured beforehand: a list view's natural height is
+/// a guess made before any row exists (the checksum window's lesson).
+fn doomed_list(doomed: &[Doomed]) -> gtk::ScrolledWindow {
+    let rows = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let objects: Vec<glib::BoxedAnyObject> =
+        doomed.iter().cloned().map(glib::BoxedAnyObject::new).collect();
+    rows.splice(0, 0, &objects);
+
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        item.set_child(Some(&doomed_row()));
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        let (Some(row), Some(object)) = (
+            item.child().and_downcast::<gtk::Box>(),
+            item.item().and_downcast::<glib::BoxedAnyObject>(),
+        ) else {
+            return;
+        };
+        bind_doomed_row(&row, &object.borrow::<Doomed>());
+    });
+
+    let view = gtk::ListView::builder()
+        .model(&gtk::NoSelection::new(Some(rows)))
+        .factory(&factory)
+        .show_separators(true)
+        .build();
+    // Nothing in it takes the keyboard: the answers do.
+    view.set_focusable(false);
+
+    let sample = doomed_row();
+    bind_doomed_row(&sample, &Doomed { path: PathBuf::new(), name: "Xg".into(), folder: true });
+    let (_, height, _, _) = sample.measure(gtk::Orientation::Vertical, -1);
+    let shown = doomed.len().min(ROWS_SHOWN) as i32;
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&view)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(shown * (height + ROW_FRAME))
+        .build();
+    scroller.add_css_class("card");
+    scroller.set_overflow(gtk::Overflow::Hidden);
+    scroller.set_focusable(false);
+    scroller
+}
+
+fn doomed_row() -> gtk::Box {
+    let row = gtk::Box::builder()
+        .spacing(8)
+        .margin_start(10)
+        .margin_end(10)
+        .margin_top(4)
+        .margin_bottom(4)
+        .build();
+    row.append(&gtk::Image::new());
+    let name = gtk::Label::builder()
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .hexpand(true)
+        .build();
+    row.append(&name);
+    row
+}
+
+fn bind_doomed_row(row: &gtk::Box, doomed: &Doomed) {
+    if let Some(icon) = row.first_child().and_downcast::<gtk::Image>() {
+        icon.set_icon_name(Some(if doomed.folder { "folder-symbolic" } else { "text-x-generic-symbolic" }));
+    }
+    if let Some(name) = row.last_child().and_downcast::<gtk::Label>() {
+        name.set_text(&doomed.name);
     }
 }

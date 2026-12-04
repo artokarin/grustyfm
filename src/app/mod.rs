@@ -206,6 +206,8 @@ impl AppWindow {
                 let chord = |wanted, modifiers| crate::ui::is_chord(controller, wanted, modifiers);
                 let ctrl = gdk::ModifierType::CONTROL_MASK;
                 let alt = gdk::ModifierType::ALT_MASK;
+                let shift = gdk::ModifierType::SHIFT_MASK;
+                let none = gdk::ModifierType::empty();
                 match key {
                     // Not while typing: in a text field Ctrl+Z takes back the typing.
                     _ if chord(gdk::Key::z, ctrl) && !window.typing() => window.undo_latest(),
@@ -238,6 +240,8 @@ impl AppWindow {
                     _ if chord(gdk::Key::F6, ctrl) => {
                         window.active_panel().sort_by(SortBy::Column(Column::Size))
                     }
+                    // Past the wastebasket, ahead of F8, which takes no notice of modifiers.
+                    _ if chord(gdk::Key::F8, shift) => window.delete_targets(true),
                     gdk::Key::F2 => window.handle_rename(),
                     gdk::Key::F3 => window.handle_view(),
                     gdk::Key::F4 => window.handle_edit(),
@@ -245,6 +249,18 @@ impl AppWindow {
                     gdk::Key::F6 => window.handle_move(),
                     gdk::Key::F7 => window.handle_create_dir(),
                     gdk::Key::F8 => window.handle_delete(),
+                    // Total Commander's and Nautilus's. Not while typing: in a text field
+                    // Delete takes a character away and Shift+Delete cuts.
+                    _ if (chord(gdk::Key::Delete, shift) || chord(gdk::Key::KP_Delete, shift))
+                        && !window.typing() =>
+                    {
+                        window.delete_targets(true)
+                    }
+                    _ if (chord(gdk::Key::Delete, none) || chord(gdk::Key::KP_Delete, none))
+                        && !window.typing() =>
+                    {
+                        window.delete_targets(false)
+                    }
                     gdk::Key::F9 => window.open_terminal_here(),
                     // While a path is being typed, Tab completes it: the entry has it.
                     gdk::Key::Tab
@@ -664,24 +680,30 @@ impl AppWindow {
 
     #[template_callback]
     fn handle_delete(&self) {
+        self.delete_targets(false);
+    }
+
+    /// F8, or with `permanent` Shift+F8: the active panel's targets, into the wastebasket
+    /// or past it — past it anyway where there is none.
+    fn delete_targets(&self, permanent: bool) {
         let panel = self.active_panel();
         let selected = panel.targets();
-        if !selected.is_empty() {
-            let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
-            // One archived file is enough: the deletion would be attempted for it and
-            // refused, after the others were already gone.
-            if selected_files.iter().any(|path| crate::archive::is_inside(path)) {
-                self.show_toast(&crate::archive::WriteBlock::Delete.message());
-                return;
-            }
-            Self::delete_files_multiple(
-                self.upcast_ref::<ApplicationWindow>(),
-                &selected_files,
-                &selected[0].name(),
-                &panel,
-                &self.imp().toast_overlay,
-            );
+        if selected.is_empty() {
+            return;
         }
+        // One archived file is enough: the deletion would be attempted for it and
+        // refused, after the others were already gone.
+        if selected.iter().any(|entry| crate::archive::is_inside(&entry.path())) {
+            self.show_toast(&crate::archive::WriteBlock::Delete.message());
+            return;
+        }
+        Self::delete_files_multiple(
+            self.upcast_ref::<ApplicationWindow>(),
+            selected.iter().map(delete_ops::Doomed::of).collect(),
+            permanent,
+            &panel,
+            &self.imp().toast_overlay,
+        );
     }
 
     fn handle_tab(&self) {

@@ -1362,14 +1362,11 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
     app.press("F8")
     time.sleep(1)
 
-    # An AlertDialog has no window title, so it is searched for from the application root.
-    assert app.find(
-        "label",
-        "Файлы находятся на сервере и будут удалены безвозвратно, минуя корзину.",
-        root=app.app_root(),
-    )
+    # libadwaita's alert, a window named by its heading.
+    dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
+    assert app.find("label", "Корзины здесь нет: вернуть не получится.", root=dialog)
 
-    app.click("Отмена", root=app.app_root())
+    app.click("Отмена", root=dialog)
     assert app.exists("alpha.txt"), "the file went away despite the cancellation"
 
 
@@ -1465,7 +1462,8 @@ def test_deleting_on_a_share_really_deletes(app_on_a_share):
 
     app.focus_row("doomed")
     app.press("F8")
-    app.click("Удалить", root=app.app_root())
+    dialog = app.wait_for_dialog('Удалить папку "doomed" безвозвратно?')
+    app.click("Удалить безвозвратно", root=dialog)
 
     _wait_until(lambda: not app.exists("subdir", "doomed"), "the folder is still there")
 
@@ -2220,6 +2218,76 @@ def test_the_toast_after_a_deletion_undoes_it(app):
 
     app.click("Отменить", depth=POPOVER_DEPTH)
     _wait_until(lambda: app.exists("alpha.txt"), "the toast's button put nothing back")
+
+
+def _trashed(app):
+    """The names in the wastebasket of the test's own HOME."""
+    files = os.path.join(app.home, ".local", "share", "Trash", "files")
+    return sorted(os.listdir(files)) if os.path.isdir(files) else []
+
+
+@NEEDS_KEYBOARD
+def test_shift_f8_deletes_past_the_wastebasket(app):
+    app.focus_row("alpha.txt")
+    app.press("F8", mods=["shift"])
+    dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
+    assert app.find("label", "Мимо корзины: вернуть не получится.", root=dialog)
+    app.click("Удалить безвозвратно", root=dialog)
+
+    _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
+    assert _trashed(app) == [], "the file went to the wastebasket"
+    assert app.find("label", "Безвозвратно удалён 1 элемент")
+
+
+@NEEDS_KEYBOARD
+def test_delete_is_f8_and_shift_delete_is_shift_f8(app):
+    """Total Commander's and Nautilus's: Delete into the wastebasket, Shift+Delete past it."""
+    app.focus_row("alpha.txt")
+    app.press("Delete")
+    app.click("Удалить", root=app.app_root())
+    _wait_until(lambda: _trashed(app) == ["alpha.txt"], "Delete moved nothing to the wastebasket")
+
+    app.press("Home")
+    app.focus_row("beta.txt")
+    app.press("Delete", mods=["shift"])
+    title = 'Удалить файл "beta.txt" безвозвратно?'
+    app.wait_for_dialog(title)
+    app.press("Escape")
+    app.wait_for_dialog_closed(title)
+    assert app.exists("beta.txt"), "the file went away despite the cancellation"
+
+
+@NEEDS_KEYBOARD
+def test_several_deleted_past_the_wastebasket_are_listed(app):
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    app.mark_current_row()
+    app.press("F8", mods=["shift"])
+    dialog = app.wait_for_dialog("Удалить безвозвратно 2 элемента?")
+    assert app.find("label", "alpha.txt", root=dialog, depth=DIALOG_DEPTH)
+    assert app.find("label", "beta.txt", root=dialog, depth=DIALOG_DEPTH)
+    app.click("Удалить безвозвратно", root=dialog)
+
+    _wait_until(
+        lambda: not app.exists("alpha.txt") and not app.exists("beta.txt"),
+        "the files were never deleted",
+    )
+    assert _trashed(app) == [], "the files went to the wastebasket"
+    assert app.exists("gamma.log"), "a file that was not marked went too"
+
+
+@NEEDS_KEYBOARD
+def test_delete_in_the_path_entry_is_the_entrys(app):
+    """Delete and Shift+Delete belong to a text field while one has the keyboard."""
+    app.focus_row("alpha.txt")
+    shown = app.panel_path()
+    app.press("l", mods=["ctrl"])
+    app.press("Delete")
+    app.press("Delete", mods=["shift"])
+    time.sleep(1)
+    assert app.panel_path() != shown, "Delete never reached the path entry"
+    assert app.exists("alpha.txt"), "Delete in the path entry deleted a file"
+    assert len(app.window_titles()) == 1, "Delete in the path entry asked about deleting"
 
 
 @NEEDS_KEYBOARD

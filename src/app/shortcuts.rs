@@ -92,7 +92,12 @@ fn shortcuts_window() -> ShortcutsWindow {
             ("F5", tr!("Copy"), tr!("Copy to the opposite panel")),
             ("F6", tr!("Move"), tr!("Move to the opposite panel")),
             ("F7", tr!("New folder"), tr!("Create a new folder")),
-            ("F8", tr!("Delete"), tr!("Move to the wastebasket")),
+            // One line for both, Shift in the words: the columns are full (see above).
+            (
+                "F8 Delete",
+                tr!("Delete"),
+                tr!("Into the wastebasket; with Shift, permanently, past it"),
+            ),
             (
                 "<Control>z",
                 tr!("Undo"),

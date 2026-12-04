@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 15:17+0300\n"
+"POT-Creation-Date: 2026-12-04 17:10+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,16 +28,16 @@ msgstr ""
 msgid "Act as the Administrator"
 msgstr ""
 
-#: src/app/app_window.blp:31 src/app/shortcuts.rs:98 src/app/undo.rs:38
+#: src/app/app_window.blp:31 src/app/shortcuts.rs:103 src/app/undo.rs:38
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:40 src/app/shortcuts.rs:151 src/app/shortcuts.rs:253
+#: src/app/app_window.blp:40 src/app/shortcuts.rs:156 src/app/shortcuts.rs:258
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/app/app_window.blp:47 src/app/history_window.rs:203
-#: src/app/shortcuts.rs:212
+#: src/app/shortcuts.rs:217
 msgid "History"
 msgstr ""
 
@@ -184,178 +184,178 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/app/checksum_window.rs:185
+#: src/app/checksum_window.rs:188
 msgid "Could not read \"{}\": {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:191
+#: src/app/checksum_window.rs:194
 msgid "There are no checksums in \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:213
+#: src/app/checksum_window.rs:216
 msgid "Checking by \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:214
+#: src/app/checksum_window.rs:217
 msgid "Checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:216
+#: src/app/checksum_window.rs:219
 msgid "Checksums of {n} file"
 msgid_plural "Checksums of {n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:284
+#: src/app/checksum_window.rs:288
 msgid "Compare with"
 msgstr ""
 
-#: src/app/checksum_window.rs:288
+#: src/app/checksum_window.rs:292
 msgid "Paste"
 msgstr ""
 
-#: src/app/checksum_window.rs:329
+#: src/app/checksum_window.rs:336
 msgid "Copy all"
 msgstr ""
 
-#: src/app/checksum_window.rs:330
+#: src/app/checksum_window.rs:337
 msgid "Copy every checksum, a line each, as sha256sum writes them"
 msgstr ""
 
-#: src/app/checksum_window.rs:332
+#: src/app/checksum_window.rs:339
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:614 src/progress_dialog.rs:633
+#: src/app/checksum_window.rs:628 src/progress_dialog.rs:633
 msgid "File {} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:616 src/app/properties.rs:394
+#: src/app/checksum_window.rs:630 src/app/properties.rs:394
 msgid "{} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:631
+#: src/app/checksum_window.rs:645
 msgid ""
 "Not every file could be read, and a list without them would pass a check"
 msgstr ""
 
-#: src/app/checksum_window.rs:633
+#: src/app/checksum_window.rs:647
 msgid ""
 "Save the checksums to a file that sha256sum -c and this window can check"
 msgstr ""
 
-#: src/app/checksum_window.rs:651
+#: src/app/checksum_window.rs:665
 msgid "This is not a checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:654 src/app/checksum_window.rs:970
+#: src/app/checksum_window.rs:668 src/app/checksum_window.rs:999
 msgid "The checksums match"
 msgstr ""
 
-#: src/app/checksum_window.rs:656
+#: src/app/checksum_window.rs:670
 msgid "Matches \"{}\""
 msgstr ""
 
 #. A cross in Adwaita, beside its tick; a stop sign in Yaru.
-#: src/app/checksum_window.rs:662 src/app/checksum_window.rs:973
+#: src/app/checksum_window.rs:676 src/app/checksum_window.rs:1002
 msgid "The checksums differ"
 msgstr ""
 
-#: src/app/checksum_window.rs:664
+#: src/app/checksum_window.rs:678
 msgid "Matches none of the files"
 msgstr ""
 
-#: src/app/checksum_window.rs:694
+#: src/app/checksum_window.rs:710
 msgid "The file matches"
 msgstr ""
 
-#: src/app/checksum_window.rs:696
+#: src/app/checksum_window.rs:712
 msgid "All {n} file match"
 msgid_plural "All {n} files match"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:700
+#: src/app/checksum_window.rs:718
 msgid "{n} file matches"
 msgid_plural "{n} files match"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:703
+#: src/app/checksum_window.rs:721
 msgid "{n} file does not match"
 msgid_plural "{n} files do not match"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:706
+#: src/app/checksum_window.rs:724
 msgid "{n} file is not found"
 msgid_plural "{n} files are not found"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:709
+#: src/app/checksum_window.rs:728
 msgid "{n} file could not be read"
 msgid_plural "{n} files could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:715
+#: src/app/checksum_window.rs:736
 msgid "{n} line of the list was not understood"
 msgid_plural "{n} lines of the list were not understood"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:747
+#: src/app/checksum_window.rs:774
 msgid "The checksums are copied"
 msgstr ""
 
-#: src/app/checksum_window.rs:758
+#: src/app/checksum_window.rs:785
 msgid "Save the checksums"
 msgstr ""
 
-#: src/app/checksum_window.rs:769 src/app/checksum_window.rs:788
+#: src/app/checksum_window.rs:796 src/app/checksum_window.rs:815
 msgid "Could not save the checksums: {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:787
+#: src/app/checksum_window.rs:814
 msgid "The checksums are saved to \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:862
+#: src/app/checksum_window.rs:889
 msgid "This is a folder"
 msgstr ""
 
 #. Followed and still a link: it leads nowhere.
-#: src/app/checksum_window.rs:864
+#: src/app/checksum_window.rs:891
 msgid "A link that leads nowhere"
 msgstr ""
 
-#: src/app/checksum_window.rs:865
+#: src/app/checksum_window.rs:892
 msgid "Not a regular file"
 msgstr ""
 
-#: src/app/checksum_window.rs:909
+#: src/app/checksum_window.rs:936
 msgid "Copy the checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:945
+#: src/app/checksum_window.rs:974
 msgid "Waiting"
 msgstr ""
 
-#: src/app/checksum_window.rs:949
+#: src/app/checksum_window.rs:978
 msgid "Calculating…"
 msgstr ""
 
-#: src/app/checksum_window.rs:960
+#: src/app/checksum_window.rs:989
 msgid "Not found"
 msgstr ""
 
 #. One per row, so its name says which: a screen reader and the tests both ask.
-#: src/app/checksum_window.rs:983
+#: src/app/checksum_window.rs:1012
 msgid "Copy the checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:1009
+#: src/app/checksum_window.rs:1038
 msgid "The checksum is copied"
 msgstr ""
 
@@ -483,7 +483,7 @@ msgid "Open a terminal here"
 msgstr ""
 
 #: src/app/context_menu.rs:124 src/app/context_menu.rs:161
-#: src/app/shortcuts.rs:108 src/file_panel/breadcrumbs.rs:377
+#: src/app/shortcuts.rs:113 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr ""
 
@@ -529,8 +529,8 @@ msgstr ""
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:157 src/app/delete_ops.rs:57 src/app/shortcuts.rs:95
-#: src/app/undo.rs:198
+#: src/app/context_menu.rs:157 src/app/delete_ops.rs:101
+#: src/app/shortcuts.rs:98 src/app/undo.rs:198
 msgid "Delete"
 msgstr ""
 
@@ -546,7 +546,7 @@ msgstr ""
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:179 src/app/shortcuts.rs:113
+#: src/app/context_menu.rs:179 src/app/shortcuts.rs:118
 msgid "Properties"
 msgstr ""
 
@@ -636,10 +636,11 @@ msgid "Symbolic links"
 msgstr ""
 
 #: src/app/copy_ops.rs:263 src/app/create_rename.rs:33
-#: src/app/create_rename.rs:174 src/app/delete_ops.rs:57
-#: src/app/history_window.rs:399 src/app/permissions.rs:598
-#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
-#: src/app/undo.rs:198 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:570
+#: src/app/create_rename.rs:174 src/app/delete_ops.rs:101
+#: src/app/delete_ops.rs:162 src/app/history_window.rs:399
+#: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
+#: src/app/search_dialog.rs:325 src/app/undo.rs:198
+#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:570
 #: src/file_panel/volumes.rs:987
 msgid "Cancel"
 msgstr ""
@@ -760,67 +761,95 @@ msgid ""
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:31
+#: src/app/delete_ops.rs:92
 msgid "Delete the folder \"{}\"?"
 msgstr ""
 
-#: src/app/delete_ops.rs:33
+#: src/app/delete_ops.rs:93
 msgid "Delete the file \"{}\"?"
 msgstr ""
 
-#: src/app/delete_ops.rs:36
+#: src/app/delete_ops.rs:94
 msgid "Delete {n} item?"
 msgid_plural "Delete {n} items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:47
-msgid ""
-"The files are on a server and will be deleted permanently, without going to "
-"the wastebasket."
-msgstr ""
-
-#: src/app/delete_ops.rs:49
+#: src/app/delete_ops.rs:100
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:219
+#: src/app/delete_ops.rs:135
+msgid "Delete the folder \"{}\" permanently?"
+msgstr ""
+
+#: src/app/delete_ops.rs:136
+msgid "Delete the file \"{}\" permanently?"
+msgstr ""
+
+#: src/app/delete_ops.rs:138
+msgid "Delete {n} item permanently?"
+msgid_plural "Delete {n} items permanently?"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/delete_ops.rs:143
+msgid "It will not go to the wastebasket, and it cannot be brought back."
+msgstr ""
+
+#: src/app/delete_ops.rs:146
+msgid "They will not go to the wastebasket, and they cannot be brought back."
+msgstr ""
+
+#: src/app/delete_ops.rs:149
+msgid "There is no wastebasket here, so it cannot be brought back."
+msgstr ""
+
+#: src/app/delete_ops.rs:152
+msgid "There is no wastebasket here, so they cannot be brought back."
+msgstr ""
+
+#: src/app/delete_ops.rs:162
+msgid "Delete permanently"
+msgstr ""
+
+#: src/app/delete_ops.rs:303
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:222
+#: src/app/delete_ops.rs:306
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:268 src/app/history_window.rs:122
+#: src/app/delete_ops.rs:352 src/app/history_window.rs:122
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:271 src/app/history_window.rs:118
+#: src/app/delete_ops.rs:355 src/app/history_window.rs:118
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:289
+#: src/app/delete_ops.rs:373
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:292
+#: src/app/delete_ops.rs:376
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:299
+#: src/app/delete_ops.rs:383
 msgid "Deletion error"
 msgstr ""
 
@@ -1024,15 +1053,15 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:525
+#: src/app/mod.rs:541
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:537
+#: src/app/mod.rs:553
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:570
+#: src/app/mod.rs:586
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1629,197 +1658,197 @@ msgstr ""
 msgid "New folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:95
-msgid "Move to the wastebasket"
-msgstr ""
-
 #: src/app/shortcuts.rs:99
-msgid "Undo the last file operation"
-msgstr ""
-
-#: src/app/shortcuts.rs:103
-msgid "Context menu"
+msgid "Into the wastebasket; with Shift, permanently, past it"
 msgstr ""
 
 #: src/app/shortcuts.rs:104
+msgid "Undo the last file operation"
+msgstr ""
+
+#: src/app/shortcuts.rs:108
+msgid "Context menu"
+msgstr ""
+
+#: src/app/shortcuts.rs:109
 msgid ""
 "The menu of the marked files or the one under the cursor, or of the folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:109
+#: src/app/shortcuts.rs:114
 msgid ""
 "Copy the paths of the marked files or the one under the cursor, or the "
 "folder's"
 msgstr ""
 
-#: src/app/shortcuts.rs:114
+#: src/app/shortcuts.rs:119
 msgid ""
 "The properties of the marked files or the one under the cursor, or of the "
 "folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:125
+#: src/app/shortcuts.rs:130
 msgid "Marks"
 msgstr ""
 
-#: src/app/shortcuts.rs:129
+#: src/app/shortcuts.rs:134
 msgid "Mark"
 msgstr ""
 
-#: src/app/shortcuts.rs:130
+#: src/app/shortcuts.rs:135
 msgid "Mark the file under the cursor, or unmark it, and go down a row"
 msgstr ""
 
-#: src/app/shortcuts.rs:134
+#: src/app/shortcuts.rs:139
 msgid "Mark on the way"
 msgstr ""
 
-#: src/app/shortcuts.rs:135
+#: src/app/shortcuts.rs:140
 msgid ""
 "Mark what the cursor passes, with the arrows, Page Up, Page Down, Home or End"
 msgstr ""
 
-#: src/app/shortcuts.rs:139
+#: src/app/shortcuts.rs:144
 msgid "Mark all, unmark all"
 msgstr ""
 
-#: src/app/shortcuts.rs:140
+#: src/app/shortcuts.rs:145
 msgid "Mark every file in the panel, or take the marks off them"
 msgstr ""
 
-#: src/app/shortcuts.rs:148
+#: src/app/shortcuts.rs:153
 msgid "General"
 msgstr ""
 
-#: src/app/shortcuts.rs:152
+#: src/app/shortcuts.rs:157
 msgid "Show this window"
 msgstr ""
 
-#: src/app/shortcuts.rs:157
+#: src/app/shortcuts.rs:162
 msgid "Search"
 msgstr ""
 
-#: src/app/shortcuts.rs:161 src/file_panel/file_panel.blp:48
+#: src/app/shortcuts.rs:166 src/file_panel/file_panel.blp:48
 msgid "Find files"
 msgstr ""
 
-#: src/app/shortcuts.rs:162
+#: src/app/shortcuts.rs:167
 msgid "Search the tree under the panel's folder, the results in the panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:166
+#: src/app/shortcuts.rs:171
 msgid "Stop the search"
 msgstr ""
 
-#: src/app/shortcuts.rs:167
+#: src/app/shortcuts.rs:172
 msgid "Stop a search under way, keeping what it has found"
 msgstr ""
 
-#: src/app/shortcuts.rs:173
+#: src/app/shortcuts.rs:178
 msgid "Navigation"
 msgstr ""
 
-#: src/app/shortcuts.rs:177
+#: src/app/shortcuts.rs:182
 msgid "Switch panel"
 msgstr ""
 
-#: src/app/shortcuts.rs:178
+#: src/app/shortcuts.rs:183
 msgid "Switch between the left and right panels"
 msgstr ""
 
-#: src/app/shortcuts.rs:182
+#: src/app/shortcuts.rs:187
 msgid "Hidden files"
 msgstr ""
 
-#: src/app/shortcuts.rs:183
+#: src/app/shortcuts.rs:188
 msgid "Show or hide hidden files"
 msgstr ""
 
-#: src/app/shortcuts.rs:187
+#: src/app/shortcuts.rs:192
 msgid "Back in history"
 msgstr ""
 
-#: src/app/shortcuts.rs:188
+#: src/app/shortcuts.rs:193
 msgid "Go to the previous folder in the navigation history"
 msgstr ""
 
-#: src/app/shortcuts.rs:192
+#: src/app/shortcuts.rs:197
 msgid "Forward in history"
 msgstr ""
 
-#: src/app/shortcuts.rs:193
+#: src/app/shortcuts.rs:198
 msgid "Go to the next folder in the navigation history"
 msgstr ""
 
-#: src/app/shortcuts.rs:197
+#: src/app/shortcuts.rs:202
 msgid "Go to a location"
 msgstr ""
 
-#: src/app/shortcuts.rs:198
+#: src/app/shortcuts.rs:203
 msgid "Type a path or a server address into the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:202
+#: src/app/shortcuts.rs:207
 msgid "Start a path"
 msgstr ""
 
-#: src/app/shortcuts.rs:203
+#: src/app/shortcuts.rs:208
 msgid "Typed in the file list, starts a path in the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:207
+#: src/app/shortcuts.rs:212
 msgid "Leave the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:208
+#: src/app/shortcuts.rs:213
 msgid "Show where the panel is again and return to the file list"
 msgstr ""
 
-#: src/app/shortcuts.rs:213
+#: src/app/shortcuts.rs:218
 msgid "Show the folders visited"
 msgstr ""
 
-#: src/app/shortcuts.rs:217
+#: src/app/shortcuts.rs:222
 msgid "Terminal"
 msgstr ""
 
-#: src/app/shortcuts.rs:218
+#: src/app/shortcuts.rs:223
 msgid "Open a terminal in the panel's folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:224
+#: src/app/shortcuts.rs:229
 msgid "Sorting"
 msgstr ""
 
-#: src/app/shortcuts.rs:228
+#: src/app/shortcuts.rs:233
 msgid "By name"
 msgstr ""
 
-#: src/app/shortcuts.rs:229
+#: src/app/shortcuts.rs:234
 msgid "Sort the panel by name; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:233
+#: src/app/shortcuts.rs:238
 msgid "By type"
 msgstr ""
 
-#: src/app/shortcuts.rs:234
+#: src/app/shortcuts.rs:239
 msgid "Sort the panel by type; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:238
+#: src/app/shortcuts.rs:243
 msgid "By date"
 msgstr ""
 
-#: src/app/shortcuts.rs:239
+#: src/app/shortcuts.rs:244
 msgid "Sort the panel by date, newest first; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:243
+#: src/app/shortcuts.rs:248
 msgid "By size"
 msgstr ""
 
-#: src/app/shortcuts.rs:244
+#: src/app/shortcuts.rs:249
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 
