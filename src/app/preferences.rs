@@ -196,14 +196,14 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 
     let asks_row = adw::SwitchRow::builder()
         .title(tr!("Ask before copying"))
-        .subtitle(tr!("The copy dialog first"))
+        .subtitle(tr!("When copying by dragging, first show the dialog to set the options and confirm"))
         .build();
     settings.bind(DROP_ASKS_KEY, &asks_row, "active").build();
     group.add(&asks_row);
 
     let move_asks_row = adw::SwitchRow::builder()
         .title(tr!("Ask before moving"))
-        .subtitle(tr!("The move dialog first"))
+        .subtitle(tr!("When moving by dragging, first show the dialog to set the options and confirm"))
         .build();
     settings.bind(DROP_MOVE_ASKS_KEY, &move_asks_row, "active").build();
     group.add(&move_asks_row);

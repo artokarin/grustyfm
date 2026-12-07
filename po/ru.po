@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 17:12+0300\n"
+"POT-Creation-Date: 2026-12-07 17:39+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1543,16 +1543,23 @@ msgid "Ask before copying"
 msgstr "Спрашивать перед копированием"
 
 #: src/app/preferences.rs:199
-msgid "The copy dialog first"
-msgstr "Сначала окно копирования"
+msgid ""
+"When copying by dragging, first show the dialog to set the options and "
+"confirm"
+msgstr ""
+"При копировании через перетаскивание сначала показывать диалоговое окно для "
+"настройки параметров и подтверждения"
 
 #: src/app/preferences.rs:205
 msgid "Ask before moving"
 msgstr "Спрашивать перед перемещением"
 
 #: src/app/preferences.rs:206
-msgid "The move dialog first"
-msgstr "Сначала окно перемещения"
+msgid ""
+"When moving by dragging, first show the dialog to set the options and confirm"
+msgstr ""
+"При перемещении через перетаскивание сначала показывать диалоговое окно для "
+"настройки параметров и подтверждения"
 
 #: src/app/preferences.rs:220
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"

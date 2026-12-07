@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 17:12+0300\n"
+"POT-Creation-Date: 2026-12-07 17:39+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1461,7 +1461,9 @@ msgid "Ask before copying"
 msgstr ""
 
 #: src/app/preferences.rs:199
-msgid "The copy dialog first"
+msgid ""
+"When copying by dragging, first show the dialog to set the options and "
+"confirm"
 msgstr ""
 
 #: src/app/preferences.rs:205
@@ -1469,7 +1471,8 @@ msgid "Ask before moving"
 msgstr ""
 
 #: src/app/preferences.rs:206
-msgid "The move dialog first"
+msgid ""
+"When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 
 #: src/app/preferences.rs:220
