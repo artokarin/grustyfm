@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 21:01+0300\n"
+"POT-Creation-Date: 2026-12-07 17:12+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -720,7 +720,7 @@ msgstr "Символические ссылки"
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/app/copy_ops.rs:339 src/app/preferences.rs:177 src/app/shortcuts.rs:101
+#: src/app/copy_ops.rs:339 src/app/preferences.rs:174 src/app/shortcuts.rs:101
 msgid "Copy"
 msgstr "Копировать"
 
@@ -1515,70 +1515,67 @@ msgstr "Удаление"
 msgid "Ask for confirmation before deleting permanently"
 msgstr "Запрашивать подтверждение перед безвозвратным удалением"
 
-#: src/app/preferences.rs:154
+#: src/app/preferences.rs:153
 msgid ""
-"For one file or folder its name is typed, for several how many there are: "
-"Shift+F8, Shift+Delete, and places with no wastebasket"
-msgstr ""
-"Для одного файла или папки вводится его имя, для нескольких — их число: "
-"Shift+F8, Shift+Delete и места, где нет корзины"
+"For one file or folder its name is typed, for several how many there are"
+msgstr "Для одного файла или папки вводится его имя, для нескольких — их число"
 
-#: src/app/preferences.rs:171
+#: src/app/preferences.rs:168
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr "Перетаскивание"
 
-#: src/app/preferences.rs:172
+#: src/app/preferences.rs:169
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
 
-#: src/app/preferences.rs:178
+#: src/app/preferences.rs:175
 msgid "Move within a disk, copy onto another"
 msgstr "Перемещать в пределах диска, на другой — копировать"
 
-#: src/app/preferences.rs:182
+#: src/app/preferences.rs:179
 msgid "Dropping files"
 msgstr "При перетаскивании"
 
-#: src/app/preferences.rs:201
+#: src/app/preferences.rs:198
 msgid "Ask before copying"
 msgstr "Спрашивать перед копированием"
 
-#: src/app/preferences.rs:202
-msgid "The copy dialog first, as F5 has it"
-msgstr "Сначала окно копирования, как у F5"
+#: src/app/preferences.rs:199
+msgid "The copy dialog first"
+msgstr "Сначала окно копирования"
 
-#: src/app/preferences.rs:208
+#: src/app/preferences.rs:205
 msgid "Ask before moving"
 msgstr "Спрашивать перед перемещением"
 
-#: src/app/preferences.rs:209
-msgid "The move dialog first, as F6 has it"
-msgstr "Сначала окно перемещения, как у F6"
+#: src/app/preferences.rs:206
+msgid "The move dialog first"
+msgstr "Сначала окно перемещения"
 
-#: src/app/preferences.rs:223
+#: src/app/preferences.rs:220
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:224
+#: src/app/preferences.rs:221
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:227
+#: src/app/preferences.rs:224
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:231
+#: src/app/preferences.rs:228
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:245
+#: src/app/preferences.rs:242
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:247
+#: src/app/preferences.rs:244
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""

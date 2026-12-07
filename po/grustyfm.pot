@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 21:01+0300\n"
+"POT-Creation-Date: 2026-12-07 17:12+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -702,7 +702,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: src/app/copy_ops.rs:339 src/app/preferences.rs:177 src/app/shortcuts.rs:101
+#: src/app/copy_ops.rs:339 src/app/preferences.rs:174 src/app/shortcuts.rs:101
 msgid "Copy"
 msgstr ""
 
@@ -1434,67 +1434,66 @@ msgstr ""
 msgid "Ask for confirmation before deleting permanently"
 msgstr ""
 
-#: src/app/preferences.rs:154
+#: src/app/preferences.rs:153
 msgid ""
-"For one file or folder its name is typed, for several how many there are: "
-"Shift+F8, Shift+Delete, and places with no wastebasket"
+"For one file or folder its name is typed, for several how many there are"
 msgstr ""
 
-#: src/app/preferences.rs:171
+#: src/app/preferences.rs:168
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr ""
 
-#: src/app/preferences.rs:172
+#: src/app/preferences.rs:169
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
-#: src/app/preferences.rs:178
+#: src/app/preferences.rs:175
 msgid "Move within a disk, copy onto another"
 msgstr ""
 
-#: src/app/preferences.rs:182
+#: src/app/preferences.rs:179
 msgid "Dropping files"
 msgstr ""
 
-#: src/app/preferences.rs:201
+#: src/app/preferences.rs:198
 msgid "Ask before copying"
 msgstr ""
 
-#: src/app/preferences.rs:202
-msgid "The copy dialog first, as F5 has it"
+#: src/app/preferences.rs:199
+msgid "The copy dialog first"
 msgstr ""
 
-#: src/app/preferences.rs:208
+#: src/app/preferences.rs:205
 msgid "Ask before moving"
 msgstr ""
 
-#: src/app/preferences.rs:209
-msgid "The move dialog first, as F6 has it"
+#: src/app/preferences.rs:206
+msgid "The move dialog first"
 msgstr ""
 
-#: src/app/preferences.rs:223
+#: src/app/preferences.rs:220
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr ""
 
-#: src/app/preferences.rs:224
+#: src/app/preferences.rs:221
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:227
+#: src/app/preferences.rs:224
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:231
+#: src/app/preferences.rs:228
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:245
+#: src/app/preferences.rs:242
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:247
+#: src/app/preferences.rs:244
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""

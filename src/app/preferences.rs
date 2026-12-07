@@ -150,10 +150,7 @@ fn deletion_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .build();
     let row = adw::SwitchRow::builder()
         .title(tr!("Ask for confirmation before deleting permanently"))
-        .subtitle(tr!(
-            "For one file or folder its name is typed, for several how many there are: \
-             Shift+F8, Shift+Delete, and places with no wastebasket"
-        ))
+        .subtitle(tr!("For one file or folder its name is typed, for several how many there are"))
         .build();
     settings
         .bind(super::delete_ops::CONFIRM_PERMANENT_KEY, &row, "active")
@@ -199,14 +196,14 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 
     let asks_row = adw::SwitchRow::builder()
         .title(tr!("Ask before copying"))
-        .subtitle(tr!("The copy dialog first, as F5 has it"))
+        .subtitle(tr!("The copy dialog first"))
         .build();
     settings.bind(DROP_ASKS_KEY, &asks_row, "active").build();
     group.add(&asks_row);
 
     let move_asks_row = adw::SwitchRow::builder()
         .title(tr!("Ask before moving"))
-        .subtitle(tr!("The move dialog first, as F6 has it"))
+        .subtitle(tr!("The move dialog first"))
         .build();
     settings.bind(DROP_MOVE_ASKS_KEY, &move_asks_row, "active").build();
     group.add(&move_asks_row);
