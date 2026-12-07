@@ -67,13 +67,17 @@ Release builds require the schema to be installed system-wide — it is
 application data, like the icon, and the app will refuse to start without it.
 
 ```bash
+make                         # build, as yourself
 sudo make install            # /usr/local by default
 sudo make install PREFIX=/usr
 ```
 
-This installs the binary, `data/com.github.grustyfm.gschema.xml` and the
-compiled message catalogues under `$PREFIX/share/locale`, then recompiles the
-schema cache. `make uninstall` removes all three.
+`make install` builds nothing: under `sudo`, cargo would be root's, which may
+have no toolchain at all and would leave root's files in `target/`. It installs
+the binary, `data/com.github.grustyfm.gschema.xml`, the compiled message
+catalogues under `$PREFIX/share/locale`, the desktop file and the icon, then
+recompiles the schema cache. The desktop file is what the dock's progress and
+the notifications find the application by. `make uninstall` removes them all.
 
 When building a package, set `DESTDIR`; `glib-compile-schemas` is then left to
 the package's post-install script:

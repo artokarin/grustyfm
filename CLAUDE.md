@@ -122,9 +122,10 @@ cargo build          # build
 cargo run            # run (debug picks the schema and catalogues up from the build dir)
 cargo test           # unit tests
 make pot             # refresh po/grustyfm.pot, merge it into po/*.po (needs xtr)
-sudo make install    # required before running a release build; also puts the desktop
-                     # file and the icon in place, which the dock's progress and the
-                     # notifications need — the debug binary's too
+make && sudo make install  # required before running a release build; also puts the
+                     # desktop file and the icon in place, which the dock's progress and
+                     # the notifications need — the debug binary's too. `install` builds
+                     # nothing: under sudo, cargo is root's, with no toolchain chosen
 ```
 
 The GSettings schema is **installed application data**: a release build refuses to

@@ -17,8 +17,12 @@ LINGUAS    = $(shell sed 's/#.*//' po/LINGUAS)
 
 .PHONY: build test install uninstall clean pot
 
+# Everything `install` copies is made here, as yourself: under sudo, cargo would be
+# root's — a rustup with no toolchain chosen, or one that leaves root's files in target/.
+# The desktop file has its Name and Comment merged in from po/ as it is made.
 build:
 	cargo build --release
+	msgfmt --desktop --template=data/$(APP_ID).desktop.in -d po -o target/$(APP_ID).desktop
 
 test:
 	cargo test
@@ -35,7 +39,15 @@ pot:
 # The message catalogues go to $(PREFIX)/share/locale, which is where src/i18n.rs
 # looks for them — through the XDG data directories, so any prefix works without a
 # path being compiled into the binary.
-install: build
+#
+# It builds nothing: `make` first, then `sudo make install`.
+install:
+	@for built in target/release/grustyfm target/$(APP_ID).desktop; do \
+		if [ ! -f "$$built" ]; then \
+			echo "$$built is not built: run \`make\` first, as yourself, then \`sudo make install\`." >&2; \
+			exit 1; \
+		fi; \
+	done
 	install -Dm755 target/release/grustyfm $(BIN_DIR)/grustyfm
 	install -Dm644 $(SCHEMA) $(SCHEMA_DIR)/com.github.grustyfm.gschema.xml
 	@for lang in $(LINGUAS); do \
@@ -46,8 +58,7 @@ install: build
 	@if [ -z "$(DESTDIR)" ]; then glib-compile-schemas $(SCHEMA_DIR); fi
 	@# The desktop file and the icon: what the dock and the notifications know the
 	@# application by — GNOME Shell matches a window to the desktop file named after the
-	@# application's id. Its Name and Comment are translated through po/, as the rest is.
-	msgfmt --desktop --template=data/$(APP_ID).desktop.in -d po -o target/$(APP_ID).desktop
+	@# application's id.
 	install -Dm644 target/$(APP_ID).desktop $(APPS_DIR)/$(APP_ID).desktop
 	install -Dm644 assets/icons/org.github.grustyfm.svg $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
 	install -Dm644 assets/icons/org.github.grustyfm-symbolic.svg $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
