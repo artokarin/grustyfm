@@ -28,6 +28,7 @@ src/
     move_ops.rs      — move, sequential traversal of the file list
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded
     mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
+    operations_view.rs — the header bar's button of the operations, their list, the close question
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
@@ -85,12 +86,13 @@ src/
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
-  progress_dialog.rs — the progress dialog, with an explicit operation outcome
-  thread_pool.rs     — the shared pool every file operation runs in
+  operations.rs      — the operations in the background: the queue by disks, sleep held off, the dock
+  progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
+  thread_pool.rs     — the shared pool short tasks run in (an operation has a thread of its own)
   ui.rs              — dialog helpers both `app/` and `file_panel/` can reach
   utils.rs           — helper functions (incl. format_file_size, path_exists)
   i18n.rs            — locale setup, finding the message catalogue
-data/                — GSettings schema
+data/                — GSettings schema, the desktop file (its Name and Comment through po/)
 po/                  — translations: grustyfm.pot, ru.po, LINGUAS, update.sh
 tests/gui/           — GUI tests via AT-SPI (Python)
 assets/icons/        — application SVG icon
@@ -120,7 +122,9 @@ cargo build          # build
 cargo run            # run (debug picks the schema and catalogues up from the build dir)
 cargo test           # unit tests
 make pot             # refresh po/grustyfm.pot, merge it into po/*.po (needs xtr)
-sudo make install    # required before running a release build
+sudo make install    # required before running a release build; also puts the desktop
+                     # file and the icon in place, which the dock's progress and the
+                     # notifications need — the debug binary's too
 ```
 
 The GSettings schema is **installed application data**: a release build refuses to
@@ -140,11 +144,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 219 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 227 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 214 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~19 min → 222 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -642,6 +646,18 @@ share that is already mounted there) does.
   "Найдено:", in the tree only while a panel shows results (`search_statuses`). The
   calendar was checked by hand: a click on the day already selected — today — emits no
   `day-selected`, and is caught by its cell on the press.
+- **A copy or a move is waited for through the header bar's button**, not a window: it
+  opens none. The button ("Операции с файлами") is in the tree only while shown — half a
+  second into an operation, and for three seconds after the last with "Все операции
+  завершены" as its description — so `App.wait_for_operations_done()` takes either that
+  description or the button staying away long enough that one still going would have
+  brought it up. The list's buttons are named "<action>: <operation>" ("Пауза: Копирование
+  "gamma.log""), pressed by `App.click_operation(action, operation)`; pressed again, the
+  header's button would close an open list, so `open_operations` looks for rows first. A
+  copy that must still be going when the test looks at it is a 3 GB sparse file paused at
+  once (`_big_copy_paused`): sparse, it costs nothing to make; paused, it writes little —
+  `/tmp` may well be tmpfs, that is memory. `App.request_close()` asks the window to close
+  without waiting for the process, for the question it puts up first.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
@@ -690,11 +706,10 @@ share that is already mounted there) does.
   and *then* answer (the close request, told a button is on its way, stays silent), and
   the copy dialog closes before it starts the copy. Xvfb and openbox do not show this.
 
-  Two windows answer differently. The progress dialog treats its X as **Cancel** and
-  holds itself open (`Propagation::Stop`) until the operation admits it stopped, so the
-  cancellation is something the user watches happen — which means the code paths that
-  simply want the window gone have to say so, through `ProgressCloser` rather than
-  `window.close()`. And the connect dialog captures its panel **strongly**: with
+  An operation's detailed window answers nothing: it is a view, and closing it closes it
+  (it used to *be* the operation, its X a Cancel). The main window asks before it closes
+  while operations are unfinished (see "File operations run in the background"). And the
+  connect dialog captures its panel **strongly**: with
   `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
   body, navigation included, so the share mounted and the panel never went there.
 - **Nothing blocking goes in the thread pool.** It is sized to `available_parallelism()`
@@ -709,15 +724,14 @@ share that is already mounted there) does.
   synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
   `gio::spawn_blocking`, which is Gio's own pool and not ours.
 
-  **Pause is the one deliberate exception**, and it is bounded. A paused copy parks its
-  worker on a `Condvar` (`PauseGate` in [progress_dialog.rs](src/progress_dialog.rs)) for
-  as long as the user likes — but the progress window is modal, so no second operation can
-  start meanwhile and at most one worker is ever held, exactly as a running copy holds
-  one. The worker parks only at `reporter.checkpoint()`, which every loop that used to ask
-  `is_cancelled` now asks instead (between 1 MB blocks, between files, between checksums);
-  it looks at the cancellation flag every 100 ms while parked, so Cancel and the window's X
-  still stop a paused copy at once. Should the progress window ever stop being modal, this
-  becomes the starvation described above.
+  **So a copy, a move and the MD5 pass are not in it at all**: each operation has a
+  thread of its own (`copy_manager::spawn_operation_thread`). A paused one parks its thread
+  on a `Condvar` (`PauseGate` in [progress_dialog.rs](src/progress_dialog.rs)) for as long
+  as the user likes, and several can be paused at once — on the pool that was safe only
+  while the progress window was modal and one operation ran at a time. The worker parks
+  only at `reporter.checkpoint()`, which every loop that used to ask `is_cancelled` now asks
+  instead (between 1 MB blocks, between files, between checksums); it looks at the
+  cancellation flag every 100 ms while parked, so Cancel still stops a paused copy at once.
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
   empty, which is exactly what an empty directory looks like. An errored listing is also
@@ -1281,10 +1295,10 @@ share that is already mounted there) does.
   wide enough to hit.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
-- **File operations**: run in the shared pool (`thread_pool::spawn`), results returned via `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
+- **File operations**: a copy, a move and the MD5 pass on a thread of their own; the short ones — F2, F7, F8, a listing — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
 - **Panel refresh**: happens in those completion callbacks, and when the folder's watch
   reports a change (see below) — never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
-- **Sequencing**: file operations are asynchronous, so the loop over a selection continues from the completion callback (`MoveContinuation` in `move_ops.rs`) — never right after launching one
+- **Sequencing**: a move asks all its questions first, on the main thread, and then carries out the whole list on its operation's thread (`ask_about_moves`, `carry_out_moves` in `move_ops.rs`); there is no chain of completion callbacks any more
 - **Copy buffer**: 1 MB
 - **One plan, one walk**: [copy_plan.rs](src/copy_plan.rs) walks the source tree once
   and produces a `CopyPlan` — directories (empty ones included), symbolic links and
@@ -1371,7 +1385,7 @@ share that is already mounted there) does.
   on through `fcntl`. Slower, still honest (exFAT stick, measured: 44.8 MB/s direct,
   30.6 MB/s dsync). That fallback is **not** exercised by anything here: ext4, exFAT and a
   7.0 kernel's tmpfs all accept `O_DIRECT`. A move that copies writes as the F6 dialog
-  says (`MoveContinuation::write_mode`); one that asks nothing, through the cache.
+  says (`start_moving`'s `write_mode`); one that asks nothing, through the cache.
 
   **On FUSE tools other than gvfs the switch reaches only as far as the daemon**, measured
   on a local-backend `rclone mount` with the user's own flags
@@ -1424,15 +1438,13 @@ share that is already mounted there) does.
   it can empty a directory and still fail to unlink it — so deleting the destination on
   that path destroyed the last surviving copy of the data. The decision is a free
   function (`remove_moved_source`) precisely so the awkward case is a unit test.
-- **The progress dialog is told how the operation ended** (`OperationOutcome`), rather
+- **An operation is told how it ended** (`OperationOutcome`, `operations::end`), rather
   than inferring it from `copied >= total`. That guess left a cancelled or failed
   operation with a window that never closed and a timer that ran for the life of the
-  process. There is one progress dialog for both F5 and F6; the single-file one is gone.
-  A `Completed` outcome closes the window by itself — the panel already shows the result,
-  and a modal "Close" after every copy only blocked the next keystroke. `Cancelled` and
-  `Failed` keep it up, turning the button into "Close", because what they say is shown
-  nowhere else. The window has no fixed height: it takes the height of its contents.
-- **The progress dialog holds no file list at all.** It shows overall progress, the file
+  process. A completed one leaves the list, and its detailed window closes itself; a
+  failed one stays in the list with its reason, and its window turns its button into
+  "Close". The window has no fixed height: it takes the height of its contents.
+- **The detailed window holds no file list at all.** It shows overall progress, the file
   in flight with its own bar, and "File N of M". There used to be a row per file — three
   widgets — built into a plain `GtkBox`, which virtualizes nothing, and walked in full by
   the 100 ms refresh: ten thousand files meant thirty thousand widgets built on the main
@@ -1445,7 +1457,55 @@ share that is already mounted there) does.
   counters, so it had to be called after they existed), and `copy_async` is therefore two
   hops rather than three — the middle one existed only to build those rows on the main
   thread. The tree walk is still off the main thread, because `copy_async` builds the plan
-  on the pool.
+  on the operation's thread.
+- **File operations run in the background** ([operations.rs](src/operations.rs),
+  [operations_view.rs](src/app/operations_view.rs)): a copy, a move and the MD5 pass after
+  a copy — F5, F6, a drop, an undo's move back — open no window. They go into a queue, one
+  for the application (a `thread_local!`: `activate` may build a second window), and a
+  button in the header bar shows them: a ring of how far they are together, opening a list
+  with a row per operation — its bar, what it is doing, Pause, Cancel, "Details" (the old
+  progress window, now a view) and, while it waits, "Start now". Nautilus's operations
+  button, with a queue and a pause. What it rests on:
+  - **The queue goes by disks.** Two copies onto one stick or one spinning disk take
+    longer side by side than one after the other. An operation names the disks it reads
+    and writes (`Footprint`), worked out off the main thread, and starts once none is
+    busy — or wanted by one queued before it, or a later one would overtake it
+    (`startable`, pure). A disk is the whole device behind a filesystem (`disk_of`: sysfs
+    leads a partition to its disk, a dm-crypt or LVM volume on one device to what is under
+    it), or the filesystem itself where there is no device — a gvfs mount, tmpfs. A move
+    that only renames writes no data and takes no turn.
+  - **The questions come first.** A copy always asked about names taken before it began; a
+    move used to ask item by item as it went, which in the background would have put a
+    question up in the middle of whatever the user had gone on to do. Now it asks them all,
+    then plans what it copies — one bar for the whole move — then moves on its thread.
+  - **The button never opens by itself**, and comes up only once something has been going
+    for half a second — an instant rename does not flash it; it shows a tick for three
+    seconds after the last, and a warning while a failure is in the list. Closed, the list
+    gives the keyboard back to the panel, not to its button: found by a GUI test, which
+    pressed Escape and then had nowhere to type. A failure also says so in a toast whose
+    button opens the list.
+  - **The last window asks before it closes** while anything is unfinished: "Stop and
+    Close" cancels everything and closes once each has cleaned up what it was writing, or
+    after five seconds; the window is never hidden instead (see the shortcuts window: a
+    hidden window crashes GTK 4.14 under AT-SPI). Another window of the application keeps
+    the operations going, and an operation that began in a window since closed reports to
+    another (`reporting_window`).
+  - **Sleep and logging out are held off** while anything is unfinished
+    (`Application::inhibit`), as Nautilus does. Under the tests' own bus there is no
+    session manager, and the portal's fallback says "Inhibiting other than idle not
+    supported" in the log: harmless.
+  - **A notification** when an operation ends and no window of the application is active;
+    its click is `app.show-operations`, which brings the window back with the list open —
+    plain activation would build a second window. **The dock** shows the progress through
+    Unity's `com.canonical.Unity.LauncherEntry.Update` signal, which Ubuntu Dock and Dash to
+    Dock listen for from anyone on the session bus, no more than twice a second. Both find
+    the application by the desktop file named after its id, which `make install` puts in
+    place with the icon — GNOME Shell matches a window to it by the id, so after an install
+    the debug binary has them too. The dock's signal is a GUI test; the notification and
+    the inhibition are checked by hand.
+  - The MD5 pass is the copy's last part, on the same counters: all matching is a toast
+    whose button shows the results, anything else the results window at once — no longer
+    modal.
 - **The panel says when it is working, after a delay** (`set_loading` and
   `show_loading_after_a_moment` in [mod.rs](src/file_panel/mod.rs)). A `GtkSpinner` sits in
   a `GtkOverlay` over the file list, so the old contents stay put underneath rather than
