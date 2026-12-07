@@ -26,6 +26,7 @@ use std::path::PathBuf;
 use tr::tr;
 
 use crate::file_entry::FileEntry;
+use crate::name_pattern::{in_group, turned_by_inverting, Pattern};
 
 use super::mark_color::install_marks_css;
 use super::FilePanel;
@@ -462,6 +463,64 @@ impl FilePanel {
     /// Takes the marks off every row.
     pub fn clear_marks(&self) {
         self.mark_all(false);
+    }
+
+    /// How many rows the group `pattern` makes takes: the count under the group dialog's
+    /// field. The names are in memory, so this is a walk of the list and nothing more.
+    pub fn count_group(&self, pattern: &Pattern, files_only: bool) -> u32 {
+        let model = self.imp().selection_model();
+        let count = (0..model.n_items())
+            .filter_map(|position| model.item(position).and_downcast::<FileEntry>())
+            .filter(|entry| in_group(&entry.name(), entry.is_dir(), entry.is_parent(), files_only, pattern))
+            .count();
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    /// Num+ and Num−: the group `pattern` makes is marked, or its marks taken off; the
+    /// other rows keep theirs, as in Total Commander. The cursor stays where it is.
+    pub fn mark_group(&self, pattern: &Pattern, files_only: bool, mark: bool) {
+        self.change_rows(|entry, _| {
+            in_group(&entry.name(), entry.is_dir(), entry.is_parent(), files_only, pattern).then_some(mark)
+        });
+    }
+
+    /// Num*: every row a group could take is turned over — with `files_only`, the folders'
+    /// marks stay as they are.
+    pub fn invert_marks(&self, files_only: bool) {
+        self.change_rows(|entry, now| {
+            turned_by_inverting(entry.is_dir(), entry.is_parent(), files_only).then_some(!now)
+        });
+    }
+
+    /// Sets each row as `decide` says, from the row and whether it is picked now; `None`
+    /// leaves it. In Nautilus's way the picking is the selection, changed in one go: a
+    /// row at a time, each change would be a signal and a redraw of its own.
+    fn change_rows(&self, decide: impl Fn(&FileEntry, bool) -> Option<bool>) {
+        let imp = self.imp();
+        if self.selection_style() == SelectionStyle::Selection {
+            let model = imp.multi_model();
+            let selected = gtk::Bitset::new_empty();
+            let mask = gtk::Bitset::new_empty();
+            for position in 0..model.n_items() {
+                let Some(entry) = model.item(position).and_downcast::<FileEntry>() else { continue };
+                if let Some(picked) = decide(&entry, model.is_selected(position)) {
+                    mask.add(position);
+                    if picked {
+                        selected.add(position);
+                    }
+                }
+            }
+            model.set_selection(&selected, &mask);
+            return;
+        }
+        let model = imp.selection_model();
+        for position in 0..model.n_items() {
+            if let Some(entry) = model.item(position).and_downcast::<FileEntry>() {
+                if let Some(marked) = decide(&entry, entry.marked()) {
+                    entry.set_marked(marked);
+                }
+            }
+        }
     }
 
     /// Takes the marks off the rows of `paths`: what a copy has copied.

@@ -83,9 +83,10 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
     // One section. The window puts a view switcher in its header as soon as there
     // are several, and a file manager has no modes to split the list by.
     // Eighteen lines a column, not GTK's fifteen, a group's title counting as one: the
-    // groups are thirty-six lines, two full columns, and one page. At fifteen the
-    // general group had a second page to itself, and with the marks' added GTK filled
-    // two pages in an order of its own, the navigation off the first.
+    // groups are thirty-five lines, seventeen and eighteen, and one page. A group that
+    // does not fit starts the next column, and a third column is a second page. At
+    // fifteen the general group had a second page to itself, and with the marks' added
+    // GTK filled two pages in an order of its own, the navigation off the first.
     let section = ShortcutsSection::builder()
         .section_name("shortcuts")
         .title(tr!("Shortcuts"))
@@ -131,10 +132,11 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
     ));
 
     // The marks' keys, Total Commander's. The mouse's — Ctrl+click, Shift+click and the
-    // middle button — are no accelerators, and the window shows none of them. Three
-    // lines, under the file operations, and the general group under them: the first
-    // column is then eighteen lines and so is the second (see `max_height` above). Room
-    // for a fourth would have taken twenty, and a window a thousand pixels high.
+    // middle button — are no accelerators, and the window shows none of them. Four lines,
+    // under the file operations: seventeen in the first column, and the general group
+    // heads the second (see `max_height` above). Num+, Num− and Num* share a line, as
+    // Ctrl+A and Ctrl+Shift+A do; on Ctrl+A's they widened the column of keys for every
+    // group in it.
     section.add_group(&group(
         &tr!("Marks"),
         &[
@@ -152,6 +154,11 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
                 "<Control>a <Control><Shift>a",
                 tr!("Mark all, unmark all"),
                 tr!("Mark every file in the panel, or take the marks off them"),
+            ),
+            (
+                "KP_Add KP_Subtract KP_Multiply",
+                tr!("Mark by pattern, unmark, invert"),
+                tr!("By masks or a regular expression; inverting turns every mark over"),
             ),
         ],
     ));
@@ -234,28 +241,20 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
         ],
     ));
 
+    // Two keys a line, as the marks' Ctrl+A and Ctrl+Shift+A: with a line each, the
+    // group pushed the window onto a second page once the marks had their fourth.
     section.add_group(&group(
         &tr!("Sorting"),
         &[
             (
-                "<Control>F3",
-                tr!("By name"),
-                tr!("Sort the panel by name; again to turn the order round"),
+                "<Control>F3 <Control>F4",
+                tr!("By name, by type"),
+                tr!("Sort the panel by name or by type; again to turn the order round"),
             ),
             (
-                "<Control>F4",
-                tr!("By type"),
-                tr!("Sort the panel by type; again to turn the order round"),
-            ),
-            (
-                "<Control>F5",
-                tr!("By date"),
-                tr!("Sort the panel by date, newest first; again to turn the order round"),
-            ),
-            (
-                "<Control>F6",
-                tr!("By size"),
-                tr!("Sort the panel by size, largest first; again to turn the order round"),
+                "<Control>F5 <Control>F6",
+                tr!("By date, by size"),
+                tr!("Sort the panel, newest and largest first; again to turn the order round"),
             ),
         ],
     ));

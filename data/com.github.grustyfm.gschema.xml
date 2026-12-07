@@ -81,6 +81,21 @@
       <summary>Ask before moving dropped files</summary>
       <description>Whether a drop that moves opens the move dialog first, as F6 does unless move-at-once is set, rather than starting at once with the dialog's defaults.</description>
     </key>
+    <key name="mark-pattern-regex" type="b">
+      <default>false</default>
+      <summary>Mark by a regular expression</summary>
+      <description>Whether Num+ and Num− read their pattern as a regular expression, found anywhere in a name, rather than as masks separated by semicolons.</description>
+    </key>
+    <key name="mark-pattern-case-sensitive" type="b">
+      <default>false</default>
+      <summary>Mark by a pattern with the case</summary>
+      <description>Whether the pattern Num+ and Num− mark by tells capitals from small letters.</description>
+    </key>
+    <key name="mark-pattern-files-only" type="b">
+      <default>false</default>
+      <summary>Mark files only by a pattern</summary>
+      <description>Whether Num+, Num− and Num* leave the folders as they are.</description>
+    </key>
     <key name="copy-at-once" type="b">
       <default>false</default>
       <summary>Copy with F5 at once, without the dialog</summary>

@@ -264,9 +264,10 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     for key in ("F2", "F5", "F8", "Tab"):
         assert key in labels, f"{key} is missing from the window: {labels}"
     assert "В противоположную панель; с Shift — сразу, без окна" in labels
-    assert "Сортировка" in labels and "По размеру" in labels
+    assert "Сортировка" in labels and "По дате, по размеру" in labels
     assert "Поиск" in labels and "Найти файлы" in labels
     assert "Пометки" in labels and "Пометить всё, снять пометки" in labels
+    assert "Пометить по шаблону, снять, обратить" in labels
     # One page: the switcher of pages shows its numbers as labels.
     assert "2" not in labels, "the window has a second page"
     # GTK renders the accelerators itself, and only if it could parse them
@@ -3144,6 +3145,9 @@ FOLDER_MENU = [
     "Открыть терминал здесь",
     "Копировать путь",
     "Показывать скрытые файлы",
+    "Пометить по шаблону…",
+    "Снять пометки по шаблону…",
+    "Обратить пометки",
     "Свойства",
 ]
 
@@ -4090,6 +4094,168 @@ def test_ctrl_a_marks_everything_and_ctrl_shift_a_nothing(app):
     )
     app.press("a", mods=["ctrl", "shift"])
     _wait_until(lambda: app.marked_rows(0) == [], f"marked: {app.marked_rows(0)}")
+
+
+# Marking a group by its names: Num+, Num− and Num*, as in Total Commander. The rows, in
+# the panel's order: the folder, then the files, case aside.
+MARK_GROUP = "Пометить по шаблону"
+UNMARK_GROUP = "Снять пометки по шаблону"
+GROUP_FILES = ["alpha.txt", "beta.txt", "a1", "a2.log", "Notes.TXT"]
+GROUP_DIRS = ["docs.txt"]
+EVERY_ROW = ["docs.txt", "a1", "a2.log", "alpha.txt", "beta.txt", "Notes.TXT"]
+
+
+def _group_dialog(app, key="KP_Add", title=MARK_GROUP):
+    """Opens Num+'s dialog, or Num−'s, and hands it back with its field."""
+    app.press(key)
+    dialog = app.wait_for_dialog(title)
+    return dialog, app.find("text", root=dialog)
+
+
+def _flip(app, dialog, name):
+    app.find("check box", name, root=dialog).do_action(0)
+
+
+def _marked_are(app, names):
+    _wait_until(lambda: app.marked_rows(0) == names, f"marked: {app.marked_rows(0)}, not {names}")
+
+
+@NEEDS_KEYBOARD
+def test_num_plus_marks_the_names_that_fit_the_masks():
+    """Num+ asks for masks and says, as they are typed, how many rows they take — case
+    aside, a folder too; Enter marks those and leaves the marks already there. Escape
+    marks nothing."""
+    with App(files=GROUP_FILES, dirs=GROUP_DIRS) as app:
+        dialog, field = _group_dialog(app)
+        app.type_into(field, "*")
+        app.press("Escape")
+        app.wait_for_dialog_closed(MARK_GROUP)
+        assert app.marked_rows(0) == []
+
+        app.focus_row("a1")
+        app.mark_current_row()
+        dialog, field = _group_dialog(app)
+        app.type_into(field, "*")
+        _verdict_says(app, dialog, "Подходят 6 имён")
+        app.type_into(field, "*.txt")
+        _verdict_says(app, dialog, "Подходят 4 имени")
+        app.type_into(field, "*.md")
+        _verdict_says(app, dialog, "Ничего не подходит")
+        assert not _sensitive(app.find("push button", "Пометить", root=dialog))
+        app.type_into(field, "*.txt; *.log")
+        _verdict_says(app, dialog, "Подходят 5 имён")
+        app.press("Return")
+        app.wait_for_dialog_closed(MARK_GROUP)
+        _marked_are(app, EVERY_ROW)
+
+
+@NEEDS_KEYBOARD
+def test_num_plus_takes_a_regular_expression_and_says_what_is_wrong_with_one():
+    """With the switch on, the field is a regular expression, found anywhere in a name; one
+    that is not greys the button and says why. The switch and the pattern are there again
+    the next time."""
+    with App(files=GROUP_FILES, dirs=GROUP_DIRS) as app:
+        dialog, field = _group_dialog(app)
+        _flip(app, dialog, "Регулярное выражение")
+        app.type_into(field, "a(")
+        _verdict_says(app, dialog, "Ошибка в регулярном выражении: unclosed group")
+        assert not _sensitive(app.find("push button", "Пометить", root=dialog))
+        app.type_into(field, r"^a\d")
+        _verdict_says(app, dialog, "Подходят 2 имени")
+        app.click("Пометить", root=dialog)
+        app.wait_for_dialog_closed(MARK_GROUP)
+        _marked_are(app, ["a1", "a2.log"])
+        assert app.get_setting("mark-pattern-regex") == "true"
+
+        dialog, field = _group_dialog(app)
+        assert _has_state(app.find("check box", "Регулярное выражение", root=dialog), "CHECKED")
+        assert app.field_text(field) == r"^a\d"
+        _flip(app, dialog, "Учитывать регистр")
+        app.type_into(field, "TXT$")
+        _verdict_says(app, dialog, "Подходит 1 имя")
+        app.press("Return")
+        _marked_are(app, ["a1", "a2.log", "Notes.TXT"])
+
+
+@NEEDS_KEYBOARD
+def test_num_minus_unmarks_the_group_and_num_star_turns_the_marks_over():
+    """Num− takes the marks off what fits and leaves the rest; Num* turns every mark over,
+    ".." aside. With "files only" both leave the folder as it is."""
+    with App(files=GROUP_FILES, dirs=GROUP_DIRS) as app:
+        app.press("a", mods=["ctrl"])
+        _marked_are(app, EVERY_ROW)
+        dialog, field = _group_dialog(app, "KP_Subtract", UNMARK_GROUP)
+        app.type_into(field, "*.txt")
+        app.click("Снять пометки", root=dialog)
+        app.wait_for_dialog_closed(UNMARK_GROUP)
+        _marked_are(app, ["a1", "a2.log"])
+
+        app.press("KP_Multiply")
+        _marked_are(app, ["docs.txt", "alpha.txt", "beta.txt", "Notes.TXT"])
+
+        dialog, field = _group_dialog(app, "KP_Subtract", UNMARK_GROUP)
+        _flip(app, dialog, "Только файлы")
+        _verdict_says(app, dialog, "Подходят 3 имени")
+        app.press("Return")
+        _marked_are(app, ["docs.txt"])
+        assert app.get_setting("mark-pattern-files-only") == "true"
+        app.press("KP_Multiply")
+        _marked_are(app, EVERY_ROW)
+
+
+@NEEDS_KEYBOARD
+def test_the_folders_menu_marks_by_pattern_too():
+    """The folder's menu offers the three, and its item opens the same dialog. From the
+    keyboard it is the menu of ".." while nothing is marked: with marks, the menu is
+    theirs."""
+    with App(files=GROUP_FILES, dirs=GROUP_DIRS) as app:
+        app.press("Home")
+        app.open_context_menu()
+        app.click_menu_item("Обратить пометки")
+        _marked_are(app, EVERY_ROW)
+        app.press("a", mods=["ctrl", "shift"])
+        _marked_are(app, [])
+
+        app.open_context_menu()
+        app.click_menu_item("Пометить по шаблону…")
+        dialog = app.wait_for_dialog(MARK_GROUP)
+        app.type_into(app.find("text", root=dialog), "a*")
+        app.press("Return")
+        _marked_are(app, ["a1", "a2.log", "alpha.txt"])
+
+
+@NEEDS_KEYBOARD
+def test_num_plus_adds_to_nautilus_s_selection():
+    """In Nautilus's way the group joins the selection, and F5 takes the lot."""
+    with App(
+        files=["alpha.txt", "beta.txt", "gamma.log"],
+        dirs=["subdir"],
+        settings={"selection-style": "'selection'"},
+    ) as app:
+        _right_panel_into_subdir(app)
+        app.focus_row("gamma.log")
+        dialog, field = _group_dialog(app)
+        app.type_into(field, "*.txt")
+        app.press("Return")
+        app.wait_for_dialog_closed(MARK_GROUP)
+        app.press("F5")
+        copy = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=copy)
+        _wait_until(
+            lambda: sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "beta.txt", "gamma.log"],
+            f"copied: {sorted(os.listdir(app.path('subdir')))}",
+        )
+
+
+@NEEDS_KEYBOARD
+def test_num_plus_types_into_the_path_entry(app):
+    """In a text field the keypad's plus is a plus: no dialog."""
+    app.press("l", mods=["ctrl"])
+    _wait_until(lambda: _has_state(app.path_entry(0), "FOCUSED"), "the path entry never had the keyboard")
+    app.press("KP_Add")
+    _wait_until(lambda: app.panel_path().endswith("+"), f"the entry holds {app.panel_path()!r}")
+    assert app.window_titles() == [""], f"a window opened: {app.window_titles()}"
+    app.press("Escape")
 
 
 @NEEDS_KEYBOARD

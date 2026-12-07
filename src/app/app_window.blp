@@ -26,6 +26,28 @@ menu app_menu {
     }
   }
 
+  // Total Commander's group marks (src/app/mark_group.rs). The keys are shown, not bound:
+  // they are the window's key controller's, which lets them through to a text field.
+  section {
+    item {
+      label: _("Mark by Pattern…");
+      action: "win.mark-group";
+      accel: "KP_Add";
+    }
+
+    item {
+      label: _("Unmark by Pattern…");
+      action: "win.unmark-group";
+      accel: "KP_Subtract";
+    }
+
+    item {
+      label: _("Invert Marks");
+      action: "win.invert-marks";
+      accel: "KP_Multiply";
+    }
+  }
+
   section {
     item {
       label: _("Undo");

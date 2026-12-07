@@ -12,6 +12,7 @@ pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod transfer_dialog;
+pub(crate) mod mark_group;
 pub(crate) mod history_window;
 pub(crate) mod permissions;
 pub(crate) mod preferences;
@@ -93,6 +94,8 @@ mod imp {
         pub settings: OnceCell<gio::Settings>,
         /// The search last asked for, which the dialog opens with next time.
         pub last_search: std::cell::RefCell<Option<crate::search::Fields>>,
+        /// The pattern Num+ or Num− last marked by, which their dialog opens with.
+        pub last_mark_pattern: std::cell::RefCell<String>,
         /// Whether Shift is down, as the last key the window or its context menu saw says.
         /// Meanwhile the menu offers "Delete permanently", and the F5, F6 and F8 buttons'
         /// tooltips say what a click does (`AppWindow::sync_shift_shows`).
@@ -304,6 +307,11 @@ impl AppWindow {
                         window.delete_targets(false)
                     }
                     gdk::Key::F9 => window.open_terminal_here(),
+                    // Total Commander's group marks, on the keypad: the same keys elsewhere
+                    // start a quick search. Not while typing: in a text field they type.
+                    _ if chord(gdk::Key::KP_Add, none) && !window.typing() => window.mark_group(),
+                    _ if chord(gdk::Key::KP_Subtract, none) && !window.typing() => window.unmark_group(),
+                    _ if chord(gdk::Key::KP_Multiply, none) && !window.typing() => window.invert_marks(),
                     // While a path is being typed, Tab completes it: the entry has it.
                     gdk::Key::Tab
                         if window.imp().left_panel.address_has_focus()

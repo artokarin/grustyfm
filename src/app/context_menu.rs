@@ -63,6 +63,11 @@ mod action {
     pub const EDIT_AS_ADMIN: &str = "edit-as-admin";
     /// Made by `gio::Settings::create_action`, so it is named after its key.
     pub const SHOW_HIDDEN: &str = "show-hidden-files";
+    /// Num+, Num− and Num*: a group of rows marked by their names, unmarked, the marks
+    /// turned over. The main menu's items too.
+    pub const MARK_GROUP: &str = "mark-group";
+    pub const UNMARK_GROUP: &str = "unmark-group";
+    pub const INVERT_MARKS: &str = "invert-marks";
 }
 
 /// The actions that write into the folder, which an archive refuses.
@@ -137,6 +142,11 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
                 item(action::COPY_PATH, tr!("Copy the path"), None),
             ],
             vec![item(action::SHOW_HIDDEN, tr!("Show hidden files"), Some("<Control>h"))],
+            vec![
+                item(action::MARK_GROUP, tr!("Mark by Pattern…"), Some("KP_Add")),
+                item(action::UNMARK_GROUP, tr!("Unmark by Pattern…"), Some("KP_Subtract")),
+                item(action::INVERT_MARKS, tr!("Invert Marks"), Some("KP_Multiply")),
+            ],
             vec![properties()],
         ];
     }
@@ -324,6 +334,9 @@ impl AppWindow {
             simple(action::SHOW_IN_FOLDER, Self::show_in_folder),
             simple(action::OPEN_AS_ADMIN, Self::open_selection_as_admin),
             simple(action::EDIT_AS_ADMIN, Self::edit_selection_as_admin),
+            simple(action::MARK_GROUP, Self::mark_group),
+            simple(action::UNMARK_GROUP, Self::unmark_group),
+            simple(action::INVERT_MARKS, Self::invert_marks),
         ]);
         // A check item that follows the setting, whoever changes it.
         self.add_action(&settings.create_action("show-hidden-files"));
@@ -668,6 +681,7 @@ mod tests {
                 vec!["new-folder"],
                 vec!["terminal-here", "copy-path"],
                 vec!["show-hidden-files"],
+                vec!["mark-group", "unmark-group", "invert-marks"],
                 vec!["properties"],
             ]
         );
@@ -787,6 +801,9 @@ mod tests {
             action::PROPERTIES,
             action::SHOW_HIDDEN,
             action::SHOW_IN_FOLDER,
+            action::MARK_GROUP,
+            action::UNMARK_GROUP,
+            action::INVERT_MARKS,
         ];
         let subjects = [
             Subject::default(),

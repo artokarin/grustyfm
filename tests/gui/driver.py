@@ -139,6 +139,8 @@ KEY = {
     "space": 0x0020, "Insert": 0xFF63, "Delete": 0xFFFF,
     "BackSpace": 0xFF08,
     "slash": 0x002F, "asciitilde": 0x007E,
+    # The keypad's: Num+, Num− and Num* mark a group, as in Total Commander.
+    "KP_Add": 0xFFAB, "KP_Subtract": 0xFFAD, "KP_Multiply": 0xFFAA,
     # "?" is a shifted key on the usual layouts, so it goes with mods=["ctrl", "shift"]
     "question": 0x003F,
 }

@@ -13,6 +13,7 @@ mod i18n;
 mod journal;
 mod location;
 mod modes;
+mod name_pattern;
 mod utils;
 mod progress_dialog;
 mod copy_manager;

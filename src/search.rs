@@ -316,15 +316,25 @@ impl Mask {
 /// The masks in the name field: separated by `;`, case aside. Blank ones count for nothing,
 /// so an empty field is any name.
 pub fn parse_masks(text: &str) -> Vec<Mask> {
+    masks_in(text, name_key)
+}
+
+/// The masks in `text` as they are written, case and all: matched against a name as it is,
+/// they tell `A.txt` from `a.txt`.
+pub fn masks_as_written(text: &str) -> Vec<Mask> {
+    masks_in(text, str::to_string)
+}
+
+fn masks_in(text: &str, key: impl Fn(&str) -> String) -> Vec<Mask> {
     text.split(';')
         .map(str::trim)
         .filter(|mask| !mask.is_empty())
         .map(|mask| {
-            let lowered = name_key(mask);
-            if lowered.contains(['*', '?', '[']) {
-                Mask::Glob(lowered.chars().collect())
+            let mask = key(mask);
+            if mask.contains(['*', '?', '[']) {
+                Mask::Glob(mask.chars().collect())
             } else {
-                Mask::Part(lowered)
+                Mask::Part(mask)
             }
         })
         .collect()
