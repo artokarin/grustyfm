@@ -22,22 +22,17 @@ use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 /// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
 pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
 
-/// How one file fared.
+/// How one item fared.
 ///
 /// `SourceLeftBehind` is deliberately not a plain failure: the data reached the target
 /// and is still there. Only the source could not be cleared away, and the user has to
 /// be told which copy is which.
 enum MoveOutcome {
     Moved,
-    /// Failed, with the sentence to put in front of the user where there is one.
-    ///
-    /// The cross-volume path passes `None`: its progress dialog shows the error itself
-    /// through `OperationOutcome::Failed`. The rename path has no window of any kind,
-    /// which is exactly why "Replace" on a folder used to end as "Nothing was moved" and
-    /// nothing else at all.
-    Failed(Option<String>),
-    /// The user interrupted this file. Unlike a failure, that is an answer about the
-    /// whole operation, so the walk over the remaining files stops too.
+    /// Failed, with the sentence that says why.
+    Failed(String),
+    /// The user stopped the operation. Unlike a failure, that is an answer about the whole
+    /// of it, so the items after this one are not tried.
     Cancelled,
     SourceLeftBehind { source: PathBuf, error: String },
 }
@@ -242,11 +237,8 @@ fn remove_moved_source(source: &Path) -> SourceRemoval {
     }
 }
 
-/// The outcomes of the files walked so far.
-///
-/// The continuation chain is linear — each step takes the state and hands on the next
-/// one — so the counters simply travel along with it, with no shared cell. They exist
-/// so that the end of the walk shows one toast rather than one per file.
+/// The outcomes of the items moved so far: so that the end shows one toast rather than
+/// one per item.
 #[derive(Clone, Default)]
 struct MoveTally {
     moved: usize,
@@ -266,54 +258,55 @@ impl MoveTally {
     }
 }
 
-/// The state of the walk over the file list, resumed once a move has finished.
-///
-/// Moving is asynchronous, so the next file must not be started right after launching
-/// the previous one: across volumes that would open one progress dialog per file and
-/// run every copy at once.
-struct MoveContinuation {
-    source_paths: Vec<PathBuf>,
-    arrival: Arrival,
-    source_panel: FilePanel,
-    target_panel: FilePanel,
-    next_index: usize,
-    replace_all_mode: bool,
-    tally: MoveTally,
-    /// The move in flight: where from, where to.
-    current: Option<(PathBuf, PathBuf)>,
-    /// A move of the user's, or a move back that undoes one.
-    journalled: Journalled,
-    /// How a move that copies writes: through the cache, or past it as the F6 dialog
-    /// can ask.
-    write_mode: WriteMode,
+/// One item to move, as the questions left it: where from, where to, and what to do with
+/// a folder already there.
+#[derive(Clone, Debug)]
+struct Planned {
+    source: PathBuf,
+    target: PathBuf,
+    existing_dir: ExistingDir,
 }
 
-impl MoveContinuation {
-    /// Continues the walk without touching the counters: the file was skipped, not moved.
-    fn resume(self) {
-        AppWindow::process_move_files_sequentially(
-            self.source_paths,
-            self.arrival,
-            self.source_panel,
-            self.target_panel,
-            self.next_index,
-            self.replace_all_mode,
-            self.tally,
-            self.journalled,
-            self.write_mode,
-        );
-    }
+/// What the questions before a move came to.
+#[derive(Clone, Default)]
+struct Decisions {
+    planned: Vec<Planned>,
+    /// Refused before anything was tried — a folder onto a file and the like — and counted
+    /// as failed.
+    refused: usize,
+    /// What to tell the user about the items left out, once the questions are over.
+    messages: Vec<String>,
+    /// The user answered "Cancel": nothing is moved.
+    cancelled: bool,
+}
 
-    /// Continues the walk, recording how the current file fared.
-    fn resume_after(mut self, moved: bool) {
-        if moved {
-            self.tally.moved += 1;
-            self.tally.items.extend(self.current.take());
-        } else {
-            self.tally.failed += 1;
-        }
-        self.resume();
-    }
+/// The questions' walk over the items, carried from one answer to the next: the conflict
+/// dialog answers through a callback.
+#[derive(Clone)]
+struct Asking {
+    window: ApplicationWindow,
+    sources: Vec<PathBuf>,
+    arrival: Arrival,
+    replace_all: bool,
+    decisions: Decisions,
+    then: std::rc::Rc<dyn Fn(Decisions)>,
+}
+
+/// How one planned item is carried out, decided on the operation's thread before any of
+/// them is: so that the plans of those that copy are known, and the bar is the whole
+/// move's.
+enum Step {
+    Rename { replace_existing_dir: bool },
+    Copy { plan: crate::copy_plan::CopyPlan, replace_existing_dir: bool },
+    Refused(String),
+}
+
+/// What the operation's thread hands back.
+struct MoveRun {
+    tally: MoveTally,
+    /// Copied, but the original could not be removed: each says so in a window of its own.
+    left_behind: Vec<(PathBuf, String)>,
+    cancelled: bool,
 }
 
 impl AppWindow {
@@ -377,518 +370,405 @@ impl AppWindow {
 
     /// `journalled` says whether this is the user's move or the undoing of one;
     /// `write_mode` how what is moved by copying is written.
+    ///
+    /// The questions come first — a name already taken, a folder onto a file — all of
+    /// them, on the main thread; then the move is an operation, queued and run in the
+    /// background like a copy ([`crate::operations`]). It used to ask item by item as it
+    /// went, which in the background would have put a question up in the middle of
+    /// whatever the user had gone on to do.
     pub(crate) fn move_files_multiple(
         source_paths: &[std::path::PathBuf],
         arrival: &Arrival,
-        source_panel: &FilePanel,
+        _source_panel: &FilePanel,
         target_panel: &FilePanel,
         journalled: Journalled,
         write_mode: WriteMode,
     ) {
-        Self::process_move_files_sequentially(
-            source_paths.to_vec(),
-            arrival.clone(),
-            source_panel.clone(),
-            target_panel.clone(),
-            0,
-            false,
-            MoveTally {
-                began: crate::utils::now(),
-                ..MoveTally::default()
+        let began = crate::utils::now();
+        let Some(window) = target_panel.root().and_downcast::<ApplicationWindow>() else {
+            warn!("No window to move from");
+            return;
+        };
+        let sources = source_paths.to_vec();
+        let asked = sources.len();
+        let start = {
+            let window = window.clone();
+            let sources = sources.clone();
+            let arrival = arrival.clone();
+            move |decisions: Decisions| {
+                Self::start_moving(&window, &sources, &arrival, decisions, asked, began, journalled, write_mode)
+            }
+        };
+        Self::ask_about_moves(
+            Asking {
+                window,
+                sources,
+                arrival: arrival.clone(),
+                replace_all: false,
+                decisions: Decisions::default(),
+                then: std::rc::Rc::new(start),
             },
-            journalled,
-            write_mode,
+            0,
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn process_move_files_sequentially(
-        source_paths: Vec<PathBuf>,
-        arrival: Arrival,
-        source_panel: FilePanel,
-        target_panel: FilePanel,
-        index: usize,
-        replace_all_mode: bool,
-        tally: MoveTally,
-        journalled: Journalled,
-        write_mode: WriteMode,
-    ) {
-        if index >= source_paths.len() {
-            // Every file is done — the one place where the whole outcome is visible
-            Self::report_move_result(&target_panel, tally, source_paths.len(), false, journalled);
-            return;
-        }
-
-        let source_path = source_paths[index].clone();
-        let target_dir = arrival.folder.clone();
-
-        // The parent window
-        let parent_window = target_panel
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok())
-            .or_else(|| {
-                target_panel
-                    .ancestor(gtk::Window::static_type())
-                    .and_then(|w| w.downcast::<gtk::Window>().ok())
-            });
-
-        // The state that carries us to the next file
-        let continuation = |replace_all_mode: bool| MoveContinuation {
-            source_paths: source_paths.clone(),
-            arrival: arrival.clone(),
-            source_panel: source_panel.clone(),
-            target_panel: target_panel.clone(),
-            next_index: index + 1,
-            replace_all_mode,
-            tally: tally.clone(),
-            current: None,
-            journalled,
-            write_mode,
-        };
-
-        if !crate::utils::path_exists(&source_path) {
-            let message = tr!("The file or directory does not exist:\n{}", source_path.display());
-            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                Self::show_error_dialog(&window, &tr!("Move error"), &message);
+    /// Walks the items from `index` on, deciding each where nothing has to be asked, and
+    /// stops at the first question — its answer walks on from the next item.
+    fn ask_about_moves(mut asking: Asking, mut index: usize) {
+        let target_dir = asking.arrival.folder.clone();
+        while index < asking.sources.len() {
+            let source = asking.sources[index].clone();
+            index += 1;
+            if !crate::utils::path_exists(&source) {
+                asking
+                    .decisions
+                    .messages
+                    .push(tr!("The file or directory does not exist:\n{}", source.display()));
+                continue;
             }
-            continuation(replace_all_mode).resume();
-            return;
-        }
+            // file_name() is empty only for the root and for paths ending in "..";
+            // there is nowhere to move those, so they are skipped
+            let Some(file_name) = moved_name(&source, &asking.arrival) else {
+                warn!(path = %source.display(), "Skipping: could not work out the file name");
+                continue;
+            };
+            let target = target_dir.join(file_name);
+            if !crate::utils::path_exists(&target) {
+                // Nothing in the way, so the answer about an existing directory is never
+                // consulted.
+                asking.decisions.planned.push(Planned { source, target, existing_dir: ExistingDir::default() });
+                continue;
+            }
 
-        // file_name() is empty only for the root and for paths ending in "..";
-        // there is nowhere to move those, so they are skipped
-        let Some(file_name) = moved_name(&source_path, &arrival) else {
-            warn!(path = %source_path.display(), "Skipping: could not work out the file name");
-            continuation(replace_all_mode).resume();
-            return;
-        };
-        let target_path = target_dir.join(file_name);
-
-        if crate::utils::path_exists(&target_path) {
             // The kinds are checked before the question is asked: none of the answers on
             // offer describes anything that could happen when a folder meets a file. The
             // refusal does not depend on that answer, which is why the default one may be
             // handed in here — a unit test pins that.
-            let situation = MoveSituation::look_at(
-                &source_path,
-                &target_path,
-                &target_dir,
-                ExistingDir::default(),
-            );
+            let situation = MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::default());
             if let MoveMechanism::Refused(reason) = choose_move_mechanism(situation) {
-                if let Some(window) = parent_window
-                    .clone()
-                    .and_then(|w| w.downcast::<ApplicationWindow>().ok())
-                {
-                    Self::show_error_dialog(&window, &tr!("Move error"), &reason.message(&target_path));
-                }
-                // A refusal is a file that did not move, so the closing toast says
-                // "Moved 1 of 2" rather than claiming the whole selection went.
-                continuation(replace_all_mode).resume_after(false);
-                return;
+                asking.decisions.messages.push(reason.message(&target));
+                asking.decisions.refused += 1;
+                continue;
             }
 
-            if replace_all_mode {
-                // "Replace all" carries the replacing answer to every file it sweeps up,
+            if asking.replace_all {
+                // "Replace all" carries the replacing answer to every item it sweeps up,
                 // the way ConflictResolution::accept does for a copy.
-                Self::perform_move_operation(&source_path, &target_dir, ExistingDir::Replace, &source_panel, &target_panel, continuation(true));
-                return;
+                asking.decisions.planned.push(Planned { source, target, existing_dir: ExistingDir::Replace });
+                continue;
             }
 
-            // Show the replacement dialog
-            if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-                let source_path_clone = source_path.clone();
-                let target_dir_clone = target_dir.clone();
-                let arrival_clone = arrival.clone();
-                let source_panel_clone = source_panel.clone();
-                let target_panel_clone = target_panel.clone();
-                let source_paths_clone = source_paths.clone();
-
-                // The "Replace all" button appears only when more files are still to come
-                let has_more_files = index + 1 < source_paths.len();
-
-                Self::show_replace_dialog(
-                    &window,
-                    &source_path,
-                    &target_path,
-                    ConflictOperation::Move,
-                    has_more_files,
-                    move |replace_decision| {
-                        // An Fn callback, so the state is rebuilt on every call
-                        let next = |replace_all_mode: bool| MoveContinuation {
-                            source_paths: source_paths_clone.clone(),
-                            arrival: arrival_clone.clone(),
-                            source_panel: source_panel_clone.clone(),
-                            target_panel: target_panel_clone.clone(),
-                            next_index: index + 1,
-                            replace_all_mode,
-                            tally: tally.clone(),
-                            current: None,
-                            journalled,
-                            write_mode,
-                        };
-
-                        match replace_decision {
-                            ReplaceDecision::Replace => {
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, ExistingDir::Replace, &source_panel_clone, &target_panel_clone, next(false));
-                            },
-                            ReplaceDecision::ReplaceAll => {
-                                // Turn "Replace all" on and move the current file
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, ExistingDir::Replace, &source_panel_clone, &target_panel_clone, next(true));
-                            },
-                            ReplaceDecision::Skip => {
-                                // Skip this file and move on to the next
-                                next(false).resume();
-                            },
-                            ReplaceDecision::Merge => {
-                                // Offered only when there is a real directory on both
-                                // sides (`can_merge`). This is the one answer `rename`
-                                // cannot express, so it costs a copy and a delete even
-                                // within one volume.
-                                Self::perform_move_operation(&source_path_clone, &target_dir_clone, ExistingDir::Merge, &source_panel_clone, &target_panel_clone, next(false));
-                            },
-                            ReplaceDecision::Cancel => {
-                                // Abandon the rest. What moved before stays moved, and is
-                                // reported and journalled as a cancelled move.
-                                debug!("Move cancelled by user");
-                                Self::report_move_result(
-                                    &target_panel_clone,
-                                    tally.clone(),
-                                    source_paths_clone.len(),
-                                    true,
-                                    journalled,
-                                );
-                            }
+            // The "Replace all" button appears only when more items are still to come
+            let has_more = index < asking.sources.len();
+            let window = asking.window.clone();
+            let (asked_source, asked_target) = (source.clone(), target.clone());
+            Self::show_replace_dialog(
+                &window,
+                &asked_source,
+                &asked_target,
+                ConflictOperation::Move,
+                has_more,
+                move |decision| {
+                    // An Fn callback, so the state is cloned on every call
+                    let mut asking = asking.clone();
+                    let mut plan = |existing_dir| {
+                        asking.decisions.planned.push(Planned {
+                            source: source.clone(),
+                            target: target.clone(),
+                            existing_dir,
+                        });
+                    };
+                    match decision {
+                        ReplaceDecision::Replace => plan(ExistingDir::Replace),
+                        ReplaceDecision::ReplaceAll => {
+                            plan(ExistingDir::Replace);
+                            asking.replace_all = true;
+                        }
+                        // Offered only when there is a real directory on both sides
+                        // (`can_merge`). This is the one answer `rename` cannot express,
+                        // so it costs a copy and a delete even within one volume.
+                        ReplaceDecision::Merge => plan(ExistingDir::Merge),
+                        ReplaceDecision::Skip => {}
+                        ReplaceDecision::Cancel => {
+                            debug!("Move cancelled by user");
+                            asking.decisions.cancelled = true;
+                            (asking.then)(asking.decisions.clone());
+                            return;
                         }
                     }
-                );
-            } else {
-                // No window to ask in, but the rest of the list must not be lost in
-                // silence — every other branch here resumes the walk.
-                warn!("No parent window for the replacement dialog; skipping this file");
-                continuation(replace_all_mode).resume_after(false);
-            }
+                    Self::ask_about_moves(asking, index);
+                },
+            );
             return;
         }
 
-        // No conflict, so just move it. Nothing is at the destination, so the answer
-        // about an existing directory is never consulted.
-        Self::perform_move_operation(&source_path, &target_dir, ExistingDir::default(), &source_panel, &target_panel, continuation(replace_all_mode));
+        // Every item is decided. What was left out is said once, together.
+        if !asking.decisions.messages.is_empty() {
+            Self::show_error_dialog(&asking.window, &tr!("Move error"), &asking.decisions.messages.join("\n\n"));
+        }
+        (asking.then)(asking.decisions.clone());
     }
 
-    // Carries out one move.
-    //
-    // `continuation` resumes the walk over the list and is called exactly once — after
-    // the move has actually finished, not right after it was launched.
-    fn perform_move_operation(
-        source_path: &Path,
-        target_dir: &Path,
-        existing_dir: ExistingDir,
-        source_panel: &FilePanel,
-        target_panel: &FilePanel,
-        mut continuation: MoveContinuation,
+    /// Queues the move the questions came to; with nothing to move, says so at once.
+    #[allow(clippy::too_many_arguments)]
+    fn start_moving(
+        window: &ApplicationWindow,
+        sources: &[PathBuf],
+        arrival: &Arrival,
+        decisions: Decisions,
+        asked: usize,
+        began: i64,
+        journalled: Journalled,
+        write_mode: WriteMode,
     ) {
-        let parent_window = target_panel
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok())
-            .or_else(|| {
-                target_panel
-                    .ancestor(gtk::Window::static_type())
-                    .and_then(|w| w.downcast::<gtk::Window>().ok())
-            });
-
-        let parent_window = match parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
-            Some(window) => window,
-            None => {
-                // Carry on with the walk: the rest of the list would be lost in silence
-                warn!("Failed to get parent window for move operation");
-                continuation.resume();
-                return;
-            }
-        };
-
-        // file_name() was already checked by the caller
-        let Some(file_name) = moved_name(source_path, &continuation.arrival) else {
-            warn!(path = %source_path.display(), "Skipping: could not work out the file name");
-            continuation.resume();
+        let tally = MoveTally { failed: decisions.refused, began, ..MoveTally::default() };
+        if decisions.cancelled || decisions.planned.is_empty() {
+            let window = window.downcast_ref::<AppWindow>();
+            Self::report_move_result(window, tally, asked, decisions.cancelled, journalled);
             return;
+        }
+
+        let planned = decisions.planned;
+        let footprint = crate::operations::Footprint::Move {
+            sources: planned.iter().map(|item| item.source.clone()).collect(),
+            destination: arrival.folder.clone(),
+            merges: planned.iter().any(|item| item.existing_dir == ExistingDir::Merge),
         };
-        let target_path = target_dir.join(file_name);
-        continuation.current = Some((source_path.to_path_buf(), target_path.clone()));
-
-        // Completion callbacks have to be Send (they go to the thread pool), while the
-        // panels and the walk state are Rc. ThreadGuard makes them Send by allowing
-        // access only from the creating thread; idle_add_once is what delivers the
-        // callback onto exactly that thread.
-        let finish = glib::thread_guard::ThreadGuard::new((
-            continuation,
-            source_panel.clone(),
-            target_panel.clone(),
-        ));
-
-        let situation =
-            MoveSituation::look_at(source_path, &target_path, target_dir, existing_dir);
-        let replace_dirs = |replace: bool| {
-            if replace { vec![target_path.clone()] } else { Vec::new() }
+        let title = match sources {
+            [one] => tr!(
+                "Moving \"{}\"",
+                one.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()
+            ),
+            many => tr!("Moving {n} item" | "Moving {n} items" % many.len()),
         };
+        let window = window.clone();
+        let arrival = arrival.clone();
 
-        match choose_move_mechanism(situation) {
-            // Within one volume `rename` is atomic and instant. Replacing a folder needs
-            // the old one moved aside first — `rename` refuses a destination directory
-            // that is not empty — which is what `rename_over` does.
-            MoveMechanism::Rename { replace_existing_dir } => {
-                let source = source_path.to_path_buf();
-                let target = target_path.clone();
-                let target_dir = target_dir.to_path_buf();
-                let replace_dirs = replace_dirs(replace_existing_dir);
-                let window = glib::thread_guard::ThreadGuard::new(parent_window.clone());
-
-                crate::thread_pool::spawn(move || {
-                    let result = crate::copy_manager::rename_over(&source, &target, &replace_dirs);
-                    glib::idle_add_once(move || {
-                        if let Err(error) = &result {
-                            let code = match error {
-                                crate::errors::FmError::Io { source: io, .. } => {
-                                    crate::gfile::gio_code(io)
-                                }
-                                _ => None,
-                            };
-                            let native = crate::gfile::file(&source).is_native();
-                            if falls_back_to_copying(code, native) {
-                                info!(
-                                    source = %source.display(),
-                                    %error,
-                                    "The backend cannot move this; copying it instead"
-                                );
-                                // rename_over has put back anything it displaced, so the
-                                // copy starts from the state the move found.
-                                Self::move_by_copying(
-                                    window.get_ref(),
-                                    &source,
-                                    &target_dir,
-                                    &target,
-                                    replace_existing_dir,
-                                    finish,
-                                );
-                                return;
-                            }
-                        }
-                        let outcome = match result {
-                            Ok(()) => {
-                                info!(
-                                    source = %source.display(),
-                                    target = %target.display(),
-                                    "File/directory moved via rename"
-                                );
-                                MoveOutcome::Moved
-                            }
-                            Err(error) => {
-                                error!(
-                                    source = %source.display(),
-                                    target = %target.display(),
-                                    %error,
-                                    "rename failed on one volume"
-                                );
-                                // There is no progress dialog on this path, so the reason
-                                // travels with the outcome or it reaches nobody.
-                                MoveOutcome::Failed(Some(error.to_string()))
-                            }
-                        };
-                        Self::finish_move(finish, outcome);
-                    });
+        crate::operations::begin(crate::operations::Kind::Move, title, footprint, move |id, progress| {
+            let ui = glib::thread_guard::ThreadGuard::new(window);
+            // Only a name the user gave. Otherwise a copy's plan names it itself, as F5's
+            // does: the target may end in a Drive id, which a native move keeps and a copy
+            // would turn into the title.
+            let rename = arrival.rename.clone();
+            let folder = arrival.folder.clone();
+            crate::copy_manager::spawn_operation_thread(move || {
+                let run = Self::carry_out_moves(&planned, &folder, rename.as_deref(), tally, &progress, write_mode);
+                glib::idle_add_once(move || {
+                    let window = ui.into_inner();
+                    Self::finish_moving(&window, id, &planned, &folder, run, asked, journalled);
                 });
-            }
-
-            // Across volumes it is copy + delete, with progress. Merging within one volume
-            // comes here too: `rename` can replace a folder but it cannot pour into one.
-            // The copy goes through the very same plan and executor as F5, so a link is
-            // moved as a link, an empty directory survives, and permissions come across.
-            MoveMechanism::CopyThenDelete { replace_existing_dir } => {
-                Self::move_by_copying(
-                    &parent_window,
-                    source_path,
-                    target_dir,
-                    &target_path,
-                    replace_existing_dir,
-                    finish,
-                );
-            }
-
-            // Reachable even though the walk checks for this before asking the question:
-            // the disk can change in between.
-            MoveMechanism::Refused(reason) => {
-                Self::finish_move(finish, MoveOutcome::Failed(Some(reason.message(&target_path))));
-            }
-        }
+            });
+        });
     }
 
-    /// Moves one entry by copying it and then removing the source, with a progress window.
-    ///
-    /// What crossing filesystems takes, and merging within one; and where a backend
-    /// refuses a native move ([`falls_back_to_copying`]), what the move turns into.
-    fn move_by_copying(
-        parent_window: &ApplicationWindow,
-        source_path: &Path,
-        target_dir: &Path,
-        target_path: &Path,
-        replace_existing_dir: bool,
-        finish: glib::thread_guard::ThreadGuard<(MoveContinuation, FilePanel, FilePanel)>,
-    ) {
-        let dialog = crate::progress_dialog::MultiFileProgressDialog::new(
-            parent_window,
-            &tr!("Moving a file"),
-        );
-        dialog.show();
+    /// The move itself, on the operation's thread: how each item goes first — the plans of
+    /// those that copy are made then, so the bar is the whole move's — and then each goes.
+    fn carry_out_moves(
+        planned: &[Planned],
+        folder: &Path,
+        rename: Option<&std::ffi::OsStr>,
+        mut tally: MoveTally,
+        progress: &crate::progress_dialog::MultiFileProgressReporter,
+        write_mode: WriteMode,
+    ) -> MoveRun {
+        let cancellable = Some(&progress.cancellable);
+        let plan_of = |source: &Path| {
+            crate::copy_plan::build_copy_plan_named(
+                &[source.to_path_buf()],
+                folder,
+                rename,
+                // A link moved is a link: skipped, it would go with its source.
+                SymlinkMode::Preserve,
+                cancellable,
+            )
+        };
 
-        let reporter = dialog.get_reporter();
-        let dialog_for_done = glib::thread_guard::ThreadGuard::new(dialog);
-        let source_path_clone = source_path.to_path_buf();
-        let target_path_clone = target_path.to_path_buf();
-        let write_mode = finish.get_ref().0.write_mode;
-        // Only a name the user gave. Otherwise the plan names the copy itself, as F5's
-        // does: `target_path` may end in a Drive id, which a native move keeps and a copy
-        // would turn into the title.
-        let rename = finish.get_ref().0.arrival.rename.clone();
+        let mut steps = Vec::with_capacity(planned.len());
+        for item in planned {
+            if progress.checkpoint() {
+                return MoveRun { tally, left_behind: Vec::new(), cancelled: true };
+            }
+            let situation = MoveSituation::look_at(&item.source, &item.target, folder, item.existing_dir);
+            steps.push(match choose_move_mechanism(situation) {
+                MoveMechanism::Rename { replace_existing_dir } => Step::Rename { replace_existing_dir },
+                MoveMechanism::CopyThenDelete { replace_existing_dir } => match plan_of(&item.source) {
+                    Ok(plan) => Step::Copy { plan, replace_existing_dir },
+                    Err(error) if error.is_cancelled() => {
+                        return MoveRun { tally, left_behind: Vec::new(), cancelled: true };
+                    }
+                    Err(error) => Step::Refused(error.to_string()),
+                },
+                // Reachable even though the questions checked for this: the disk can
+                // change in between.
+                MoveMechanism::Refused(reason) => Step::Refused(reason.message(&item.target)),
+            });
+        }
+        let (bytes, files) = steps.iter().fold((0, 0), |(bytes, files), step| match step {
+            Step::Copy { plan, .. } => (bytes + plan.total_bytes, files + plan.file_count()),
+            _ => (bytes, files),
+        });
+        progress.set_total(bytes, files);
 
-        crate::copy_manager::copy_async(
-            vec![source_path.to_path_buf()],
-            target_dir.to_path_buf(),
-            rename,
-            // A link moved is a link: skipped, it would go with its source.
-            SymlinkMode::Preserve,
-            if replace_existing_dir { vec![target_path.to_path_buf()] } else { Vec::new() },
-            write_mode,
-            reporter,
-            move |copy_outcome| {
-                let outcome = match copy_outcome.result {
-                    // Nothing at all was copied — the selection was one Google document.
-                    // That is a move that did not happen, not a copy left beside its source.
-                    Ok(()) if copy_outcome.plan.items.is_empty()
-                        && !copy_outcome.plan.skipped.is_empty() =>
-                    {
-                        warn!(source = %source_path_clone.display(), "Nothing to move: no contents");
-                        MoveOutcome::Failed(None)
-                    }
-                    // Removing the source would take with it what the copy left out — a
-                    // Google document has no copy anywhere else. So the move stops at the
-                    // copy, and says why.
-                    Ok(()) if !copy_outcome.plan.skipped.is_empty() => {
-                        let reason = copy_outcome.plan.skipped_message().unwrap_or_default();
-                        warn!(
-                            source = %source_path_clone.display(),
-                            skipped = ?copy_outcome.plan.skipped,
-                            "Copied, but not all of it; keeping the source"
-                        );
-                        MoveOutcome::SourceLeftBehind { source: source_path_clone.clone(), error: reason }
-                    }
-                    Ok(()) => match remove_moved_source(&source_path_clone) {
-                        SourceRemoval::Removed => {
-                            info!(
-                                source = %source_path_clone.display(),
-                                target = %target_path_clone.display(),
-                                "Moved across volumes (copy+delete)"
-                            );
+        let mut left_behind = Vec::new();
+        for (item, step) in planned.iter().zip(steps) {
+            if progress.checkpoint() {
+                return MoveRun { tally, left_behind, cancelled: true };
+            }
+            let outcome = match step {
+                Step::Refused(message) => MoveOutcome::Failed(message),
+                Step::Copy { plan, replace_existing_dir } => {
+                    Self::move_by_copying(item, plan, replace_existing_dir, progress, write_mode)
+                }
+                // Within one volume a move is atomic and instant. Replacing a folder needs
+                // the old one moved aside first — a move refuses a destination directory
+                // that is not empty — which is what `rename_over` does.
+                Step::Rename { replace_existing_dir } => {
+                    let replace_dirs = if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
+                    match crate::copy_manager::rename_over(&item.source, &item.target, &replace_dirs) {
+                        Ok(()) => {
+                            info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
                             MoveOutcome::Moved
                         }
-                        SourceRemoval::Failed(err) => {
-                            warn!(
-                                source = %source_path_clone.display(),
-                                error = %err,
-                                "Copied but failed to remove the source; keeping the copy"
-                            );
-                            MoveOutcome::SourceLeftBehind {
-                                source: source_path_clone.clone(),
-                                error: err.to_string(),
+                        Err(error) => {
+                            let code = match &error {
+                                crate::errors::FmError::Io { source: io, .. } => crate::gfile::gio_code(io),
+                                _ => None,
+                            };
+                            let native = crate::gfile::file(&item.source).is_native();
+                            if falls_back_to_copying(code, native) {
+                                info!(source = %item.source.display(), %error, "The backend cannot move this; copying it instead");
+                                // rename_over has put back anything it displaced, so the
+                                // copy starts from the state the move found. Its size
+                                // joins the total now.
+                                match plan_of(&item.source) {
+                                    Ok(plan) => {
+                                        progress.total_bytes.fetch_add(plan.total_bytes, std::sync::atomic::Ordering::Relaxed);
+                                        progress.file_count.fetch_add(plan.file_count(), std::sync::atomic::Ordering::Relaxed);
+                                        Self::move_by_copying(item, plan, replace_existing_dir, progress, write_mode)
+                                    }
+                                    Err(error) if error.is_cancelled() => MoveOutcome::Cancelled,
+                                    Err(error) => MoveOutcome::Failed(error.to_string()),
+                                }
+                            } else {
+                                error!(source = %item.source.display(), target = %item.target.display(), %error, "A move on one volume failed");
+                                MoveOutcome::Failed(error.to_string())
                             }
                         }
-                    },
-                    Err(ref error) if error.is_cancelled() => {
-                        debug!("Move cancelled");
-                        MoveOutcome::Cancelled
-                    }
-                    Err(ref error) => {
-                        error!(error = %error, "Move failed");
-                        // The progress dialog below shows the reason itself.
-                        MoveOutcome::Failed(None)
-                    }
-                };
-
-                // On success the window goes at once: the walk carries straight on
-                // to the next file, and a dialog waiting to be dismissed would have
-                // the next one stack on top of it. Anything the user needs to read
-                // keeps its window, and those outcomes end the walk.
-                let dialog = dialog_for_done.get_ref();
-                match &outcome {
-                    MoveOutcome::Moved => dialog.closer().close(),
-                    MoveOutcome::Cancelled => dialog.finish(OperationOutcome::Cancelled),
-                    MoveOutcome::SourceLeftBehind { error, .. } => {
-                        dialog.finish(OperationOutcome::Failed(error.clone()))
-                    }
-                    MoveOutcome::Failed(_) => {
-                        let message = match copy_outcome.result {
-                            Err(ref error) => error.to_string(),
-                            Ok(()) => copy_outcome.plan.skipped_message().unwrap_or_default(),
-                        };
-                        dialog.finish(OperationOutcome::Failed(message))
                     }
                 }
-
-                Self::finish_move(finish, outcome);
-            },
-        );
+            };
+            match outcome {
+                MoveOutcome::Moved => {
+                    tally.moved += 1;
+                    tally.items.push((item.source.clone(), item.target.clone()));
+                }
+                MoveOutcome::Cancelled => return MoveRun { tally, left_behind, cancelled: true },
+                MoveOutcome::Failed(message) => {
+                    tally.failed += 1;
+                    tally.first_error.get_or_insert(message);
+                }
+                MoveOutcome::SourceLeftBehind { source, error } => {
+                    tally.failed += 1;
+                    tally.first_error.get_or_insert(error.clone());
+                    left_behind.push((source, error));
+                }
+            }
+        }
+        MoveRun { tally, left_behind, cancelled: false }
     }
 
-    /// Finishes moving one file: refreshes the panels and continues the walk.
-    fn finish_move(
-        state: glib::thread_guard::ThreadGuard<(MoveContinuation, FilePanel, FilePanel)>,
-        outcome: MoveOutcome,
+    /// Moves one item by copying it and then removing the source: what crossing
+    /// filesystems takes, and merging within one; and where a backend refuses a native
+    /// move ([`falls_back_to_copying`]), what the move turns into.
+    fn move_by_copying(
+        item: &Planned,
+        plan: crate::copy_plan::CopyPlan,
+        replace_existing_dir: bool,
+        progress: &crate::progress_dialog::MultiFileProgressReporter,
+        write_mode: WriteMode,
+    ) -> MoveOutcome {
+        let replace_dirs = if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
+        let result = crate::copy_manager::execute_copy_part(&plan, &replace_dirs, progress, write_mode);
+        let source = &item.source;
+        match result {
+            // Nothing at all was copied — the selection was one Google document. That is
+            // a move that did not happen, not a copy left beside its source.
+            Ok(()) if plan.items.is_empty() && !plan.skipped.is_empty() => {
+                warn!(source = %source.display(), "Nothing to move: no contents");
+                MoveOutcome::Failed(plan.skipped_message().unwrap_or_default())
+            }
+            // Removing the source would take with it what the copy left out — a Google
+            // document has no copy anywhere else. So the move stops at the copy, and says
+            // why.
+            Ok(()) if !plan.skipped.is_empty() => {
+                warn!(source = %source.display(), skipped = ?plan.skipped, "Copied, but not all of it; keeping the source");
+                MoveOutcome::SourceLeftBehind {
+                    source: source.clone(),
+                    error: plan.skipped_message().unwrap_or_default(),
+                }
+            }
+            Ok(()) => match remove_moved_source(source) {
+                SourceRemoval::Removed => {
+                    info!(source = %source.display(), target = %item.target.display(), "Moved by copying");
+                    MoveOutcome::Moved
+                }
+                SourceRemoval::Failed(err) => {
+                    warn!(source = %source.display(), error = %err, "Copied but failed to remove the source; keeping the copy");
+                    MoveOutcome::SourceLeftBehind { source: source.clone(), error: err.to_string() }
+                }
+            },
+            Err(error) if error.is_cancelled() => MoveOutcome::Cancelled,
+            Err(error) => {
+                error!(%error, "Move failed");
+                MoveOutcome::Failed(error.to_string())
+            }
+        }
+    }
+
+    /// The end of a move, on the main thread: the panels read again, the operation ended,
+    /// the toast and the journal.
+    fn finish_moving(
+        window: &ApplicationWindow,
+        id: crate::operations::Id,
+        planned: &[Planned],
+        folder: &Path,
+        run: MoveRun,
+        asked: usize,
+        journalled: Journalled,
     ) {
-        let (mut continuation, source_panel, target_panel) = state.into_inner();
-
-        source_panel.refresh();
-        target_panel.refresh();
-
-        if continuation.tally.first_error.is_none() {
-            continuation.tally.first_error = match &outcome {
-                MoveOutcome::Failed(Some(message)) => Some(message.clone()),
-                MoveOutcome::SourceLeftBehind { error, .. } => Some(error.clone()),
-                _ => None,
-            };
+        let reporting = AppWindow::reporting_window(window);
+        let app_window = reporting.as_ref();
+        if let Some(app_window) = app_window {
+            app_window.refresh_showing(folder);
+            let mut left: Vec<&Path> = planned.iter().filter_map(|item| item.source.parent()).collect();
+            left.dedup();
+            for parent in left {
+                app_window.refresh_showing(parent);
+            }
         }
 
-        // A half-done move is the one outcome the end-of-walk toast cannot express: it
-        // has to name the path that was left behind, and it has to say so while the
-        // user can still connect it to the file they picked.
-        if let MoveOutcome::SourceLeftBehind { source, error } = &outcome {
+        let outcome = match &run.tally.first_error {
+            _ if run.cancelled => OperationOutcome::Cancelled,
+            Some(error) if run.tally.failed > 0 => OperationOutcome::Failed(error.clone()),
+            _ => OperationOutcome::Completed,
+        };
+        crate::operations::end(id, outcome);
+
+        // A half-done move is the one outcome the toast cannot express: it has to name the
+        // path that was left behind, while the user can still connect it to what they
+        // picked. The data is in two places, which is worth a window.
+        for (source, error) in &run.left_behind {
             let message = tr!(
                 "The data was copied, but the original \"{}\" could not be removed:\n\n{}\n\nBoth copies are still on disk.",
                 source.display(),
                 error
             );
-            if let Some(window) = target_panel.root().and_downcast::<AppWindow>() {
-                Self::show_error_dialog(&window, &tr!("Move error"), &message);
+            if let Some(app_window) = app_window {
+                Self::show_error_dialog(app_window, &tr!("Move error"), &message);
             }
         }
 
-        // The paths that carry a reason are the ones with no window of their own: a
-        // rename within one volume shows nothing at all, so without this the user got
-        // "Nothing was moved" and no hint as to why.
-        if let MoveOutcome::Failed(Some(message)) = &outcome {
-            if let Some(window) = target_panel.root().and_downcast::<AppWindow>() {
-                Self::show_error_dialog(&window, &tr!("Move error"), message);
-            }
-        }
-
-        // Cancelling is an answer about the whole operation, not just this file: the
-        // walk stops and reports what it managed before that.
-        if matches!(outcome, MoveOutcome::Cancelled) {
-            let asked = continuation.source_paths.len();
-            let journalled = continuation.journalled;
-            Self::report_move_result(&target_panel, continuation.tally, asked, true, journalled);
-            return;
-        }
-
-        continuation.resume_after(matches!(outcome, MoveOutcome::Moved));
+        Self::report_move_result(app_window, run.tally, asked, run.cancelled, journalled);
     }
 
     /// The outcome of the whole operation, in one toast, and in the journal — or, for a
@@ -898,13 +778,12 @@ impl AppWindow {
     /// came to nothing: the user cancelled or skipped everything, and there is nothing
     /// to report.
     fn report_move_result(
-        target_panel: &FilePanel,
+        window: Option<&AppWindow>,
         tally: MoveTally,
         asked: usize,
         cancelled: bool,
         journalled: Journalled,
     ) {
-        let window = target_panel.root().and_downcast::<AppWindow>();
 
         if let Journalled::UndoOf(id) = journalled {
             let partly = tally.moved < asked;

@@ -7,6 +7,9 @@ BIN_DIR    = $(DESTDIR)$(PREFIX)/bin
 SCHEMA_DIR = $(DESTDIR)$(PREFIX)/share/glib-2.0/schemas
 SCHEMA     = data/com.github.grustyfm.gschema.xml
 LOCALE_DIR = $(DESTDIR)$(PREFIX)/share/locale
+APPS_DIR   = $(DESTDIR)$(PREFIX)/share/applications
+ICONS_DIR  = $(DESTDIR)$(PREFIX)/share/icons/hicolor
+APP_ID     = com.github.grustyfm
 DOMAIN     = grustyfm
 # The languages with a catalogue. English is absent on purpose: the msgids in the
 # sources are English, so an untranslated lookup already returns the right text.
@@ -41,10 +44,24 @@ install: build
 		msgfmt --check po/$$lang.po -o $(LOCALE_DIR)/$$lang/LC_MESSAGES/$(DOMAIN).mo || exit 1; \
 	done
 	@if [ -z "$(DESTDIR)" ]; then glib-compile-schemas $(SCHEMA_DIR); fi
+	@# The desktop file and the icon: what the dock and the notifications know the
+	@# application by — GNOME Shell matches a window to the desktop file named after the
+	@# application's id. Its Name and Comment are translated through po/, as the rest is.
+	msgfmt --desktop --template=data/$(APP_ID).desktop.in -d po -o target/$(APP_ID).desktop
+	install -Dm644 target/$(APP_ID).desktop $(APPS_DIR)/$(APP_ID).desktop
+	install -Dm644 assets/icons/org.github.grustyfm.svg $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
+	install -Dm644 assets/icons/org.github.grustyfm-symbolic.svg $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
+	@if [ -z "$(DESTDIR)" ]; then \
+		update-desktop-database -q $(APPS_DIR) || true; \
+		gtk-update-icon-cache -q -t -f $(ICONS_DIR) || true; \
+	fi
 
 uninstall:
 	rm -f $(BIN_DIR)/grustyfm
 	rm -f $(SCHEMA_DIR)/com.github.grustyfm.gschema.xml
+	rm -f $(APPS_DIR)/$(APP_ID).desktop
+	rm -f $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
+	rm -f $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
 	@for lang in $(LINGUAS); do \
 		rm -f $(LOCALE_DIR)/$$lang/LC_MESSAGES/$(DOMAIN).mo; \
 	done

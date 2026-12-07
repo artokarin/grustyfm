@@ -149,6 +149,17 @@ template $GrustyFmAppWindow : Gtk.ApplicationWindow {
       icon-name: "open-menu-symbolic";
       menu-model: app_menu;
     }
+
+    // The file operations going on in the background, left of the menu
+    // (src/app/operations_view.rs): shown only while there are some.
+    [end]
+    Gtk.MenuButton operations_button {
+      visible: false;
+
+      accessibility {
+        label: _("File operations");
+      }
+    }
   };
 
   Adw.ToastOverlay toast_overlay {

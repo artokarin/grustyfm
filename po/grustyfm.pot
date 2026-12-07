@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 19:09+0300\n"
+"POT-Creation-Date: 2026-12-07 20:14+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -15,6 +15,18 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+#: data/com.github.grustyfm.desktop.in:4
+msgid "GrustyFM"
+msgstr ""
+
+#: data/com.github.grustyfm.desktop.in:5
+msgid "Manage files in two panels"
+msgstr ""
+
+#: data/com.github.grustyfm.desktop.in:6
+msgid "folder;manager;files;explore;disk;filesystem;two panels;commander;"
+msgstr ""
 
 #: src/app/administrator.rs:91 src/app/context_menu.rs:162
 msgid "Open as the administrator"
@@ -97,7 +109,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:126 src/app/move_ops.rs:332
+#: src/app/app_window.blp:126 src/app/move_ops.rs:325
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -117,82 +129,96 @@ msgstr ""
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
+#: src/app/app_window.blp:160 src/app/shortcuts.rs:97
+msgid "File operations"
+msgstr ""
+
 #: src/app/checksum.rs:54
 msgid "Checksum verification error: {}"
 msgstr ""
 
-#: src/app/checksum.rs:144
+#: src/app/checksum.rs:152
 msgid "Checksum verification was interrupted"
 msgstr ""
 
-#: src/app/checksum.rs:146
+#: src/app/checksum.rs:154
 msgid "Checksum verification result"
 msgstr ""
 
-#: src/app/checksum.rs:195
+#: src/app/checksum.rs:171
+msgid "Checksums match: {n} file"
+msgid_plural "Checksums match: {n} files"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum.rs:172
+msgid "Show"
+msgstr ""
+
+#: src/app/checksum.rs:220
 msgid "Verification finished: {n} file copied"
 msgid_plural "Verification finished: {n} files copied"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum.rs:205
+#: src/app/checksum.rs:230
 msgid "Target directory: {}"
 msgstr ""
 
-#: src/app/checksum.rs:211
+#: src/app/checksum.rs:236
 msgid "Items copied: {}"
 msgstr ""
 
-#: src/app/checksum.rs:216
+#: src/app/checksum.rs:241
 msgid "Copy details"
 msgstr ""
 
-#: src/app/checksum.rs:266
+#: src/app/checksum.rs:291
 msgid "Files in total: {}"
 msgstr ""
 
-#: src/app/checksum.rs:267
+#: src/app/checksum.rs:292
 msgid "Verified successfully: {}"
 msgstr ""
 
-#: src/app/checksum.rs:270
+#: src/app/checksum.rs:295
 msgid "Verification failures: {}"
 msgstr ""
 
-#: src/app/checksum.rs:272
+#: src/app/checksum.rs:297
 msgid "Verification failures: none"
 msgstr ""
 
-#: src/app/checksum.rs:278
+#: src/app/checksum.rs:303
 msgid "Technical errors: {}"
 msgstr ""
 
-#: src/app/checksum.rs:280
+#: src/app/checksum.rs:305
 msgid "Technical errors: none"
 msgstr ""
 
-#: src/app/checksum.rs:295
+#: src/app/checksum.rs:320
 msgid "Statistics"
 msgstr ""
 
-#: src/app/checksum.rs:299
+#: src/app/checksum.rs:324
 msgid "Per-file verification details"
 msgstr ""
 
-#: src/app/checksum.rs:354
+#: src/app/checksum.rs:379
 msgid "✓ The checksums match"
 msgstr ""
 
-#: src/app/checksum.rs:364
+#: src/app/checksum.rs:389
 msgid "Source:"
 msgstr ""
 
-#: src/app/checksum.rs:365
+#: src/app/checksum.rs:390
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:406 src/app/permissions.rs:685
-#: src/app/permissions.rs:729 src/progress_dialog.rs:536
+#: src/app/checksum.rs:431 src/app/permissions.rs:685
+#: src/app/permissions.rs:729 src/progress_dialog.rs:340
 msgid "Close"
 msgstr ""
 
@@ -238,11 +264,12 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:628 src/progress_dialog.rs:633
+#: src/app/checksum_window.rs:628 src/progress_dialog.rs:400
 msgid "File {} of {}"
 msgstr ""
 
 #: src/app/checksum_window.rs:630 src/app/properties.rs:394
+#: src/operations.rs:320
 msgid "{} of {}"
 msgstr ""
 
@@ -603,7 +630,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:254 src/app/create_rename.rs:139 src/app/move_ops.rs:450
+#: src/app/copy_ops.rs:254 src/app/create_rename.rs:139 src/app/move_ops.rs:426
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -613,9 +640,19 @@ msgstr ""
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:368
-msgid "Copying files"
+#: src/app/copy_ops.rs:443
+msgid "Copying failed: {}"
 msgstr ""
+
+#: src/app/copy_ops.rs:456
+msgid "Copying \"{}\""
+msgstr ""
+
+#: src/app/copy_ops.rs:459
+msgid "Copying {n} item"
+msgid_plural "Copying {n} items"
+msgstr[0] ""
+msgstr[1] ""
 
 #: src/app/create_rename.rs:16 src/app/shortcuts.rs:104
 msgid "Create a new folder"
@@ -953,7 +990,7 @@ msgstr ""
 msgid "Undone"
 msgstr ""
 
-#: src/app/history_window.rs:163
+#: src/app/history_window.rs:163 src/operations.rs:307
 msgid "Cancelled"
 msgstr ""
 
@@ -1083,52 +1120,57 @@ msgid_plural "{n} names fit"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/mod.rs:638
+#: src/app/mod.rs:679
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:650
+#: src/app/mod.rs:691
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:719
+#: src/app/mod.rs:760
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:128
+#: src/app/move_ops.rs:123
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:132
+#: src/app/move_ops.rs:127
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:333
+#: src/app/move_ops.rs:326
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:334
+#: src/app/move_ops.rs:327
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:335
+#: src/app/move_ops.rs:328
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:452 src/app/move_ops.rs:483 src/app/move_ops.rs:869
-#: src/app/move_ops.rs:878
+#: src/app/move_ops.rs:507 src/app/move_ops.rs:767
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:739
-msgid "Moving a file"
+#: src/app/move_ops.rs:539
+msgid "Moving \"{}\""
 msgstr ""
 
-#: src/app/move_ops.rs:864
+#: src/app/move_ops.rs:542
+msgid "Moving {n} item"
+msgid_plural "Moving {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/move_ops.rs:762
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1137,29 +1179,95 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:914
+#: src/app/move_ops.rs:793
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:916
+#: src/app/move_ops.rs:795
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:945
+#: src/app/move_ops.rs:824
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:947
+#: src/app/move_ops.rs:826
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:950
+#: src/app/move_ops.rs:829
 msgid "Moved {} of {}"
+msgstr ""
+
+#: src/app/operations_view.rs:165
+msgid "File operations are still going on"
+msgstr ""
+
+#: src/app/operations_view.rs:166
+msgid ""
+"If the window is closed, they are stopped, and what is half written is "
+"removed."
+msgstr ""
+
+#: src/app/operations_view.rs:168
+msgid "Do Not Close"
+msgstr ""
+
+#: src/app/operations_view.rs:168
+msgid "Stop and Close"
+msgstr ""
+
+#: src/app/operations_view.rs:207 src/app/operations_view.rs:252
+msgid "Details"
+msgstr ""
+
+#: src/app/operations_view.rs:258 src/app/operations_view.rs:347
+#: src/progress_dialog.rs:268 src/progress_dialog.rs:353
+msgid "Pause"
+msgstr ""
+
+#: src/app/operations_view.rs:261
+msgid "Start now"
+msgstr ""
+
+#: src/app/operations_view.rs:264
+msgid "Cancel the operation"
+msgstr ""
+
+#: src/app/operations_view.rs:267
+msgid "Remove from the list"
+msgstr ""
+
+#: src/app/operations_view.rs:315 src/app/operations_view.rs:350
+msgctxt "a button and the operation it acts on"
+msgid "{}: {}"
+msgstr ""
+
+#: src/app/operations_view.rs:347 src/progress_dialog.rs:353
+msgid "Resume"
+msgstr ""
+
+#: src/app/operations_view.rs:434
+msgid "{}% done"
+msgstr ""
+
+#. Until the size is known, zero means "unknown" rather than "nothing to copy".
+#: src/app/operations_view.rs:435 src/operations.rs:314
+#: src/progress_dialog.rs:225 src/progress_dialog.rs:358
+msgid "Preparing..."
+msgstr ""
+
+#: src/app/operations_view.rs:437
+msgid "All operations are done"
+msgstr ""
+
+#: src/app/operations_view.rs:438
+msgid "An operation failed"
 msgstr ""
 
 #: src/app/permissions.rs:111
@@ -1727,10 +1835,6 @@ msgstr ""
 msgid "Shortcuts"
 msgstr ""
 
-#: src/app/shortcuts.rs:97
-msgid "File operations"
-msgstr ""
-
 #: src/app/shortcuts.rs:99
 msgid "Rename the file or folder"
 msgstr ""
@@ -2148,7 +2252,7 @@ msgstr ""
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:291 src/copy_manager.rs:455 src/copy_plan.rs:274
+#: src/copy_manager.rs:291 src/copy_manager.rs:482 src/copy_plan.rs:274
 #: src/copy_plan.rs:299 src/copy_plan.rs:306
 msgid "Metadata of {}"
 msgstr ""
@@ -2169,19 +2273,19 @@ msgstr ""
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:386
+#: src/copy_manager.rs:413
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:426
+#: src/copy_manager.rs:453
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:498
+#: src/copy_manager.rs:525
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:575
+#: src/copy_manager.rs:602
 msgid "Moving {} to {}"
 msgstr ""
 
@@ -2549,7 +2653,7 @@ msgstr ""
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:530
+#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:335
 msgid "Error: {}"
 msgstr ""
 
@@ -2615,7 +2719,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:59
+#: src/main.rs:60
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -2623,70 +2727,89 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/progress_dialog.rs:134
+#: src/operations.rs:305 src/progress_dialog.rs:346
+msgid "Waiting: the disk is busy"
+msgstr ""
+
+#: src/operations.rs:308
+msgid "Done"
+msgstr ""
+
+#: src/operations.rs:309
+msgid "Cancelling..."
+msgstr ""
+
+#: src/operations.rs:310 src/progress_dialog.rs:371
+msgid "Paused"
+msgstr ""
+
+#. Verification reads every byte of both copies over again, so on a
+#. large operation it takes as long as the copy did.
+#: src/operations.rs:312 src/progress_dialog.rs:365
+msgid "Verifying checksums..."
+msgstr ""
+
+#: src/operations.rs:450
+msgid "Copying is done"
+msgstr ""
+
+#: src/operations.rs:451
+msgid "Moving is done"
+msgstr ""
+
+#: src/operations.rs:452
+msgid "Copying failed"
+msgstr ""
+
+#: src/operations.rs:453
+msgid "Moving failed"
+msgstr ""
+
+#: src/operations.rs:566
+msgid "Files are being copied"
+msgstr ""
+
+#: src/progress_dialog.rs:112
 msgid "Waiting for the source... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:135
+#: src/progress_dialog.rs:113
 msgid "Waiting for the disk... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:136
+#: src/progress_dialog.rs:114
 msgid "Writing cached data to the disk... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:202
+#: src/progress_dialog.rs:180
 msgid "{}/s"
 msgstr ""
 
-#: src/progress_dialog.rs:204
+#: src/progress_dialog.rs:182
 msgid "About {} left"
 msgstr ""
 
-#: src/progress_dialog.rs:289 src/progress_dialog.rs:545
-msgid "Preparing..."
-msgstr ""
-
-#: src/progress_dialog.rs:303
+#: src/progress_dialog.rs:241
 msgid "Overall progress"
 msgstr ""
 
-#: src/progress_dialog.rs:326
+#: src/progress_dialog.rs:264
 msgid "Current file"
 msgstr ""
 
-#. A context of its own: this button interrupts an operation already under way,
-#. which many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:334
+#. A context of its own: this button interrupts an operation already under way, which
+#. many languages word differently from the "Cancel" that dismisses a dialog.
+#: src/progress_dialog.rs:272
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:338 src/progress_dialog.rs:388
-msgid "Pause"
-msgstr ""
-
-#: src/progress_dialog.rs:388
-msgid "Resume"
-msgstr ""
-
-#: src/progress_dialog.rs:526
+#: src/progress_dialog.rs:338
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#. The button stays live: verification reads every byte of both copies
-#. over again, so on a large operation it takes as long as the copy did
-#. — and it used to be greyed out for the whole of that.
-#: src/progress_dialog.rs:558
-msgid "Verifying checksums..."
-msgstr ""
-
-#: src/progress_dialog.rs:563
+#: src/progress_dialog.rs:370
 msgid "Copied: {} of {}"
-msgstr ""
-
-#: src/progress_dialog.rs:569
-msgid "Paused"
 msgstr ""
 
 #: src/remote.rs:589

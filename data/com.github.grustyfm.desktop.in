@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=GrustyFM
+Comment=Manage files in two panels
+Keywords=folder;manager;files;explore;disk;filesystem;two panels;commander;
+Exec=grustyfm
+Icon=com.github.grustyfm
+Terminal=false
+Categories=GTK;GNOME;Utility;Core;System;FileManager;
+StartupNotify=true

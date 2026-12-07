@@ -58,23 +58,22 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
 }
 
 impl AppWindow {
-    /// Verifies every file the copy actually produced.
+    /// Verifies every file the copy actually produced, as the last part of operation `id`:
+    /// on its thread, with its counters, so the operations' list says "Verifying
+    /// checksums..." and Cancel stops it. Ends the operation.
     ///
     /// The pairs come from the copy plan, so the contents of a selected folder are
     /// covered. Verification used to walk the user's original selection and test
     /// `is_file()` on each entry, which meant that picking a folder and turning MD5 on
     /// verified nothing whatsoever, silently.
     ///
-    /// The progress dialog is closed before the results are shown: it is modal, and
-    /// while it is up the results window cannot be reached.
-    ///
-    /// Interruptible. The pass reads every byte of both copies, so over a large operation
-    /// it takes as long again as the copy did — and the Cancel button used to be greyed
-    /// out for the whole of it, leaving no way to stop but killing the process.
+    /// What it found: everything matching is a toast, whose button shows the results;
+    /// anything else is the results window, at once — that is what the pass was for.
     pub(crate) fn verify_copied_files(
         plan: &crate::copy_plan::CopyPlan,
-        dialog: &crate::progress_dialog::MultiFileProgressDialog,
+        progress: crate::progress_dialog::MultiFileProgressReporter,
         parent_window: &ApplicationWindow,
+        id: crate::operations::Id,
     ) {
         let pairs: Vec<(PathBuf, PathBuf, String)> = plan
             .items
@@ -94,18 +93,17 @@ impl AppWindow {
             .unwrap_or_default();
 
         let expected = pairs.len();
-        let progress_reporter = dialog.get_reporter();
-        let ui = glib::thread_guard::ThreadGuard::new((dialog.closer(), parent_window.clone()));
+        let ui = glib::thread_guard::ThreadGuard::new(parent_window.clone());
 
-        crate::thread_pool::spawn(move || {
-            progress_reporter.start_checksum_phase();
+        crate::copy_manager::spawn_operation_thread(move || {
+            progress.start_checksum_phase();
 
             let mut checksum_results = Vec::new();
             for (source_path, target_path, display_name) in &pairs {
                 // Between files rather than inside one: a single MD5 pass is one read of
                 // one file, and stopping it halfway would leave a result nobody could
                 // interpret.
-                if progress_reporter.checkpoint() {
+                if progress.checkpoint() {
                     info!(
                         verified = checksum_results.len(),
                         total = expected,
@@ -113,9 +111,9 @@ impl AppWindow {
                     );
                     break;
                 }
-                progress_reporter.set_checksum_current_file(display_name);
+                progress.set_checksum_current_file(display_name);
                 checksum_results.push(verify_file_checksum(source_path, target_path));
-                progress_reporter.complete_checksum_file();
+                progress.complete_checksum_file();
             }
 
             let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
@@ -127,33 +125,59 @@ impl AppWindow {
                 "Checksum verification completed"
             );
 
-            progress_reporter.finish_checksum_phase();
+            progress.finish_checksum_phase();
 
             // idle_add_once runs unconditionally, results or not: a ThreadGuard
             // must be dropped on the thread that created it, and here we are on a
-            // worker thread of the pool.
+            // worker thread.
             glib::idle_add_once(move || {
-                let (closer, parent_window) = ui.into_inner();
-                closer.close();
-
-                if !checksum_results.is_empty() {
-                    let sources: Vec<PathBuf> =
-                        checksum_results.iter().map(|r| r.source_path.clone()).collect();
-                    // A whole title per case rather than a word swapped into a frame.
-                    let title = if checksum_results.len() < expected {
-                        tr!("Checksum verification was interrupted")
+                let parent_window = ui.into_inner();
+                let interrupted = checksum_results.len() < expected;
+                crate::operations::end(
+                    id,
+                    if interrupted {
+                        crate::progress_dialog::OperationOutcome::Cancelled
                     } else {
-                        tr!("Checksum verification result")
-                    };
+                        crate::progress_dialog::OperationOutcome::Completed
+                    },
+                );
+                if checksum_results.is_empty() {
+                    return;
+                }
+
+                let sources: Vec<PathBuf> =
+                    checksum_results.iter().map(|r| r.source_path.clone()).collect();
+                // A whole title per case rather than a word swapped into a frame.
+                let title = if interrupted {
+                    tr!("Checksum verification was interrupted")
+                } else {
+                    tr!("Checksum verification result")
+                };
+                let all_match = checksum_results.iter().all(|r| r.checksums_match && r.error_message.is_none());
+                let show = move |parent_window: &ApplicationWindow| {
                     Self::show_checksum_results_dialog_impl(
-                        // The real window, so the results cannot end up behind it. This
-                        // used to be `None` because the progress dialog was still modal
-                        // at the time; it is closed a line above.
-                        Some(&parent_window),
+                        Some(parent_window),
                         &title,
                         &checksum_results,
                         Some((&sources, &target_dir)),
                     );
+                };
+                let Some(window) = AppWindow::reporting_window(&parent_window) else { return };
+                match &window {
+                    window if all_match && !interrupted => {
+                        let count = successful;
+                        let window_for_button = window.downgrade();
+                        window.show_toast_with_button(
+                            &tr!("Checksums match: {n} file" | "Checksums match: {n} files" % count),
+                            &tr!("Show"),
+                            move || {
+                                if let Some(window) = window_for_button.upgrade() {
+                                    show(window.upcast_ref());
+                                }
+                            },
+                        );
+                    }
+                    window => show(window.upcast_ref()),
                 }
             });
         });
@@ -173,8 +197,9 @@ impl AppWindow {
             .default_height(600)
             .resizable(true);
 
+        // Not modal: the operations go on behind it, and so may the user.
         if let Some(parent) = parent_window {
-            builder = builder.transient_for(parent).modal(true);
+            builder = builder.transient_for(parent);
         }
 
         let dialog_window = builder.build();

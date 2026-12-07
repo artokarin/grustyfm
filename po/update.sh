@@ -82,7 +82,14 @@ xgettext --language=C --from-code=UTF-8 \
 awk 'body { print } /^$/ { body = 1 }' "$work/blp.full" > "$work/blp.body"
 cat "$work/header.pot" "$work/blp.body" > "$work/blp.pot"
 
-msgcat --sort-by-file -o "$POT" "$work/rust.pot" "$work/blp.pot"
+# The desktop file: its Name, Comment and Keywords, which `make install` merges back
+# with `msgfmt --desktop`. Its header is cut off as the markup's is.
+xgettext --language=Desktop --from-code=UTF-8 \
+    -o "$work/desktop.full" data/*.desktop.in
+awk 'body { print } /^$/ { body = 1 }' "$work/desktop.full" > "$work/desktop.body"
+cat "$work/header.pot" "$work/desktop.body" > "$work/desktop.pot"
+
+msgcat --sort-by-file -o "$POT" "$work/rust.pot" "$work/blp.pot" "$work/desktop.pot"
 echo "$POT: $(grep -c '^msgid "' "$POT") entries, $(grep -c '^msgid_plural' "$POT") of them plural"
 
 while read -r lang; do

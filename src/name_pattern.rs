@@ -64,7 +64,7 @@ pub fn in_group(name: &str, is_dir: bool, is_parent: bool, files_only: bool, pat
 
 /// Whether Num* turns a row over: the rows a group could take, whatever their names.
 pub fn turned_by_inverting(is_dir: bool, is_parent: bool, files_only: bool) -> bool {
-    !is_parent && !(files_only && is_dir)
+    !(is_parent || (files_only && is_dir))
 }
 
 #[cfg(test)]

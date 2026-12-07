@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{info, debug, error, warn};
 use crate::file_panel::FilePanel;
-use crate::progress_dialog::{MultiFileProgressDialog, OperationOutcome};
+use crate::progress_dialog::OperationOutcome;
 use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
 
@@ -361,80 +361,103 @@ impl AppWindow {
     fn start_actual_copy_operation(
         resolution: &ConflictResolution,
         arrival: &Arrival,
-        target_panel: &FilePanel,
+        _target_panel: &FilePanel,
         options: CopyOptions,
         parent_window: &ApplicationWindow,
     ) {
-        let dialog = MultiFileProgressDialog::new(parent_window, &tr!("Copying files"));
-        dialog.show();
+        let sources = resolution.source_paths();
+        let replace_dirs = resolution.directories_to_replace(arrival);
+        let footprint = crate::operations::Footprint::Copy {
+            sources: sources.clone(),
+            destination: arrival.folder.clone(),
+        };
+        let title = Self::copy_title(&sources);
+        let arrival = arrival.clone();
+        let parent_window = parent_window.clone();
 
-        // The completion callback runs on the main thread but must be Send to get there.
-        // ThreadGuard is what makes that legal: it is Send for any T and grants access
-        // only from the creating thread, which is exactly where idle_add_once delivers.
-        // The reporter needs none of that — it is plain `Arc`s of `std` types.
-        let reporter = dialog.get_reporter();
-        let dialog_for_done = glib::thread_guard::ThreadGuard::new(dialog);
-        let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
-        // The window the MD5 results belong to, if they are asked for.
-        let window_guard = glib::thread_guard::ThreadGuard::new(parent_window.clone());
-        let journal_target = arrival.folder.clone();
-        let asked = resolution.source_paths().len();
-        // What is copied comes off the marks, as in Total Commander; what is not stays on.
-        let copied = resolution.source_paths();
-        let began = crate::utils::now();
+        // Queued, and started on its turn: copies onto a disk that is busy wait for it.
+        crate::operations::begin(crate::operations::Kind::Copy, title, footprint, move |id, progress| {
+            // The completion callback runs on the main thread but must be Send to get
+            // there. ThreadGuard is what makes that legal: it is Send for any T and grants
+            // access only from the creating thread, which is exactly where idle_add_once
+            // delivers. The reporter needs none of that — it is plain `Arc`s.
+            let window_guard = glib::thread_guard::ThreadGuard::new(parent_window);
+            let journal_target = arrival.folder.clone();
+            let asked = sources.len();
+            // What is copied comes off the marks, as in Total Commander; what is not stays on.
+            let copied = sources.clone();
+            let began = crate::utils::now();
 
-        crate::copy_manager::copy_async(
-            resolution.source_paths(),
-            arrival.folder.clone(),
-            arrival.rename.clone(),
-            options.symlink_mode,
-            resolution.directories_to_replace(arrival),
-            options.write_mode,
-            reporter,
-            move |outcome| {
-                let dialog = dialog_for_done.get_ref();
+            crate::copy_manager::copy_async(
+                sources,
+                arrival.folder.clone(),
+                arrival.rename.clone(),
+                options.symlink_mode,
+                replace_dirs,
+                options.write_mode,
+                progress.clone(),
+                move |outcome| {
+                    let parent_window = window_guard.into_inner();
+                    let reporting = AppWindow::reporting_window(&parent_window);
+                    let window = reporting.as_ref();
 
-                // Refresh the panel whatever the outcome: after a cancellation or an
-                // error some of the files may already be on disk
-                panel_guard.get_ref().refresh();
-
-                Self::journal_copy(&outcome, &journal_target, asked, began);
-
-                // Said whatever the outcome: a copy that failed later on had still left
-                // these out, and the window that reports the failure does not list them.
-                if let Some(message) = outcome.plan.skipped_message() {
-                    info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
-                    if let Some(window) = window_guard.get_ref().downcast_ref::<AppWindow>() {
-                        window.show_toast(&message);
+                    // Whatever the outcome: after a cancellation or an error some of the
+                    // files may already be on disk.
+                    if let Some(window) = window {
+                        window.refresh_showing(&journal_target);
                     }
-                }
 
-                match outcome.result {
-                    Ok(()) => {
-                        info!(items = outcome.plan.items.len(), "All files copied successfully");
-                        if let Some(window) = window_guard.get_ref().downcast_ref::<AppWindow>() {
-                            window.unmark(&copied);
-                        }
-                        if options.verify_checksums {
-                            Self::verify_copied_files(&outcome.plan, dialog, window_guard.get_ref());
-                        } else {
-                            dialog.finish(OperationOutcome::Completed);
+                    Self::journal_copy(&outcome, &journal_target, asked, began);
+
+                    // Said whatever the outcome: a copy that failed later on had still left
+                    // these out, and what reports the failure does not list them.
+                    if let Some(message) = outcome.plan.skipped_message() {
+                        info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
+                        if let Some(window) = window {
+                            window.show_toast(&message);
                         }
                     }
-                    Err(ref error) if error.is_cancelled() => {
-                        debug!("Copy cancelled by user");
-                        dialog.finish(OperationOutcome::Cancelled);
+
+                    match outcome.result {
+                        Ok(()) => {
+                            info!(items = outcome.plan.items.len(), "All files copied successfully");
+                            if let Some(window) = window {
+                                window.unmark(&copied);
+                            }
+                            if options.verify_checksums {
+                                Self::verify_copied_files(&outcome.plan, progress, &parent_window, id);
+                            } else {
+                                crate::operations::end(id, OperationOutcome::Completed);
+                            }
+                        }
+                        Err(ref error) if error.is_cancelled() => {
+                            debug!("Copy cancelled by user");
+                            crate::operations::end(id, OperationOutcome::Cancelled);
+                        }
+                        Err(error) => {
+                            // Said, and kept in the list: the copy used to just stop,
+                            // leaving a half-filled target directory and no explanation.
+                            error!(error = %error, "File copy failed");
+                            crate::operations::end(id, OperationOutcome::Failed(error.to_string()));
+                            if let Some(window) = window {
+                                window.report_failed_operation(&tr!("Copying failed: {}", error));
+                            }
+                        }
                     }
-                    Err(error) => {
-                        // Reported in the window rather than only in the log: the
-                        // dialog used to just disappear, leaving a half-filled target
-                        // directory and no explanation.
-                        error!(error = %error, "File copy failed");
-                        dialog.finish(OperationOutcome::Failed(error.to_string()));
-                    }
-                }
-            },
-        );
+                },
+            );
+        });
+    }
+
+    /// What the operations' list calls a copy: by its name, for one item.
+    fn copy_title(sources: &[PathBuf]) -> String {
+        match sources {
+            [one] => tr!(
+                "Copying \"{}\"",
+                one.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()
+            ),
+            many => tr!("Copying {n} item" | "Copying {n} items" % many.len()),
+        }
     }
 }
 

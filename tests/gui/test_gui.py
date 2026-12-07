@@ -572,30 +572,26 @@ def _wait_for_copy_to_close_itself_as(app, name, timeout=30):
     while not app.exists("subdir", name):
         assert time.monotonic() < end, "the copy never arrived"
         time.sleep(0.1)
-    app.wait_for_dialog_closed("Копирование файлов")
+    app.wait_for_operations_done()
 
 
 def _wait_for_copy_to_close_itself(app, timeout=30):
-    """The copy lands, and then its progress window is gone.
+    """The copy lands, and then it is over.
 
-    In that order: waiting for the window alone passes at once if it has not opened yet.
-    The file is renamed into place before the copy reports completion, so once it is
-    there the window has been told to close.
+    In that order: waiting for the operations alone passes at once if the copy has not
+    begun yet.
     """
     end = time.monotonic() + timeout
     while not app.exists("subdir", "gamma.log"):
         assert time.monotonic() < end, "the copy never arrived"
         time.sleep(0.1)
-    app.wait_for_dialog_closed("Копирование файлов")
+    app.wait_for_operations_done()
 
 
 @NEEDS_KEYBOARD
 def test_copy_progress_dialog_closes_itself_when_done(app):
-    """A completed copy takes its progress window with it.
-
-    The window is modal, so one that waited for "Закрыть" after every copy stood between
-    the user and the next keystroke.
-    """
+    """A copy opens no window: it runs in the background, and when it is done nothing
+    stands between the user and the next keystroke."""
     dialog = _copy_gamma_into_subdir(app)
     app.click("Копировать", root=dialog)
 
@@ -627,8 +623,8 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 
     dialog = _copy_gamma_into_subdir(app)
     app.click("Копировать", root=dialog)
-    progress = app.wait_for_dialog("Копирование файлов")
-    app.click("Пауза", root=progress)
+    # The list's button comes up half a second into the copy.
+    app.click_operation("Пауза", 'Копирование "gamma.log"')
 
     # One block may still be on its way when the click lands.
     time.sleep(0.5)
@@ -636,12 +632,212 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
     time.sleep(1.0)
     assert _bytes_written(app) == before, "the copy kept writing while paused"
     assert before < size, "the copy was over before the pause landed"
+    assert app.operations_button().get_description().startswith("Готово на")
 
-    app.click("Продолжить", root=progress)
-    # The file has been there since the first byte, so it is the window that says when the
-    # copy is over — and 3 GB take a while on a disk that is busy with something else.
-    app.wait_for_dialog_closed("Копирование файлов", timeout=90)
+    app.click_operation("Продолжить", 'Копирование "gamma.log"')
+    # The file has been there since the first byte, so it is the operations that say when
+    # the copy is over — and 3 GB take a while on a disk that is busy with something else.
+    app.wait_for_operations_done(timeout=90)
     assert os.path.getsize(app.path("subdir", "gamma.log")) == size
+
+
+# Operations in the background. A copy or a move opens no window: it goes into a queue
+# and runs on its own thread, shown by the header bar's button and the list it opens
+# (`App.click_operation`). The big file is sparse, so making it costs no disk and reading
+# it is as fast as memory; each copy of it is paused at once, so that it stays going and
+# writes little.
+
+BIG = 3 * 1024 ** 3
+GAMMA_COPY = 'Копирование "gamma.log"'
+
+
+def _big_copy_paused(app):
+    """Starts copying a 3 GB gamma.log into subdir, pauses it, and gives the keyboard back
+    to the list."""
+    with open(app.path("gamma.log"), "wb") as handle:
+        handle.truncate(BIG)
+    dialog = _copy_gamma_into_subdir(app)
+    app.click("Копировать", root=dialog)
+    app.click_operation("Пауза", GAMMA_COPY)
+    app.press("Escape")
+    _wait_until(lambda: app.focused_row() is not None, "the keyboard did not come back to the list")
+
+
+def _finish_big_copy(app):
+    app.click_operation("Продолжить", GAMMA_COPY)
+    app.press("Escape")
+    app.wait_for_operations_done(timeout=90)
+    assert os.path.getsize(app.path("subdir", "gamma.log")) == BIG
+
+
+@NEEDS_KEYBOARD
+def test_a_copy_goes_on_in_the_background_and_the_panels_stay_usable(app):
+    """No window stands in the way while a copy goes on: F7 makes a folder meanwhile,
+    and the copy ends whole."""
+    _big_copy_paused(app)
+    assert app.window_titles() == [""], f"a window opened: {app.window_titles()}"
+    app.press("Tab")
+    app.press("F7")
+    dialog = app.wait_for_dialog("Создать новую папку")
+    app.type_into(app.find("text", root=dialog), "made meanwhile")
+    app.click("Создать", root=dialog)
+    _wait_until(lambda: app.exists("subdir", "made meanwhile"), "F7 did nothing while the copy went on")
+    _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_closing_the_details_window_leaves_the_copy_going(app):
+    """"Подробнее" opens the old window, now only a view: closing it stops nothing."""
+    _big_copy_paused(app)
+    app.click_operation("Подробнее", GAMMA_COPY)
+    window = app.wait_for_dialog(GAMMA_COPY)
+    assert app.find("push button", "Продолжить", root=window)
+    app.close_dialog_gracefully(GAMMA_COPY)
+    app.wait_for_dialog_closed(GAMMA_COPY)
+    _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_a_second_copy_onto_the_same_disk_waits_its_turn(app):
+    """Copies onto one disk take turns, and "Начать сейчас" starts one out of turn."""
+    _big_copy_paused(app)
+    app.press("Home")
+    app.focus_row("alpha.txt")
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+
+    alpha = 'Копирование "alpha.txt"'
+    app.open_operations()
+    _wait_until(
+        lambda: f"Начать сейчас: {alpha}" in app.operation_buttons(),
+        f"the second copy is not waiting: {app.operation_buttons()}",
+    )
+    assert app.find("label", "В очереди: диск занят", root=app.app_root(), depth=POPOVER_DEPTH)
+    time.sleep(1)
+    assert not app.exists("subdir", "alpha.txt"), "the second copy did not wait"
+
+    app.click_operation("Начать сейчас", alpha)
+    _wait_until(lambda: app.exists("subdir", "alpha.txt"), "Start now started nothing")
+    _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_a_move_asks_everything_first_and_then_moves(app):
+    """Both names are taken: both questions come before anything moves, then the move
+    goes on its own and says how it went."""
+    for name in ("alpha.txt", "beta.txt"):
+        with open(app.path("subdir", name), "w") as handle:
+            handle.write("old")
+    _right_panel_into_subdir(app)
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    app.mark_current_row()
+    app.press("F6")
+    dialog = app.wait_for_dialog("Переместить файлы")
+    app.click("Переместить", root=dialog)
+
+    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    app.click("Заменить", root=conflict)
+    time.sleep(1)
+    assert app.exists("alpha.txt"), "the first moved before the second was asked about"
+    assert open(app.path("subdir", "alpha.txt")).read() == "old"
+
+    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    app.click("Заменить", root=conflict)
+    _wait_until(
+        lambda: not app.exists("alpha.txt") and not app.exists("beta.txt"),
+        "the move never happened",
+    )
+    assert open(app.path("subdir", "alpha.txt")).read() != "old"
+    assert app.find("label", "Перемещено 2 элемента")
+
+
+@NEEDS_KEYBOARD
+def test_closing_the_window_while_a_copy_goes_on_asks_first(app):
+    """"Не закрывать" keeps the window, and the copy."""
+    _big_copy_paused(app)
+    app.request_close()
+    question = app.wait_for_dialog("Операции с файлами ещё идут")
+    app.click("Не закрывать", root=question)
+    app.wait_for_dialog_closed("Операции с файлами ещё идут")
+    time.sleep(0.5)
+    assert app.proc.poll() is None, "the application went"
+    _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_stopping_the_operations_closes_the_window_cleanly(app):
+    """"Прервать и закрыть" stops the copy, lets it take away what it was writing, and only
+    then lets the window go — quietly, as a plain close does."""
+    _big_copy_paused(app)
+    app.request_close()
+    question = app.wait_for_dialog("Операции с файлами ещё идут")
+    app.click("Прервать и закрыть", root=question)
+    code, output = app.wait_for_exit()
+    assert code == 0, f"the application exited with {code}:\n{output}"
+    leftovers = os.listdir(app.path("subdir"))
+    assert leftovers == [], f"a stopped copy left something behind: {leftovers}"
+    ours = _complaints(output)
+    assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
+
+
+@NEEDS_KEYBOARD
+def test_a_failed_copy_stays_in_the_list_until_removed(app):
+    """A copy into a folder it may not write to fails: a toast says so, and the list keeps
+    it, with the reason, until it is taken off."""
+    os.chmod(app.path("subdir"), 0o555)
+    try:
+        dialog = _copy_gamma_into_subdir(app)
+        app.click("Копировать", root=dialog)
+        app.find("label", root=app.main_window(), timeout=10)
+        _wait_until(
+            lambda: any(
+                (label.get_name() or "").startswith("Копирование не удалось")
+                for label in app.find_all("label", depth=POPOVER_DEPTH)
+            ),
+            "no toast said the copy failed",
+        )
+        _wait_until(
+            lambda: (app.operations_button() is not None
+                     and app.operations_button().get_description() == "Операция не удалась"),
+            "the button does not say an operation failed",
+        )
+        app.click_operation("Убрать из списка", GAMMA_COPY)
+        _wait_until(lambda: app.operations_button() is None, "the button stayed after the failure went")
+    finally:
+        os.chmod(app.path("subdir"), 0o755)
+
+
+@NEEDS_KEYBOARD
+def test_the_dock_hears_how_far_the_copy_is(app):
+    """The progress goes to the dock as Unity's LauncherEntry signal, for the desktop file
+    named after the application, and is taken down at the end."""
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    heard = []
+    bus.signal_subscribe(
+        None, "com.canonical.Unity.LauncherEntry", "Update", None, None,
+        Gio.DBusSignalFlags.NONE,
+        lambda *args: heard.append(args[-1].unpack()),
+    )
+
+    def hear(what, condition):
+        for _ in range(200):
+            GLib.MainContext.default().iteration(False)
+            if any(condition(properties) for _, properties in heard):
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"the dock never heard {what}: {heard}")
+
+    _big_copy_paused(app)
+    hear("the progress", lambda properties: properties.get("progress-visible") is True)
+    _finish_big_copy(app)
+    hear("the end", lambda properties: properties.get("progress-visible") is False)
+    assert {uri for uri, _ in heard} == {"application://com.github.grustyfm.desktop"}
 
 
 @NEEDS_KEYBOARD
@@ -902,11 +1098,8 @@ def test_copy_empty_file_completes(app):
 
 @NEEDS_KEYBOARD
 def test_checksum_results_dialog_is_reachable(app):
-    """The MD5 results window must not be blocked by the copy dialog.
-
-    The progress dialog is modal, so it has to close itself — otherwise it swallows the
-    input and the results cannot be reached.
-    """
+    """Everything matching is said in a toast, whose button shows the results — the MD5
+    pass is the copy's last part, in the background."""
     dialog = _copy_gamma_into_subdir(app)
     _unfold_options(app, dialog, "Параметры копирования")
 
@@ -919,9 +1112,9 @@ def test_checksum_results_dialog_is_reachable(app):
     switch.do_action(0)
     app.click("Копировать", root=dialog)
 
+    app.find("label", "Контрольные суммы совпали: 1 файл", timeout=30)
+    app.click("Показать", depth=POPOVER_DEPTH)
     results = app.wait_for_dialog("Результат проверки контрольных сумм")
-    app.wait_for_dialog_closed("Копирование файлов")
-
     app.click("Закрыть", root=results)
     app.wait_for_dialog_closed("Результат проверки контрольных сумм")
 
@@ -1252,57 +1445,31 @@ def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
 
 
 @NEEDS_KEYBOARD
-def test_closing_the_progress_dialog_cancels_the_copy(app):
-    """The X button on the progress window must mean the same as "Отменить".
+def test_cancelling_from_the_operations_list_stops_the_copy(app):
+    """"Отменить" in the list stops the copy, and what it was writing goes with it; what
+    was not copied stays marked, for another go.
 
-    The cancellation flag was set by that button and by nothing else, so closing the
-    window left the copy running invisibly: no progress left to watch, no way to stop it,
-    and a completion callback reporting to a window nobody could see any more. The file
-    the copy was writing still turned up at the destination, complete.
-
-    A file big enough that the copy is certainly still going when the close arrives — the
-    window is only closable at all once the operation has ended, and the whole point is
-    what happens before that. The destination is written aside and renamed into place at
-    the very end (see PendingFile), so a cancelled copy leaves no file there at all: that
-    absence is the assertion, and under the old behaviour it was a complete file.
+    The cancellation once reached only one of its two ways in — a flag set by a button and
+    by nothing else — and the copy carried on invisibly, the file turning up complete.
     """
-    big = app.path("big.bin")
-    with open(big, "wb") as handle:
-        chunk = b"x" * (1024 * 1024)
-        for _ in range(1024):
-            handle.write(chunk)
-
-    app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
-    app.press("Tab")
-
-    # The file was written after the panel had read the directory, so make it read
-    # again: Ctrl+H re-reads the active panel, and twice over leaves the setting alone.
-    app.press("h", mods=["ctrl"])
-    app.press("h", mods=["ctrl"])
-    app.wait_for_file_in_panel("big.bin")
-
-    app.focus_row("big.bin")
+    with open(app.path("gamma.log"), "wb") as handle:
+        handle.truncate(BIG)
+    _gamma_bound_for_subdir(app)
     app.mark_current_row()
     app.press("F5")
-
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
+    app.click_operation("Пауза", GAMMA_COPY)
+    app.click_operation("Отменить", GAMMA_COPY)
+    app.wait_for_operations_done()
 
-    app.wait_for_dialog("Копирование файлов")
-    app.close_dialog_gracefully("Копирование файлов")
-
-    # Long enough that a copy which ignored the cancellation would have finished.
-    time.sleep(6)
-    assert app.proc.poll() is None, "the application died on the close request"
-    assert not app.exists("subdir", "big.bin"), "the copy carried on after the window was closed"
+    # Long enough that a copy which ignored the cancellation would have gone on.
+    time.sleep(2)
+    assert app.proc.poll() is None, "the application died on the cancellation"
     # Whatever the temporary files are called — ours once, GIO's .goutputstream-* now.
     leftovers = os.listdir(app.path("subdir"))
     assert leftovers == [], f"a cancelled copy left something behind: {leftovers}"
-    # Not copied, so still marked — for another go.
-    assert app.marked_rows(0) == ["big.bin"]
+    assert app.marked_rows(0) == ["gamma.log"]
 
 
 @pytest.fixture
@@ -1893,7 +2060,7 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
         time.sleep(0.1)
     else:
         raise AssertionError("the file on the share was never replaced")
-    app.wait_for_dialog_closed("Копирование файлов")
+    app.wait_for_operations_done()
     assert os.listdir(app.path("subdir")) == ["beta.txt"]
 
 
@@ -2568,7 +2735,7 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
     conflict = app.wait_for_dialog("Конфликт при копировании")
     app.click("Заменить", root=conflict)
     _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the copy never arrived")
-    app.wait_for_dialog_closed("Копирование файлов")
+    app.wait_for_operations_done()
 
     _undo(app)
     _wait_until(lambda: not app.exists("subdir", "alpha.txt"), "the copy was never taken back")
@@ -4270,7 +4437,7 @@ def test_f5_takes_the_marks_and_f3_the_row_under_the_cursor(app):
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
     _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the marked file was not copied")
-    app.wait_for_dialog_closed("Копирование файлов")
+    app.wait_for_operations_done()
     assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt"]
     _wait_until(lambda: app.marked_rows(0) == [], f"still marked: {app.marked_rows(0)}")
 
@@ -4397,7 +4564,7 @@ def test_nautilus_s_way_selects_with_the_cursor_and_insert_adds_to_it():
         dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
         _wait_until(lambda: app.exists("subdir", "beta.txt"), "the selection was not copied")
-        app.wait_for_dialog_closed("Копирование файлов")
+        app.wait_for_operations_done()
         assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "beta.txt"]
         assert app.marked_rows(0) == []
 

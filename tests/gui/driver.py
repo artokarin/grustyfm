@@ -533,6 +533,19 @@ class App:
         """
         self._display.close(title)
 
+    def request_close(self):
+        """Asks the main window to close, as its X button does, and returns at once — for
+        a window that asks first, which :meth:`close_window_gracefully` would wait on."""
+        self._display.close()
+
+    def wait_for_exit(self, timeout=20):
+        """Waits for the process to end and returns (exit code, output)."""
+        try:
+            output, _ = self.proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise Timeout(f"the application was still running after {timeout} s")
+        return self.proc.returncode, (output or b"").decode("utf-8", "replace")
+
     def close_window_gracefully(self, timeout=20):
         """Closes the window the way the X button does, and returns (exit code, output).
 
@@ -669,6 +682,73 @@ class App:
             if title not in self.window_titles():
                 return
         raise Timeout(f"dialog {title!r} never closed")
+
+    # --- the file operations going on in the background ---
+    #
+    # A copy or a move runs in the background, shown by a button in the header bar
+    # ("Операции с файлами") that comes up only once one has been going for half a second,
+    # and shows a tick for three seconds after the last is done. Its description says
+    # which: "Готово на 40%", "Все операции завершены", "Операция не удалась". A hidden
+    # button is not in the tree at all.
+
+    OPERATIONS = "Операции с файлами"
+    OPERATIONS_DONE = "Все операции завершены"
+
+    def operations_button(self):
+        """The header bar's button of the operations, or None while it is hidden."""
+        return _search(self.main_window(), "toggle button", self.OPERATIONS, limit=SEARCH_DEPTH)
+
+    def wait_for_operations_done(self, timeout=30):
+        """Waits until no operation is going on: the button says all are done, or it has
+        stayed away long enough that one still going would have brought it up."""
+        quiet_since = None
+        for _ in _deadline(timeout):
+            button = self.operations_button()
+            if button is None:
+                quiet_since = quiet_since or time.monotonic()
+                if time.monotonic() - quiet_since > 0.8:
+                    return
+                continue
+            quiet_since = None
+            if button.get_description() == self.OPERATIONS_DONE:
+                return
+        raise Timeout(f"the operations were still going after {timeout} s")
+
+    def open_operations(self):
+        """Opens the operations' list and hands back the names of its buttons — each is
+        the action and the operation it acts on: "Пауза: Копирование "a.txt""."""
+        # Open already: pressed again, the button would close it.
+        names = self.operation_buttons()
+        if names:
+            return names
+        self.find("toggle button", self.OPERATIONS).do_action(0)
+        for _ in _deadline(ACTION_TIMEOUT):
+            names = self.operation_buttons()
+            if names:
+                return names
+        raise Timeout("the operations' list never opened")
+
+    def operation_buttons(self):
+        """The names of the buttons in the open operations' list."""
+        return [
+            name
+            for button in self.find_all("push button", root=self.app_root(), depth=POPOVER_DEPTH)
+            if ": " in (name := button.get_name() or "")
+        ]
+
+    def click_operation(self, action, operation=None):
+        """Presses the button `action` ("Пауза", "Продолжить", "Отменить", "Подробнее",
+        "Начать сейчас", "Убрать из списка") of an operation in the list — of the one
+        whose title is `operation`, or of the only one there."""
+        self.open_operations()
+        for _ in _deadline(ACTION_TIMEOUT):
+            for button in self.find_all("push button", root=self.app_root(), depth=POPOVER_DEPTH):
+                name = button.get_name() or ""
+                wanted, _, title = name.partition(": ")
+                if wanted == action and (operation is None or title == operation):
+                    button.do_action(0)
+                    return
+        raise Timeout(f"no {action!r} for {operation!r} in {self.operation_buttons()}")
 
     # --- finding widgets ---
 

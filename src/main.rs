@@ -14,6 +14,7 @@ mod journal;
 mod location;
 mod modes;
 mod name_pattern;
+mod operations;
 mod utils;
 mod progress_dialog;
 mod copy_manager;

@@ -13,6 +13,7 @@ pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod transfer_dialog;
 pub(crate) mod mark_group;
+pub(crate) mod operations_view;
 pub(crate) mod history_window;
 pub(crate) mod permissions;
 pub(crate) mod preferences;
@@ -86,6 +87,8 @@ mod imp {
         pub delete_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub menu_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub operations_button: TemplateChild<gtk::MenuButton>,
 
         pub active_panel: Cell<PanelSide>,
         /// Kept so that handlers reached from the key controller and the toolbar can
@@ -108,6 +111,10 @@ mod imp {
         pub move_press_modified: Cell<bool>,
         /// Whether the folder the context menu is about takes writing — not an archive.
         pub menu_writable: Cell<bool>,
+        /// Torn down: what an operation that began here reports to another window instead.
+        pub disposed: Cell<bool>,
+        /// The user agreed to stop the operations; the close request lets the window go.
+        pub closing_anyway: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -138,6 +145,7 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.disposed.set(true);
             // The child and the titlebar are given back to GtkWindow before the
             // template is torn down, and the order is what matters.
             //
@@ -189,6 +197,8 @@ impl AppWindow {
         crate::search_history::load(settings);
         window.install_actions(app, settings);
         window.install_context_actions(settings);
+        window.install_operations_view();
+        window.connect_close_request(|window| window.close_requested());
         window.install_help_overlay(app);
         window.open_home(settings);
         window.sync_copy_tooltip();
@@ -484,6 +494,19 @@ impl AppWindow {
             ))
             .build();
 
+        // A notification's own: the window, with the operations' list open. Plain
+        // activation would build a second window.
+        let show_operations = gio::ActionEntry::builder("show-operations")
+            .activate(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_app: &Application, _, _| {
+                    window.present();
+                    window.show_operations();
+                }
+            ))
+            .build();
+
         let history = gio::ActionEntry::builder("history")
             .activate(glib::clone!(
                 #[weak(rename_to = window)]
@@ -517,7 +540,7 @@ impl AppWindow {
 
         // "Keyboard Shortcuts" is not here: it is a window action, win.show-help-overlay,
         // installed with the window it opens (see shortcuts.rs).
-        app.add_action_entries([about, preferences, history, undo, undo_operation]);
+        app.add_action_entries([about, preferences, history, undo, undo_operation, show_operations]);
 
         // "Undo" is offered while this session has something to undo.
         let undo_state = glib::clone!(
@@ -618,6 +641,24 @@ impl AppWindow {
     /// Shows a toast notification.
     fn show_toast(&self, message: &str) {
         self.imp().toast_overlay.add_toast(Toast::new(message));
+    }
+
+    /// Shows a toast with a button labelled `button` that runs `then`.
+    pub(crate) fn show_toast_with_button(&self, message: &str, button: &str, then: impl Fn() + 'static) {
+        let toast = Toast::builder().title(message).button_label(button).build();
+        toast.connect_button_clicked(move |_| then());
+        self.imp().toast_overlay.add_toast(toast);
+    }
+
+    /// Refreshes the panels that show `folder`: what an operation wrote there. On this
+    /// machine the folder's watch has shown it already; on a server nothing else will.
+    pub(crate) fn refresh_showing(&self, folder: &Path) {
+        let imp = self.imp();
+        for panel in [imp.left_panel.get(), imp.right_panel.get()] {
+            if panel.current_path() == folder && !panel.showing_results() {
+                panel.refresh();
+            }
+        }
     }
 
     /// Shows a toast with a button that undoes operation `id`.

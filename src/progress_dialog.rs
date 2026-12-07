@@ -2,15 +2,16 @@
 
 use gtk::prelude::*;
 use gio::prelude::CancellableExt;
-use gtk::{
-    ApplicationWindow, Box, Button, Label, Orientation,
-    ProgressBar, Window
-};
+use gtk::glib;
+use gtk::{Box, Button, Label, Orientation, ProgressBar, Window};
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tr::tr;
+
+use crate::operations::{Operation, State};
 
 /// How an operation ended.
 ///
@@ -24,29 +25,6 @@ pub enum OperationOutcome {
     Completed,
     Cancelled,
     Failed(String),
-}
-
-/// Closes the progress window on the application's behalf.
-///
-/// The window's own close request is a *cancellation* — that is what makes the X button
-/// mean what the Cancel button means. So the code paths that simply want the window gone
-/// have to say that it is they who are asking, which is what the flag is for. Two of them
-/// exist: a move that succeeded goes straight on to the next file, and the checksum pass
-/// swaps the progress window for its own results window.
-///
-/// A handle rather than a method on the dialog because both callers reach this point from
-/// a worker thread, through a `ThreadGuard`, and the dialog itself is not theirs to hold.
-#[derive(Clone)]
-pub struct ProgressCloser {
-    window: Window,
-    closing: Arc<AtomicBool>,
-}
-
-impl ProgressCloser {
-    pub fn close(&self) {
-        self.closing.store(true, Ordering::Relaxed);
-        self.window.close();
-    }
 }
 
 /// How long a paused worker sleeps before it looks at the cancellation flag again.
@@ -64,9 +42,9 @@ const PAUSE_POLL: Duration = Duration::from_millis(100);
 /// nothing is ever left half-written by it — the file in flight simply waits, still
 /// written aside, for the rename that ends it.
 ///
-/// A paused operation keeps its thread of the shared pool, as a running one does. That
-/// is safe only because the progress window is modal: a second operation cannot be
-/// started while one is paused, so at most one worker is ever held this way.
+/// A paused operation keeps its thread, as a running one does — its own, not one of the
+/// shared pool ([`crate::operations`]): several can be paused at once, and on the pool
+/// they would leave no thread to read a folder with.
 #[derive(Default)]
 pub struct PauseGate {
     paused: Mutex<bool>,
@@ -125,7 +103,7 @@ const WAIT_SHOWN_AFTER: Duration = Duration::from_secs(1);
 
 /// What the speed line says while the copy sits in one call, with how long it has been
 /// sitting there — the clock running is what tells the user the window is not hung.
-fn wait_line(wait: Wait, waited: Duration) -> Option<String> {
+pub(crate) fn wait_line(wait: Wait, waited: Duration) -> Option<String> {
     if waited < WAIT_SHOWN_AFTER {
         return None;
     }
@@ -155,12 +133,12 @@ const RATE_MIN_SPAN: Duration = Duration::from_secs(1);
 /// Time is passed in as an offset rather than read from the clock, so the whole thing is
 /// a plain function of its samples and the tests need no sleeping.
 #[derive(Default)]
-struct RateMeter {
+pub(crate) struct RateMeter {
     samples: VecDeque<(Duration, u64)>,
 }
 
 impl RateMeter {
-    fn record(&mut self, at: Duration, bytes: u64) {
+    pub(crate) fn record(&mut self, at: Duration, bytes: u64) {
         self.samples.push_back((at, bytes));
         // Keep one sample at or past the window's far edge, so the span never falls short
         // of the window once there has been enough time to fill it.
@@ -170,7 +148,7 @@ impl RateMeter {
     }
 
     /// Bytes per second, once there is enough to go on.
-    fn bytes_per_second(&self) -> Option<f64> {
+    pub(crate) fn bytes_per_second(&self) -> Option<f64> {
         let (first_at, first_bytes) = *self.samples.front()?;
         let (last_at, last_bytes) = *self.samples.back()?;
         let span = last_at.checked_sub(first_at)?;
@@ -198,7 +176,7 @@ fn format_duration(seconds: u64) -> String {
 }
 
 /// The speed line: "45.2 MB/s · About 1:23 left", or the speed alone while it is zero.
-fn format_rate_line(rate: f64, remaining: u64) -> String {
+pub(crate) fn format_rate_line(rate: f64, remaining: u64) -> String {
     let speed = tr!("{}/s", crate::utils::format_file_size(rate as u64));
     match eta_seconds(remaining, rate) {
         Some(eta) => format!("{} · {}", speed, tr!("About {} left", format_duration(eta))),
@@ -206,464 +184,231 @@ fn format_rate_line(rate: f64, remaining: u64) -> String {
     }
 }
 
-/// The window that shows a copy or a move going on: overall progress, the file in flight,
-/// and how many of them are done.
+/// The detailed window of an operation: overall progress, the file in flight, and how many
+/// of them are done — what "Details" in the operations' list opens.
+///
+/// A view and nothing more. It used to *be* the operation's progress — modal, its X a
+/// Cancel, the counters its own — and while it was up nothing else could be done. The
+/// operation now runs in the background ([`crate::operations`]) and its counters are the
+/// operation's; this window reads them, and closing it closes it. One per operation:
+/// asked for again, the open one comes forward.
 ///
 /// There used to be a row per file — a label, a bar and a status line — built into a plain
 /// `GtkBox`, which virtualizes nothing, and walked in full by the 100 ms refresh. A copy of
 /// ten thousand files therefore built thirty thousand widgets on the main thread and then
-/// touched all of them ten times a second, freezing the window at exactly the moment the
-/// tree walk had been moved off the main thread to keep it responsive. The list is gone:
-/// the engine copies one file at a time, so one file is what the window shows.
-pub struct MultiFileProgressDialog {
-    window: Window,
-    overall_progress_bar: ProgressBar,
-    overall_status_label: Label,
-    /// Speed and time left. Empty until there is a rate worth showing.
-    rate_label: Label,
-    /// The file being written — or, during verification, the one being read.
-    current_file_label: Label,
-    current_file_progress_bar: ProgressBar,
-    /// "File 312 of 1240", all that is left of the per-file list.
-    file_counter_label: Label,
-    cancel_button: Button,
-    /// "Pause" and "Resume" in turn. Gone once the operation has ended.
-    pause_button: Button,
+/// touched all of them ten times a second. The engine copies one file at a time, so one
+/// file is what the window shows.
+pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>) {
+    if let Some(window) = operation.window.borrow().as_ref().and_then(|window| window.upgrade()) {
+        window.present();
+        return;
+    }
+    let window = Window::builder()
+        .transient_for(parent)
+        .title(&operation.title)
+        .default_width(600)
+        // No default height: the window takes the height of what it holds.
+        .resizable(false)
+        .build();
 
-    cancelled: Arc<AtomicBool>,
-    /// Cancelled together with the flag. The flag stops the loop at its next checkpoint;
-    /// this interrupts the GIO call the worker is sitting in — an upload to a camera in
-    /// `close`, a server that stopped answering — which no flag could reach.
-    cancellable: gio::Cancellable,
-    pause: Arc<PauseGate>,
-    total_bytes: Arc<AtomicU64>,
-    copied_bytes: Arc<AtomicU64>,
-    /// The current file's name, its size and how much of it has been written. One slot
-    /// rather than a map: the map only ever existed so a widget could be found by name.
-    current_file: Arc<Mutex<Option<String>>>,
-    current_file_total: Arc<AtomicU64>,
-    current_file_copied: Arc<AtomicU64>,
-    file_count: Arc<AtomicU64>,
-    files_done: Arc<AtomicU64>,
-    // The checksum-phase state is kept here rather than created in get_reporter:
-    // otherwise every reporter had its own, and what the verifying thread set never
-    // reached the dialog at all.
-    checksum_phase: Arc<AtomicBool>,
-    checksum_current_file: Arc<Mutex<Option<String>>>,
-    /// How the operation ended, once it has. `None` while it is still running.
-    outcome: Arc<Mutex<Option<OperationOutcome>>>,
-    /// The total size is known, so a zero total means "nothing to copy" rather than
-    /// "not counted yet".
-    total_known: Arc<AtomicBool>,
-    waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
-    /// Set by [`ProgressCloser`] so the close request can tell the application asking
-    /// for the window to go from the user asking for the operation to stop.
-    closing: Arc<AtomicBool>,
-}
+    let main_box = crate::ui::content_box();
+    main_box.set_spacing(16);
 
-impl MultiFileProgressDialog {
-    pub fn new(parent_window: &ApplicationWindow, title: &str) -> Self {
-        let window = Window::builder()
-            .transient_for(parent_window)
-            .modal(true)
-            .title(title)
-            .default_width(600)
-            // No default height: the window takes the height of what it holds. A fixed
-            // 500 px was sized for the per-file list that used to live here, and once
-            // that went it left half the window as empty space under the button.
-            .resizable(false)
-            .build();
+    // The overall progress bar
+    let overall_box = Box::new(Orientation::Vertical, 8);
 
-        // The main container
-        let main_box = crate::ui::content_box();
-        main_box.set_spacing(16);
+    let overall_progress_bar = ProgressBar::new();
+    overall_progress_bar.set_hexpand(true);
+    overall_progress_bar.set_show_text(true);
+    overall_box.append(&overall_progress_bar);
 
-        // The overall progress bar
-        let overall_box = Box::new(Orientation::Vertical, 8);
+    let overall_status_label = Label::new(Some(&tr!("Preparing...")));
+    overall_status_label.set_halign(gtk::Align::Start);
+    overall_status_label.set_wrap(true);
+    overall_status_label.set_xalign(0.0);
+    overall_status_label.add_css_class("caption");
+    overall_box.append(&overall_status_label);
 
-        let overall_progress_bar = ProgressBar::new();
-        overall_progress_bar.set_hexpand(true);
-        overall_progress_bar.set_show_text(true);
-        overall_box.append(&overall_progress_bar);
+    let rate_label = Label::new(None);
+    rate_label.set_halign(gtk::Align::Start);
+    rate_label.add_css_class("caption");
+    rate_label.add_css_class("dim-label");
+    // Figures that change ten times a second: digits of one width keep the line from
+    // jittering sideways.
+    rate_label.add_css_class("numeric");
+    overall_box.append(&rate_label);
 
-        let overall_status_label = Label::new(Some(&tr!("Preparing...")));
-        overall_status_label.set_halign(gtk::Align::Start);
-        overall_status_label.add_css_class("caption");
-        overall_box.append(&overall_status_label);
+    main_box.append(&crate::ui::framed(&tr!("Overall progress"), &overall_box));
 
-        let rate_label = Label::new(None);
-        rate_label.set_halign(gtk::Align::Start);
-        rate_label.add_css_class("caption");
-        rate_label.add_css_class("dim-label");
-        // Figures that change ten times a second: digits of one width keep the line from
-        // jittering sideways.
-        rate_label.add_css_class("numeric");
-        overall_box.append(&rate_label);
+    // The file in flight. One set of widgets whatever the size of the operation.
+    let current_box = Box::new(Orientation::Vertical, 8);
 
-        main_box.append(&crate::ui::framed(&tr!("Overall progress"), &overall_box));
+    let current_file_label = Label::new(None);
+    current_file_label.set_halign(gtk::Align::Start);
+    current_file_label.add_css_class("heading");
+    // A path inside a deep tree is longer than the window: the middle is the part that can
+    // go, because the two ends are what identify the file.
+    current_file_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    current_box.append(&current_file_label);
 
-        // The file in flight. One set of widgets whatever the size of the operation.
-        let current_box = Box::new(Orientation::Vertical, 8);
+    let current_file_progress_bar = ProgressBar::new();
+    current_file_progress_bar.set_hexpand(true);
+    current_file_progress_bar.set_show_text(true);
+    current_box.append(&current_file_progress_bar);
 
-        let current_file_label = Label::new(None);
-        current_file_label.set_halign(gtk::Align::Start);
-        current_file_label.add_css_class("heading");
-        // A path inside a deep tree is longer than the window: the middle is the part
-        // that can go, because the two ends are what identify the file.
-        current_file_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-        current_box.append(&current_file_label);
+    let file_counter_label = Label::new(None);
+    file_counter_label.set_halign(gtk::Align::Start);
+    file_counter_label.add_css_class("caption");
+    current_box.append(&file_counter_label);
 
-        let current_file_progress_bar = ProgressBar::new();
-        current_file_progress_bar.set_hexpand(true);
-        current_file_progress_bar.set_show_text(true);
-        current_box.append(&current_file_progress_bar);
+    main_box.append(&crate::ui::framed(&tr!("Current file"), &current_box));
 
-        let file_counter_label = Label::new(None);
-        file_counter_label.set_halign(gtk::Align::Start);
-        file_counter_label.add_css_class("caption");
-        current_box.append(&file_counter_label);
+    let button_box = Box::new(Orientation::Horizontal, 12);
+    button_box.set_halign(gtk::Align::Center);
+    let pause_button = Button::with_label(&tr!("Pause"));
+    pause_button.set_size_request(120, -1);
+    // A context of its own: this button interrupts an operation already under way, which
+    // many languages word differently from the "Cancel" that dismisses a dialog.
+    let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
+    cancel_button.add_css_class("destructive-action");
+    cancel_button.set_size_request(120, -1);
+    button_box.append(&pause_button);
+    button_box.append(&cancel_button);
+    main_box.append(&button_box);
 
-        main_box.append(&crate::ui::framed(&tr!("Current file"), &current_box));
+    window.set_child(Some(&main_box));
 
-        // The cancel button
-        let button_box = Box::new(Orientation::Horizontal, 0);
-        button_box.set_halign(gtk::Align::Center);
+    let escape = gtk::ShortcutController::new();
+    escape.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("Escape"),
+        Some(gtk::NamedAction::new("window.close")),
+    ));
+    window.add_controller(escape);
 
-        // A context of its own: this button interrupts an operation already under way,
-        // which many languages word differently from the "Cancel" that dismisses a dialog.
-        let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
-        cancel_button.add_css_class("destructive-action");
-        cancel_button.set_size_request(120, -1);
-
-        let pause_button = Button::with_label(&tr!("Pause"));
-        pause_button.set_size_request(120, -1);
-        button_box.append(&pause_button);
-        button_box.set_spacing(12);
-        button_box.append(&cancel_button);
-        main_box.append(&button_box);
-
-        window.set_child(Some(&main_box));
-
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let cancellable = gio::Cancellable::new();
-        let pause = Arc::new(PauseGate::default());
-        let total_bytes = Arc::new(AtomicU64::new(0));
-        let copied_bytes = Arc::new(AtomicU64::new(0));
-        let current_file = Arc::new(Mutex::new(None));
-        let current_file_total = Arc::new(AtomicU64::new(0));
-        let current_file_copied = Arc::new(AtomicU64::new(0));
-        let file_count = Arc::new(AtomicU64::new(0));
-        let files_done = Arc::new(AtomicU64::new(0));
-
-        let checksum_phase = Arc::new(AtomicBool::new(false));
-        let checksum_current_file = Arc::new(Mutex::new(None));
-        let outcome = Arc::new(Mutex::new(None));
-        let total_known = Arc::new(AtomicBool::new(false));
-        let closing = Arc::new(AtomicBool::new(false));
-        let waiting = Arc::new(Mutex::new(None));
-
-        // What the button does. Once the operation has been cancelled or has failed, the
-        // very same button reads "Close" and closes the window. (A completed one closes
-        // the window itself — see `finish`.)
-        let cancelled_for_button = cancelled.clone();
-        let cancellable_for_button = cancellable.clone();
-        let outcome_for_button = outcome.clone();
-        let window_for_button = window.clone();
-        cancel_button.connect_clicked(move |_| {
-            let ended = outcome_for_button.lock().is_ok_and(|o| o.is_some());
-            if ended {
-                window_for_button.close();
-            } else {
-                cancelled_for_button.store(true, Ordering::Relaxed);
-                cancellable_for_button.cancel();
+    // The label says what pressing it will do, as a media player's does; the timer keeps
+    // it so, whoever paused the operation — the list has a button of its own.
+    let for_pause = Rc::downgrade(operation);
+    pause_button.connect_clicked(move |_| {
+        if let Some(operation) = for_pause.upgrade() {
+            operation.set_paused(!operation.is_paused());
+        }
+    });
+    // Once the operation has ended the very same button reads "Close".
+    let for_cancel = Rc::downgrade(operation);
+    let window_for_cancel = window.downgrade();
+    cancel_button.connect_clicked(move |_| match for_cancel.upgrade() {
+        Some(operation) if operation.is_unfinished() => operation.cancel(),
+        _ => {
+            if let Some(window) = window_for_cancel.upgrade() {
+                window.close();
             }
-        });
-
-        // The label says what pressing it will do, as a media player's does. The timer
-        // reads the gate and says "Paused" in the window, so the button is all this sets.
-        let pause_for_button = pause.clone();
-        pause_button.connect_clicked(move |button| {
-            let pausing = !pause_for_button.is_paused();
-            pause_for_button.set_paused(pausing);
-            button.set_label(&if pausing { tr!("Resume") } else { tr!("Pause") });
-        });
-
-        // Closing the window means exactly what pressing Cancel means, and it has to.
-        // The flag used to be set by the button and by nothing else, so the X left the
-        // copy running invisibly: no progress, no way to stop it, and a `finish()` at the
-        // end against a window nobody could see any more.
-        //
-        // While the operation is still going the window stays up and refuses to close, so
-        // the cancellation is something the user can watch happen: the timer writes
-        // "Cancelled" and turns the button into "Close", which is what finally lets the
-        // window go.
-        let cancelled_on_close = cancelled.clone();
-        let cancellable_on_close = cancellable.clone();
-        let outcome_on_close = outcome.clone();
-        let closing_on_close = closing.clone();
-        window.connect_close_request(move |_| {
-            // The application closing its own window, rather than the user closing it.
-            if closing_on_close.load(Ordering::Relaxed)
-                || outcome_on_close.lock().is_ok_and(|o| o.is_some())
-            {
-                return gtk::glib::Propagation::Proceed;
-            }
-            cancelled_on_close.store(true, Ordering::Relaxed);
-            cancellable_on_close.cancel();
-            gtk::glib::Propagation::Stop
-        });
-
-        Self {
-            window,
-            overall_progress_bar,
-            overall_status_label,
-            rate_label,
-            current_file_label,
-            current_file_progress_bar,
-            file_counter_label,
-            cancel_button,
-            pause_button,
-            cancelled,
-            cancellable,
-            pause,
-            total_bytes,
-            copied_bytes,
-            current_file,
-            current_file_total,
-            current_file_copied,
-            file_count,
-            files_done,
-            checksum_phase,
-            checksum_current_file,
-            outcome,
-            total_known,
-            waiting,
-            closing,
         }
-    }
-
-    /// The dialog's window, so the caller can close it when the work is done.
-    /// A handle that closes this window on the application's behalf.
-    ///
-    /// Not the window itself: closing that directly now reads as the user cancelling.
-    pub fn closer(&self) -> ProgressCloser {
-        ProgressCloser {
-            window: self.window.clone(),
-            closing: self.closing.clone(),
+    });
+    let for_close = Rc::downgrade(operation);
+    window.connect_close_request(move |_| {
+        if let Some(operation) = for_close.upgrade() {
+            operation.window.borrow_mut().take();
         }
-    }
+        gtk::glib::Propagation::Proceed
+    });
+    *operation.window.borrow_mut() = Some(window.downgrade());
 
-    /// Records how the operation ended.
-    ///
-    /// A completed operation takes the window with it: the panel already shows the
-    /// result, and a "Close" button that has to be pressed after every copy only stands
-    /// between the user and the next keystroke — the window is modal. A move that
-    /// succeeded has always gone this way. A cancelled or failed one stays up, and the
-    /// timer settles it: there is something to read there that is not on screen
-    /// anywhere else.
-    pub fn finish(&self, outcome: OperationOutcome) {
-        let completed = matches!(outcome, OperationOutcome::Completed);
-        if let Ok(mut slot) = self.outcome.lock() {
-            *slot = Some(outcome);
-        }
-        if completed {
-            self.closer().close();
-        }
-    }
+    let operation = operation.clone();
+    let window_for_timer = window.downgrade();
+    let update = move || {
+        let Some(window) = window_for_timer.upgrade().filter(|window| window.is_visible()) else {
+            return glib::ControlFlow::Break;
+        };
+        let progress = &operation.progress;
 
-    pub fn show(&self) {
-        self.window.present();
-        self.start_progress_updates();
-    }
-
-    fn start_progress_updates(&self) {
-        let overall_progress_bar = self.overall_progress_bar.clone();
-        let overall_status_label = self.overall_status_label.clone();
-        let rate_label = self.rate_label.clone();
-        let total_bytes = self.total_bytes.clone();
-        let copied_bytes = self.copied_bytes.clone();
-        let cancel_button = self.cancel_button.clone();
-        let pause_button = self.pause_button.clone();
-        let pause = self.pause.clone();
-        let current_file = self.current_file.clone();
-        let current_file_label = self.current_file_label.clone();
-        let current_file_progress_bar = self.current_file_progress_bar.clone();
-        let current_file_total = self.current_file_total.clone();
-        let current_file_copied = self.current_file_copied.clone();
-        let file_counter_label = self.file_counter_label.clone();
-        let file_count = self.file_count.clone();
-        let files_done = self.files_done.clone();
-        let outcome = self.outcome.clone();
-
-        let reporter = self.get_reporter();
-        let total_known = self.total_known.clone();
-        let window = self.window.clone();
-
-        let started = Instant::now();
-        let mut rate_meter = RateMeter::default();
-
-        glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-            // The window is gone — nothing left to update, and the timer would live forever
-            if !window.is_visible() {
+        match operation.state() {
+            // The panel already shows the result.
+            State::Ended(OperationOutcome::Completed) => {
+                window.close();
                 return glib::ControlFlow::Break;
             }
-
-            let total = total_bytes.load(Ordering::Relaxed);
-            let copied = copied_bytes.load(Ordering::Relaxed);
-
-            // The operation has ended and said how. This is the only thing that stops
-            // the timer while the window is still up.
-            let ended = outcome.lock().ok().and_then(|o| o.clone());
-            if let Some(ended) = ended {
-                // What is left is not being copied any more.
+            State::Ended(ended) => {
                 rate_label.set_visible(false);
                 pause_button.set_visible(false);
                 match ended {
-                    // `finish` has already closed the window, so the check above stops
-                    // the timer before it gets here.
-                    OperationOutcome::Completed => return glib::ControlFlow::Break,
-                    OperationOutcome::Cancelled => {
-                        overall_status_label.set_text(&tr!("Cancelled. Not everything was copied."));
-                        overall_status_label.remove_css_class("error");
-                    }
                     OperationOutcome::Failed(message) => {
                         overall_status_label.set_text(&tr!("Error: {}", message));
                         overall_status_label.add_css_class("error");
                     }
+                    _ => overall_status_label.set_text(&tr!("Cancelled. Not everything was copied.")),
                 }
-
-                cancel_button.set_sensitive(true);
                 cancel_button.set_label(&tr!("Close"));
                 cancel_button.remove_css_class("destructive-action");
                 cancel_button.add_css_class("suggested-action");
                 return glib::ControlFlow::Break;
             }
+            State::Waiting => {
+                overall_status_label.set_text(&tr!("Waiting: the disk is busy"));
+                rate_label.set_visible(false);
+                return glib::ControlFlow::Continue;
+            }
+            State::Running { .. } => {}
+        }
 
-            // The overall progress. Until the size is known, zero means "unknown"
-            // rather than "nothing to copy"
-            if !total_known.load(Ordering::Relaxed) {
-                overall_status_label.set_text(&tr!("Preparing..."));
-            } else {
-                // An empty set: nothing to divide by, but the work is done
-                let fraction = if total > 0 { (copied as f64) / (total as f64) } else { 1.0 };
+        pause_button.set_label(&if operation.is_paused() { tr!("Resume") } else { tr!("Pause") });
+        rate_label.set_visible(true);
+        let in_checksum_phase = progress.is_in_checksum_phase();
+        match operation.fraction() {
+            // Until the size is known, zero means "unknown" rather than "nothing to copy".
+            None => overall_status_label.set_text(&tr!("Preparing...")),
+            Some(fraction) => {
                 overall_progress_bar.set_fraction(fraction);
-
-                let percentage = (fraction * 100.0) as u32;
-                overall_progress_bar.set_text(Some(&format!("{}%", percentage)));
-
-                if reporter.is_in_checksum_phase() {
-                    // The button stays live: verification reads every byte of both copies
-                    // over again, so on a large operation it takes as long as the copy did
-                    // — and it used to be greyed out for the whole of that.
+                overall_progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
+                if in_checksum_phase {
+                    // Verification reads every byte of both copies over again, so on a
+                    // large operation it takes as long as the copy did.
                     overall_status_label.set_text(&tr!("Verifying checksums..."));
                     rate_label.set_visible(false);
                 } else {
-                    let copied_formatted = crate::utils::format_file_size(copied);
-                    let total_formatted = crate::utils::format_file_size(total);
-                    overall_status_label.set_text(&tr!("Copied: {} of {}", copied_formatted, total_formatted));
-
-                    if pause.is_paused() {
-                        // Begun afresh on resuming: samples spanning the pause would show a
-                        // speed that falls for three seconds after the copy is back at pace.
-                        rate_meter = RateMeter::default();
-                        rate_label.set_text(&tr!("Paused"));
-                        return glib::ControlFlow::Continue;
-                    }
-                    rate_meter.record(started.elapsed(), copied);
-
-                    // A call that has been blocking for a while explains the pause better
-                    // than any speed. It comes first because the flush at the end of a
-                    // file happens with nothing left to count — exactly when the window
-                    // used to look hung at 100%.
-                    let waiting = reporter
-                        .waiting
-                        .lock()
-                        .ok()
-                        .and_then(|slot| *slot)
-                        .and_then(|(wait, since)| wait_line(wait, since.elapsed()));
-
-                    // Every byte written is not the operation over: the last file still has
-                    // to be flushed and renamed into place. "0:00 left" next to a live
-                    // Cancel button would be wrong for as long as that takes, so outside a
-                    // wait the line goes.
-                    let remaining = total.saturating_sub(copied);
-                    let line = waiting.or_else(|| {
-                        rate_meter
-                            .bytes_per_second()
-                            .filter(|_| remaining > 0)
-                            .map(|rate| format_rate_line(rate, remaining))
-                    });
-                    rate_label.set_text(line.as_deref().unwrap_or(""));
+                    let copied = crate::utils::format_file_size(progress.get_copied());
+                    let total = crate::utils::format_file_size(progress.total_bytes.load(Ordering::Relaxed));
+                    overall_status_label.set_text(&tr!("Copied: {} of {}", copied, total));
+                    let line = if operation.is_paused() { tr!("Paused") } else { operation.rate_line() };
+                    rate_label.set_text(&line);
                 }
             }
-
-            // One block, whatever the size of the operation. This used to be a walk over
-            // every row of the list: ten thousand files meant ten thousand map entries
-            // and thirty thousand widget calls, ten times a second, on the very thread
-            // that also has to paint.
-            let in_checksum_phase = reporter.is_in_checksum_phase();
-            let shown = if in_checksum_phase {
-                reporter.checksum_current_file.lock().ok().and_then(|f| f.clone())
-            } else {
-                current_file.lock().ok().and_then(|f| f.clone())
-            };
-            current_file_label.set_text(shown.as_deref().unwrap_or(""));
-
-            // Verification has no bytes to count, so the bar belongs to the copy.
-            current_file_progress_bar.set_visible(!in_checksum_phase);
-            if !in_checksum_phase {
-                let file_total = current_file_total.load(Ordering::Relaxed);
-                let file_copied = current_file_copied.load(Ordering::Relaxed);
-                let fraction = if file_total > 0 {
-                    (file_copied as f64) / (file_total as f64)
-                } else {
-                    0.0
-                };
-                current_file_progress_bar.set_fraction(fraction);
-                current_file_progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
-            }
-
-            let count = file_count.load(Ordering::Relaxed);
-            if count > 0 {
-                // The file in flight is the one after those finished, capped so the last
-                // one does not read "File 1241 of 1240". During verification this rests
-                // at "N of N", which is true: every file really has been copied, and the
-                // status line above says what is happening now.
-                let done = files_done.load(Ordering::Relaxed);
-                file_counter_label.set_text(&tr!("File {} of {}", (done + 1).min(count), count));
-            }
-
-            glib::ControlFlow::Continue
-        });
-    }
-
-    /// A view of this dialog's counters.
-    ///
-    /// Ten `Arc`s and nothing else, so it may be taken at any moment and as often as
-    /// wanted. It used to snapshot a map of per-file counters, which meant it had to be
-    /// taken *after* the file list had been built — an ordering constraint that shaped
-    /// the whole of `copy_async` and is now gone.
-    pub fn get_reporter(&self) -> MultiFileProgressReporter {
-        MultiFileProgressReporter {
-            cancelled: self.cancelled.clone(),
-            cancellable: self.cancellable.clone(),
-            pause: self.pause.clone(),
-            total_bytes: self.total_bytes.clone(),
-            copied_bytes: self.copied_bytes.clone(),
-            current_file: self.current_file.clone(),
-            current_file_total: self.current_file_total.clone(),
-            current_file_copied: self.current_file_copied.clone(),
-            file_count: self.file_count.clone(),
-            files_done: self.files_done.clone(),
-            checksum_phase: self.checksum_phase.clone(),
-            checksum_current_file: self.checksum_current_file.clone(),
-            total_known: self.total_known.clone(),
-            waiting: self.waiting.clone(),
         }
-    }
+
+        // One block, whatever the size of the operation.
+        let shown = if in_checksum_phase {
+            progress.checksum_current_file.lock().ok().and_then(|file| file.clone())
+        } else {
+            progress.current_file.lock().ok().and_then(|file| file.clone())
+        };
+        current_file_label.set_text(shown.as_deref().unwrap_or(""));
+
+        // Verification has no bytes to count, so the bar belongs to the copy.
+        current_file_progress_bar.set_visible(!in_checksum_phase);
+        if !in_checksum_phase {
+            let file_total = progress.current_file_total.load(Ordering::Relaxed);
+            let file_copied = progress.current_file_copied.load(Ordering::Relaxed);
+            let fraction = if file_total > 0 { file_copied as f64 / file_total as f64 } else { 0.0 };
+            current_file_progress_bar.set_fraction(fraction);
+            current_file_progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
+        }
+
+        let count = progress.file_count.load(Ordering::Relaxed);
+        if count > 0 {
+            // The file in flight is the one after those finished, capped so the last one
+            // does not read "File 1241 of 1240".
+            let done = progress.files_done.load(Ordering::Relaxed);
+            file_counter_label.set_text(&tr!("File {} of {}", (done + 1).min(count), count));
+        }
+        glib::ControlFlow::Continue
+    };
+    update();
+    glib::timeout_add_local(Duration::from_millis(100), update);
+    window.present();
 }
 
-// The reporter for several files
+/// An operation's counters, written by the engine on its thread and read by the views on
+/// the main one; cancelling and pausing go through them too. Plain `Arc`s, cheap to clone:
+/// every clone is the same counters.
 #[derive(Clone)]
 pub struct MultiFileProgressReporter {
     pub cancelled: Arc<AtomicBool>,
@@ -687,14 +432,19 @@ pub struct MultiFileProgressReporter {
     pub waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
 }
 
+impl Default for MultiFileProgressReporter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MultiFileProgressReporter {
-    /// A reporter with no dialog behind it.
+    /// Fresh counters: nothing copied, nothing known, neither paused nor cancelled.
     ///
     /// The copy engine talks to this type and nothing else, and every field here is
     /// plain `std` — no GTK — so the whole engine can be driven from an ordinary unit
     /// test. Progress simply goes into counters nobody reads.
-    #[cfg(test)]
-    pub fn detached() -> Self {
+    pub fn new() -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
             cancellable: gio::Cancellable::new(),
@@ -711,6 +461,11 @@ impl MultiFileProgressReporter {
             total_known: Arc::new(AtomicBool::new(false)),
             waiting: Arc::new(Mutex::new(None)),
         }
+    }
+
+    #[cfg(test)]
+    pub fn detached() -> Self {
+        Self::new()
     }
 
     /// A reporter that reports cancellation from the very first check.
@@ -757,6 +512,14 @@ impl MultiFileProgressReporter {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Stops the operation: the flag stops its loop at the next checkpoint, and the
+    /// `Cancellable` interrupts the GIO call it is sitting in — an upload to a camera in
+    /// `close`, a server that stopped answering — which no flag could reach.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+        self.cancellable.cancel();
     }
 
     /// A blocking call begins (`Some`) or has returned (`None`).

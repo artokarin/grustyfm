@@ -1,0 +1,788 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! File operations that run in the background — a copy, a move, the MD5 pass after a
+//! copy — and the queue they take turns in.
+//!
+//! An operation is started where it always was (the F5 and F6 dialogs, a drop, an undo)
+//! and handed here instead of to a modal window: [`begin`] puts it in the queue, the queue
+//! starts it when its disks are free, and whoever began it calls [`end`] from its
+//! completion. The windows show the list ([`crate::app`]'s operations button) and are told
+//! of every change through [`subscribe`].
+//!
+//! **Each operation has a thread of its own**, not one of the shared pool: a paused copy
+//! holds its thread for as long as the user likes, and several of them on the pool would
+//! leave no thread for reading a folder. The pool's sizing assumed a modal progress window,
+//! which let one operation run at a time.
+//!
+//! **The queue goes by disks.** Two copies onto one USB stick or one spinning disk take
+//! longer side by side than one after the other, and a copy to another disk has no reason
+//! to wait. So an operation names the disks it reads and writes ([`Footprint`]), worked out
+//! off the main thread, and starts once none of them is busy — or wanted by one queued
+//! before it, or a later one would overtake it. A move that only renames writes no data
+//! and takes no turn. What counts as one disk is the whole device behind a filesystem
+//! ([`disk_of`]): two partitions of one stick share its head.
+//!
+//! Everything here lives on the main thread: the registry is a `thread_local!`, as the
+//! histories are, and it is the application's, not a window's — `activate` may build a
+//! second window, and the queue has to be one.
+
+use gio::prelude::*;
+use gtk::glib;
+use gtk::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use tr::tr;
+
+use crate::progress_dialog::{format_rate_line, wait_line, MultiFileProgressReporter, OperationOutcome, RateMeter};
+
+pub type Id = u64;
+
+/// How often the running operations are looked at: their speed, the views, the dock.
+const TICK: Duration = Duration::from_millis(100);
+
+/// The dock is told no more often than this: each update is a D-Bus signal to the shell.
+const DOCK_EVERY: Duration = Duration::from_millis(500);
+
+/// The path of the dock's progress on the session bus: any path will do, the dock goes by
+/// the application named in the signal.
+const LAUNCHER_ENTRY_PATH: &str = "/com/github/grustyfm/LauncherEntry";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Copy,
+    Move,
+}
+
+/// A disk operations take turns on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Disk {
+    /// A block device, the whole disk: `major:minor`, as sysfs writes it.
+    Device(String),
+    /// A filesystem with no block device found for it: a gvfs mount (one per server or
+    /// phone), tmpfs, a btrfs subvolume. Its `id::filesystem`.
+    Filesystem(String),
+}
+
+/// What an operation reads and writes, for the queue. Asked about off the main thread —
+/// on a server every question is a round trip.
+pub enum Footprint {
+    /// Reads the sources, writes into the destination.
+    Copy { sources: Vec<PathBuf>, destination: PathBuf },
+    /// The same as a copy, unless every source is on the destination's filesystem and no
+    /// folder is merged into one there: then it only renames, and takes no turn.
+    Move { sources: Vec<PathBuf>, destination: PathBuf, merges: bool },
+}
+
+impl Footprint {
+    fn disks(&self) -> Vec<Disk> {
+        let (sources, destination) = match self {
+            Footprint::Copy { sources, destination } => (sources, destination),
+            Footprint::Move { sources, destination, merges } => {
+                let renames = !merges
+                    && sources
+                        .iter()
+                        .all(|source| crate::gfile::same_filesystem(source, destination));
+                if renames {
+                    return Vec::new();
+                }
+                (sources, destination)
+            }
+        };
+        let mut disks = Vec::new();
+        for path in sources.iter().chain(std::iter::once(destination)) {
+            if let Some(disk) = disk_of(path) {
+                if !disks.contains(&disk) {
+                    disks.push(disk);
+                }
+            }
+        }
+        disks
+    }
+}
+
+/// The disk `path` is on; `None` where it cannot be asked — such an operation waits for
+/// nothing.
+pub fn disk_of(path: &Path) -> Option<Disk> {
+    let fs_id = crate::gfile::query(path, false, None).ok()?.fs_id?;
+    Some(disk_for(&fs_id, Path::new("/sys/dev/block")))
+}
+
+/// The disk behind a filesystem's `id::filesystem`. GIO writes a local one as `l` and the
+/// device number; sysfs then says which disk that device is part of.
+fn disk_for(fs_id: &str, sysfs: &Path) -> Disk {
+    if let Some(dev) = fs_id.strip_prefix('l').and_then(|number| number.parse::<u64>().ok()) {
+        let (major, minor) = split_dev(dev);
+        if let Some(whole) = whole_disk(sysfs, &format!("{major}:{minor}"), 0) {
+            return Disk::Device(whole);
+        }
+    }
+    Disk::Filesystem(fs_id.to_string())
+}
+
+/// A device number's major and minor, as glibc's `gnu_dev_major` and `gnu_dev_minor`
+/// split it.
+fn split_dev(dev: u64) -> (u64, u64) {
+    let major = ((dev >> 32) & 0xffff_f000) | ((dev >> 8) & 0x0000_0fff);
+    let minor = ((dev >> 12) & 0xffff_ff00) | (dev & 0x0000_00ff);
+    (major, minor)
+}
+
+/// The whole disk a block device is part of, by its `major:minor`: a partition leads to
+/// its disk, a device-mapper or md device standing on one device alone — an encrypted
+/// partition, a logical volume on one disk — to what is under it. `None` for a number
+/// sysfs does not know: tmpfs, a btrfs subvolume.
+fn whole_disk(sysfs: &Path, device: &str, depth: u32) -> Option<String> {
+    let dir = std::fs::canonicalize(sysfs.join(device)).ok()?;
+    if depth < 4 {
+        if let Ok(entries) = std::fs::read_dir(dir.join("slaves")) {
+            let under: Vec<_> = entries.flatten().collect();
+            if let [only] = under.as_slice() {
+                if let Ok(number) = std::fs::read_to_string(only.path().join("dev")) {
+                    return whole_disk(sysfs, number.trim(), depth + 1);
+                }
+            }
+        }
+    }
+    if dir.join("partition").exists() {
+        return std::fs::read_to_string(dir.parent()?.join("dev"))
+            .ok()
+            .map(|number| number.trim().to_string());
+    }
+    Some(device.to_string())
+}
+
+/// Where an operation stands, for [`startable`].
+#[derive(Debug, Clone, Copy)]
+pub enum Place<'a> {
+    Running(Option<&'a [Disk]>),
+    /// `disks` is `None` until they have been worked out.
+    Waiting { disks: Option<&'a [Disk]>, start_now: bool },
+    Ended,
+}
+
+/// Which of the waiting operations may start, by their positions. In the order they were
+/// queued: one starts when none of its disks is taken by a running one or by a waiting
+/// one before it — otherwise a later operation would overtake an earlier one on the same
+/// disk. "Start now" starts it whatever is busy; one whose disks are not known yet waits
+/// for them.
+pub fn startable(places: &[Place]) -> Vec<usize> {
+    let mut taken: HashSet<&Disk> = places
+        .iter()
+        .filter_map(|place| match place {
+            Place::Running(disks) => *disks,
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let mut start = Vec::new();
+    for (position, place) in places.iter().enumerate() {
+        let Place::Waiting { disks, start_now } = place else { continue };
+        match disks {
+            Some(disks) => {
+                if *start_now || disks.iter().all(|disk| !taken.contains(disk)) {
+                    start.push(position);
+                }
+                taken.extend(disks.iter());
+            }
+            None if *start_now => start.push(position),
+            None => {}
+        }
+    }
+    start
+}
+
+/// Where an operation is.
+#[derive(Debug, Clone)]
+pub enum State {
+    Waiting,
+    Running { since: Instant },
+    Ended(OperationOutcome),
+}
+
+type Starter = Box<dyn FnOnce(Id, MultiFileProgressReporter)>;
+
+/// One operation, from the queue to its end.
+pub struct Operation {
+    pub id: Id,
+    pub kind: Kind,
+    /// "Copying "ubuntu.iso"", "Moving 12 items".
+    pub title: String,
+    /// The counters the engine writes and the views read; cancelling and pausing too.
+    pub progress: MultiFileProgressReporter,
+    disks: RefCell<Option<Vec<Disk>>>,
+    state: RefCell<State>,
+    start_now: Cell<bool>,
+    starter: RefCell<Option<Starter>>,
+    /// The speed, sampled by the registry's tick; begun afresh after a pause.
+    meter: RefCell<RateMeter>,
+    /// The detailed window, while it is open: "Details" brings it forward rather than
+    /// opening a second.
+    pub window: RefCell<Option<glib::WeakRef<gtk::Window>>>,
+}
+
+impl Operation {
+    pub fn state(&self) -> State {
+        self.state.borrow().clone()
+    }
+
+    pub fn is_unfinished(&self) -> bool {
+        !matches!(*self.state.borrow(), State::Ended(_))
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        matches!(*self.state.borrow(), State::Waiting)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.progress.pause.is_paused()
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.progress.pause.set_paused(paused);
+    }
+
+    /// Stops it. A waiting operation is started with the cancellation already in it, so it
+    /// ends through the very path a running one does — whoever began it gets the answer,
+    /// and nothing it holds (an undo's turn, say) is left taken.
+    pub fn cancel(&self) {
+        self.progress.cancel();
+        if self.is_waiting() {
+            self.start_now();
+        }
+    }
+
+    /// Starts a waiting operation whatever is busy.
+    pub fn start_now(&self) {
+        self.start_now.set(true);
+        schedule();
+    }
+
+    /// How much is done, once the size is known.
+    pub fn fraction(&self) -> Option<f64> {
+        let progress = &self.progress;
+        if !progress.total_known.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let total = progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed);
+        let copied = progress.get_copied();
+        Some(if total > 0 { (copied as f64 / total as f64).min(1.0) } else { 1.0 })
+    }
+
+    /// The bytes still to come, for the speed line and the dock.
+    fn remaining(&self) -> u64 {
+        let total = self.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed);
+        total.saturating_sub(self.progress.get_copied())
+    }
+
+    /// The speed line as it stands: a call the copy has been sitting in, or the speed and
+    /// the time left. Empty while there is nothing worth saying.
+    pub fn rate_line(&self) -> String {
+        let waiting = self
+            .progress
+            .waiting
+            .lock()
+            .ok()
+            .and_then(|slot| *slot)
+            .and_then(|(wait, since)| wait_line(wait, since.elapsed()));
+        let remaining = self.remaining();
+        waiting
+            .or_else(|| {
+                self.meter
+                    .borrow()
+                    .bytes_per_second()
+                    .filter(|_| remaining > 0)
+                    .map(|rate| format_rate_line(rate, remaining))
+            })
+            .unwrap_or_default()
+    }
+
+    /// The line under the operation's bar, and whether it says something went wrong.
+    pub fn status_line(&self) -> (String, bool) {
+        match self.state() {
+            State::Waiting => (tr!("Waiting: the disk is busy"), false),
+            State::Ended(OperationOutcome::Failed(message)) => (message, true),
+            State::Ended(OperationOutcome::Cancelled) => (tr!("Cancelled"), false),
+            State::Ended(OperationOutcome::Completed) => (tr!("Done"), false),
+            State::Running { .. } if self.progress.is_cancelled() => (tr!("Cancelling..."), false),
+            State::Running { .. } if self.is_paused() => (tr!("Paused"), false),
+            State::Running { .. } if self.progress.is_in_checksum_phase() => {
+                (tr!("Verifying checksums..."), false)
+            }
+            State::Running { .. } if self.fraction().is_none() => (tr!("Preparing..."), false),
+            State::Running { .. } => {
+                let copied = crate::utils::format_file_size(self.progress.get_copied());
+                let total = crate::utils::format_file_size(
+                    self.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                let amount = tr!("{} of {}", copied, total);
+                let rate = self.rate_line();
+                if rate.is_empty() {
+                    (amount, false)
+                } else {
+                    (format!("{amount} · {rate}"), false)
+                }
+            }
+        }
+    }
+
+    fn tick(&self, now: Instant) {
+        let State::Running { since } = *self.state.borrow() else { return };
+        let mut meter = self.meter.borrow_mut();
+        if self.is_paused() {
+            // Begun afresh on resuming: samples spanning the pause would show a speed that
+            // falls for three seconds after the copy is back at pace.
+            *meter = RateMeter::default();
+        } else {
+            meter.record(now.duration_since(since), self.progress.get_copied());
+        }
+    }
+}
+
+/// What a window hears of the operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    /// One came or went, or changed state: the list is to be built again.
+    Changed,
+    /// Ten times a second while any runs: the figures.
+    Tick,
+}
+
+/// Hears of every change; answers whether it still wants to — a window's listener says
+/// no once its window has gone.
+type Listener = Rc<dyn Fn(Event) -> bool>;
+
+#[derive(Default)]
+struct Registry {
+    operations: Vec<Rc<Operation>>,
+    next_id: Id,
+    listeners: Vec<Listener>,
+    ticking: bool,
+    /// The cookie of the inhibition of sleep and logging out, while anything is unfinished.
+    inhibit: Option<u32>,
+    /// What the dock was last told, and when.
+    dock: Option<(Instant, Option<u32>)>,
+}
+
+thread_local! {
+    static REGISTRY: RefCell<Registry> = RefCell::new(Registry::default());
+}
+
+/// Queues an operation. `footprint` says what it will read and write, and `starter` starts
+/// it — on a thread of its own — once its turn comes, with its id and its counters; its
+/// completion, on the main thread, calls [`end`].
+pub fn begin(
+    kind: Kind,
+    title: String,
+    footprint: Footprint,
+    starter: impl FnOnce(Id, MultiFileProgressReporter) + 'static,
+) -> Rc<Operation> {
+    let operation = REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        registry.next_id += 1;
+        let operation = Rc::new(Operation {
+            id: registry.next_id,
+            kind,
+            title,
+            progress: MultiFileProgressReporter::new(),
+            disks: RefCell::new(None),
+            state: RefCell::new(State::Waiting),
+            start_now: Cell::new(false),
+            starter: RefCell::new(Some(Box::new(starter))),
+            meter: RefCell::new(RateMeter::default()),
+            window: RefCell::new(None),
+        });
+        registry.operations.push(operation.clone());
+        operation
+    });
+
+    let weak = Rc::downgrade(&operation);
+    glib::spawn_future_local(async move {
+        let disks = gio::spawn_blocking(move || footprint.disks()).await.unwrap_or_default();
+        if let Some(operation) = weak.upgrade() {
+            tracing::debug!(id = operation.id, ?disks, "An operation's disks");
+            *operation.disks.borrow_mut() = Some(disks);
+            schedule();
+        }
+    });
+
+    sync_unfinished();
+    announce(Event::Changed);
+    operation
+}
+
+/// Records how operation `id` ended: called by whoever began it, from its completion. A
+/// completed or cancelled one leaves the list — the panels and a toast say the rest — and
+/// a failed one stays in it, saying why, until it is dismissed.
+pub fn end(id: Id, outcome: OperationOutcome) {
+    let ended = REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let position = registry.operations.iter().position(|operation| operation.id == id)?;
+        let failed = matches!(outcome, OperationOutcome::Failed(_));
+        *registry.operations[position].state.borrow_mut() = State::Ended(outcome.clone());
+        let operation = registry.operations[position].clone();
+        if !failed {
+            registry.operations.remove(position);
+        }
+        Some(operation)
+    });
+    if let Some(operation) = ended {
+        notify_if_unseen(&operation, &outcome);
+    }
+    schedule();
+    sync_unfinished();
+    announce(Event::Changed);
+}
+
+/// A desktop notification of how an operation ended, when no window of the application
+/// is in front to show it — the user went on to something else while it ran. Its click
+/// brings the window back with the list open (`app.show-operations`). A cancellation is
+/// the user's own doing, and says nothing.
+fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
+    let Some(application) = gio::Application::default().and_downcast::<gtk::Application>() else { return };
+    if application.windows().iter().any(|window| window.is_active()) {
+        return;
+    }
+    let (title, body) = match (operation.kind, outcome) {
+        (_, OperationOutcome::Cancelled) => return,
+        (Kind::Copy, OperationOutcome::Completed) => (tr!("Copying is done"), operation.title.clone()),
+        (Kind::Move, OperationOutcome::Completed) => (tr!("Moving is done"), operation.title.clone()),
+        (Kind::Copy, OperationOutcome::Failed(message)) => (tr!("Copying failed"), message.clone()),
+        (Kind::Move, OperationOutcome::Failed(message)) => (tr!("Moving failed"), message.clone()),
+    };
+    let notification = gio::Notification::new(&title);
+    notification.set_body(Some(&body));
+    notification.set_default_action("app.show-operations");
+    application.send_notification(Some(&format!("operation-{}", operation.id)), &notification);
+}
+
+/// Takes a failed operation off the list.
+pub fn dismiss(id: Id) {
+    REGISTRY.with(|registry| {
+        registry
+            .borrow_mut()
+            .operations
+            .retain(|operation| operation.id != id || operation.is_unfinished());
+    });
+    announce(Event::Changed);
+}
+
+/// Every operation in the list, in the order they were begun.
+pub fn all() -> Vec<Rc<Operation>> {
+    REGISTRY.with(|registry| registry.borrow().operations.clone())
+}
+
+/// How many are waiting or running.
+pub fn unfinished() -> usize {
+    all().iter().filter(|operation| operation.is_unfinished()).count()
+}
+
+/// Stops everything: what closing the last window does when told to.
+pub fn cancel_all() {
+    for operation in all() {
+        if operation.is_unfinished() {
+            operation.cancel();
+        }
+    }
+}
+
+/// `listener` hears of every change from now on, until it answers `false`.
+pub fn subscribe(listener: impl Fn(Event) -> bool + 'static) {
+    REGISTRY.with(|registry| registry.borrow_mut().listeners.push(Rc::new(listener)));
+}
+
+/// Starts what may start. The starters run outside the registry's borrow: they may well
+/// come back to it.
+fn schedule() {
+    let starting: Vec<(Id, Starter, MultiFileProgressReporter)> = REGISTRY.with(|registry| {
+        let registry = registry.borrow();
+        let disks: Vec<_> = registry.operations.iter().map(|operation| operation.disks.borrow().clone()).collect();
+        let places: Vec<Place> = registry
+            .operations
+            .iter()
+            .zip(&disks)
+            .map(|(operation, disks)| match *operation.state.borrow() {
+                State::Running { .. } => Place::Running(disks.as_deref()),
+                State::Waiting => Place::Waiting {
+                    disks: disks.as_deref(),
+                    start_now: operation.start_now.get(),
+                },
+                State::Ended(_) => Place::Ended,
+            })
+            .collect();
+        startable(&places)
+            .into_iter()
+            .filter_map(|position| {
+                let operation = &registry.operations[position];
+                let starter = operation.starter.borrow_mut().take()?;
+                *operation.state.borrow_mut() = State::Running { since: Instant::now() };
+                Some((operation.id, starter, operation.progress.clone()))
+            })
+            .collect()
+    });
+    if starting.is_empty() {
+        return;
+    }
+    for (id, starter, progress) in starting {
+        tracing::debug!(id, "An operation starts");
+        starter(id, progress);
+    }
+    announce(Event::Changed);
+}
+
+/// Tells every listener, and forgets those that have gone.
+fn announce(event: Event) {
+    let listeners: Vec<Listener> = REGISTRY.with(|registry| registry.borrow().listeners.clone());
+    let gone: Vec<Listener> = listeners.into_iter().filter(|listener| !listener(event)).collect();
+    if !gone.is_empty() {
+        REGISTRY.with(|registry| {
+            registry
+                .borrow_mut()
+                .listeners
+                .retain(|listener| !gone.iter().any(|gone| Rc::ptr_eq(gone, listener)));
+        });
+    }
+}
+
+/// Starts and stops what goes with anything being unfinished: the tick, and the
+/// inhibition of sleep and of logging out — a laptop that suspended mid-copy left half a
+/// file on a stick, and GNOME asks before logging out over an inhibition.
+fn sync_unfinished() {
+    let busy = unfinished() > 0;
+    let application = gio::Application::default().and_downcast::<gtk::Application>();
+    REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        if busy && !registry.ticking {
+            registry.ticking = true;
+            glib::timeout_add_local(TICK, tick);
+        }
+        match (busy, registry.inhibit, &application) {
+            (true, None, Some(application)) => {
+                let cookie = application.inhibit(
+                    application.active_window().as_ref(),
+                    gtk::ApplicationInhibitFlags::SUSPEND | gtk::ApplicationInhibitFlags::LOGOUT,
+                    Some(&tr!("Files are being copied")),
+                );
+                // Zero is no inhibition: nothing on the bus takes one (a bare session).
+                registry.inhibit = (cookie != 0).then_some(cookie);
+            }
+            (false, Some(cookie), Some(application)) => {
+                application.uninhibit(cookie);
+                registry.inhibit = None;
+            }
+            _ => {}
+        }
+    });
+}
+
+fn tick() -> glib::ControlFlow {
+    let now = Instant::now();
+    let operations = all();
+    for operation in &operations {
+        operation.tick(now);
+    }
+    let running = operations.iter().any(|operation| operation.is_unfinished());
+    tell_the_dock(now);
+    if !running {
+        REGISTRY.with(|registry| registry.borrow_mut().ticking = false);
+        return glib::ControlFlow::Break;
+    }
+    announce(Event::Tick);
+    glib::ControlFlow::Continue
+}
+
+/// How far the unfinished operations are, together: bytes done of bytes to do, of those
+/// whose size is known. `None` while there is nothing to show.
+pub fn overall_fraction() -> Option<f64> {
+    let (mut done, mut total) = (0u64, 0u64);
+    let mut any = false;
+    for operation in all().iter().filter(|operation| operation.is_unfinished()) {
+        any = true;
+        if operation.fraction().is_some() {
+            total += operation.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed);
+            done += operation.progress.get_copied().min(
+                operation.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed),
+            );
+        }
+    }
+    any.then(|| if total > 0 { done as f64 / total as f64 } else { 0.0 })
+}
+
+/// The progress on the application's icon in the dock: Unity's LauncherEntry signal,
+/// which Ubuntu Dock and Dash to Dock listen for from anyone on the session bus. Only a
+/// change is sent, and not more often than [`DOCK_EVERY`]; the dock finds the icon by the
+/// desktop file named after the application's id.
+fn tell_the_dock(now: Instant) {
+    let shown = overall_fraction().map(|fraction| (fraction * 100.0).round() as u32);
+    let due = REGISTRY.with(|registry| match registry.borrow().dock {
+        Some((at, last)) => last != shown && (shown.is_none() || now.duration_since(at) >= DOCK_EVERY),
+        None => shown.is_some(),
+    });
+    if !due {
+        return;
+    }
+    REGISTRY.with(|registry| registry.borrow_mut().dock = Some((now, shown)));
+    let Some(connection) = gio::Application::default().and_then(|application| application.dbus_connection()) else {
+        return;
+    };
+    let properties = glib::VariantDict::new(None);
+    properties.insert("progress", f64::from(shown.unwrap_or(0)) / 100.0);
+    properties.insert("progress-visible", shown.is_some());
+    let uri = format!("application://{}.desktop", crate::APP_ID);
+    let parameters = (uri, properties.end()).to_variant();
+    if let Err(error) = connection.emit_signal(
+        None,
+        LAUNCHER_ENTRY_PATH,
+        "com.canonical.Unity.LauncherEntry",
+        "Update",
+        Some(&parameters),
+    ) {
+        tracing::debug!(%error, "The dock could not be told");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(name: &str) -> Disk {
+        Disk::Device(name.to_string())
+    }
+
+    fn waiting(disks: &[Disk]) -> Place<'_> {
+        Place::Waiting { disks: Some(disks), start_now: false }
+    }
+
+    #[test]
+    fn operations_on_other_disks_start_together() {
+        let (a, b) = ([device("8:0")], [device("259:0")]);
+        assert_eq!(startable(&[waiting(&a), waiting(&b)]), vec![0, 1]);
+    }
+
+    #[test]
+    fn an_operation_waits_for_a_disk_another_is_using() {
+        let (a, ab) = ([device("8:0")], [device("8:0"), device("259:0")]);
+        assert_eq!(startable(&[Place::Running(Some(&a)), waiting(&ab)]), Vec::<usize>::new());
+        assert_eq!(startable(&[Place::Ended, waiting(&ab)]), vec![1]);
+    }
+
+    /// The second waits for the first, and the third — which shares a disk with the second
+    /// only — must not overtake the second either.
+    #[test]
+    fn a_later_operation_does_not_overtake_an_earlier_one() {
+        let a = [device("a")];
+        let ab = [device("a"), device("b")];
+        let b = [device("b")];
+        let c = [device("c")];
+        assert_eq!(
+            startable(&[Place::Running(Some(&a)), waiting(&ab), waiting(&b), waiting(&c)]),
+            vec![3]
+        );
+    }
+
+    #[test]
+    fn start_now_starts_whatever_is_busy() {
+        let a = [device("a")];
+        let places = [
+            Place::Running(Some(&a)),
+            Place::Waiting { disks: Some(&a), start_now: true },
+            waiting(&a),
+        ];
+        assert_eq!(startable(&places), vec![1]);
+    }
+
+    #[test]
+    fn a_move_that_only_renames_takes_no_turn() {
+        let a = [device("a")];
+        assert_eq!(startable(&[Place::Running(Some(&a)), waiting(&[])]), vec![1]);
+    }
+
+    #[test]
+    fn an_operation_whose_disks_are_not_known_waits_for_them() {
+        let places = [Place::Waiting { disks: None, start_now: false }];
+        assert_eq!(startable(&places), Vec::<usize>::new());
+        let places = [Place::Waiting { disks: None, start_now: true }];
+        assert_eq!(startable(&places), vec![0]);
+    }
+
+    #[test]
+    fn a_device_number_splits_as_glibc_splits_it() {
+        assert_eq!(split_dev(0x0803), (8, 3));
+        assert_eq!(split_dev(66306), (259, 2));
+        // Past 255 the minor's high bits sit above the major's.
+        assert_eq!(split_dev((1 << 20) | (8 << 8) | 0x12), (8, 0x100 | 0x12));
+    }
+
+    /// A sysfs of its own: a disk with two partitions, an encrypted volume on the second,
+    /// and a device with no partitions.
+    fn fake_sysfs() -> tempfile::TempDir {
+        let root = tempfile::TempDir::new().unwrap();
+        let devices = root.path().join("devices");
+        let disk = devices.join("sda");
+        for (dir, number) in [
+            (disk.clone(), "8:0"),
+            (disk.join("sda1"), "8:1"),
+            (disk.join("sda2"), "8:2"),
+            (devices.join("dm-0"), "253:0"),
+            (devices.join("loop0"), "7:0"),
+        ] {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("dev"), format!("{number}\n")).unwrap();
+        }
+        std::fs::write(disk.join("sda1").join("partition"), "1\n").unwrap();
+        std::fs::write(disk.join("sda2").join("partition"), "2\n").unwrap();
+        std::fs::create_dir_all(devices.join("dm-0").join("slaves")).unwrap();
+        std::os::unix::fs::symlink(disk.join("sda2"), devices.join("dm-0").join("slaves").join("sda2")).unwrap();
+        let block = root.path().join("block");
+        std::fs::create_dir_all(&block).unwrap();
+        for (number, target) in [
+            ("8:0", disk.clone()),
+            ("8:1", disk.join("sda1")),
+            ("8:2", disk.join("sda2")),
+            ("253:0", devices.join("dm-0")),
+            ("7:0", devices.join("loop0")),
+        ] {
+            std::os::unix::fs::symlink(target, block.join(number)).unwrap();
+        }
+        root
+    }
+
+    fn local(major: u64, minor: u64) -> String {
+        format!("l{}", (major << 8) | minor)
+    }
+
+    #[test]
+    fn two_partitions_of_one_disk_are_one_disk() {
+        let sysfs = fake_sysfs();
+        let block = sysfs.path().join("block");
+        assert_eq!(disk_for(&local(8, 1), &block), device("8:0"));
+        assert_eq!(disk_for(&local(8, 2), &block), device("8:0"));
+        assert_eq!(disk_for(&local(8, 0), &block), device("8:0"));
+    }
+
+    #[test]
+    fn an_encrypted_volume_is_the_disk_under_it() {
+        let sysfs = fake_sysfs();
+        assert_eq!(disk_for(&local(253, 0), &sysfs.path().join("block")), device("8:0"));
+    }
+
+    #[test]
+    fn a_device_without_partitions_is_its_own_disk() {
+        let sysfs = fake_sysfs();
+        assert_eq!(disk_for(&local(7, 0), &sysfs.path().join("block")), device("7:0"));
+    }
+
+    /// tmpfs and a btrfs subvolume have numbers sysfs does not know; gvfs has no number.
+    #[test]
+    fn a_filesystem_without_a_device_is_its_own_disk() {
+        let sysfs = fake_sysfs();
+        let block = sysfs.path().join("block");
+        assert_eq!(disk_for(&local(0, 45), &block), Disk::Filesystem(local(0, 45)));
+        assert_eq!(
+            disk_for("sftp:host=example-server", &block),
+            Disk::Filesystem("sftp:host=example-server".to_string())
+        );
+    }
+}

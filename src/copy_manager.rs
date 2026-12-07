@@ -368,6 +368,33 @@ pub fn execute_copy_plan(
     mode: WriteMode,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
+    execute_copy_items(plan, reporter, mode)
+}
+
+/// Carries out a plan that is one part of a larger operation — a move of several items,
+/// whose total the reporter already holds: replacing the folders `replace_dirs` names as
+/// [`copy_async`] does, and leaving the total alone.
+pub fn execute_copy_part(
+    plan: &CopyPlan,
+    replace_dirs: &[PathBuf],
+    reporter: &MultiFileProgressReporter,
+    mode: WriteMode,
+) -> FmResult<()> {
+    DisplacedDirs::displace(replace_dirs).and_then(|displaced| {
+        let result = execute_copy_items(plan, reporter, mode);
+        if result.is_ok() {
+            displaced.commit();
+        }
+        // Otherwise Drop puts the old directories back.
+        result
+    })
+}
+
+fn execute_copy_items(
+    plan: &CopyPlan,
+    reporter: &MultiFileProgressReporter,
+    mode: WriteMode,
+) -> FmResult<()> {
     let cancellable = Some(&reporter.cancellable);
 
     // Aligned whatever the mode: it costs one extra page, and it keeps a single buffer
@@ -626,7 +653,9 @@ pub fn copy_async<C>(
 {
     debug!(count = sources.len(), target = %target_dir.display(), ?symlink_mode, "Starting a copy");
 
-    crate::thread_pool::spawn(move || {
+    // A thread of its own, not one of the shared pool: a copy may be paused for as long as
+    // the user likes, and several may run — see `crate::operations`.
+    spawn_operation_thread(move || {
         let plan = match crate::copy_plan::build_copy_plan_named(
             &sources,
             &target_dir,
@@ -675,6 +704,26 @@ pub fn copy_async<C>(
             });
         });
     });
+}
+
+/// Runs an operation's work on a thread of its own. Should the system refuse a thread,
+/// the work runs on the pool rather than not at all.
+pub fn spawn_operation_thread(work: impl FnOnce() + Send + 'static) {
+    let work = std::sync::Arc::new(std::sync::Mutex::new(Some(work)));
+    let fallback = work.clone();
+    let spawned = std::thread::Builder::new().name("operation".into()).spawn(move || {
+        if let Some(work) = work.lock().ok().and_then(|mut slot| slot.take()) {
+            work();
+        }
+    });
+    if let Err(error) = spawned {
+        warn!(%error, "No thread for an operation; running it on the pool");
+        crate::thread_pool::spawn(move || {
+            if let Some(work) = fallback.lock().ok().and_then(|mut slot| slot.take()) {
+                work();
+            }
+        });
+    }
 }
 
 #[cfg(test)]
