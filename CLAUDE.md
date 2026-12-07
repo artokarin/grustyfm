@@ -27,6 +27,7 @@ src/
     copy_ops.rs      — copying: name-conflict resolution, the copy itself
     move_ops.rs      — move, sequential traversal of the file list
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded
+    mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
@@ -69,6 +70,7 @@ src/
   checksum.rs        — digests through GChecksum, one pasted read, the lists sha256sum writes
   search.rs          — what a search of the tree asks for, and whether a file answers it
   search_history.rs  — the searches asked for lately: what the search dialog offers again
+  name_pattern.rs    — what a group is marked by: masks, or a regular expression (a pure function)
   modes.rs           — permissions, owners, groups: what a change needs, the walk over contents
   admin.rs           — acting as root through gvfs's admin://: a file's twin, a panel's place
   previewer.rs       — F3's external previewer (GNOME Sushi) over D-Bus
@@ -138,11 +140,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 213 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 219 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 208 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~19 min → 214 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -782,11 +784,14 @@ share that is already mounted there) does.
   - **`add_section`, never `set_child`.** The window keeps its pages in a stack of its
     own; `set_child` would replace the lot.
   - **One page, eighteen lines a column** (`max_height`; GTK's default is fifteen, and a
-    group's title counts as a line). The groups are thirty-six lines: two full columns.
-    At fifteen the general group already had a second page to itself, and with the marks'
-    group GTK filled two pages in an order of its own, the navigation off the first;
-    twenty, for a fourth line of marks, made the window a thousand pixels high. The marks
-    take three lines for that — Ctrl+A and Ctrl+Shift+A share one.
+    group's title counts as a line). A group that does not fit starts the next column, and
+    a third column is a second page. The groups are thirty-five lines: the file operations
+    and the marks seventeen, the rest eighteen. At fifteen the general group already had a
+    second page to itself, and with the marks' group GTK filled two pages in an order of
+    its own, the navigation off the first; twenty made the window a thousand pixels high.
+    So keys that belong together share a line: Ctrl+A and Ctrl+Shift+A, Num+, Num− and
+    Num*, and the sorting's two by two — with the marks' fourth line the sorting went to a
+    second page. Num* on Ctrl+A's line widened the column of keys for both groups in it.
 - **F3's external previewer is GNOME Sushi, over D-Bus**
   ([previewer.rs](src/previewer.rs)), behind the `use-external-previewer` setting, which
   defaults to on. A plugin system was considered for this and is the wrong shape: Sushi
@@ -1026,7 +1031,9 @@ share that is already mounted there) does.
   Ctrl+F5 would copy), Delete and Shift+Delete (let through while typing: a text field's
   own), `Ctrl+H`,
   `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
-  `Alt+Enter`/`Ctrl+I`, `Ctrl+F`/`Alt+F7` (ahead of F7) and `Tab`; the quick search's
+  `Alt+Enter`/`Ctrl+I`, `Ctrl+F`/`Alt+F7` (ahead of F7), Num+, Num− and Num* (let through
+  while typing: the keypad's plus is a plus in a text field; the same keys elsewhere on
+  the keyboard are the quick search's) and `Tab`; the quick search's
   ([quick_search.rs](src/file_panel/quick_search.rs), `Capture` on the list — the list
   view takes the arrows and Enter in the bubble phase, before a controller on the column
   view would see them) takes a character typed in the list, and while a search is on
@@ -1581,6 +1588,29 @@ share that is already mounted there) does.
   `EventControllerFocus` on the list), not the one whose selection changed: a cursor moves
   in the other panel too, when its folder is read again. The other panel's cursor is drawn
   as a frame (`inactive`, set by the window), as in Total Commander.
+- **A group is marked by its names** ([mark_group.rs](src/app/mark_group.rs)), as Total
+  Commander's Num+ and Num− do it: a small dialog takes masks, the search's own
+  (`search::parse_masks`, `*.txt; *.md`, without a wildcard a part of the name), or with
+  its switch a regular expression — the `regex` crate, found anywhere in the name — and
+  marks what fits, or takes the marks off it; the other rows keep theirs, and the cursor
+  stays. Num* turns every mark over at once. What a pattern means is
+  [name_pattern.rs](src/name_pattern.rs), a pure function; the panel's `count_group`,
+  `mark_group` and `invert_marks` walk the rows ([marks.rs](src/file_panel/marks.rs)).
+  - **The line under the field counts as it is typed**, from the rows in memory — no disk,
+    and a list of ten thousand is a millisecond — or says in red what is wrong with the
+    expression, in the crate's English: it has no translation. The button is greyed while
+    it would do nothing.
+  - **The switches are remembered**, bound to `mark-pattern-regex`,
+    `mark-pattern-case-sensitive` and `mark-pattern-files-only`; the last pattern only for
+    the session, selected, so typing replaces it. "Files only" holds for Num* too: the
+    folders' marks are left as they are. ".." is never marked, and a hidden file not shown
+    is not in the list to be marked.
+  - **In Nautilus's way it is the selection** that the group joins or leaves, changed in
+    one `set_selection` with a `GtkBitset` rather than a row at a time.
+  - **It is offered in the main menu and in the folder's menu.** The keys are shown there,
+    not bound (GTK writes them "KP +"): they are the window's key controller's. From the
+    keyboard the folder's menu is ".."'s while nothing is marked — with marks the Menu key
+    opens theirs — so the main menu is where they always are.
 - **The context menu is split where the knowledge is.** The panel
   ([file_panel/context_menu.rs](src/file_panel/context_menu.rs)) works out what a right
   click, the Menu key or Shift+F10 is about and shows the menu; the window
@@ -2162,4 +2192,6 @@ into a GPLv3 program.
   Alt+F7=search the tree (GNOME's window manager keeps Alt+F7; Escape stops a search),
   Ctrl+?=the shortcuts window (GTK's own action, see below), Insert or Space=mark the row
   and go down (Total Commander's), Shift with the arrows, Page Up/Down, Home or End=mark
-  what the cursor passes, Ctrl+A=mark everything, Ctrl+Shift+A=unmark everything
+  what the cursor passes, Ctrl+A=mark everything, Ctrl+Shift+A=unmark everything,
+  Num+ or Num−=mark or unmark the names that fit masks or a regular expression, Num*=turn
+  the marks over (Total Commander's)
