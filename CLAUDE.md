@@ -24,8 +24,9 @@ src/
   app/               — main window, menus, dialogs, file operations
     app_window.blp   — the window's widget tree (blueprint markup)
     mod.rs           — AppWindow GObject subclass, hotkeys, panel switching
-    copy_ops.rs      — copy dialog + name-conflict resolution
+    copy_ops.rs      — copying: name-conflict resolution, the copy itself
     move_ops.rs      — move, sequential traversal of the file list
+    transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
@@ -74,6 +75,7 @@ src/
   archive.rs         — opening an archive as a folder, through gvfs `archive://`
   remote.rs          — network locations (sftp, smb, dav, …) through gvfs
   location.rs        — what a line typed into the path entry means (a pure function)
+  destination.rs     — what a path typed into the F5 or F6 dialog means: a folder, or a new name
   places.rs          — the history of visited folders: frecency, search, its file
   journal.rs         — the journal of file operations: what each did, for undoing
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late
@@ -136,11 +138,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 206 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 213 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 201 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~19 min → 208 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -1907,14 +1909,44 @@ share that is already mounted there) does.
   its ellipsis, which promises a dialog; the buttons' tooltips follow Shift as F8's does
   (Shift only — it names the key); the shortcuts window's lines are built with them.
 
-  **The F6 dialog is F5's, with only what applies to a move** (`show_transfer_dialog`,
-  `Transfer` in [copy_ops.rs](src/app/copy_ops.rs)): where to, what, and writing past the
+  **The F6 dialog is F5's, with only what applies to a move**
+  ([transfer_dialog.rs](src/app/transfer_dialog.rs)): where to, what, and writing past the
   cache. No MD5 pass — the source is gone before it could be compared — and no choice about
   links: one skipped by a move would be deleted with its source. The switch is greyed on
-  gvfs, as F5's is, and where every source is on the target's filesystem (`id::filesystem`,
-  `gfile::same_filesystem`): a move there renames and writes nothing. Merging a folder into
-  one already there copies even so, and then through the cache. The GUI test turns it on
-  for a move out of `/dev/shm`, a tmpfs.
+  gvfs, as F5's is, and where every source is on the destination's filesystem
+  (`id::filesystem`, `gfile::same_filesystem`; a folder still to be made by the nearest one
+  above it): a move there renames and writes nothing. Merging a folder into one already
+  there copies even so, and then through the cache. The GUI test turns it on for a move
+  out of `/dev/shm`, a tmpfs. The options are a `GtkExpander`, folded every time — most
+  transfers take the defaults; over AT-SPI it is a push button with an `activate` action.
+
+  **Where to is a path to edit, taken as Total Commander takes it**
+  ([destination.rs](src/destination.rs), `resolve`, a pure function of what the disk
+  says): a folder that is there takes the items, one as well; a path ending in `/` is a
+  folder, made with any missing above it; for several, any path is a folder, made if it is
+  not there; for one item a path where nothing is — or, for a file, where a file is, and
+  then the question about replacing it follows — ends in the name it takes, in the folder
+  above, made if need be. The text is read by the panel the files go to
+  (`FilePanel::interpret_typed`), so `~`, a path relative to its folder, a share's address
+  as its entry shows it and a server not mounted yet all mean what they mean in its path
+  entry; an address is mounted when the button is pressed (`remote::open`), never while
+  typing. The engine takes the new name as `Arrival::rename` (`build_copy_plan_named`,
+  `copy_async`, the move's continuation); a move that falls back to copying passes on only
+  a name the user gave — the walk's own may be a Drive id, which a copy would turn into the
+  title. Folders made on the way are not taken back by undoing, as in Nautilus.
+
+  **The line under the path says what will happen**, 150 ms after the typing rests, judged
+  off the main thread with a generation number (`Facts::look`, `resolve`, `check`): a
+  folder to be made, a new name, a server to connect to first — or in red why not, and
+  the button greyed. `check` holds the result to the refusals every transfer has — into
+  the items' own folder, into a folder being transferred, into an archive — except that
+  one item may go into its own folder under another name: a copy beside it, as Total
+  Commander's Shift+F5 makes one. So F5 and F6 open the dialog even when the other panel
+  shows the same folder, and it waits for another name; only what no destination can put
+  right is refused before it, with a toast — a move out of an archive, search results as
+  the target — and Shift+F5, Shift+F6 and a drop keep refusing with a toast, there being
+  no path to edit. The button judges again rather than trusting the line: the disk may
+  have changed. The panel read again afterwards is the one showing the destination.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
