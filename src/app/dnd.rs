@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use crate::copy_manager::WriteMode;
 use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
+use crate::destination::Arrival;
 use crate::journal::Journalled;
 
 use super::copy_ops::CopyOptions;
@@ -42,7 +43,7 @@ impl AppWindow {
             }
             DropAction::Copy => Self::check_file_conflicts_and_copy(
                 &sources,
-                &place,
+                &Arrival::into(place.clone()),
                 target,
                 CopyOptions::default(),
                 window,
@@ -56,7 +57,7 @@ impl AppWindow {
                 } else {
                     Self::move_files_multiple(
                         &sources,
-                        &place,
+                        &Arrival::into(place.clone()),
                         &source,
                         target,
                         Journalled::New,

@@ -11,6 +11,7 @@ pub(crate) mod create_rename;
 pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
+pub(crate) mod transfer_dialog;
 pub(crate) mod history_window;
 pub(crate) mod permissions;
 pub(crate) mod preferences;
@@ -713,6 +714,16 @@ impl AppWindow {
         true
     }
 
+    /// Turns away a move out of an archive, whatever its destination: the files could be
+    /// copied there and not taken away.
+    fn moving_out_allowed(&self, sources: &[PathBuf]) -> bool {
+        if sources.iter().any(|source| crate::archive::is_inside(source)) {
+            self.show_toast(&crate::archive::WriteBlock::MoveOutOf.message());
+            return false;
+        }
+        true
+    }
+
     /// Turns away an operation that would write inside an archive.
     ///
     /// Returns whether the operation may go ahead, showing the reason when it may not.
@@ -748,14 +759,19 @@ impl AppWindow {
         }
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
-        if !self.into_a_folder(&target) || !self.transfer_allowed(&selected_files, &target_path, false) {
+        if !self.into_a_folder(&target) {
             return;
         }
         let window = self.upcast_ref::<ApplicationWindow>();
         if self.copies_at_once() != other_way {
+            // The dialog says what is wrong with a destination under its path, where it
+            // can be put right; without one, a toast says it.
+            if !self.transfer_allowed(&selected_files, &target_path, false) {
+                return;
+            }
             Self::check_file_conflicts_and_copy(
                 &selected_files,
-                &target_path,
+                &crate::destination::Arrival::into(target_path.clone()),
                 &target,
                 copy_ops::CopyOptions::default(),
                 window,
@@ -787,13 +803,17 @@ impl AppWindow {
         }
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
-        if !self.into_a_folder(&target) || !self.transfer_allowed(&selected_files, &target_path, true) {
+        // Out of an archive nothing moves, wherever to: said before any dialog.
+        if !self.into_a_folder(&target) || !self.moving_out_allowed(&selected_files) {
             return;
         }
         if self.moves_at_once() != other_way {
+            if !self.transfer_allowed(&selected_files, &target_path, true) {
+                return;
+            }
             Self::move_files_multiple(
                 &selected_files,
-                &target_path,
+                &crate::destination::Arrival::into(target_path.clone()),
                 &active,
                 &target,
                 crate::journal::Journalled::New,

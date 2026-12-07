@@ -486,6 +486,7 @@ def test_f6_asks_first_and_shift_f6_moves_at_once(app):
     app.press("F6")
     dialog = app.wait_for_dialog("Переместить файлы")
     assert app.find("label", 'Переместить файл "gamma.log" в:', root=dialog)
+    _unfold_options(app, dialog, "Параметры перемещения")
     switches = app.find_all("check box", root=dialog)
     assert [switch.get_name() for switch in switches] == [RENAMED_ONLY]
     assert not _sensitive(switches[0])
@@ -552,6 +553,7 @@ def test_a_move_onto_another_disk_can_write_past_the_cache():
             app.focus_row("big.bin")
             app.press("F6")
             dialog = app.wait_for_dialog("Переместить файлы")
+            _unfold_options(app, dialog, "Параметры перемещения")
             switch = app.find("check box", DIRECT_WRITE, root=dialog)
             assert _sensitive(switch)
             switch.do_action(0)
@@ -654,6 +656,7 @@ def test_copying_past_the_cache_produces_the_same_file(app):
         f.write(content)
 
     dialog = _copy_gamma_into_subdir(app)
+    _unfold_options(app, dialog, "Параметры копирования")
     switch = app.find("check box", "На быстром диске медленнее, зато скорость показывается "
                       "настоящая и в конце каждого файла не приходится долго ждать", root=dialog)
     switch.do_action(0)
@@ -739,32 +742,143 @@ def test_move_reports_result_with_toast(app):
     assert not app.exists("gamma.log")
 
 
-@NEEDS_KEYBOARD
-def test_copy_into_same_folder_is_blocked(app):
-    """Both panels are open in one folder — there is nowhere to copy to.
+def _unfold_options(app, dialog, heading):
+    """Opens the options of an F5 or F6 dialog, folded away until asked for: a button named
+    by its heading, with an `activate` action."""
+    app.find("push button", heading, root=dialog).do_action(0)
+    _wait_until(lambda: app.find_all("check box", root=dialog), "the options did not unfold")
 
-    This used to start copying a file onto itself, which destroyed it: the target is
-    opened with truncation before the source is read.
-    """
-    before = os.path.getsize(app.path("gamma.log"))
+
+def _destination_field(app, dialog):
+    """The path an F5 or F6 dialog puts things in: its only text field."""
+    return app.find("text", root=dialog)
+
+
+def _verdict_says(app, dialog, text):
+    """Waits for the line under the path to say `text`."""
+    _wait_until(lambda: app.find_all("label", root=dialog) and any(
+        label.get_name() == text for label in app.find_all("label", root=dialog)
+    ), f"the line under the path never said {text!r}")
+
+
+@NEEDS_KEYBOARD
+def test_copy_into_same_folder_waits_for_another_name(app):
+    """Both panels are open in one folder: the dialog says so and will not copy — the file
+    onto itself was zeroed once, opened with truncation before it was read — until a new
+    name makes it a copy beside the original, as Total Commander's Shift+F5 does."""
+    before = open(app.path("gamma.log"), "rb").read()
 
     app.focus_row("gamma.log")
     app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    _verdict_says(app, dialog, "Источник и приёмник — одна и та же папка")
+    assert not _sensitive(app.find("push button", "Копировать", root=dialog))
 
-    time.sleep(1.5)
-    assert app.window_titles() == [""], f"a window opened that should not have: {app.window_titles()}"
-    assert os.path.getsize(app.path("gamma.log")) == before, "the file was damaged"
+    app.type_into(_destination_field(app, dialog), app.path("gamma-copy.log"))
+    _verdict_says(app, dialog, 'Под именем "gamma-copy.log"')
+    _wait_until(lambda: _sensitive(app.find("push button", "Копировать", root=dialog)), "still greyed")
+    app.click("Копировать", root=dialog)
+
+    _wait_until(lambda: app.exists("gamma-copy.log"), "no copy beside it")
+    assert open(app.path("gamma.log"), "rb").read() == before, "the file was damaged"
+    assert open(app.path("gamma-copy.log"), "rb").read() == before
 
 
 @NEEDS_KEYBOARD
-def test_move_into_same_folder_is_blocked(app):
-    """The same for F6: there is no point moving a file into its own folder."""
+def test_shift_f5_into_the_same_folder_is_refused_with_a_toast(app):
+    """Without the dialog there is no path to put right: the old toast says why."""
+    app.focus_row("gamma.log")
+    app.press("F5", mods=["shift"])
+    assert app.find("label", "Источник и приёмник — одна и та же папка")
+    assert app.window_titles() == [""], f"a window opened that should not have: {app.window_titles()}"
+
+
+@NEEDS_KEYBOARD
+def test_move_into_same_folder_renames_it_once_named(app):
+    """For F6 the same: refused as it stands, a rename in place under a new name."""
     app.focus_row("gamma.log")
     app.press("F6")
+    dialog = app.wait_for_dialog("Переместить файлы")
+    _verdict_says(app, dialog, "Источник и приёмник — одна и та же папка")
+    assert not _sensitive(app.find("push button", "Переместить", root=dialog))
 
+    app.type_into(_destination_field(app, dialog), app.path("gamma-2.log"))
+    _verdict_says(app, dialog, 'Под именем "gamma-2.log"')
+    _wait_until(lambda: _sensitive(app.find("push button", "Переместить", root=dialog)), "still greyed")
+    app.click("Переместить", root=dialog)
+
+    _wait_until(lambda: app.exists("gamma-2.log"), "nothing was renamed")
+    assert not app.exists("gamma.log")
+
+
+@NEEDS_KEYBOARD
+def test_a_folder_typed_with_a_slash_is_made_and_copied_into(app):
+    """Relative to the panel the files go to, as its path entry reads it."""
+    _gamma_bound_for_subdir(app)
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.type_into(_destination_field(app, dialog), "new/deeper/")
+    _verdict_says(app, dialog, f'Будет создана папка "{app.path("subdir", "new", "deeper")}"')
+    app.click("Копировать", root=dialog)
+    _wait_until(lambda: app.exists("subdir", "new", "deeper", "gamma.log"), "nothing arrived")
+
+
+@NEEDS_KEYBOARD
+def test_a_new_name_in_a_folder_still_to_be_made(app):
+    _gamma_bound_for_subdir(app)
+    app.press("F6")
+    dialog = app.wait_for_dialog("Переместить файлы")
+    app.type_into(_destination_field(app, dialog), "logs/today.log")
+    _verdict_says(
+        app, dialog, f'Под именем "today.log", в новой папке "{app.path("subdir", "logs")}"'
+    )
+    app.click("Переместить", root=dialog)
+    _wait_until(lambda: app.exists("subdir", "logs", "today.log"), "nothing arrived")
+    assert not app.exists("gamma.log")
+
+
+@NEEDS_KEYBOARD
+def test_several_cannot_go_onto_a_file(app):
+    app.press("Tab")
+    app.focus_row("subdir")
+    app.press("Return")
     time.sleep(1.5)
-    assert app.window_titles() == [""], f"a window opened that should not have: {app.window_titles()}"
-    assert app.exists("gamma.log")
+    app.press("Tab")
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    app.mark_current_row()
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.type_into(_destination_field(app, dialog), app.path("gamma.log"))
+    _verdict_says(app, dialog, '"gamma.log" — это файл, а не папка')
+    assert not _sensitive(app.find("push button", "Копировать", root=dialog))
+
+
+@NEEDS_KEYBOARD
+def test_one_file_onto_another_is_asked_about_as_a_name_taken(app):
+    with open(app.path("subdir", "other.txt"), "w") as handle:
+        handle.write("already there")
+    _gamma_bound_for_subdir(app)
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.type_into(_destination_field(app, dialog), "other.txt")
+    _verdict_says(app, dialog, 'Под именем "other.txt"')
+    app.click("Копировать", root=dialog)
+    app.wait_for_dialog("Конфликт при копировании")
+    app.close_dialog_gracefully("Конфликт при копировании")
+    app.wait_for_dialog_closed("Конфликт при копировании")
+    time.sleep(1)
+    assert open(app.path("subdir", "other.txt")).read() == "already there"
+
+
+@NEEDS_KEYBOARD
+def test_the_options_are_folded_away(app):
+    _gamma_bound_for_subdir(app)
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    assert app.find_all("check box", root=dialog) == [], "the options are out"
+    _unfold_options(app, dialog, "Параметры копирования")
+    app.click("Отмена", root=dialog)
 
 
 @NEEDS_KEYBOARD
@@ -793,6 +907,7 @@ def test_checksum_results_dialog_is_reachable(app):
     input and the results cannot be reached.
     """
     dialog = _copy_gamma_into_subdir(app)
+    _unfold_options(app, dialog, "Параметры копирования")
 
     # A GtkSwitch shows up as a "check box" and takes its name from its tooltip
     switch = app.find(
@@ -1432,6 +1547,19 @@ SHARE = "localtest:///tmp"
 SHARE_SERVER = "localtest:///"
 
 
+@NEEDS_KEYBOARD
+@NEEDS_GVFS
+def test_an_address_typed_as_the_destination_is_mounted_and_copied_onto():
+    with App(files=["alpha.txt"], dirs=["subdir"]) as app:
+        app.focus_row("alpha.txt")
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.type_into(_destination_field(app, dialog), f"localtest://{app.home}/subdir/")
+        _verdict_says(app, dialog, "Сначала подключится сервер — по нажатию кнопки")
+        app.click("Копировать", root=dialog)
+        _wait_until(lambda: app.exists("subdir", "alpha.txt"), "nothing reached the share", timeout=30)
+
+
 @pytest.fixture
 def app_on_a_share():
     """An application that already knows one server, reachable from the network menu."""
@@ -1550,6 +1678,7 @@ def test_writing_past_the_cache_is_greyed_out_onto_a_share(app_on_a_share):
             app.press("Tab")
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
+    _unfold_options(app, dialog, "Параметры копирования")
 
     import gi
     gi.require_version("Atspi", "2.0")

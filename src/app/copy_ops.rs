@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Switch};
+use gtk::ApplicationWindow;
 use gtk::glib;
 use gtk::glib::subclass::prelude::*;
 use std::path::{Path, PathBuf};
@@ -26,20 +26,15 @@ pub(crate) struct CopyOptions {
     pub symlink_mode: SymlinkMode,
     pub write_mode: WriteMode,
 }
-use crate::ui;
 
+use crate::destination::Arrival;
+
+use super::transfer_dialog::Transfer;
 use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// Whether F5 copies at once, and Shift+F5 asks through the dialog — or the other way.
 pub(crate) const COPY_AT_ONCE_KEY: &str = "copy-at-once";
-
-/// What the dialog is for: F5's copy or F6's move.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Transfer {
-    Copy,
-    Move,
-}
 
 /// What becomes of a directory that already occupies the destination name.
 ///
@@ -135,12 +130,12 @@ impl ConflictResolution {
     ///
     /// Only directories: a file at the destination is replaced by the copy itself —
     /// `g_file_replace`, which keeps the old one until the new one is complete.
-    pub(crate) fn directories_to_replace(&self, target_dir: &Path) -> Vec<PathBuf> {
+    pub(crate) fn directories_to_replace(&self, arrival: &Arrival) -> Vec<PathBuf> {
         self.approved
             .iter()
             .filter(|a| a.existing_dir == ExistingDir::Replace)
-            .filter_map(|a| crate::copy_plan::arrival_name(&a.path, None))
-            .map(|name| target_dir.join(name))
+            .filter_map(|a| arrival.name_of(&a.path))
+            .map(|name| arrival.folder.join(name))
             .filter(|target| crate::gfile::is_dir(target))
             .collect()
     }
@@ -177,215 +172,8 @@ impl AppWindow {
         }
     }
 
-    /// The F5 or the F6 dialog: where to, what, and how; `start` is handed what was
-    /// chosen, once the dialog has closed. `source_names` are what the source panel shows
-    /// for `source_paths`, in the same order — on Google Drive titles, where the paths end
-    /// in ids.
-    ///
-    /// A move is offered only what applies to it. No MD5 pass: the source would be gone
-    /// before it could be compared. No choice about links: a link skipped by a move would
-    /// be deleted with its source. Writing directly to the disk, where the move copies.
-    pub(crate) fn show_transfer_dialog(
-        parent_window: &ApplicationWindow,
-        transfer: Transfer,
-        source_paths: &[PathBuf],
-        source_names: &[String],
-        target_dir: &Path,
-        start: impl FnOnce(CopyOptions) + 'static,
-    ) {
-        let moving = transfer == Transfer::Move;
-        // The whole prompt per case. Assembling it from "copy" + a noun + "to" left
-        // the noun in a shape the translator could not choose.
-        let count = source_paths.len();
-        let prompt = match (transfer, count) {
-            (Transfer::Copy, 1) if source_paths[0].is_dir() => {
-                tr!("Copy the folder \"{}\" to:", source_names[0])
-            }
-            (Transfer::Copy, 1) => tr!("Copy the file \"{}\" to:", source_names[0]),
-            (Transfer::Copy, _) => tr!("Copy {n} item to:" | "Copy {n} items to:" % count),
-            (Transfer::Move, 1) if source_paths[0].is_dir() => {
-                tr!("Move the folder \"{}\" to:", source_names[0])
-            }
-            (Transfer::Move, 1) => tr!("Move the file \"{}\" to:", source_names[0]),
-            (Transfer::Move, _) => tr!("Move {n} item to:" | "Move {n} items to:" % count),
-        };
-        let title = if moving { tr!("Move files") } else { tr!("Copy files") };
-
-        let dialog_window = ui::dialog_window(parent_window, &title, 500, 300);
-        let main_box = ui::content_box();
-
-        let info_label = gtk::Label::new(Some(&prompt));
-        info_label.set_halign(gtk::Align::Start);
-        main_box.append(&info_label);
-
-        // The destination path
-        let path_label = gtk::Label::new(Some(&crate::utils::format_path_for_display(target_dir)));
-        path_label.set_halign(gtk::Align::Start);
-        path_label.set_wrap(true);
-        path_label.add_css_class("monospace");
-        main_box.append(&ui::framed(&tr!("Destination path"), &path_label));
-
-        // The file list (when there is more than one)
-        if count > 1 {
-            let scrolled = gtk::ScrolledWindow::new();
-            scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-            scrolled.set_max_content_height(100);
-
-            let files_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-
-            for file_name in source_names {
-                let file_label = gtk::Label::new(Some(file_name));
-                file_label.set_halign(gtk::Align::Start);
-                file_label.add_css_class("monospace");
-                files_box.append(&file_label);
-            }
-
-            scrolled.set_child(Some(&files_box));
-            let heading = if moving { tr!("Files to move") } else { tr!("Files to copy") };
-            main_box.append(&ui::framed(&heading, &scrolled));
-        }
-
-        // The dialog opens with what a transfer that asks nothing takes.
-        let defaults = CopyOptions::default();
-
-        // The checksum-verification switch
-        let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-
-        let checksum_label = gtk::Label::new(Some(&tr!("Verify checksums after copying (MD5):")));
-        checksum_label.set_halign(gtk::Align::Start);
-        checksum_label.set_hexpand(true);
-
-        let checksum_switch = Switch::new();
-        checksum_switch.set_active(defaults.verify_checksums);
-        checksum_switch.set_tooltip_text(Some(&tr!("Turn on file integrity checking with MD5")));
-
-        checksum_box.append(&checksum_label);
-        checksum_box.append(&checksum_switch);
-
-        // Writing past the page cache
-        let direct_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-
-        let direct_label = gtk::Label::new(Some(&tr!("Write directly to the disk, bypassing the cache")));
-        direct_label.set_halign(gtk::Align::Start);
-        direct_label.set_hexpand(true);
-
-        let direct_switch = Switch::new();
-        direct_switch.set_active(defaults.write_mode == WriteMode::Direct);
-        direct_switch.set_tooltip_text(Some(&tr!(
-            "Slower on a fast disk, but the speed shown is the real one, and there is no long wait at the end of each file"
-        )));
-
-        direct_box.append(&direct_label);
-        direct_box.append(&direct_switch);
-
-        // Greyed out, not hidden: the option is still there next time, and the tooltip
-        // says why it does nothing here. The tooltip is also the switch's accessible name.
-        // On the switch and the label themselves, not on the box that holds them: GTK
-        // greys the children out on screen either way, but AT-SPI reports a widget's own
-        // `sensitive` property, so a screen reader would call the switch usable.
-        let nothing_written = if crate::remote::writes_bypass_the_cache_anyway(target_dir) {
-            Some(tr!("Not needed here: this location is written to directly, without the cache"))
-        } else if moving
-            && source_paths.iter().all(|source| crate::gfile::same_filesystem(source, target_dir))
-        {
-            // Within one disk a move renames, and writes nothing. Merging a folder into
-            // one already there copies even so, and then through the cache.
-            Some(tr!("Not needed here: on one disk the files are only renamed"))
-        } else {
-            None
-        };
-        if let Some(reason) = nothing_written {
-            direct_switch.set_sensitive(false);
-            direct_label.set_sensitive(false);
-            direct_switch.set_tooltip_text(Some(&reason));
-            direct_label.set_tooltip_text(Some(&reason));
-        }
-
-        let options_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        if !moving {
-            options_box.append(&checksum_box);
-        }
-        options_box.append(&direct_box);
-        let options_heading = if moving { tr!("Move options") } else { tr!("Copy options") };
-        main_box.append(&ui::framed(&options_heading, &options_box));
-
-        // How symbolic links are treated
-        let symlink_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-
-        let radio_preserve = gtk::CheckButton::with_label(&tr!("Copy as links"));
-        let radio_skip = gtk::CheckButton::with_label(&tr!("Skip"));
-        let radio_follow = gtk::CheckButton::with_label(&tr!("Follow (files), skip (directories)"));
-
-        radio_skip.set_group(Some(&radio_preserve));
-        radio_follow.set_group(Some(&radio_preserve));
-        match defaults.symlink_mode {
-            SymlinkMode::Preserve => radio_preserve.set_active(true),
-            SymlinkMode::Skip => radio_skip.set_active(true),
-            SymlinkMode::FollowFiles => radio_follow.set_active(true),
-        }
-
-        symlink_box.append(&radio_preserve);
-        symlink_box.append(&radio_skip);
-        symlink_box.append(&radio_follow);
-        if !moving {
-            main_box.append(&ui::framed(&tr!("Symbolic links"), &symlink_box));
-        }
-
-        // Buttons
-        let button_box = ui::button_row();
-
-        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
-        // In a context of its own: the shortcuts window's "Move" is a noun in Russian.
-        let go_label = if moving { tr!("button" => "Move") } else { tr!("Copy") };
-        let go_button = gtk::Button::with_label(&go_label);
-        go_button.add_css_class("suggested-action");
-
-        button_box.append(&cancel_button);
-        button_box.append(&go_button);
-        main_box.append(&button_box);
-
-        dialog_window.set_child(Some(&main_box));
-
-        let dialog_window_clone = dialog_window.clone();
-        // `clicked` is an `Fn` signal and `start` runs once: the first click takes it.
-        let start = std::cell::Cell::new(Some(start));
-        go_button.connect_clicked(move |_| {
-            let symlink_mode = if radio_skip.is_active() {
-                SymlinkMode::Skip
-            } else if radio_follow.is_active() {
-                SymlinkMode::FollowFiles
-            } else {
-                SymlinkMode::Preserve
-            };
-            let options = CopyOptions {
-                verify_checksums: checksum_switch.is_active(),
-                symlink_mode,
-                write_mode: if direct_switch.is_active() {
-                    WriteMode::Direct
-                } else {
-                    WriteMode::Cached
-                },
-            };
-            // Closed before the transfer starts, not after: it may open the progress
-            // window and, for a small file, close it again at once. A modal window shown
-            // under another one that is still up, and closed before it was ever mapped,
-            // leaves Mutter dimming the main window for good (see `replace_dialog.rs`).
-            dialog_window_clone.close();
-            if let Some(start) = start.take() {
-                start(options);
-            }
-        });
-
-        let dialog_window_for_cancel = dialog_window.clone();
-        cancel_button.connect_clicked(move |_| {
-            dialog_window_for_cancel.close();
-        });
-
-        dialog_window.present();
-        go_button.grab_focus();
-    }
-
-    /// F5's dialog, and the copy it starts.
+    /// F5's dialog, and the copy it starts: into `target_dir` in `target_panel` unless the
+    /// path is edited. The panel read again afterwards is the one showing where it went.
     pub(crate) fn show_copy_dialog_multiple(
         parent_window: &ApplicationWindow,
         source_paths: &[PathBuf],
@@ -394,8 +182,7 @@ impl AppWindow {
         target_panel: &FilePanel,
     ) {
         let sources = source_paths.to_vec();
-        let target_dir_for_start = target_dir.to_path_buf();
-        let target_panel = target_panel.clone();
+        let fallback = target_panel.clone();
         let window = parent_window.clone();
         Self::show_transfer_dialog(
             parent_window,
@@ -403,10 +190,19 @@ impl AppWindow {
             source_paths,
             source_names,
             target_dir,
-            move |options| {
-                Self::check_file_conflicts_and_copy(&sources, &target_dir_for_start, &target_panel, options, &window)
+            target_panel,
+            move |options, arrival| {
+                let panel = Self::panel_at(&window, &arrival.folder).unwrap_or(fallback);
+                Self::check_file_conflicts_and_copy(&sources, &arrival, &panel, options, &window)
             },
         );
+    }
+
+    /// The panel of `window` standing in `folder`, if one is.
+    pub(super) fn panel_at(window: &ApplicationWindow, folder: &Path) -> Option<FilePanel> {
+        let window = window.downcast_ref::<AppWindow>()?;
+        let (active, other) = window.panels();
+        [active, other].into_iter().find(|panel| panel.current_path() == folder)
     }
 
     // Resolving name conflicts before the copy.
@@ -416,14 +212,14 @@ impl AppWindow {
     // the copy launched — once, over the approved set.
     pub(super) fn check_file_conflicts_and_copy(
         source_paths: &[PathBuf],
-        target_dir: &Path,
+        arrival: &Arrival,
         target_panel: &FilePanel,
         options: CopyOptions,
         parent_window: &ApplicationWindow,
     ) {
         Self::resolve_copy_conflicts(
             source_paths.to_vec(),
-            target_dir.to_path_buf(),
+            arrival.clone(),
             target_panel.clone(),
             options,
             parent_window.clone(),
@@ -442,7 +238,7 @@ impl AppWindow {
     // pressing F5 exhausted both before a single byte was copied.
     fn resolve_copy_conflicts(
         source_paths: Vec<PathBuf>,
-        target_dir: PathBuf,
+        arrival: Arrival,
         target_panel: FilePanel,
         options: CopyOptions,
         parent_window: ApplicationWindow,
@@ -463,11 +259,11 @@ impl AppWindow {
             // file_name() is empty only for the root and for paths ending in "..";
             // there is nowhere to copy those, so they are skipped. The name is the one the
             // plan will give the copy, or the conflict would be looked for under another.
-            let Some(file_name) = crate::copy_plan::arrival_name(&source_path, None) else {
+            let Some(file_name) = arrival.name_of(&source_path) else {
                 warn!(path = %source_path.display(), "Skipping: could not work out the file name");
                 continue;
             };
-            let target_path = target_dir.join(file_name);
+            let target_path = arrival.folder.join(file_name);
 
             // No conflict, or the user already chose "Replace all" — take it without asking
             if !crate::utils::path_exists(&target_path) || !resolution.needs_prompt() {
@@ -480,7 +276,7 @@ impl AppWindow {
             let has_more_files = index + 1 < source_paths.len();
 
             let source_paths_for_dialog = source_paths.clone();
-            let target_dir_for_dialog = target_dir.clone();
+            let arrival_for_dialog = arrival.clone();
             let target_panel_for_dialog = target_panel.clone();
             let parent_window_for_dialog = parent_window.clone();
             let source_path_for_dialog = source_path.clone();
@@ -503,7 +299,7 @@ impl AppWindow {
 
                     Self::resolve_copy_conflicts(
                         source_paths_for_dialog.clone(),
-                        target_dir_for_dialog.clone(),
+                        arrival_for_dialog.clone(),
                         target_panel_for_dialog.clone(),
                         options,
                         parent_window_for_dialog.clone(),
@@ -523,7 +319,7 @@ impl AppWindow {
 
         Self::start_actual_copy_operation(
             &resolution,
-            &target_dir,
+            &arrival,
             &target_panel,
             options,
             &parent_window,
@@ -564,7 +360,7 @@ impl AppWindow {
     // Building the list here used to freeze the window for as long as the walk took.
     fn start_actual_copy_operation(
         resolution: &ConflictResolution,
-        target_dir: &Path,
+        arrival: &Arrival,
         target_panel: &FilePanel,
         options: CopyOptions,
         parent_window: &ApplicationWindow,
@@ -581,7 +377,7 @@ impl AppWindow {
         let panel_guard = glib::thread_guard::ThreadGuard::new(target_panel.clone());
         // The window the MD5 results belong to, if they are asked for.
         let window_guard = glib::thread_guard::ThreadGuard::new(parent_window.clone());
-        let journal_target = target_dir.to_path_buf();
+        let journal_target = arrival.folder.clone();
         let asked = resolution.source_paths().len();
         // What is copied comes off the marks, as in Total Commander; what is not stays on.
         let copied = resolution.source_paths();
@@ -589,9 +385,10 @@ impl AppWindow {
 
         crate::copy_manager::copy_async(
             resolution.source_paths(),
-            target_dir.to_path_buf(),
+            arrival.folder.clone(),
+            arrival.rename.clone(),
             options.symlink_mode,
-            resolution.directories_to_replace(target_dir),
+            resolution.directories_to_replace(arrival),
             options.write_mode,
             reporter,
             move |outcome| {
@@ -807,7 +604,7 @@ mod tests {
         resolution.apply(path("/somewhere/absent"), ReplaceDecision::Replace);
 
         assert_eq!(
-            resolution.directories_to_replace(target_dir),
+            resolution.directories_to_replace(&Arrival::into(target_dir)),
             vec![target_dir.join("dir")]
         );
     }
@@ -820,6 +617,6 @@ mod tests {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("/somewhere/dir"), ReplaceDecision::Merge);
 
-        assert!(resolution.directories_to_replace(tmp.path()).is_empty());
+        assert!(resolution.directories_to_replace(&Arrival::into(tmp.path())).is_empty());
     }
 }

@@ -13,7 +13,9 @@ use crate::copy_plan::SymlinkMode;
 use crate::copy_manager::WriteMode;
 
 use super::AppWindow;
-use super::copy_ops::{ExistingDir, Transfer};
+use super::copy_ops::ExistingDir;
+use super::transfer_dialog::Transfer;
+use crate::destination::Arrival;
 use crate::journal::Journalled;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
@@ -81,7 +83,8 @@ impl MoveSituation {
     }
 }
 
-/// What `source` is called once it has been moved into `target_dir`.
+/// What `source` is called once it has been moved where `arrival` says: the name given
+/// there, if one is, and otherwise as follows.
 ///
 /// A move within one filesystem is the backend's own and keeps the object as it is. On
 /// Google Drive that means the id the path ends in: gvfs recognises it as the object being
@@ -92,7 +95,11 @@ impl MoveSituation {
 /// file's name. The filesystem test is the one [`MoveSituation::look_at`] decides the
 /// mechanism by, so the name and the mechanism cannot disagree; it is asked only where
 /// the two names differ, which off Google Drive is nowhere.
-fn moved_name(source: &Path, target_dir: &Path) -> Option<std::ffi::OsString> {
+fn moved_name(source: &Path, arrival: &Arrival) -> Option<std::ffi::OsString> {
+    if let Some(name) = &arrival.rename {
+        return Some(name.clone());
+    }
+    let target_dir = arrival.folder.as_path();
     let name = source.file_name()?;
     let arrival = crate::copy_plan::arrival_name(source, None)?;
     if arrival != name && crate::gfile::same_filesystem(source, target_dir) {
@@ -266,7 +273,7 @@ impl MoveTally {
 /// run every copy at once.
 struct MoveContinuation {
     source_paths: Vec<PathBuf>,
-    target_dir: PathBuf,
+    arrival: Arrival,
     source_panel: FilePanel,
     target_panel: FilePanel,
     next_index: usize,
@@ -286,7 +293,7 @@ impl MoveContinuation {
     fn resume(self) {
         AppWindow::process_move_files_sequentially(
             self.source_paths,
-            self.target_dir,
+            self.arrival,
             self.source_panel,
             self.target_panel,
             self.next_index,
@@ -344,21 +351,23 @@ impl AppWindow {
         target_panel: &FilePanel,
     ) {
         let sources = source_paths.to_vec();
-        let target_dir_for_start = target_dir.to_path_buf();
         let source_panel = source_panel.clone();
-        let target_panel = target_panel.clone();
+        let fallback = target_panel.clone();
+        let window = parent_window.clone();
         Self::show_transfer_dialog(
             parent_window,
             Transfer::Move,
             source_paths,
             source_names,
             target_dir,
-            move |options| {
+            target_panel,
+            move |options, arrival| {
+                let panel = Self::panel_at(&window, &arrival.folder).unwrap_or(fallback);
                 Self::move_files_multiple(
                     &sources,
-                    &target_dir_for_start,
+                    &arrival,
                     &source_panel,
-                    &target_panel,
+                    &panel,
                     Journalled::New,
                     options.write_mode,
                 )
@@ -370,7 +379,7 @@ impl AppWindow {
     /// `write_mode` how what is moved by copying is written.
     pub(crate) fn move_files_multiple(
         source_paths: &[std::path::PathBuf],
-        target_dir: &Path,
+        arrival: &Arrival,
         source_panel: &FilePanel,
         target_panel: &FilePanel,
         journalled: Journalled,
@@ -378,7 +387,7 @@ impl AppWindow {
     ) {
         Self::process_move_files_sequentially(
             source_paths.to_vec(),
-            target_dir.to_path_buf(),
+            arrival.clone(),
             source_panel.clone(),
             target_panel.clone(),
             0,
@@ -395,7 +404,7 @@ impl AppWindow {
     #[allow(clippy::too_many_arguments)]
     fn process_move_files_sequentially(
         source_paths: Vec<PathBuf>,
-        target_dir: PathBuf,
+        arrival: Arrival,
         source_panel: FilePanel,
         target_panel: FilePanel,
         index: usize,
@@ -411,6 +420,7 @@ impl AppWindow {
         }
 
         let source_path = source_paths[index].clone();
+        let target_dir = arrival.folder.clone();
 
         // The parent window
         let parent_window = target_panel
@@ -425,7 +435,7 @@ impl AppWindow {
         // The state that carries us to the next file
         let continuation = |replace_all_mode: bool| MoveContinuation {
             source_paths: source_paths.clone(),
-            target_dir: target_dir.clone(),
+            arrival: arrival.clone(),
             source_panel: source_panel.clone(),
             target_panel: target_panel.clone(),
             next_index: index + 1,
@@ -447,7 +457,7 @@ impl AppWindow {
 
         // file_name() is empty only for the root and for paths ending in "..";
         // there is nowhere to move those, so they are skipped
-        let Some(file_name) = moved_name(&source_path, &target_dir) else {
+        let Some(file_name) = moved_name(&source_path, &arrival) else {
             warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             continuation(replace_all_mode).resume();
             return;
@@ -489,6 +499,7 @@ impl AppWindow {
             if let Some(window) = parent_window.and_then(|w| w.downcast::<ApplicationWindow>().ok()) {
                 let source_path_clone = source_path.clone();
                 let target_dir_clone = target_dir.clone();
+                let arrival_clone = arrival.clone();
                 let source_panel_clone = source_panel.clone();
                 let target_panel_clone = target_panel.clone();
                 let source_paths_clone = source_paths.clone();
@@ -506,7 +517,7 @@ impl AppWindow {
                         // An Fn callback, so the state is rebuilt on every call
                         let next = |replace_all_mode: bool| MoveContinuation {
                             source_paths: source_paths_clone.clone(),
-                            target_dir: target_dir_clone.clone(),
+                            arrival: arrival_clone.clone(),
                             source_panel: source_panel_clone.clone(),
                             target_panel: target_panel_clone.clone(),
                             next_index: index + 1,
@@ -597,7 +608,7 @@ impl AppWindow {
         };
 
         // file_name() was already checked by the caller
-        let Some(file_name) = moved_name(source_path, target_dir) else {
+        let Some(file_name) = moved_name(source_path, &continuation.arrival) else {
             warn!(path = %source_path.display(), "Skipping: could not work out the file name");
             continuation.resume();
             return;
@@ -734,10 +745,15 @@ impl AppWindow {
         let source_path_clone = source_path.to_path_buf();
         let target_path_clone = target_path.to_path_buf();
         let write_mode = finish.get_ref().0.write_mode;
+        // Only a name the user gave. Otherwise the plan names the copy itself, as F5's
+        // does: `target_path` may end in a Drive id, which a native move keeps and a copy
+        // would turn into the title.
+        let rename = finish.get_ref().0.arrival.rename.clone();
 
         crate::copy_manager::copy_async(
             vec![source_path.to_path_buf()],
             target_dir.to_path_buf(),
+            rename,
             // A link moved is a link: skipped, it would go with its source.
             SymlinkMode::Preserve,
             if replace_existing_dir { vec![target_path.to_path_buf()] } else { Vec::new() },

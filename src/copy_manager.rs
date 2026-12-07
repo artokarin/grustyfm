@@ -608,9 +608,14 @@ pub struct CopyOutcome {
 /// snapshotted those rows' counters. The dialog no longer holds a row per file, so the
 /// reporter is a handful of `Arc`s that can be taken at any moment and simply handed in
 /// here. It carries the file count to the window the same way it carries the byte total.
+///
+/// `rename` names the copy of a single source, see
+/// [`crate::copy_plan::build_copy_plan_named`].
+#[allow(clippy::too_many_arguments)]
 pub fn copy_async<C>(
     sources: Vec<PathBuf>,
     target_dir: PathBuf,
+    rename: Option<std::ffi::OsString>,
     symlink_mode: crate::copy_plan::SymlinkMode,
     replace_dirs: Vec<PathBuf>,
     write_mode: WriteMode,
@@ -622,9 +627,10 @@ pub fn copy_async<C>(
     debug!(count = sources.len(), target = %target_dir.display(), ?symlink_mode, "Starting a copy");
 
     crate::thread_pool::spawn(move || {
-        let plan = match crate::copy_plan::build_copy_plan(
+        let plan = match crate::copy_plan::build_copy_plan_named(
             &sources,
             &target_dir,
+            rename.as_deref(),
             symlink_mode,
             Some(&reporter.cancellable),
         ) {

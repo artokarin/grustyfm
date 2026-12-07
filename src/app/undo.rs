@@ -169,7 +169,7 @@ impl AppWindow {
         let (active, other) = self.panels();
         Self::move_files_multiple(
             &moved,
-            &home,
+            &crate::destination::Arrival::into(home.clone()),
             &active,
             &other,
             Journalled::UndoOf(op.id),

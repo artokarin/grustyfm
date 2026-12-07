@@ -204,7 +204,7 @@ impl FilePanel {
 
     /// Reads a line typed into the path entry, or into the connect dialog, against where
     /// this panel stands. See [`location::interpret`].
-    pub(super) fn interpret_typed(&self, text: &str) -> Option<Target> {
+    pub(crate) fn interpret_typed(&self, text: &str) -> Option<Target> {
         let current = self.current_path();
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let gvfs_root = remote::gvfs_root();

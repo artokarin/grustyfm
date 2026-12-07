@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 17:39+0300\n"
+"POT-Creation-Date: 2026-12-07 18:04+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -77,7 +77,7 @@ msgstr ""
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:96 src/app/copy_ops.rs:169
+#: src/app/app_window.blp:96 src/app/copy_ops.rs:164
 msgid "Copy the file (F5)"
 msgstr ""
 
@@ -85,7 +85,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:104 src/app/move_ops.rs:325
+#: src/app/app_window.blp:104 src/app/move_ops.rs:332
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -579,150 +579,29 @@ msgstr ""
 msgid "Other application…"
 msgstr ""
 
-#: src/app/copy_ops.rs:170
+#: src/app/copy_ops.rs:165
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:171
+#: src/app/copy_ops.rs:166
 msgid "Copy at once, without the dialog (F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:172
+#: src/app/copy_ops.rs:167
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:202
-msgid "Copy the folder \"{}\" to:"
-msgstr ""
-
-#: src/app/copy_ops.rs:204
-msgid "Copy the file \"{}\" to:"
-msgstr ""
-
-#: src/app/copy_ops.rs:205
-msgid "Copy {n} item to:"
-msgid_plural "Copy {n} items to:"
-msgstr[0] ""
-msgstr[1] ""
-
-#: src/app/copy_ops.rs:207
-msgid "Move the folder \"{}\" to:"
-msgstr ""
-
-#: src/app/copy_ops.rs:209
-msgid "Move the file \"{}\" to:"
-msgstr ""
-
-#: src/app/copy_ops.rs:210
-msgid "Move {n} item to:"
-msgid_plural "Move {n} items to:"
-msgstr[0] ""
-msgstr[1] ""
-
-#: src/app/copy_ops.rs:212
-msgid "Copy files"
-msgstr ""
-
-#: src/app/copy_ops.rs:212
-msgid "Move files"
-msgstr ""
-
-#: src/app/copy_ops.rs:226
-msgid "Destination path"
-msgstr ""
-
-#: src/app/copy_ops.rs:244
-msgid "Files to copy"
-msgstr ""
-
-#: src/app/copy_ops.rs:244
-msgid "Files to move"
-msgstr ""
-
-#: src/app/copy_ops.rs:254
-msgid "Verify checksums after copying (MD5):"
-msgstr ""
-
-#: src/app/copy_ops.rs:260
-msgid "Turn on file integrity checking with MD5"
-msgstr ""
-
-#: src/app/copy_ops.rs:268
-msgid "Write directly to the disk, bypassing the cache"
-msgstr ""
-
-#: src/app/copy_ops.rs:275
-msgid ""
-"Slower on a fast disk, but the speed shown is the real one, and there is no "
-"long wait at the end of each file"
-msgstr ""
-
-#: src/app/copy_ops.rs:287
-msgid ""
-"Not needed here: this location is written to directly, without the cache"
-msgstr ""
-
-#. Within one disk a move renames, and writes nothing. Merging a folder into
-#. one already there copies even so, and then through the cache.
-#: src/app/copy_ops.rs:293
-msgid "Not needed here: on one disk the files are only renamed"
-msgstr ""
-
-#: src/app/copy_ops.rs:309
-msgid "Copy options"
-msgstr ""
-
-#: src/app/copy_ops.rs:309
-msgid "Move options"
-msgstr ""
-
-#: src/app/copy_ops.rs:315
-msgid "Copy as links"
-msgstr ""
-
-#: src/app/copy_ops.rs:316 src/app/replace_dialog.rs:168
-msgid "Skip"
-msgstr ""
-
-#: src/app/copy_ops.rs:317
-msgid "Follow (files), skip (directories)"
-msgstr ""
-
-#: src/app/copy_ops.rs:331
-msgid "Symbolic links"
-msgstr ""
-
-#: src/app/copy_ops.rs:337 src/app/create_rename.rs:33
-#: src/app/create_rename.rs:174 src/app/delete_ops.rs:152
-#: src/app/delete_ops.rs:232 src/app/history_window.rs:399
-#: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
-#: src/app/search_dialog.rs:325 src/app/undo.rs:206
-#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:572
-#: src/file_panel/volumes.rs:987
-msgid "Cancel"
-msgstr ""
-
-#: src/app/copy_ops.rs:339 src/app/preferences.rs:174 src/app/shortcuts.rs:101
-msgid "Copy"
-msgstr ""
-
-#. In a context of its own: the shortcuts window's "Move" is a noun in Russian.
-#: src/app/copy_ops.rs:339
-msgctxt "button"
-msgid "Move"
-msgstr ""
-
-#: src/app/copy_ops.rs:458 src/app/create_rename.rs:139 src/app/move_ops.rs:440
+#: src/app/copy_ops.rs:254 src/app/create_rename.rs:139 src/app/move_ops.rs:450
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:459
+#: src/app/copy_ops.rs:255
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:572
+#: src/app/copy_ops.rs:368
 msgid "Copying files"
 msgstr ""
 
@@ -738,6 +617,16 @@ msgstr ""
 #: src/app/create_rename.rs:26
 msgctxt "default name for a newly created folder"
 msgid "New folder"
+msgstr ""
+
+#: src/app/create_rename.rs:33 src/app/create_rename.rs:174
+#: src/app/delete_ops.rs:152 src/app/delete_ops.rs:232
+#: src/app/history_window.rs:399 src/app/permissions.rs:598
+#: src/app/replace_dialog.rs:167 src/app/search_dialog.rs:325
+#: src/app/transfer_dialog.rs:207 src/app/undo.rs:206
+#: src/file_panel/connect.rs:276 src/file_panel/dnd.rs:572
+#: src/file_panel/volumes.rs:987
+msgid "Cancel"
 msgstr ""
 
 #: src/app/create_rename.rs:34
@@ -1132,52 +1021,52 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/mod.rs:629
+#: src/app/mod.rs:630
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:641
+#: src/app/mod.rs:642
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:710
+#: src/app/mod.rs:711
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:121
+#: src/app/move_ops.rs:128
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:125
+#: src/app/move_ops.rs:132
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/move_ops.rs:326
+#: src/app/move_ops.rs:333
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:327
+#: src/app/move_ops.rs:334
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:328
+#: src/app/move_ops.rs:335
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:442 src/app/move_ops.rs:473 src/app/move_ops.rs:853
-#: src/app/move_ops.rs:862
+#: src/app/move_ops.rs:452 src/app/move_ops.rs:483 src/app/move_ops.rs:869
+#: src/app/move_ops.rs:878
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:728
+#: src/app/move_ops.rs:739
 msgid "Moving a file"
 msgstr ""
 
-#: src/app/move_ops.rs:848
+#: src/app/move_ops.rs:864
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1186,28 +1075,28 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:898
+#: src/app/move_ops.rs:914
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:900
+#: src/app/move_ops.rs:916
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:929
+#: src/app/move_ops.rs:945
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:931
+#: src/app/move_ops.rs:947
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:934
+#: src/app/move_ops.rs:950
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -1448,6 +1337,11 @@ msgstr ""
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
+#: src/app/preferences.rs:174 src/app/shortcuts.rs:101
+#: src/app/transfer_dialog.rs:209
+msgid "Copy"
+msgstr ""
+
 #: src/app/preferences.rs:175
 msgid "Move within a disk, copy onto another"
 msgstr ""
@@ -1638,6 +1532,10 @@ msgstr ""
 
 #: src/app/replace_dialog.rs:140
 msgid "Existing folder:"
+msgstr ""
+
+#: src/app/replace_dialog.rs:168 src/app/transfer_dialog.rs:181
+msgid "Skip"
 msgstr ""
 
 #: src/app/replace_dialog.rs:169
@@ -1993,6 +1891,120 @@ msgstr ""
 msgid "Sort the panel by size, largest first; again to turn the order round"
 msgstr ""
 
+#: src/app/transfer_dialog.rs:99
+msgid "Copy the folder \"{}\" to:"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:100
+msgid "Copy the file \"{}\" to:"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:101
+msgid "Copy {n} item to:"
+msgid_plural "Copy {n} items to:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/transfer_dialog.rs:102
+msgid "Move the folder \"{}\" to:"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:103
+msgid "Move the file \"{}\" to:"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:104
+msgid "Move {n} item to:"
+msgid_plural "Move {n} items to:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/transfer_dialog.rs:106
+msgid "Copy files"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:106
+msgid "Move files"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:146
+msgid "Files to copy"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:146
+msgid "Files to move"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:154
+msgid "Verify checksums after copying (MD5):"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:159
+msgid "Turn on file integrity checking with MD5"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:165
+msgid "Write directly to the disk, bypassing the cache"
+msgstr ""
+
+#. How symbolic links are treated
+#: src/app/transfer_dialog.rs:180
+msgid "Copy as links"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:182
+msgid "Follow (files), skip (directories)"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:195
+msgid "Symbolic links"
+msgstr ""
+
+#. Folded away, every time: most transfers take the defaults.
+#: src/app/transfer_dialog.rs:199
+msgid "Copy options"
+msgstr ""
+
+#. Folded away, every time: most transfers take the defaults.
+#: src/app/transfer_dialog.rs:199
+msgid "Move options"
+msgstr ""
+
+#. In a context of its own: the shortcuts window's "Move" is a noun in Russian.
+#: src/app/transfer_dialog.rs:209
+msgctxt "button"
+msgid "Move"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:322
+msgid "The server is connected first, when the button is pressed"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:339
+msgid ""
+"Slower on a fast disk, but the speed shown is the real one, and there is no "
+"long wait at the end of each file"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:396
+msgid "Could not make the folder: {}"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:407
+msgid "The destination could not be checked"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:472
+msgid ""
+"Not needed here: this location is written to directly, without the cache"
+msgstr ""
+
+#. Within one disk a move renames, and writes nothing. Merging a folder into
+#. one already there copies even so, and then through the cache.
+#: src/app/transfer_dialog.rs:476
+msgid "Not needed here: on one disk the files are only renamed"
+msgstr ""
+
 #: src/app/undo.rs:55
 msgid "Nothing to undo"
 msgstr ""
@@ -2086,8 +2098,8 @@ msgstr ""
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:291 src/copy_manager.rs:455 src/copy_plan.rs:255
-#: src/copy_plan.rs:280 src/copy_plan.rs:287
+#: src/copy_manager.rs:291 src/copy_manager.rs:455 src/copy_plan.rs:274
+#: src/copy_plan.rs:299 src/copy_plan.rs:306
 msgid "Metadata of {}"
 msgstr ""
 
@@ -2139,12 +2151,44 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:263
+#: src/copy_plan.rs:282
 msgid "Reading the symbolic link {}"
 msgstr ""
 
-#: src/copy_plan.rs:319
+#: src/copy_plan.rs:338
 msgid "Reading the directory {}"
+msgstr ""
+
+#: src/destination.rs:140
+msgid "The folder \"{}\" will be made"
+msgstr ""
+
+#: src/destination.rs:142
+msgid "Under the name \"{}\""
+msgstr ""
+
+#: src/destination.rs:145
+msgid "Under the name \"{}\", in the folder \"{}\" made for it"
+msgstr ""
+
+#: src/destination.rs:174
+msgid "Type where to"
+msgstr ""
+
+#: src/destination.rs:175
+msgid "\"{}\" is a file, not a folder"
+msgstr ""
+
+#: src/destination.rs:177
+msgid "\"{}\" is a file, and a folder cannot take its place"
+msgstr ""
+
+#: src/destination.rs:179
+msgid "There is no name here to give it"
+msgstr ""
+
+#: src/destination.rs:180
+msgid "It is already here, under this very name"
 msgstr ""
 
 #. The operation was cancelled by the user.
@@ -2521,7 +2565,7 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/main.rs:57
+#: src/main.rs:58
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 

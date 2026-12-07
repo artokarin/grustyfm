@@ -147,7 +147,21 @@ impl CopyPlan {
     }
 }
 
-/// Works out what copying `sources` into `target_dir` involves.
+/// The plan with every copy named after its source: what the tests mostly want.
+#[cfg(test)]
+pub fn build_copy_plan(
+    sources: &[PathBuf],
+    target_dir: &Path,
+    symlink_mode: SymlinkMode,
+    cancellable: Option<&gio::Cancellable>,
+) -> FmResult<CopyPlan> {
+    build_copy_plan_named(sources, target_dir, None, symlink_mode, cancellable)
+}
+
+/// Works out what copying `sources` into `target_dir` involves; the copy of a single
+/// source named `rename`, where one is given, rather than after the source — what the F5
+/// and F6 dialogs take a path ending in a new name for. Ignored for several sources,
+/// which the dialogs never name.
 ///
 /// Every entry is classified without following links, top-level selections included.
 /// Classifying by `is_dir()`/`is_file()` — which resolve links — was why a link the user
@@ -156,18 +170,23 @@ impl CopyPlan {
 ///
 /// Through GIO ([`gfile`]), so a tree on a server or a phone is walked by its backend
 /// rather than `lstat` by `lstat` over FUSE. `cancellable` lets a long walk be stopped.
-pub fn build_copy_plan(
+pub fn build_copy_plan_named(
     sources: &[PathBuf],
     target_dir: &Path,
+    rename: Option<&OsStr>,
     symlink_mode: SymlinkMode,
     cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<CopyPlan> {
     let mut plan = CopyPlan::default();
+    let rename = rename.filter(|_| sources.len() == 1);
 
     for source in sources {
         let file_name = source.file_name().ok_or_else(|| FmError::NoFileName(source.clone()))?;
         let titles = gfile::titles(source, cancellable).unwrap_or_default();
-        let name = name_for_copy(file_name, &titles);
+        let name = match rename {
+            Some(name) => name.to_os_string(),
+            None => name_for_copy(file_name, &titles),
+        };
         let target = target_dir.join(&name);
         let display_name = name.to_string_lossy();
         let title = title_shown(&name, &titles);
@@ -395,6 +414,52 @@ mod tests {
         assert_eq!(files_of(&plan), vec!["a.txt"]);
         assert_eq!(plan.total_bytes, 5);
         assert_eq!(plan.items[0].target(), dst.join("a.txt"));
+    }
+
+    /// A path ending in a new name, as the F5 dialog takes it: the copy is called so.
+    #[test]
+    fn a_single_file_can_arrive_under_a_name_of_its_own() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = file(tmp.path(), "a.txt", b"12345");
+        let dst = dir(tmp.path(), "dst");
+
+        let plan =
+            build_copy_plan_named(&[src], &dst, Some(OsStr::new("b.txt")), SymlinkMode::Preserve, None)
+                .unwrap();
+
+        assert_eq!(plan.items.len(), 1);
+        assert_eq!(plan.items[0].target(), dst.join("b.txt"));
+    }
+
+    /// A folder renamed so takes its contents with it, under the new name.
+    #[test]
+    fn a_single_folder_can_arrive_under_a_name_of_its_own() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = dir(tmp.path(), "tree");
+        file(&src, "a.txt", b"a");
+        let dst = dir(tmp.path(), "dst");
+
+        let plan =
+            build_copy_plan_named(&[src], &dst, Some(OsStr::new("copy")), SymlinkMode::Preserve, None)
+                .unwrap();
+
+        let targets: Vec<_> = plan.items.iter().map(|item| item.target().to_path_buf()).collect();
+        assert_eq!(targets, vec![dst.join("copy"), dst.join("copy").join("a.txt")]);
+    }
+
+    /// Several sources keep their names: a name for one of them would be a guess.
+    #[test]
+    fn a_name_is_not_given_to_several() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let a = file(tmp.path(), "a.txt", b"a");
+        let b = file(tmp.path(), "b.txt", b"b");
+        let dst = dir(tmp.path(), "dst");
+
+        let plan =
+            build_copy_plan_named(&[a, b], &dst, Some(OsStr::new("c.txt")), SymlinkMode::Preserve, None)
+                .unwrap();
+
+        assert_eq!(files_of(&plan), vec!["a.txt", "b.txt"]);
     }
 
     /// The defect this whole module exists for: an empty directory contributed nothing
