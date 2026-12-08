@@ -727,9 +727,8 @@ share that is already mounted there) does.
   and *then* answer (the close request, told a button is on its way, stays silent), and
   the copy dialog closes before it starts the copy. Xvfb and openbox do not show this.
 
-  An operation's window opened from the list answers nothing: it is a view, and closing it
-  closes it. The same window in front — an operation not sent to the background — asks
-  what its X means: stop, go on in the background, or neither (`ask_before_closing` in
+  An operation's window asks what its X means while the operation goes on: stop it, go on
+  in the background, or neither (`ask_before_closing` in
   [progress_dialog.rs](src/progress_dialog.rs)); it used to *be* the operation, its X a
   Cancel. The main window asks before it closes while operations are unfinished (see
   "File operations run in the background"). And the
@@ -1487,18 +1486,22 @@ share that is already mounted there) does.
   a copy — F5, F6, a drop, an undo's move back — go into a queue, one for the application
   (a `thread_local!`: `activate` may build a second window), and a button in the header
   bar shows them: a ring of how far they are together, opening a list with a row per
-  operation — its bar, what it is doing, Pause, Cancel, "Details" (the progress window, as
-  a view) and, while it waits, "Start now". Nautilus's operations button, with a queue and
-  a pause. What it rests on:
+  operation — its bar, what it is doing, Pause, Cancel, "Details" (which brings it back in
+  front, in its window) and, while it waits, "Start now". Nautilus's operations button,
+  with a queue and a pause. What it rests on:
   - **The background is a choice, and not the default.** `copy-in-background` and
     `move-in-background` (off; "Copying and moving" in the preferences) are what F5's and
     F6's dialogs start their switch from — folded with the other options, and for that
     one transfer only — and what a transfer without the dialog takes (Shift+F5, a drop,
     an undo; `AppWindow::transfer_options`). Not in the background, an operation still
     runs on its thread and in the queue; its window comes up in front, modal, as the
-    progress window always did (`present_in_front`, `Shown::InFront`) — half a second in,
-    so that a rename flashes nothing — with "Copy in the Background" to send it there and
-    "Start now" while it waits for its disk.
+    progress window always did (`present_in_front`) — half a second in, so that a rename
+    flashes nothing — with "Copy in the Background" to send it there and "Start now"
+    while it waits for its disk. **An operation is in the background with no window, or
+    in front with this one, and nothing in between**: "Details" brings it back to the very
+    same window, modal, with the button and the question on its X. It used to open a view
+    instead — not modal, with neither — and the one operation's window behaved two ways
+    (reported, with the two side by side).
   - **The queue goes by disks.** Two copies onto one stick or one spinning disk take
     longer side by side than one after the other. An operation names the disks it reads
     and writes (`Footprint`), worked out off the main thread, and starts once none is
