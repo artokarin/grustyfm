@@ -26,7 +26,9 @@ src/
     mod.rs           — AppWindow GObject subclass, hotkeys, panel switching
     copy_ops.rs      — copying: name-conflict resolution, the copy itself
     move_ops.rs      — move, sequential traversal of the file list
-    transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded
+    transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded;
+                       the links' dialog too
+    link_ops.rs      — making links from the menu of files: the dialog's answer, made on the pool
     mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
     operations_view.rs — the header bar's button of the operations, their list, the close question
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
@@ -81,6 +83,7 @@ src/
   destination.rs     — what a path typed into the F5 or F6 dialog means: a folder, or a new name
   places.rs          — the history of visited folders: frecency, search, its file
   journal.rs         — the journal of file operations: what each did, for undoing
+  links.rs           — links from the menu: where one may be made, what a symbolic one holds
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late
   trash.rs           — putting back what went into the wastebasket (freedesktop spec)
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
@@ -155,11 +158,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 234 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 239 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~28 min → 229 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~28 min → 234 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -1197,10 +1200,10 @@ share that is already mounted there) does.
   found at startup with it off is erased too, and nothing is recorded until it is on.
 
   **The journal of file operations** ([journal.rs](src/journal.rs)) records what F5, F6,
-  F8, F2 and F7 did, where each already knows how it ended: the copy's completion, the end
-  of the move's walk (`report_move_result`, which sees the whole of it), the deletion's,
-  and F2's and F7's success — their failures keep the dialog up to try again, so they are
-  not operations. An operation keeps what was picked, the top level only: per item where it
+  F8, F2 and F7 did, and the links made from the menu, where each already knows how it
+  ended: the copy's completion, the end of the move's walk (`report_move_result`, which
+  sees the whole of it), the deletion's, F2's and F7's success — their failures keep the
+  dialog up to try again, so they are not operations — and the links' pass on the pool. An operation keeps what was picked, the top level only: per item where it
   was and where it is (paths as bytes — they need not be UTF-8 — written as GVariant
   bytestrings, `b'…'`, which carry a NUL that reading strips), the titles as the panel
   showed them, how many were asked for against how many were done ("3 of 5"), how it ended
@@ -1222,7 +1225,10 @@ share that is already mounted there) does.
   back by [trash.rs](src/trash.rs), which reads `info/*.trashinfo` in the home trash and the
   filesystem's own (`.Trash/$uid`, `.Trash-$uid`) and takes the latest entry of that path
   deleted while the operation ran (`began`..`at`, a second either side); a permanent
-  deletion cannot be undone, and says so. What a copy or a move *replaced* is gone for
+  deletion cannot be undone, and says so; a symbolic link is deleted while it is still a
+  link, and a hard link only while it is still a second name of its file
+  (`gfile::same_file`) — with the file deleted or replaced since, the link may be all that
+  is left of the data, and it stays. What a copy or a move *replaced* is gone for
   good, as after Nautilus's undo. The undoing is not journalled itself: the move and the
   deletion take a `Journalled::UndoOf(id)` and mark the operation undone (in part, where
   only part could be) instead of recording a new one. **Ctrl+Z walks this session's
@@ -2079,6 +2085,35 @@ share that is already mounted there) does.
   the target — and Shift+F5, Shift+F6 and a drop keep refusing with a toast, there being
   no path to edit. The button judges again rather than trusting the line: the disk may
   have changed. The panel read again afterwards is the one showing the destination.
+
+  **Links are made through the same dialog** ([links.rs](src/links.rs),
+  [link_ops.rs](src/app/link_ops.rs)): "Make a symbolic link…" and "Make a hard link…" in
+  the menu of files, after the move — the hard one with no folder among the rows, the
+  kernel making none. The path is where a copy would go (`resolve`, then `check`, so one
+  item beside itself under another name is a link beside it), and `links::block`, a pure
+  function of where things are, adds the rules of links. **Nothing is replaced**: a name
+  taken refuses the link, in the line under the path, since a link in a file's place would
+  lose the file. **No archive**, either way: nothing is written inside one, and a link into
+  one leads through a FUSE path that goes with the mount. **A hard link is `link(2)`** —
+  GIO has no call for one — so it is made on this computer's own disks only, not on gvfs
+  nor in an administrator's place (its menu item is greyed there), and within one
+  filesystem (`same_filesystem`; the GUI test refuses `/dev/shm`). **A symbolic link on a
+  mount leads within that mount**, and one on this computer leads onto none: it would lead
+  through the runtime directory, there only while the mount is. Several links are refused
+  together, the line naming the first name taken or counting them.
+
+  What a symbolic link holds (`links::link_text`) is the target's path as the panel shows
+  it, or with the dialog's "Relative path" — a switch bound to `link-relative`, kept as
+  soon as it is flipped — the way from the link's folder: counted between the **real**
+  folders (`canonicalize`, the nearest one there for a folder still to be made), since
+  through a folder that is a link `..` leads up from where it points. The target itself is
+  not resolved: a link to a link leads to that link, as `ln -s` makes it. On a mount the
+  path is always the way, counted between the mount's paths — a path of ours means nothing
+  to the server — and the switch is greyed with a word on why; an administrator's place is
+  written as the path it stands for. For one symbolic link the line under the path says
+  what it will hold ("Path in the link: ../docs/a.txt") and follows the switch. The links
+  are made on the pool, journalled as `symlink` or `hard-link`, take the marks off what
+  they lead to as a copy does, and a failure is a toast, or for several an error window.
 - **Directory reads are asynchronous** ([directory.rs](src/file_panel/directory.rs)),
   except the very first one: `AppWindow::new` grabs focus straight after it, and
   `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
