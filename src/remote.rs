@@ -78,7 +78,7 @@ fn mount_dir_under<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a str> {
 }
 
 /// The gvfs backend serving a path: `sftp`, `dav`, `archive`, …
-fn scheme_under<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a str> {
+pub(crate) fn scheme_under<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a str> {
     let (scheme, _parameters) = mount_dir_under(path, gvfs_root)?.split_once(':')?;
     (!scheme.is_empty()).then_some(scheme)
 }
@@ -95,8 +95,9 @@ fn is_remote_under(path: &Path, gvfs_root: &Path) -> bool {
     matches!(scheme_under(path, gvfs_root), Some(scheme) if scheme != ARCHIVE_SCHEME)
 }
 
-/// The directory the whole share appears under.
-fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
+/// The directory the whole share appears under — or the phone, the archive or the
+/// administrator's place: every gvfs mount has one.
+pub(crate) fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
     mount_dir_under(path, gvfs_root).map(|dir| gvfs_root.join(dir))
 }
 

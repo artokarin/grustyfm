@@ -2931,6 +2931,13 @@ def _sensitive(node):
     return node.get_state_set().contains(Atspi.StateType.SENSITIVE)
 
 
+def _checked(node):
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+    return node.get_state_set().contains(Atspi.StateType.CHECKED)
+
+
 TYPED = {"confirm-permanent-deletion": "true"}
 
 
@@ -3438,6 +3445,8 @@ FILE_MENU = [
     *(["Изменить как администратор"] if ADMIN_INSTALLED else []),
     "Копировать в другую панель…",
     "Переместить в другую панель…",
+    "Создать символическую ссылку…",
+    "Создать жёсткую ссылку…",
     "Переименовать…",
     "Удалить",
     "Копировать путь",
@@ -3542,6 +3551,118 @@ def test_the_menus_items_are_wired(app):
     app.click_menu_item("Переместить в другую панель…")
     _confirm_move(app)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
+
+
+# --- links ------------------------------------------------------------------------
+
+SYMLINK_ITEM = "Создать символическую ссылку…"
+HARD_LINK_ITEM = "Создать жёсткую ссылку…"
+SYMLINK_TITLE = "Создать символическую ссылку"
+HARD_LINK_TITLE = "Создать жёсткую ссылку"
+
+
+def _link_dialog(app, name, item, title):
+    """The menu on `name`, its link item, and the dialog that opens."""
+    _open_menu_on(app, name)
+    app.click_menu_item(item)
+    return app.wait_for_dialog(title)
+
+
+def _create_button(app, dialog):
+    return app.find("push button", "Создать", root=dialog)
+
+
+@NEEDS_KEYBOARD
+def test_a_symbolic_link_goes_into_the_other_panel_holding_the_files_path(app):
+    """The dialog opens on the other panel's folder, and the line under the path says what
+    the link will hold; made, the link holds just that."""
+    _right_panel_into_subdir(app)
+    dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
+    assert app.find("label", 'Где создать символическую ссылку на файл "gamma.log":', root=dialog)
+    _verdict_says(app, dialog, f"Путь в ссылке: {app.path('gamma.log')}")
+    app.click("Создать", root=dialog)
+    app.wait_for_dialog_closed(SYMLINK_TITLE)
+    _wait_until(lambda: app.lexists("subdir", "gamma.log"), "no link was made")
+    assert os.readlink(app.path("subdir", "gamma.log")) == app.path("gamma.log")
+    _wait_until(lambda: "gamma.log" in app.panel_files(1), f"the other panel has {app.panel_files(1)}")
+
+
+@NEEDS_KEYBOARD
+def test_a_relative_path_is_shown_before_the_link_is_made_and_kept_for_next_time(app):
+    _right_panel_into_subdir(app)
+    dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
+    relative = app.find("check box", "Относительный путь", root=dialog)
+    assert not _checked(relative)
+    relative.do_action(0)
+    _verdict_says(app, dialog, "Путь в ссылке: ../gamma.log")
+    _wait_until(lambda: app.get_setting("link-relative") == "true", "the switch was not kept")
+    app.click("Создать", root=dialog)
+    app.wait_for_dialog_closed(SYMLINK_TITLE)
+    _wait_until(lambda: app.lexists("subdir", "gamma.log"), "no link was made")
+    assert os.readlink(app.path("subdir", "gamma.log")) == "../gamma.log"
+
+    app.press("Home")
+    dialog = _link_dialog(app, "alpha.txt", SYMLINK_ITEM, SYMLINK_TITLE)
+    _verdict_says(app, dialog, "Путь в ссылке: ../alpha.txt")
+    assert _checked(app.find("check box", "Относительный путь", root=dialog))
+    app.click("Отмена", root=dialog)
+
+
+@NEEDS_KEYBOARD
+def test_a_hard_link_is_the_same_file_and_ctrl_z_takes_it_away(app):
+    _right_panel_into_subdir(app)
+    dialog = _link_dialog(app, "gamma.log", HARD_LINK_ITEM, HARD_LINK_TITLE)
+    assert app.find("label", 'Где создать жёсткую ссылку на файл "gamma.log":', root=dialog)
+    assert app.find_all("check box", root=dialog) == [], "a hard link has no options"
+    app.click("Создать", root=dialog)
+    app.wait_for_dialog_closed(HARD_LINK_TITLE)
+    _wait_until(lambda: app.exists("subdir", "gamma.log"), "no link was made")
+    assert os.stat(app.path("subdir", "gamma.log")).st_ino == os.stat(app.path("gamma.log")).st_ino
+
+    _undo(app)
+    _wait_until(lambda: not app.lexists("subdir", "gamma.log"), "Ctrl+Z left the link")
+    assert app.exists("gamma.log")
+    assert app.find("label", "Удалена 1 ссылка")
+
+
+@NEEDS_KEYBOARD
+def test_a_name_taken_or_another_disk_refuses_the_link(app):
+    """A link replaces nothing: a name taken greys the button until another is typed. And a
+    hard link stays on its file's disk — /dev/shm is a filesystem of its own."""
+    with open(app.path("subdir", "gamma.log"), "w") as handle:
+        handle.write("already there")
+    _right_panel_into_subdir(app)
+    dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
+    _verdict_says(app, dialog, 'В этой папке уже есть "gamma.log"')
+    assert not _sensitive(_create_button(app, dialog))
+    app.type_into(_destination_field(app, dialog), "gamma-link.log")
+    _verdict_says(app, dialog, f'Под именем "gamma-link.log"\nПуть в ссылке: {app.path("gamma.log")}')
+    _wait_until(lambda: _sensitive(_create_button(app, dialog)), "still greyed")
+    app.click("Отмена", root=dialog)
+    app.wait_for_dialog_closed(SYMLINK_TITLE)
+    assert open(app.path("subdir", "gamma.log")).read() == "already there"
+
+    dialog = _link_dialog(app, "gamma.log", HARD_LINK_ITEM, HARD_LINK_TITLE)
+    app.type_into(_destination_field(app, dialog), "/dev/shm")
+    _verdict_says(app, dialog, "Жёсткую ссылку можно создать только на том же диске, где лежит файл")
+    assert not _sensitive(_create_button(app, dialog))
+    app.click("Отмена", root=dialog)
+
+
+@NEEDS_KEYBOARD
+def test_a_folder_gets_a_symbolic_link_beside_it_and_no_hard_one(app):
+    """Both panels in one folder: refused as it stands, as F5 is, and made under a new name."""
+    texts = [item.text for item in _open_menu_on(app, "subdir")]
+    assert SYMLINK_ITEM in texts and HARD_LINK_ITEM not in texts
+    app.click_menu_item(SYMLINK_ITEM)
+    dialog = app.wait_for_dialog(SYMLINK_TITLE)
+    assert app.find("label", 'Где создать символическую ссылку на папку "subdir":', root=dialog)
+    _verdict_says(app, dialog, "Источник и приёмник — одна и та же папка")
+    app.type_into(_destination_field(app, dialog), "subdir-link")
+    _verdict_says(app, dialog, f'Под именем "subdir-link"\nПуть в ссылке: {app.path("subdir")}')
+    app.click("Создать", root=dialog)
+    _wait_until(lambda: app.lexists("subdir-link"), "no link was made")
+    assert os.readlink(app.path("subdir-link")) == app.path("subdir")
 
 
 @NEEDS_KEYBOARD

@@ -133,12 +133,18 @@ fn describe(op: &Operation) -> (String, String) {
             Some(item) => tr!("Folder \"{}\" created", name_in(&item.to_title)),
             None => tr!("Folder created"),
         },
+        (Kind::Symlink, Some(name)) => tr!("Symbolic link to \"{}\" made", name),
+        (Kind::Symlink, None) => {
+            tr!("{n} symbolic link made" | "{n} symbolic links made" % count)
+        }
+        (Kind::HardLink, Some(name)) => tr!("Hard link to \"{}\" made", name),
+        (Kind::HardLink, None) => tr!("{n} hard link made" | "{n} hard links made" % count),
     };
 
     let detail = match op.items.first() {
         None => String::new(),
         Some(item) => match op.kind {
-            Kind::Copy | Kind::Move => {
+            Kind::Copy | Kind::Move | Kind::Symlink | Kind::HardLink => {
                 format!("{} → {}", folder_of(&item.from_title), folder_of(&item.to_title))
             }
             Kind::CreateFolder => folder_of(&item.to_title).to_owned(),
@@ -174,8 +180,15 @@ fn shown_at(op: &Operation) -> Option<PathBuf> {
     let item = op.items.first()?;
     let back = op.undone.is_some();
     match op.kind {
-        Kind::Copy | Kind::Move | Kind::Rename if back => item.from.clone(),
-        Kind::Copy | Kind::Move | Kind::Rename | Kind::CreateFolder => item.to.clone(),
+        Kind::Copy | Kind::Move | Kind::Rename | Kind::Symlink | Kind::HardLink if back => {
+            item.from.clone()
+        }
+        Kind::Copy
+        | Kind::Move
+        | Kind::Rename
+        | Kind::CreateFolder
+        | Kind::Symlink
+        | Kind::HardLink => item.to.clone(),
         Kind::Trash | Kind::Delete => item.from.clone(),
     }
 }
@@ -605,6 +618,7 @@ fn kind_icon(kind: Kind) -> &'static str {
         Kind::Delete => "edit-delete-symbolic",
         Kind::Rename => "document-edit-symbolic",
         Kind::CreateFolder => "folder-new-symbolic",
+        Kind::Symlink | Kind::HardLink => "insert-link-symbolic",
     }
 }
 
@@ -730,6 +744,25 @@ mod tests {
 
         let created = op(Kind::CreateFolder, vec![item(None, Some("/top"))], 1, Outcome::Completed);
         assert_eq!(describe(&created), ("Folder \"top\" created".to_owned(), "/".to_owned()));
+
+        let linked = op(Kind::Symlink, vec![item(Some("/home/u/a.txt"), Some("/tmp/a.txt"))], 1, Outcome::Completed);
+        assert_eq!(describe(&linked), ("Symbolic link to \"a.txt\" made".to_owned(), "/home/u → /tmp".to_owned()));
+        let hard = op(
+            Kind::HardLink,
+            vec![item(Some("/home/u/a"), Some("/tmp/a")), item(Some("/home/u/b"), Some("/tmp/b"))],
+            2,
+            Outcome::Completed,
+        );
+        assert_eq!(describe(&hard).0, "2 hard links made");
+    }
+
+    /// A link is shown where it was made, and once undone what it led to.
+    #[test]
+    fn a_link_is_shown_where_it_was_made() {
+        let mut linked = op(Kind::HardLink, vec![item(Some("/home/u/a"), Some("/tmp/a"))], 1, Outcome::Completed);
+        assert_eq!(shown_at(&linked), Some(PathBuf::from("/tmp/a")));
+        linked.undone = Some(1);
+        assert_eq!(shown_at(&linked), Some(PathBuf::from("/home/u/a")));
     }
 
     #[test]

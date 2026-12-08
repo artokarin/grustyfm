@@ -15,7 +15,10 @@
 //!   taking it away would take the rest; and what it replaced is gone in any case, as it
 //!   is after Nautilus's undo;
 //! - a **deletion into the wastebasket** is put back from there ([`crate::trash`]);
-//! - a **permanent deletion** cannot be undone, and says so.
+//! - a **permanent deletion** cannot be undone, and says so;
+//! - a **symbolic link** is deleted while it is still a link;
+//! - a **hard link** is deleted only while it is still a second name of the file it was
+//!   made to: with that file gone or replaced, the link may be all that is left of the data.
 //!
 //! Undoing is not journalled itself: it marks the operation undone, in part where only part
 //! of it could be. One undo runs at a time.
@@ -112,6 +115,8 @@ impl AppWindow {
                     },
                 )
             }
+            Kind::Symlink => self.undo_on_the_pool(op, remove_symlink, links_removed),
+            Kind::HardLink => self.undo_on_the_pool(op, remove_hard_link, links_removed),
             Kind::Move => self.undo_move(op),
             Kind::Copy => self.undo_copy(op),
             // Never undoable, so never here.
@@ -255,10 +260,99 @@ fn remove_new_folder(item: &Item) -> Result<(), String> {
     }
 }
 
+fn links_removed(count: usize) -> String {
+    tr!("{n} link removed" | "{n} links removed" % count)
+}
+
+/// Deletes a symbolic link the operation made — while it is still a link. Blocking.
+fn remove_symlink(item: &Item) -> Result<(), String> {
+    let Some(link) = &item.to else {
+        return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
+    };
+    let name = name_in(&item.to_title);
+    match crate::gfile::query(link, false, None) {
+        Ok(info) if info.kind == crate::gfile::Kind::Symlink => {
+            crate::gfile::delete(link, None).map_err(|error| error.to_string())
+        }
+        Ok(_) => Err(tr!("\"{}\" is not a link any more", name)),
+        Err(_) => Err(tr!("\"{}\" is not there any more", name)),
+    }
+}
+
+/// Deletes a hard link the operation made — only while the file it was made to is still
+/// there and still the same file, so that the data keeps a name. Blocking.
+fn remove_hard_link(item: &Item) -> Result<(), String> {
+    let (Some(original), Some(link)) = (&item.from, &item.to) else {
+        return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
+    };
+    let name = name_in(&item.to_title);
+    if !crate::gfile::exists(link) {
+        return Err(tr!("\"{}\" is not there any more", name));
+    }
+    if !crate::gfile::same_file(original, link) {
+        return Err(tr!(
+            "The link \"{}\" is kept: the original file was deleted or replaced, and the data may be left only in this link",
+            name
+        ));
+    }
+    crate::gfile::delete(link, None).map_err(|error| error.to_string())
+}
+
 /// Puts back what went into the wastebasket between `began` and `ended`. Blocking.
 fn put_back(item: &Item, began: i64, ended: i64) -> Result<(), String> {
     let Some(original) = &item.from else {
         return Err(tr!("Nothing is known of where \"{}\" was", item.name()));
     };
     crate::trash::restore(original, began, ended).map_err(|error| error.message(&item.name()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn made(from: &Path, to: &Path) -> Item {
+        Item::new(Some(from), Some(to), false)
+    }
+
+    #[test]
+    fn a_symbolic_link_is_removed_while_it_is_one() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = tmp.path().join("a.txt");
+        let link = tmp.path().join("link");
+        std::fs::write(&target, "data").unwrap();
+
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(remove_symlink(&made(&target, &link)), Ok(()));
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert!(target.exists());
+
+        // Put back as a file by someone since: not ours to delete.
+        std::fs::write(&link, "other").unwrap();
+        assert!(remove_symlink(&made(&target, &link)).is_err());
+        assert!(link.exists());
+    }
+
+    #[test]
+    fn a_hard_link_is_removed_only_while_the_file_keeps_a_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let original = tmp.path().join("a.txt");
+        let link = tmp.path().join("b.txt");
+        std::fs::write(&original, "data").unwrap();
+
+        std::fs::hard_link(&original, &link).unwrap();
+        assert_eq!(remove_hard_link(&made(&original, &link)), Ok(()));
+        assert!(!link.exists());
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "data");
+
+        // The original gone, the link is the data's last name.
+        std::fs::hard_link(&original, &link).unwrap();
+        std::fs::remove_file(&original).unwrap();
+        assert!(remove_hard_link(&made(&original, &link)).is_err());
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "data");
+
+        // Another file under the original's name is no second name either.
+        std::fs::write(&original, "new").unwrap();
+        assert!(remove_hard_link(&made(&original, &link)).is_err());
+        assert!(link.exists());
+    }
 }

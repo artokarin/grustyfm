@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The journal of file operations: what F5, F6, F8, F2 and F7 did — for the history window
+//! The journal of file operations: what F5, F6, F8, F2 and F7 did, and the links made — for the history window
 //! to show, and for undoing.
 //!
 //! An operation is what the user asked for in one go, and its items are what they picked:
@@ -14,6 +14,7 @@
 //! | Trash, Delete| the path  | —                                                     |
 //! | Rename       | the old path | the new one                                        |
 //! | CreateFolder | —         | the folder                                            |
+//! | Symlink, HardLink | what it leads to | the link                                     |
 //!
 //! `items` holds what was really done and `asked` how much was picked, which is where "3 of
 //! 5" comes from. Paths are kept as bytes: a path need not be UTF-8, and undoing has to find
@@ -58,16 +59,22 @@ pub enum Kind {
     Delete,
     Rename,
     CreateFolder,
+    /// A symbolic link made.
+    Symlink,
+    /// A hard link made.
+    HardLink,
 }
 
 impl Kind {
-    const NAMES: [(Kind, &'static str); 6] = [
+    const NAMES: [(Kind, &'static str); 8] = [
         (Kind::Copy, "copy"),
         (Kind::Move, "move"),
         (Kind::Trash, "trash"),
         (Kind::Delete, "delete"),
         (Kind::Rename, "rename"),
         (Kind::CreateFolder, "create-folder"),
+        (Kind::Symlink, "symlink"),
+        (Kind::HardLink, "hard-link"),
     ];
 
     fn name(self) -> &'static str {
@@ -628,6 +635,18 @@ mod tests {
         let journal = Journal::parse(text).unwrap();
         assert_eq!(journal.ops.len(), 1);
         assert_eq!(journal.ops[0].kind, Kind::Rename);
+    }
+
+    #[test]
+    fn every_kind_reads_back_as_itself() {
+        let mut journal = Journal::default();
+        for (kind, _) in Kind::NAMES {
+            journal.record(op(kind, vec![moved("/a", "/b")]), false);
+        }
+        let back = Journal::parse(&journal.serialize()).unwrap();
+        let kinds: Vec<Kind> = back.ops.iter().map(|op| op.kind).collect();
+        assert_eq!(kinds, Kind::NAMES.map(|(kind, _)| kind));
+        assert!(back.ops.iter().any(|op| op.kind == Kind::HardLink));
     }
 
     #[test]

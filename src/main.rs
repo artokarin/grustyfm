@@ -11,6 +11,7 @@ mod folder_size;
 mod gfile;
 mod i18n;
 mod journal;
+mod links;
 mod location;
 mod modes;
 mod name_pattern;

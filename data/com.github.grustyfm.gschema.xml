@@ -81,6 +81,11 @@
       <summary>Ask before moving dropped files</summary>
       <description>Whether a drop that moves opens the move dialog first, as F6 does unless move-at-once is set, rather than starting at once with the dialog's defaults.</description>
     </key>
+    <key name="link-relative" type="b">
+      <default>false</default>
+      <summary>Relative path in a symbolic link</summary>
+      <description>Whether a symbolic link made from the menu of files holds the way to its file from the link's folder, such as ../docs/a.txt, rather than the file's full path. The switch in the link's dialog, as it was left. On a server the path is always relative.</description>
+    </key>
     <key name="mark-pattern-regex" type="b">
       <default>false</default>
       <summary>Mark by a regular expression</summary>

@@ -39,6 +39,11 @@ mod action {
     pub const EDIT: &str = "edit";
     pub const COPY_TO_OTHER: &str = "copy-to-other";
     pub const MOVE_TO_OTHER: &str = "move-to-other";
+    /// A symbolic link to each target, made where the dialog says: the other panel's
+    /// folder unless the path is edited.
+    pub const MAKE_SYMLINK: &str = "make-symlink";
+    /// A hard link to each target — files only.
+    pub const MAKE_HARD_LINK: &str = "make-hard-link";
     pub const RENAME: &str = "rename";
     pub const DELETE: &str = "delete";
     /// Shift+F8's: the item that stands in for "Delete" while Shift is held.
@@ -102,6 +107,9 @@ pub(crate) struct Subject {
     pub copies_at_once: bool,
     /// F6 moves at once, without the dialog (`move-at-once`), so its item promises none.
     pub moves_at_once: bool,
+    /// The rows are not on this computer's own disks — a server, a phone, an administrator's
+    /// place — where a hard link cannot be made.
+    pub no_hard_links: bool,
 }
 
 impl Subject {
@@ -188,9 +196,16 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     } else {
         tr!("Move to the other panel…")
     };
-    menu.push(vec![
+    let mut transfers = vec![
         item(action::COPY_TO_OTHER, copy, Some("F5")),
         item(action::MOVE_TO_OTHER, mov, Some("F6")),
+        item(action::MAKE_SYMLINK, tr!("Make a symbolic link…"), None),
+    ];
+    // Never of a folder: the kernel makes none.
+    if subject.folders == 0 {
+        transfers.push(item(action::MAKE_HARD_LINK, tr!("Make a hard link…"), None));
+    }
+    transfers.extend([
         item(action::RENAME, tr!("Rename…"), Some("F2")),
         Item::Action { action: action::DELETE, label: delete, accel: Some("F8"), swaps },
         Item::Action {
@@ -200,6 +215,7 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
             swaps,
         },
     ]);
+    menu.push(transfers);
     let mut paths = vec![item(
         action::COPY_PATH,
         tr!("Copy the path"),
@@ -321,6 +337,8 @@ impl AppWindow {
             simple(action::EDIT, Self::handle_edit),
             simple(action::COPY_TO_OTHER, Self::handle_copy),
             simple(action::MOVE_TO_OTHER, Self::handle_move),
+            simple(action::MAKE_SYMLINK, Self::make_symlinks),
+            simple(action::MAKE_HARD_LINK, Self::make_hard_links),
             simple(action::RENAME, Self::handle_rename),
             simple(action::DELETE, Self::handle_delete),
             simple(action::DELETE_PERMANENTLY, Self::handle_delete_permanently),
@@ -360,11 +378,16 @@ impl AppWindow {
             no_wastebasket: crate::remote::deletes_permanently(&panel.current_path()),
             copies_at_once: self.copies_at_once(),
             moves_at_once: self.moves_at_once(),
+            no_hard_links: crate::remote::is_remote(&panel.current_path()),
         };
 
         for name in WRITING {
             self.set_action_enabled(name, !subject.in_archive);
         }
+        // A link can neither lead into an archive nor be made in one; a hard link only on
+        // this computer's own disks.
+        self.set_action_enabled(action::MAKE_SYMLINK, !subject.in_archive);
+        self.set_action_enabled(action::MAKE_HARD_LINK, !subject.in_archive && !subject.no_hard_links);
         // Shift as the click found it; held afterwards, the menu passes it on.
         self.imp().menu_writable.set(!subject.in_archive);
         self.imp().shift_held.set(shifted);
@@ -599,7 +622,15 @@ mod tests {
             vec![
                 vec!["open", "<open with>"],
                 vec!["view", "edit"],
-                vec!["copy-to-other", "move-to-other", "rename", "delete", "delete-permanently"],
+                vec![
+                    "copy-to-other",
+                    "move-to-other",
+                    "make-symlink",
+                    "make-hard-link",
+                    "rename",
+                    "delete",
+                    "delete-permanently"
+                ],
                 vec!["copy-path", "checksum"],
                 vec!["properties"],
             ]
@@ -632,7 +663,7 @@ mod tests {
             actions(Subject { folders: 1, ..Subject::default() }),
             vec![
                 vec!["open", "<open with>", "open-in-other-panel"],
-                vec!["copy-to-other", "move-to-other", "rename", "delete", "delete-permanently"],
+                vec!["copy-to-other", "move-to-other", "make-symlink", "rename", "delete", "delete-permanently"],
                 vec!["copy-path", "terminal-in-folder"],
                 vec!["properties"],
             ]
@@ -657,6 +688,22 @@ mod tests {
             let menu = actions(subject).concat();
             assert!(!menu.contains(&"open-as-admin") && !menu.contains(&"edit-as-admin"), "{subject:?}");
         }
+    }
+
+    /// A symbolic link to anything; a hard link to files alone, folders being refused it.
+    #[test]
+    fn a_hard_link_is_offered_only_with_no_folder_among_the_rows() {
+        let has = |subject: Subject, wanted| actions(subject).concat().contains(&wanted);
+        for subject in [
+            Subject { files: 1, ..Subject::default() },
+            Subject { files: 3, in_results: true, ..Subject::default() },
+        ] {
+            assert!(has(subject, "make-symlink") && has(subject, "make-hard-link"), "{subject:?}");
+        }
+        for subject in [Subject { folders: 1, ..Subject::default() }, Subject { files: 2, folders: 1, ..Subject::default() }] {
+            assert!(has(subject, "make-symlink") && !has(subject, "make-hard-link"), "{subject:?}");
+        }
+        assert!(!has(Subject::default(), "make-symlink"));
     }
 
     #[test]
@@ -789,6 +836,8 @@ mod tests {
             action::EDIT,
             action::COPY_TO_OTHER,
             action::MOVE_TO_OTHER,
+            action::MAKE_SYMLINK,
+            action::MAKE_HARD_LINK,
             action::RENAME,
             action::DELETE,
             action::DELETE_PERMANENTLY,

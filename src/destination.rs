@@ -165,6 +165,8 @@ pub enum Refusal {
     Itself,
     Transfer(crate::utils::TransferBlock),
     Archive(crate::archive::WriteBlock),
+    /// What a link may not do ([`crate::links`]).
+    Link(crate::links::LinkBlock),
 }
 
 impl Refusal {
@@ -180,6 +182,7 @@ impl Refusal {
             Refusal::Itself => tr!("It is already here, under this very name"),
             Refusal::Transfer(block) => block.message(),
             Refusal::Archive(block) => block.message(),
+            Refusal::Link(block) => block.message(),
         }
     }
 }

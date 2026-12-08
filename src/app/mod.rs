@@ -12,6 +12,7 @@ pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod transfer_dialog;
+pub(crate) mod link_ops;
 pub(crate) mod mark_group;
 pub(crate) mod operations_view;
 pub(crate) mod history_window;
