@@ -1539,8 +1539,12 @@ share that is already mounted there) does.
     Dock listen for from anyone on the session bus, no more than twice a second. Both find
     the application by the desktop file named after its id, which `make install` puts in
     place with the icon — GNOME Shell matches a window to it by the id, so after an install
-    the debug binary has them too. The dock's signal is a GUI test; the notification and
-    the inhibition are checked by hand.
+    the debug binary has them too. The signal is `(sa{sv})`, its tuple built element by
+    element (`launcher_entry_update`): a Rust tuple of a `String` and a `Variant` boxes the
+    dictionary into a `v`, which the dock reads with GJS's `deep_unpack` — that leaves a
+    `v` closed, and the dock threw `TypeError` in the shell's journal and showed nothing.
+    PyGObject's `unpack` opens it, so the GUI test passed all the same; it checks the
+    signature now. The notification and the inhibition are checked by hand.
   - The MD5 pass is the copy's last part, on the same counters: all matching is a toast
     whose button shows the results, anything else the results window at once — no longer
     modal.
