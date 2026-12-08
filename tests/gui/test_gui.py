@@ -686,13 +686,23 @@ def test_a_copy_goes_on_in_the_background_and_the_panels_stay_usable(app):
 
 
 @NEEDS_KEYBOARD
-def test_closing_the_details_window_leaves_the_copy_going(app):
-    """"Подробнее" opens the old window, now only a view: closing it stops nothing."""
+def test_details_bring_the_copy_back_in_front(app):
+    """"Подробнее" brings the copy back in front, in the very window it has there: with
+    the button that sends it to the background again, and an X that asks. It was two
+    windows once, which behaved two ways."""
     _big_copy_paused(app)
     app.click_operation("Подробнее", GAMMA_COPY)
     window = app.wait_for_dialog(GAMMA_COPY)
     assert app.find("push button", "Продолжить", root=window)
+    assert app.find("push button", "Копировать в фоне", root=window)
     app.close_dialog_gracefully(GAMMA_COPY)
+    question = app.wait_for_dialog("Отменить копирование?")
+    app.click("Продолжить в фоне", root=question)
+    app.wait_for_dialog_closed(GAMMA_COPY)
+
+    app.click_operation("Подробнее", GAMMA_COPY)
+    window = app.wait_for_dialog(GAMMA_COPY)
+    app.click("Копировать в фоне", root=window)
     app.wait_for_dialog_closed(GAMMA_COPY)
     _finish_big_copy(app)
 

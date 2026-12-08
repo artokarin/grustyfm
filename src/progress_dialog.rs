@@ -184,31 +184,19 @@ pub(crate) fn format_rate_line(rate: f64, remaining: u64) -> String {
     }
 }
 
-/// How an operation's window is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shown {
-    /// From "Details" in the operations' list: not modal, and closing it closes it — the
-    /// operation is in the background already.
-    Details,
-    /// For an operation not run in the background (`copy-in-background`, the dialogs'
-    /// switch): modal, as the progress window always was, with a button that sends the
-    /// operation to the background; and its X asks what is meant.
-    InFront,
-}
-
 /// An operation not in the background shows its window once it has been going this long:
 /// a rename is over in a moment, and a modal window flashing up for it is worse than none.
 const IN_FRONT_AFTER: Duration = Duration::from_millis(500);
 
 /// Shows `operation`'s window in front of `parent` once it has been going for a moment —
-/// what an operation not sent to the background gets ([`Shown::InFront`]).
+/// what an operation not sent to the background gets.
 pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operation>) {
     let parent = parent.downgrade();
     let operation = Rc::downgrade(operation);
     glib::timeout_add_local_once(IN_FRONT_AFTER, move || {
         let (Some(parent), Some(operation)) = (parent.upgrade(), operation.upgrade()) else { return };
         if operation.is_unfinished() && parent.is_visible() {
-            present_operation_window(&parent, &operation, Shown::InFront);
+            present_operation_window(&parent, &operation);
         }
     });
 }
@@ -216,27 +204,28 @@ pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operatio
 /// The window of an operation: overall progress, the file in flight, and how many of them
 /// are done.
 ///
-/// A view of the operation, whose counters are its own ([`crate::operations`]). It used to
-/// *be* the operation's progress — modal, its X a Cancel, the counters its own — and while
-/// it was up nothing else could be done. Now it is modal only for an operation the user
-/// did not send to the background, which it can send there; from the list it is a view,
-/// and closing it closes it. One per operation: asked for again, the open one comes
-/// forward.
+/// An operation is in the background, with no window, or in front, with this one — modal,
+/// as the progress window always was, with a button that sends the operation to the
+/// background, and an X that asks what is meant. The same whichever way it came up: for
+/// an operation not sent to the background, or from "Details" in the operations' list,
+/// which brings one back in front. Once it was two — the list's a view, not modal, with
+/// neither the button nor the question — and the one operation's window behaved two ways.
+/// Its counters are the operation's ([`crate::operations`]). One per operation: asked for
+/// again, the open one comes forward.
 ///
 /// There used to be a row per file — a label, a bar and a status line — built into a plain
 /// `GtkBox`, which virtualizes nothing, and walked in full by the 100 ms refresh. A copy of
 /// ten thousand files therefore built thirty thousand widgets on the main thread and then
 /// touched all of them ten times a second. The engine copies one file at a time, so one
 /// file is what the window shows.
-pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>, shown: Shown) {
+pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>) {
     if let Some(window) = operation.window.borrow().as_ref().and_then(|window| window.upgrade()) {
         window.present();
         return;
     }
-    let in_front = shown == Shown::InFront;
     let window = Window::builder()
         .transient_for(parent)
-        .modal(in_front)
+        .modal(true)
         .title(&operation.title)
         .default_width(600)
         // No default height: the window takes the height of what it holds.
@@ -304,12 +293,12 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
     let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
     cancel_button.add_css_class("destructive-action");
     cancel_button.set_size_request(120, -1);
-    // In front, a third: the operation goes on, without the window.
+    // The operation goes on, without the window.
     let background_button = Button::with_label(&match operation.kind {
         Kind::Copy => tr!("Copy in the Background"),
         Kind::Move => tr!("Move in the Background"),
     });
-    background_button.set_visible(in_front);
+    background_button.set_visible(operation.is_unfinished());
     button_box.append(&background_button);
     button_box.append(&pause_button);
     button_box.append(&cancel_button);
@@ -358,12 +347,12 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
             }
         }
     });
-    // In front, closing the window while the operation goes on asks what is meant: the
+    // Closing the window while the operation goes on asks what is meant: the
     // window used to be the operation, and its X stopped it.
     let for_close = Rc::downgrade(operation);
     window.connect_close_request(move |window| {
         let Some(operation) = for_close.upgrade() else { return glib::Propagation::Proceed };
-        if in_front && operation.is_unfinished() && !sent_back.get() {
+        if operation.is_unfinished() && !sent_back.get() {
             ask_before_closing(window, &operation, &sent_back);
             return glib::Propagation::Stop;
         }

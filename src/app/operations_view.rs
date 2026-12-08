@@ -303,12 +303,9 @@ impl View {
         let window = self.window.clone();
         let details = self.action_button(operation, "view-more-horizontal-symbolic", &tr!("Details"), move |operation| {
             if let Some(window) = window.upgrade() {
+                // Back in front: the window it had before it was sent to the background.
                 window.imp().operations_button.popdown();
-                crate::progress_dialog::present_operation_window(
-                    &window,
-                    operation,
-                    crate::progress_dialog::Shown::Details,
-                );
+                crate::progress_dialog::present_operation_window(&window, operation);
             }
         });
         let pause = self.action_button(operation, "media-playback-pause-symbolic", &tr!("Pause"), |operation| {
