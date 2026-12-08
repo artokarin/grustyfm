@@ -822,17 +822,24 @@ def test_a_failed_copy_stays_in_the_list_until_removed(app):
 @NEEDS_KEYBOARD
 def test_the_dock_hears_how_far_the_copy_is(app):
     """The progress goes to the dock as Unity's LauncherEntry signal, for the desktop file
-    named after the application, and is taken down at the end."""
+    named after the application, and is taken down at the end. The signature is checked
+    too: PyGObject's `unpack` opens a boxed `v` as well, the dock's `deep_unpack` does not,
+    and a `(sv)` passed this test while the dock showed nothing."""
     import gi
     gi.require_version("Gio", "2.0")
     from gi.repository import Gio, GLib
 
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     heard = []
+    signatures = set()
+
+    def heard_one(*args):
+        signatures.add(args[-1].get_type_string())
+        heard.append(args[-1].unpack())
+
     bus.signal_subscribe(
         None, "com.canonical.Unity.LauncherEntry", "Update", None, None,
-        Gio.DBusSignalFlags.NONE,
-        lambda *args: heard.append(args[-1].unpack()),
+        Gio.DBusSignalFlags.NONE, heard_one,
     )
 
     def hear(what, condition):
@@ -848,6 +855,7 @@ def test_the_dock_hears_how_far_the_copy_is(app):
     _finish_big_copy(app)
     hear("the end", lambda properties: properties.get("progress-visible") is False)
     assert {uri for uri, _ in heard} == {"application://com.github.grustyfm.desktop"}
+    assert signatures == {"(sa{sv})"}, signatures
 
 
 # The window in front: what a copy or a move shows unless it is sent to the background —

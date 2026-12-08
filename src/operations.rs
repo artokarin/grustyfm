@@ -627,20 +627,27 @@ fn tell_the_dock(now: Instant) {
     let Some(connection) = gio::Application::default().and_then(|application| application.dbus_connection()) else {
         return;
     };
-    let properties = glib::VariantDict::new(None);
-    properties.insert("progress", f64::from(shown.unwrap_or(0)) / 100.0);
-    properties.insert("progress-visible", shown.is_some());
-    let uri = format!("application://{}.desktop", crate::APP_ID);
-    let parameters = (uri, properties.end()).to_variant();
     if let Err(error) = connection.emit_signal(
         None,
         LAUNCHER_ENTRY_PATH,
         "com.canonical.Unity.LauncherEntry",
         "Update",
-        Some(&parameters),
+        Some(&launcher_entry_update(shown)),
     ) {
         tracing::debug!(%error, "The dock could not be told");
     }
+}
+
+/// The parameters of LauncherEntry's `Update`, `(sa{sv})`: the desktop file's URI and the
+/// progress, `shown` in per cent or `None` to take it down. Built element by element: a
+/// tuple of a string and a `Variant` would box the dictionary into a `v`, which the dock
+/// (GJS's `deep_unpack`) leaves unopened and reads no property from.
+fn launcher_entry_update(shown: Option<u32>) -> glib::Variant {
+    let properties = glib::VariantDict::new(None);
+    properties.insert("progress", f64::from(shown.unwrap_or(0)) / 100.0);
+    properties.insert("progress-visible", shown.is_some());
+    let uri = format!("application://{}.desktop", crate::APP_ID);
+    glib::Variant::tuple_from_iter([uri.to_variant(), properties.end()])
 }
 
 #[cfg(test)]
@@ -653,6 +660,22 @@ mod tests {
 
     fn waiting(disks: &[Disk]) -> Place<'_> {
         Place::Waiting { disks: Some(disks), start_now: false }
+    }
+
+    /// The dock reads the dictionary only when it is the tuple's second element itself; a
+    /// tuple of a string and a `Variant` made it `(sv)`, and no progress ever showed.
+    #[test]
+    fn the_dock_is_sent_a_dictionary_not_a_boxed_one() {
+        let update = launcher_entry_update(Some(42));
+        assert_eq!(update.type_().as_str(), "(sa{sv})");
+        let (uri, properties): (String, glib::VariantDict) = update.get().unwrap();
+        assert_eq!(uri, format!("application://{}.desktop", crate::APP_ID));
+        assert_eq!(properties.lookup::<f64>("progress").unwrap(), Some(0.42));
+        assert_eq!(properties.lookup::<bool>("progress-visible").unwrap(), Some(true));
+        let taken_down = glib::VariantDict::new(Some(&launcher_entry_update(None).child_value(1)));
+        assert_eq!(taken_down.lookup::<bool>("progress-visible").unwrap(), Some(false));
+        let old = (uri, glib::VariantDict::new(None).end()).to_variant();
+        assert_eq!(old.type_().as_str(), "(sv)", "the way it went wrong");
     }
 
     #[test]

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 13:03+0300\n"
+"POT-Creation-Date: 2026-12-08 20:21+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -218,7 +218,7 @@ msgid "Target:"
 msgstr ""
 
 #: src/app/checksum.rs:431 src/app/permissions.rs:685
-#: src/app/permissions.rs:729 src/progress_dialog.rs:400
+#: src/app/permissions.rs:729 src/progress_dialog.rs:389
 msgid "Close"
 msgstr ""
 
@@ -264,7 +264,7 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:628 src/progress_dialog.rs:461
+#: src/app/checksum_window.rs:628 src/progress_dialog.rs:450
 msgid "File {} of {}"
 msgstr ""
 
@@ -1204,69 +1204,69 @@ msgstr ""
 msgid "Moved {} of {}"
 msgstr ""
 
-#: src/app/operations_view.rs:186
+#: src/app/operations_view.rs:199
 msgid "File operations are still going on"
 msgstr ""
 
-#: src/app/operations_view.rs:187
+#: src/app/operations_view.rs:200
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr ""
 
-#: src/app/operations_view.rs:189
+#: src/app/operations_view.rs:202
 msgid "Do Not Close"
 msgstr ""
 
-#: src/app/operations_view.rs:189
+#: src/app/operations_view.rs:202
 msgid "Stop and Close"
 msgstr ""
 
-#: src/app/operations_view.rs:228 src/app/operations_view.rs:273
+#: src/app/operations_view.rs:241 src/app/operations_view.rs:304
 msgid "Details"
 msgstr ""
 
-#: src/app/operations_view.rs:283 src/app/operations_view.rs:372
-#: src/progress_dialog.rs:300 src/progress_dialog.rs:414
+#: src/app/operations_view.rs:311 src/app/operations_view.rs:400
+#: src/progress_dialog.rs:289 src/progress_dialog.rs:403
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:286 src/progress_dialog.rs:408
+#: src/app/operations_view.rs:314 src/progress_dialog.rs:397
 msgid "Start now"
 msgstr ""
 
-#: src/app/operations_view.rs:289
+#: src/app/operations_view.rs:317
 msgid "Cancel the operation"
 msgstr ""
 
-#: src/app/operations_view.rs:292
+#: src/app/operations_view.rs:320
 msgid "Remove from the list"
 msgstr ""
 
-#: src/app/operations_view.rs:340 src/app/operations_view.rs:375
+#: src/app/operations_view.rs:368 src/app/operations_view.rs:403
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:372 src/progress_dialog.rs:414
+#: src/app/operations_view.rs:400 src/progress_dialog.rs:403
 msgid "Resume"
 msgstr ""
 
-#: src/app/operations_view.rs:459
+#: src/app/operations_view.rs:487
 msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:460 src/operations.rs:314
-#: src/progress_dialog.rs:257 src/progress_dialog.rs:419
+#: src/app/operations_view.rs:488 src/operations.rs:314
+#: src/progress_dialog.rs:246 src/progress_dialog.rs:408
 msgid "Preparing..."
 msgstr ""
 
-#: src/app/operations_view.rs:462
+#: src/app/operations_view.rs:490
 msgid "All operations are done"
 msgstr ""
 
-#: src/app/operations_view.rs:463
+#: src/app/operations_view.rs:491
 msgid "An operation failed"
 msgstr ""
 
@@ -1490,8 +1490,8 @@ msgstr ""
 
 #: src/app/preferences.rs:146
 msgid ""
-"No progress window: the button in the header bar shows how it goes. The F5 "
-"dialog can choose otherwise for one copy"
+"Start copying in the background right away. The progress window can be "
+"opened from the background operations menu"
 msgstr ""
 
 #: src/app/preferences.rs:155 src/app/transfer_dialog.rs:162
@@ -1500,8 +1500,8 @@ msgstr ""
 
 #: src/app/preferences.rs:157
 msgid ""
-"No progress window: the button in the header bar shows how it goes. The F6 "
-"dialog can choose otherwise for one move"
+"Start moving in the background right away. The progress window can be opened "
+"from the background operations menu"
 msgstr ""
 
 #: src/app/preferences.rs:171
@@ -2673,7 +2673,7 @@ msgstr ""
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:395
+#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:384
 msgid "Error: {}"
 msgstr ""
 
@@ -2747,7 +2747,7 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/operations.rs:305 src/progress_dialog.rs:406
+#: src/operations.rs:305 src/progress_dialog.rs:395
 msgid "Waiting: the disk is busy"
 msgstr ""
 
@@ -2759,13 +2759,13 @@ msgstr ""
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:310 src/progress_dialog.rs:432
+#: src/operations.rs:310 src/progress_dialog.rs:421
 msgid "Paused"
 msgstr ""
 
 #. Verification reads every byte of both copies over again, so on a
 #. large operation it takes as long as the copy did.
-#: src/operations.rs:312 src/progress_dialog.rs:426
+#: src/operations.rs:312 src/progress_dialog.rs:415
 msgid "Verifying checksums..."
 msgstr ""
 
@@ -2809,62 +2809,62 @@ msgstr ""
 msgid "About {} left"
 msgstr ""
 
-#: src/progress_dialog.rs:273
+#: src/progress_dialog.rs:262
 msgid "Overall progress"
 msgstr ""
 
-#: src/progress_dialog.rs:296
+#: src/progress_dialog.rs:285
 msgid "Current file"
 msgstr ""
 
 #. A context of its own: this button interrupts an operation already under way, which
 #. many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:304
+#: src/progress_dialog.rs:293
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:309
+#: src/progress_dialog.rs:298
 msgid "Copy in the Background"
 msgstr ""
 
-#: src/progress_dialog.rs:310
+#: src/progress_dialog.rs:299
 msgid "Move in the Background"
 msgstr ""
 
-#: src/progress_dialog.rs:398
+#: src/progress_dialog.rs:387
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#: src/progress_dialog.rs:431
+#: src/progress_dialog.rs:420
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:476
+#: src/progress_dialog.rs:465
 msgid "Cancel the Copy"
 msgstr ""
 
-#: src/progress_dialog.rs:476
+#: src/progress_dialog.rs:465
 msgid "Cancel the copy?"
 msgstr ""
 
-#: src/progress_dialog.rs:477
+#: src/progress_dialog.rs:466
 msgid "Cancel the Move"
 msgstr ""
 
-#: src/progress_dialog.rs:477
+#: src/progress_dialog.rs:466
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:481
+#: src/progress_dialog.rs:470
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:484
+#: src/progress_dialog.rs:473
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:485
+#: src/progress_dialog.rs:474
 msgid "Go On in the Background"
 msgstr ""
 

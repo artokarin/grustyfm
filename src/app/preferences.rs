@@ -143,8 +143,8 @@ fn copying_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     let copy_background_row = adw::SwitchRow::builder()
         .title(tr!("Copy in the background"))
         .subtitle(tr!(
-            "No progress window: the button in the header bar shows how it goes. The F5 \
-             dialog can choose otherwise for one copy"
+            "Start copying in the background right away. The progress window can be \
+             opened from the background operations menu"
         ))
         .build();
     settings
@@ -154,8 +154,8 @@ fn copying_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     let move_background_row = adw::SwitchRow::builder()
         .title(tr!("Move in the background"))
         .subtitle(tr!(
-            "No progress window: the button in the header bar shows how it goes. The F6 \
-             dialog can choose otherwise for one move"
+            "Start moving in the background right away. The progress window can be \
+             opened from the background operations menu"
         ))
         .build();
     settings
