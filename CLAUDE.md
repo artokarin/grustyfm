@@ -125,15 +125,25 @@ make pot             # refresh po/grustyfm.pot, merge it into po/*.po (needs xtr
 make && sudo make install  # required before running a release build; also puts the
                      # desktop file and the icon in place, which the dock's progress and
                      # the notifications need — the debug binary's too. `install` builds
-                     # nothing: under sudo, cargo is root's, with no toolchain chosen
+                     # nothing: under sudo, cargo is root's, with no toolchain chosen;
+                     # and it refuses a build older than the sources
 ```
 
 The GSettings schema is **installed application data**: a release build refuses to
-start without it. `src/settings.rs` looks in the system schema directories first and
-falls back to `OUT_DIR` only in debug builds, so no build path is ever baked into a
-release binary. The message catalogues are found the same way by `src/i18n.rs`, but a
-missing one is **not** fatal — every lookup then returns its msgid and the interface
-comes up in English.
+start without it. `src/settings.rs` looks in the system schema directories for it — and
+a debug build in `OUT_DIR` **first**, so no build path is ever baked into a release
+binary, and a debug build never reads an older schema installed system-wide: with one
+there, every key added since aborted it at its first read (`GLib-GIO-ERROR … does not
+contain a key named`), the GUI tests included, which seed the build's schema but leave the
+application to find its own. The message catalogues are found the same way by
+`src/i18n.rs`, the build's first too, but a missing one is **not** fatal — every lookup
+then returns its msgid and the interface comes up in English.
+
+**`make install` refuses a stale build**: one with a source newer than
+`target/release/grustyfm`, or `data/` or `po/` newer than the desktop file `make` merged.
+It used to check only that both were there, and a release binary from months before —
+left in `target/` with a desktop file a `DESTDIR` check had made — went to `/usr/local`
+in silence.
 
 ## Testing
 
@@ -145,11 +155,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 227 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 234 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~19 min → 222 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~28 min → 229 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -316,6 +326,12 @@ does: its rows are `list item`s named by their title, deeper than 20 levels — 
 simply, `App.set_setting(key, value)`, which runs `gsettings set` in the application's
 environment; the keyfile backend watches its file, so the application hears of it as of a
 switch flipped in its own window.
+
+`DEFAULT_SETTINGS` also pins **copies and moves to the background**
+(`copy-in-background`, `move-in-background`), which is not their default: by default each
+shows its progress window, modal. Most tests of copying and moving wait on the header
+bar's button and expect no window; those of the window in front ask for it with `false`
+(`IN_FRONT` in the tests).
 
 **The history of visited folders goes to `$XDG_STATE_HOME`, which the driver points at a
 directory of its own** — outside the temporary `HOME`, or the `grustyfm` folder it creates
@@ -654,7 +670,11 @@ share that is already mounted there) does.
   description or the button staying away long enough that one still going would have
   brought it up. The list's buttons are named "<action>: <operation>" ("Пауза: Копирование
   "gamma.log""), pressed by `App.click_operation(action, operation)`; pressed again, the
-  header's button would close an open list, so `open_operations` looks for rows first. A
+  header's button would close an open list, so `open_operations` presses it only while it
+  is not `PRESSED` — the state it reports with the list open, its parent `EXPANDED`
+  (measured). Looking for rows instead closed the list now and then: read while they were
+  being built again, it held none. A paused copy has no time to spare either: half a
+  second spent looking let a 3 GB copy finish before the pause landed. A
   copy that must still be going when the test looks at it is a 3 GB sparse file paused at
   once (`_big_copy_paused`): sparse, it costs nothing to make; paused, it writes little —
   `/tmp` may well be tmpfs, that is memory. `App.request_close()` asks the window to close
@@ -707,9 +727,12 @@ share that is already mounted there) does.
   and *then* answer (the close request, told a button is on its way, stays silent), and
   the copy dialog closes before it starts the copy. Xvfb and openbox do not show this.
 
-  An operation's detailed window answers nothing: it is a view, and closing it closes it
-  (it used to *be* the operation, its X a Cancel). The main window asks before it closes
-  while operations are unfinished (see "File operations run in the background"). And the
+  An operation's window opened from the list answers nothing: it is a view, and closing it
+  closes it. The same window in front — an operation not sent to the background — asks
+  what its X means: stop, go on in the background, or neither (`ask_before_closing` in
+  [progress_dialog.rs](src/progress_dialog.rs)); it used to *be* the operation, its X a
+  Cancel. The main window asks before it closes while operations are unfinished (see
+  "File operations run in the background"). And the
   connect dialog captures its panel **strongly**: with
   `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
   body, navigation included, so the share mounted and the panel never went there.
@@ -1461,12 +1484,21 @@ share that is already mounted there) does.
   on the operation's thread.
 - **File operations run in the background** ([operations.rs](src/operations.rs),
   [operations_view.rs](src/app/operations_view.rs)): a copy, a move and the MD5 pass after
-  a copy — F5, F6, a drop, an undo's move back — open no window. They go into a queue, one
-  for the application (a `thread_local!`: `activate` may build a second window), and a
-  button in the header bar shows them: a ring of how far they are together, opening a list
-  with a row per operation — its bar, what it is doing, Pause, Cancel, "Details" (the old
-  progress window, now a view) and, while it waits, "Start now". Nautilus's operations
-  button, with a queue and a pause. What it rests on:
+  a copy — F5, F6, a drop, an undo's move back — go into a queue, one for the application
+  (a `thread_local!`: `activate` may build a second window), and a button in the header
+  bar shows them: a ring of how far they are together, opening a list with a row per
+  operation — its bar, what it is doing, Pause, Cancel, "Details" (the progress window, as
+  a view) and, while it waits, "Start now". Nautilus's operations button, with a queue and
+  a pause. What it rests on:
+  - **The background is a choice, and not the default.** `copy-in-background` and
+    `move-in-background` (off; "Copying and moving" in the preferences) are what F5's and
+    F6's dialogs start their switch from — folded with the other options, and for that
+    one transfer only — and what a transfer without the dialog takes (Shift+F5, a drop,
+    an undo; `AppWindow::transfer_options`). Not in the background, an operation still
+    runs on its thread and in the queue; its window comes up in front, modal, as the
+    progress window always did (`present_in_front`, `Shown::InFront`) — half a second in,
+    so that a rename flashes nothing — with "Copy in the Background" to send it there and
+    "Start now" while it waits for its disk.
   - **The queue goes by disks.** Two copies onto one stick or one spinning disk take
     longer side by side than one after the other. An operation names the disks it reads
     and writes (`Footprint`), worked out off the main thread, and starts once none is
@@ -1484,7 +1516,9 @@ share that is already mounted there) does.
     seconds after the last, and a warning while a failure is in the list. Closed, the list
     gives the keyboard back to the panel, not to its button: found by a GUI test, which
     pressed Escape and then had nowhere to type. A failure also says so in a toast whose
-    button opens the list.
+    button opens the list. The rows are built again only when the operations or the
+    buttons a row needs change (`row_kind`); an operation merely starting changes neither,
+    and rows rebuilt under an open list took the keyboard out of it.
   - **The last window asks before it closes** while anything is unfinished: "Stop and
     Close" cancels everything and closes once each has cleaned up what it was writing, or
     after five seconds; the window is never hidden instead (see the shortcuts window: a
