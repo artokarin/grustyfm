@@ -48,6 +48,12 @@ install:
 			exit 1; \
 		fi; \
 	done
+	@# Built, but before the sources last changed: an older build would be installed.
+	@if [ -n "$$(find src Cargo.toml Cargo.lock build.rs -newer target/release/grustyfm -print -quit)" ] || \
+	   [ -n "$$(find data po -newer target/$(APP_ID).desktop -print -quit)" ]; then \
+		echo "The build is older than the sources: run \`make\` first, as yourself, then \`sudo make install\`." >&2; \
+		exit 1; \
+	fi
 	install -Dm755 target/release/grustyfm $(BIN_DIR)/grustyfm
 	install -Dm644 $(SCHEMA) $(SCHEMA_DIR)/com.github.grustyfm.gschema.xml
 	@for lang in $(LINGUAS); do \

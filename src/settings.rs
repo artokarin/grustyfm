@@ -16,10 +16,13 @@ use crate::APP_ID;
 
 /// Looks the settings schema up and builds a `Settings` object from it.
 ///
-/// Search order: the system schema directories, then — in debug builds only — the
-/// build directory, where `build.rs` puts the schema. The latter is what lets
-/// `cargo run` work without a system-wide install; that path never reaches a release
-/// binary.
+/// Search order: in debug builds, the build directory first, where `build.rs` puts the
+/// schema — that is what lets `cargo run` work without a system-wide install, and it is
+/// the schema the build's code was written against. One installed system-wide may be
+/// older: after `sudo make install` of an earlier build, a key added since was missing
+/// from it, and the debug build aborted at the first `boolean()` that asked for one.
+/// Then the system schema directories, which are all a release build knows; the build
+/// directory never reaches a release binary.
 ///
 /// # Errors
 ///
@@ -29,16 +32,12 @@ use crate::APP_ID;
 pub fn load() -> Result<Settings, String> {
     let system_source = SettingsSchemaSource::default();
 
-    if let Some(schema) = system_source.as_ref().and_then(|src| src.lookup(APP_ID, true)) {
-        debug!(schema = APP_ID, "GSettings schema found in the system directories");
-        return Ok(Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
-    }
-
     #[cfg(debug_assertions)]
     {
         let build_dir = env!("OUT_DIR");
         match SettingsSchemaSource::from_directory(build_dir, system_source.as_ref(), true) {
-            Ok(source) => match source.lookup(APP_ID, true) {
+            // Not recursive: the system's copy, behind it, is the one to avoid here.
+            Ok(source) => match source.lookup(APP_ID, false) {
                 Some(schema) => {
                     debug!(dir = build_dir, "GSettings schema taken from the build directory");
                     return Ok(Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
@@ -51,9 +50,14 @@ pub fn load() -> Result<Settings, String> {
         }
     }
 
+    if let Some(schema) = system_source.as_ref().and_then(|src| src.lookup(APP_ID, true)) {
+        debug!(schema = APP_ID, "GSettings schema found in the system directories");
+        return Ok(Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
+    }
+
     // The line break separates the diagnosis from what to do about it; keep it.
     Err(tr!(
-        "The GSettings schema \"{}\" is not installed.\nInstall the application: sudo make install",
+        "The GSettings schema \"{}\" is not installed.\nInstall the application: make && sudo make install",
         APP_ID
     ))
 }
