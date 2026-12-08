@@ -96,6 +96,16 @@
       <summary>Mark files only by a pattern</summary>
       <description>Whether Num+, Num− and Num* leave the folders as they are.</description>
     </key>
+    <key name="copy-in-background" type="b">
+      <default>false</default>
+      <summary>Copy in the background</summary>
+      <description>Whether a copy runs with no progress window, shown only by the operations' button in the header bar, rather than with the window, which can send it there. The copy dialog can choose otherwise for one copy; a copy without the dialog — Shift+F5, a drop — takes this.</description>
+    </key>
+    <key name="move-in-background" type="b">
+      <default>false</default>
+      <summary>Move in the background</summary>
+      <description>Whether a move runs with no progress window, shown only by the operations' button in the header bar, rather than with the window, which can send it there. The move dialog can choose otherwise for one move; a move without the dialog — Shift+F6, a drop, undoing a move — takes this.</description>
+    </key>
     <key name="copy-at-once" type="b">
       <default>false</default>
       <summary>Copy with F5 at once, without the dialog</summary>

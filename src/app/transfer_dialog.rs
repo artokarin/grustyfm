@@ -67,6 +67,8 @@ struct Dialog {
     checksum: Switch,
     direct: Switch,
     direct_label: gtk::Label,
+    /// No progress window: for this transfer only, from the setting's choice.
+    background: Switch,
     links_skip: gtk::CheckButton,
     links_follow: gtk::CheckButton,
     /// Bumped with every edit: a verdict on older text is dropped when it arrives.
@@ -148,7 +150,26 @@ impl AppWindow {
         }
 
         // The dialog opens with what a transfer that asks nothing takes.
-        let defaults = CopyOptions::default();
+        let defaults = parent_window
+            .downcast_ref::<AppWindow>()
+            .map(|window| window.transfer_options(transfer))
+            .unwrap_or_default();
+
+        // In the background, or with the progress window: the setting's choice, changed
+        // here for this transfer alone.
+        let background_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let background_label = gtk::Label::new(Some(&if moving {
+            tr!("Move in the background")
+        } else {
+            tr!("Copy in the background")
+        }));
+        background_label.set_halign(gtk::Align::Start);
+        background_label.set_hexpand(true);
+        let background = Switch::new();
+        background.set_active(defaults.background);
+        background.update_relation(&[gtk::accessible::Relation::LabelledBy(&[background_label.upcast_ref()])]);
+        background_box.append(&background_label);
+        background_box.append(&background);
 
         let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let checksum_label = gtk::Label::new(Some(&tr!("Verify checksums after copying (MD5):")));
@@ -171,6 +192,7 @@ impl AppWindow {
         direct_box.append(&direct);
 
         let options_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        options_box.append(&background_box);
         if !moving {
             options_box.append(&checksum_box);
         }
@@ -227,6 +249,7 @@ impl AppWindow {
             checksum,
             direct,
             direct_label,
+            background,
             links_skip,
             links_follow,
             generation: Cell::new(0),
@@ -438,6 +461,7 @@ impl Dialog {
             } else {
                 WriteMode::Cached
             },
+            background: self.background.is_active(),
         };
         // Closed before the transfer starts, not after: it may open the progress window
         // and, for a small file, close it again at once. A modal window shown under

@@ -86,7 +86,17 @@ SCHEMA_SOURCE = os.path.join(REPO_ROOT, "data", f"{APP_ID}.gschema.xml")
 # The breadcrumbs are pinned off, though that is their default too: in their place the
 # path entry is a hidden page of a stack, and `panel_path` reads the entry. A test that
 # wants them asks for them.
-DEFAULT_SETTINGS = {"use-external-previewer": "false", "path-breadcrumbs": "false"}
+#
+# Copies and moves run in the background, which is not their default: by default each
+# shows its progress window, modal. The tests written for operations in the background
+# wait on the header bar's button and expect no window; those of the window in front ask
+# for it with "false".
+DEFAULT_SETTINGS = {
+    "use-external-previewer": "false",
+    "path-breadcrumbs": "false",
+    "copy-in-background": "true",
+    "move-in-background": "true",
+}
 
 # The locale the application is started in. It has to be an actual, generated locale:
 # glibc treats C.UTF-8 as the C locale and then ignores LANGUAGE entirely, so
@@ -717,11 +727,12 @@ class App:
     def open_operations(self):
         """Opens the operations' list and hands back the names of its buttons — each is
         the action and the operation it acts on: "Пауза: Копирование "a.txt""."""
-        # Open already: pressed again, the button would close it.
-        names = self.operation_buttons()
-        if names:
-            return names
-        self.find("toggle button", self.OPERATIONS).do_action(0)
+        # Open already, the button is PRESSED (measured; its parent, the menu button, is
+        # EXPANDED) — and pressed again, it would close the list. Its rows are no sign: read
+        # while they were being built again, the open list held none, and was closed so.
+        button = self.find("toggle button", self.OPERATIONS)
+        if not button.get_state_set().contains(Atspi.StateType.PRESSED):
+            button.do_action(0)
         for _ in _deadline(ACTION_TIMEOUT):
             names = self.operation_buttons()
             if names:

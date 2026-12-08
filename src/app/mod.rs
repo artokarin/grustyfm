@@ -822,7 +822,7 @@ impl AppWindow {
                 &selected_files,
                 &crate::destination::Arrival::into(target_path.clone()),
                 &target,
-                copy_ops::CopyOptions::default(),
+                self.transfer_options(transfer_dialog::Transfer::Copy),
                 window,
             );
         } else {
@@ -866,7 +866,7 @@ impl AppWindow {
                 &active,
                 &target,
                 crate::journal::Journalled::New,
-                crate::copy_manager::WriteMode::default(),
+                self.transfer_options(transfer_dialog::Transfer::Move),
             );
         } else {
             let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();

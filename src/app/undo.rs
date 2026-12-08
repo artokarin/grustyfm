@@ -173,7 +173,7 @@ impl AppWindow {
             &active,
             &other,
             Journalled::UndoOf(op.id),
-            crate::copy_manager::WriteMode::default(),
+            self.transfer_options(super::transfer_dialog::Transfer::Move),
         );
     }
 

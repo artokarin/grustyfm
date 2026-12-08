@@ -52,9 +52,22 @@ enum Look {
 /// One row of the list.
 struct Row {
     operation: Rc<Operation>,
+    /// Which buttons it was built with (`row_kind`).
+    kind: u8,
     bar: gtk::ProgressBar,
     status: gtk::Label,
     pause: gtk::Button,
+}
+
+/// Which buttons a row has for an operation in `state`: a waiting one starts now, a
+/// running one pauses, a failed one is dismissed.
+fn row_kind(state: &State) -> u8 {
+    match state {
+        State::Waiting => 0,
+        State::Running { .. } => 1,
+        State::Ended(OperationOutcome::Failed(_)) => 2,
+        State::Ended(_) => 3,
+    }
 }
 
 struct View {
@@ -236,6 +249,24 @@ impl AppWindow {
 impl View {
     /// The rows built again: an operation came, went, or changed state.
     fn rebuild(self: &Rc<Self>) {
+        // Only where the rows would come out otherwise: the operations, and which buttons
+        // each row has. An operation that merely starts changes neither, and rows built
+        // again under an open list took the keyboard out of it — and, read between the
+        // two, the list held nothing.
+        let shape: Vec<(operations::Id, u8)> = operations::all()
+            .iter()
+            .map(|operation| (operation.id, row_kind(&operation.state())))
+            .collect();
+        let built: Vec<(operations::Id, u8)> = self
+            .rows
+            .borrow()
+            .iter()
+            .map(|row| (row.operation.id, row.kind))
+            .collect();
+        if shape == built && !shape.is_empty() {
+            self.refresh();
+            return;
+        }
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
         }
@@ -273,7 +304,11 @@ impl View {
         let details = self.action_button(operation, "view-more-horizontal-symbolic", &tr!("Details"), move |operation| {
             if let Some(window) = window.upgrade() {
                 window.imp().operations_button.popdown();
-                crate::progress_dialog::present_operation_window(&window, operation);
+                crate::progress_dialog::present_operation_window(
+                    &window,
+                    operation,
+                    crate::progress_dialog::Shown::Details,
+                );
             }
         });
         let pause = self.action_button(operation, "media-playback-pause-symbolic", &tr!("Pause"), |operation| {
@@ -315,7 +350,7 @@ impl View {
         outer.append(&status);
 
         self.list.append(&outer);
-        Row { operation: operation.clone(), bar, status, pause }
+        Row { operation: operation.clone(), kind: row_kind(&state), bar, status, pause }
     }
 
     /// A flat button with an icon, named after what it does and to which operation — its

@@ -140,6 +140,28 @@ fn copying_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .build();
     settings.bind(super::move_ops::MOVE_AT_ONCE_KEY, &move_row, "active").build();
     group.add(&move_row);
+    let copy_background_row = adw::SwitchRow::builder()
+        .title(tr!("Copy in the background"))
+        .subtitle(tr!(
+            "No progress window: the button in the header bar shows how it goes. The F5 \
+             dialog can choose otherwise for one copy"
+        ))
+        .build();
+    settings
+        .bind(super::copy_ops::COPY_IN_BACKGROUND_KEY, &copy_background_row, "active")
+        .build();
+    group.add(&copy_background_row);
+    let move_background_row = adw::SwitchRow::builder()
+        .title(tr!("Move in the background"))
+        .subtitle(tr!(
+            "No progress window: the button in the header bar shows how it goes. The F6 \
+             dialog can choose otherwise for one move"
+        ))
+        .build();
+    settings
+        .bind(super::move_ops::MOVE_IN_BACKGROUND_KEY, &move_background_row, "active")
+        .build();
+    group.add(&move_background_row);
     group
 }
 

@@ -13,7 +13,7 @@ use crate::copy_plan::SymlinkMode;
 use crate::copy_manager::WriteMode;
 
 use super::AppWindow;
-use super::copy_ops::ExistingDir;
+use super::copy_ops::{CopyOptions, ExistingDir};
 use super::transfer_dialog::Transfer;
 use crate::destination::Arrival;
 use crate::journal::Journalled;
@@ -21,6 +21,8 @@ use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
 pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
+/// Whether a move runs with no progress window — what the dialog's switch starts from.
+pub(crate) const MOVE_IN_BACKGROUND_KEY: &str = "move-in-background";
 
 /// How one item fared.
 ///
@@ -362,14 +364,14 @@ impl AppWindow {
                     &source_panel,
                     &panel,
                     Journalled::New,
-                    options.write_mode,
+                    options,
                 )
             },
         );
     }
 
-    /// `journalled` says whether this is the user's move or the undoing of one;
-    /// `write_mode` how what is moved by copying is written.
+    /// `journalled` says whether this is the user's move or the undoing of one; `options`
+    /// how what is moved by copying is written, and whether in the background.
     ///
     /// The questions come first — a name already taken, a folder onto a file — all of
     /// them, on the main thread; then the move is an operation, queued and run in the
@@ -382,7 +384,7 @@ impl AppWindow {
         _source_panel: &FilePanel,
         target_panel: &FilePanel,
         journalled: Journalled,
-        write_mode: WriteMode,
+        options: CopyOptions,
     ) {
         let began = crate::utils::now();
         let Some(window) = target_panel.root().and_downcast::<ApplicationWindow>() else {
@@ -396,7 +398,7 @@ impl AppWindow {
             let sources = sources.clone();
             let arrival = arrival.clone();
             move |decisions: Decisions| {
-                Self::start_moving(&window, &sources, &arrival, decisions, asked, began, journalled, write_mode)
+                Self::start_moving(&window, &sources, &arrival, decisions, asked, began, journalled, options)
             }
         };
         Self::ask_about_moves(
@@ -519,8 +521,9 @@ impl AppWindow {
         asked: usize,
         began: i64,
         journalled: Journalled,
-        write_mode: WriteMode,
+        options: CopyOptions,
     ) {
+        let write_mode = options.write_mode;
         let tally = MoveTally { failed: decisions.refused, began, ..MoveTally::default() };
         if decisions.cancelled || decisions.planned.is_empty() {
             let window = window.downcast_ref::<AppWindow>();
@@ -541,10 +544,11 @@ impl AppWindow {
             ),
             many => tr!("Moving {n} item" | "Moving {n} items" % many.len()),
         };
+        let parent = window.clone();
         let window = window.clone();
         let arrival = arrival.clone();
 
-        crate::operations::begin(crate::operations::Kind::Move, title, footprint, move |id, progress| {
+        let operation = crate::operations::begin(crate::operations::Kind::Move, title, footprint, move |id, progress| {
             let ui = glib::thread_guard::ThreadGuard::new(window);
             // Only a name the user gave. Otherwise a copy's plan names it itself, as F5's
             // does: the target may end in a Drive id, which a native move keeps and a copy
@@ -559,6 +563,9 @@ impl AppWindow {
                 });
             });
         });
+        if !options.background {
+            crate::progress_dialog::present_in_front(&parent, &operation);
+        }
     }
 
     /// The move itself, on the operation's thread: how each item goes first — the plans of

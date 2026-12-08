@@ -489,8 +489,8 @@ def test_f6_asks_first_and_shift_f6_moves_at_once(app):
     assert app.find("label", 'Переместить файл "gamma.log" в:', root=dialog)
     _unfold_options(app, dialog, "Параметры перемещения")
     switches = app.find_all("check box", root=dialog)
-    assert [switch.get_name() for switch in switches] == [RENAMED_ONLY]
-    assert not _sensitive(switches[0])
+    assert [switch.get_name() for switch in switches] == ["Перемещать в фоне", RENAMED_ONLY]
+    assert not _sensitive(switches[1])
     app.click("Отмена", root=dialog)
     app.wait_for_dialog_closed("Переместить файлы")
     time.sleep(1)
@@ -838,6 +838,125 @@ def test_the_dock_hears_how_far_the_copy_is(app):
     _finish_big_copy(app)
     hear("the end", lambda properties: properties.get("progress-visible") is False)
     assert {uri for uri, _ in heard} == {"application://com.github.grustyfm.desktop"}
+
+
+# The window in front: what a copy or a move shows unless it is sent to the background —
+# their default, though the driver pins the background on for the tests above. Modal, with
+# a button that sends the operation to the background, and an X that asks.
+
+IN_FRONT = {"copy-in-background": "false", "move-in-background": "false"}
+APP_FILES = ["alpha.txt", "beta.txt", "gamma.log"]
+
+
+def _big_copy_in_front(app):
+    """Starts copying a 3 GB gamma.log into subdir with its window, and pauses it there."""
+    with open(app.path("gamma.log"), "wb") as handle:
+        handle.truncate(BIG)
+    dialog = _copy_gamma_into_subdir(app)
+    app.click("Копировать", root=dialog)
+    window = app.wait_for_dialog(GAMMA_COPY)
+    app.click("Пауза", root=window)
+    return window
+
+
+@NEEDS_KEYBOARD
+def test_a_copy_shows_its_window_and_goes_to_the_background_from_it():
+    """By default a copy has its window, as it always had; "Копировать в фоне" lets the
+    window go and the copy on, in the operations' list."""
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+        window = _big_copy_in_front(app)
+        app.click("Копировать в фоне", root=window)
+        app.wait_for_dialog_closed(GAMMA_COPY)
+        assert app.operations_button() is not None, "the copy is nowhere to be seen"
+        _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_closing_the_window_in_front_asks_what_is_meant():
+    """Its X asks: "Не отменять" keeps the window and the copy, "Продолжить в фоне" lets
+    the window go and the copy on."""
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+        _big_copy_in_front(app)
+        app.close_dialog_gracefully(GAMMA_COPY)
+        question = app.wait_for_dialog("Отменить копирование?")
+        app.click("Не отменять", root=question)
+        app.wait_for_dialog_closed("Отменить копирование?")
+        assert GAMMA_COPY in app.window_titles(), "the window went with the question"
+
+        app.close_dialog_gracefully(GAMMA_COPY)
+        question = app.wait_for_dialog("Отменить копирование?")
+        app.click("Продолжить в фоне", root=question)
+        app.wait_for_dialog_closed(GAMMA_COPY)
+        _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_cancelling_from_the_question_stops_the_copy():
+    """"Отменить копирование" stops it; the window stays to say so, and nothing is left in
+    the destination."""
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+        _big_copy_in_front(app)
+        app.close_dialog_gracefully(GAMMA_COPY)
+        question = app.wait_for_dialog("Отменить копирование?")
+        app.click("Отменить копирование", root=question)
+        window = app.wait_for_dialog(GAMMA_COPY)
+        # Waited for before closing: stopped, the window closes without asking. Not by
+        # its "Закрыть" — on Wayland the window draws its own title bar, whose X is named so
+        # too, there from the start.
+        app.find("label", "Отменено. Скопировано не всё.", root=window, timeout=15)
+        app.close_dialog_gracefully(GAMMA_COPY)
+        app.wait_for_dialog_closed(GAMMA_COPY)
+        leftovers = os.listdir(app.path("subdir"))
+        assert leftovers == [], f"a cancelled copy left something behind: {leftovers}"
+
+
+@NEEDS_KEYBOARD
+def test_the_dialogs_switch_sends_one_copy_to_the_background():
+    """The switch starts where the setting is, and sends this copy alone to the
+    background: no window, and the setting as it was."""
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+        with open(app.path("gamma.log"), "wb") as handle:
+            handle.truncate(BIG)
+        dialog = _copy_gamma_into_subdir(app)
+        _unfold_options(app, dialog, "Параметры копирования")
+        switch = app.find("check box", "Копировать в фоне", root=dialog)
+        assert not _has_state(switch, "CHECKED"), "the switch did not start where the setting is"
+        switch.do_action(0)
+        app.click("Копировать", root=dialog)
+        app.click_operation("Пауза", GAMMA_COPY)
+        time.sleep(0.7)
+        assert GAMMA_COPY not in app.window_titles(), "the copy showed its window"
+        assert app.get_setting("copy-in-background") == "false"
+        app.press("Escape")
+        _finish_big_copy(app)
+
+
+@NEEDS_KEYBOARD
+def test_the_dialogs_switch_starts_on_where_the_setting_is_on(app):
+    dialog = _copy_gamma_into_subdir(app)
+    _unfold_options(app, dialog, "Параметры копирования")
+    assert _has_state(app.find("check box", "Копировать в фоне", root=dialog), "CHECKED")
+
+
+@NEEDS_KEYBOARD
+def test_a_move_that_only_renames_flashes_no_window():
+    """A move within one disk is over in a moment: its window would come and go."""
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+        _gamma_bound_for_subdir(app)
+        app.press("F6", mods=["shift"])
+        _wait_until(lambda: app.exists("subdir", "gamma.log"), "Shift+F6 moved nothing")
+        time.sleep(1)
+        assert app.window_titles() == [""], f"a window came up: {app.window_titles()}"
+
+
+@NEEDS_KEYBOARD
+def test_the_preferences_choose_whether_operations_run_in_the_background():
+    with App(files=["a.txt"], settings=IN_FRONT) as app:
+        app.activate_action("preferences")
+        window = app.wait_for_dialog("Настройки")
+        for title, key in (("Копировать в фоне", "copy-in-background"), ("Перемещать в фоне", "move-in-background")):
+            app.find("check box", title, root=window, depth=40).do_action(0)
+            _wait_until(lambda: app.get_setting(key) == "true", f"{key} did not follow its switch")
 
 
 @NEEDS_KEYBOARD

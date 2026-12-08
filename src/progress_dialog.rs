@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tr::tr;
 
-use crate::operations::{Operation, State};
+use crate::operations::{Kind, Operation, State};
 
 /// How an operation ended.
 ///
@@ -184,27 +184,59 @@ pub(crate) fn format_rate_line(rate: f64, remaining: u64) -> String {
     }
 }
 
-/// The detailed window of an operation: overall progress, the file in flight, and how many
-/// of them are done — what "Details" in the operations' list opens.
+/// How an operation's window is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// From "Details" in the operations' list: not modal, and closing it closes it — the
+    /// operation is in the background already.
+    Details,
+    /// For an operation not run in the background (`copy-in-background`, the dialogs'
+    /// switch): modal, as the progress window always was, with a button that sends the
+    /// operation to the background; and its X asks what is meant.
+    InFront,
+}
+
+/// An operation not in the background shows its window once it has been going this long:
+/// a rename is over in a moment, and a modal window flashing up for it is worse than none.
+const IN_FRONT_AFTER: Duration = Duration::from_millis(500);
+
+/// Shows `operation`'s window in front of `parent` once it has been going for a moment —
+/// what an operation not sent to the background gets ([`Shown::InFront`]).
+pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operation>) {
+    let parent = parent.downgrade();
+    let operation = Rc::downgrade(operation);
+    glib::timeout_add_local_once(IN_FRONT_AFTER, move || {
+        let (Some(parent), Some(operation)) = (parent.upgrade(), operation.upgrade()) else { return };
+        if operation.is_unfinished() && parent.is_visible() {
+            present_operation_window(&parent, &operation, Shown::InFront);
+        }
+    });
+}
+
+/// The window of an operation: overall progress, the file in flight, and how many of them
+/// are done.
 ///
-/// A view and nothing more. It used to *be* the operation's progress — modal, its X a
-/// Cancel, the counters its own — and while it was up nothing else could be done. The
-/// operation now runs in the background ([`crate::operations`]) and its counters are the
-/// operation's; this window reads them, and closing it closes it. One per operation:
-/// asked for again, the open one comes forward.
+/// A view of the operation, whose counters are its own ([`crate::operations`]). It used to
+/// *be* the operation's progress — modal, its X a Cancel, the counters its own — and while
+/// it was up nothing else could be done. Now it is modal only for an operation the user
+/// did not send to the background, which it can send there; from the list it is a view,
+/// and closing it closes it. One per operation: asked for again, the open one comes
+/// forward.
 ///
 /// There used to be a row per file — a label, a bar and a status line — built into a plain
 /// `GtkBox`, which virtualizes nothing, and walked in full by the 100 ms refresh. A copy of
 /// ten thousand files therefore built thirty thousand widgets on the main thread and then
 /// touched all of them ten times a second. The engine copies one file at a time, so one
 /// file is what the window shows.
-pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>) {
+pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>, shown: Shown) {
     if let Some(window) = operation.window.borrow().as_ref().and_then(|window| window.upgrade()) {
         window.present();
         return;
     }
+    let in_front = shown == Shown::InFront;
     let window = Window::builder()
         .transient_for(parent)
+        .modal(in_front)
         .title(&operation.title)
         .default_width(600)
         // No default height: the window takes the height of what it holds.
@@ -272,6 +304,13 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
     let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
     cancel_button.add_css_class("destructive-action");
     cancel_button.set_size_request(120, -1);
+    // In front, a third: the operation goes on, without the window.
+    let background_button = Button::with_label(&match operation.kind {
+        Kind::Copy => tr!("Copy in the Background"),
+        Kind::Move => tr!("Move in the Background"),
+    });
+    background_button.set_visible(in_front);
+    button_box.append(&background_button);
     button_box.append(&pause_button);
     button_box.append(&cancel_button);
     main_box.append(&button_box);
@@ -286,11 +325,26 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
     window.add_controller(escape);
 
     // The label says what pressing it will do, as a media player's does; the timer keeps
-    // it so, whoever paused the operation — the list has a button of its own.
+    // it so, whoever paused the operation — the list has a button of its own. While the
+    // operation waits for its disk the same button starts it out of turn.
     let for_pause = Rc::downgrade(operation);
     pause_button.connect_clicked(move |_| {
         if let Some(operation) = for_pause.upgrade() {
-            operation.set_paused(!operation.is_paused());
+            if operation.is_waiting() {
+                operation.start_now();
+            } else {
+                operation.set_paused(!operation.is_paused());
+            }
+        }
+    });
+    // Sent to the background: the window goes and asks nothing, the operation stays.
+    let sent_back = Rc::new(std::cell::Cell::new(false));
+    let window_for_background = window.downgrade();
+    let sent_back_by_button = sent_back.clone();
+    background_button.connect_clicked(move |_| {
+        if let Some(window) = window_for_background.upgrade() {
+            sent_back_by_button.set(true);
+            window.close();
         }
     });
     // Once the operation has ended the very same button reads "Close".
@@ -304,12 +358,17 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
             }
         }
     });
+    // In front, closing the window while the operation goes on asks what is meant: the
+    // window used to be the operation, and its X stopped it.
     let for_close = Rc::downgrade(operation);
-    window.connect_close_request(move |_| {
-        if let Some(operation) = for_close.upgrade() {
-            operation.window.borrow_mut().take();
+    window.connect_close_request(move |window| {
+        let Some(operation) = for_close.upgrade() else { return glib::Propagation::Proceed };
+        if in_front && operation.is_unfinished() && !sent_back.get() {
+            ask_before_closing(window, &operation, &sent_back);
+            return glib::Propagation::Stop;
         }
-        gtk::glib::Propagation::Proceed
+        operation.window.borrow_mut().take();
+        glib::Propagation::Proceed
     });
     *operation.window.borrow_mut() = Some(window.downgrade());
 
@@ -330,6 +389,7 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
             State::Ended(ended) => {
                 rate_label.set_visible(false);
                 pause_button.set_visible(false);
+                background_button.set_visible(false);
                 match ended {
                     OperationOutcome::Failed(message) => {
                         overall_status_label.set_text(&tr!("Error: {}", message));
@@ -345,6 +405,7 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
             State::Waiting => {
                 overall_status_label.set_text(&tr!("Waiting: the disk is busy"));
                 rate_label.set_visible(false);
+                pause_button.set_label(&tr!("Start now"));
                 return glib::ControlFlow::Continue;
             }
             State::Running { .. } => {}
@@ -404,6 +465,47 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
     update();
     glib::timeout_add_local(Duration::from_millis(100), update);
     window.present();
+}
+
+/// The question an operation's window in front asks when it is closed while the operation
+/// goes on: stop it, go on in the background, or neither. Escape is "neither".
+fn ask_before_closing(window: &Window, operation: &Rc<Operation>, sent_back: &Rc<std::cell::Cell<bool>>) {
+    use libadwaita as adw;
+    use libadwaita::prelude::*;
+    let (heading, stop) = match operation.kind {
+        Kind::Copy => (tr!("Cancel the copy?"), tr!("Cancel the Copy")),
+        Kind::Move => (tr!("Cancel the move?"), tr!("Cancel the Move")),
+    };
+    let dialog = adw::AlertDialog::new(
+        Some(&heading),
+        Some(&tr!("What is done stays done; the file being written is removed.")),
+    );
+    dialog.add_responses(&[
+        ("keep", &tr!("Do Not Cancel")),
+        ("background", &tr!("Go On in the Background")),
+        ("stop", &stop),
+    ]);
+    dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("keep"));
+    dialog.set_close_response("keep");
+    let window_for_answer = window.downgrade();
+    let operation = Rc::downgrade(operation);
+    let sent_back = sent_back.clone();
+    dialog.connect_response(None, move |_, response| {
+        let (Some(window), Some(operation)) = (window_for_answer.upgrade(), operation.upgrade()) else {
+            return;
+        };
+        match response {
+            "background" => {
+                sent_back.set(true);
+                window.close();
+            }
+            // The window stays and says how it ended, as its own Cancel button has it.
+            "stop" => operation.cancel(),
+            _ => {}
+        }
+    });
+    dialog.present(Some(window));
 }
 
 /// An operation's counters, written by the engine on its thread and read by the views on

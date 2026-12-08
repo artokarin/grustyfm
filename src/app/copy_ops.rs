@@ -19,12 +19,15 @@ use crate::copy_plan::SymlinkMode;
 ///
 /// The default is what the dialog opens with — no MD5 pass, links copied as links, the
 /// page cache used — and so what a copy that asks nothing takes: a drop, Shift+F5, or F5
-/// itself with `copy-at-once`.
+/// itself with `copy-at-once`. All but `background`, which is a setting's
+/// ([`AppWindow::transfer_options`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct CopyOptions {
     pub verify_checksums: bool,
     pub symlink_mode: SymlinkMode,
     pub write_mode: WriteMode,
+    /// No progress window: the operation is shown only by the header bar's button.
+    pub background: bool,
 }
 
 use crate::destination::Arrival;
@@ -35,6 +38,8 @@ use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// Whether F5 copies at once, and Shift+F5 asks through the dialog — or the other way.
 pub(crate) const COPY_AT_ONCE_KEY: &str = "copy-at-once";
+/// Whether a copy runs with no progress window — what the dialog's switch starts from.
+pub(crate) const COPY_IN_BACKGROUND_KEY: &str = "copy-in-background";
 
 /// What becomes of a directory that already occupies the destination name.
 ///
@@ -147,6 +152,17 @@ impl ConflictResolution {
 }
 
 impl AppWindow {
+    /// What a copy or a move that asks nothing takes: the dialog's defaults, and the
+    /// setting's choice of the background — what the dialog's switch starts from too.
+    pub(crate) fn transfer_options(&self, transfer: Transfer) -> CopyOptions {
+        let key = match transfer {
+            Transfer::Copy => COPY_IN_BACKGROUND_KEY,
+            Transfer::Move => super::move_ops::MOVE_IN_BACKGROUND_KEY,
+        };
+        let background = self.imp().settings.get().is_some_and(|settings| settings.boolean(key));
+        CopyOptions { background, ..CopyOptions::default() }
+    }
+
     /// Whether F5 copies at once, without the dialog (`copy-at-once`).
     pub(super) fn copies_at_once(&self) -> bool {
         self.imp()
@@ -373,10 +389,11 @@ impl AppWindow {
         };
         let title = Self::copy_title(&sources);
         let arrival = arrival.clone();
+        let parent = parent_window.clone();
         let parent_window = parent_window.clone();
 
         // Queued, and started on its turn: copies onto a disk that is busy wait for it.
-        crate::operations::begin(crate::operations::Kind::Copy, title, footprint, move |id, progress| {
+        let operation = crate::operations::begin(crate::operations::Kind::Copy, title, footprint, move |id, progress| {
             // The completion callback runs on the main thread but must be Send to get
             // there. ThreadGuard is what makes that legal: it is Send for any T and grants
             // access only from the creating thread, which is exactly where idle_add_once
@@ -447,6 +464,9 @@ impl AppWindow {
                 },
             );
         });
+        if !options.background {
+            crate::progress_dialog::present_in_front(&parent, &operation);
+        }
     }
 
     /// What the operations' list calls a copy: by its name, for one item.

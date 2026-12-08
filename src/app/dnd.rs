@@ -13,12 +13,11 @@ use gtk::prelude::*;
 use gtk::{glib, ApplicationWindow};
 use std::path::PathBuf;
 
-use crate::copy_manager::WriteMode;
 use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 use crate::destination::Arrival;
 use crate::journal::Journalled;
 
-use super::copy_ops::CopyOptions;
+use super::transfer_dialog::Transfer;
 use super::AppWindow;
 
 impl AppWindow {
@@ -45,7 +44,7 @@ impl AppWindow {
                 &sources,
                 &Arrival::into(place.clone()),
                 target,
-                CopyOptions::default(),
+                self.transfer_options(Transfer::Copy),
                 window,
             ),
             DropAction::Move => {
@@ -61,7 +60,7 @@ impl AppWindow {
                         &source,
                         target,
                         Journalled::New,
-                        WriteMode::default(),
+                        self.transfer_options(Transfer::Move),
                     );
                 }
             }

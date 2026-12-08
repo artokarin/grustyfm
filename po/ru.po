@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 20:14+0300\n"
+"POT-Creation-Date: 2026-12-08 13:03+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -104,7 +104,7 @@ msgstr "Редактировать файл (F4)"
 msgid "F5 Copy"
 msgstr "F5 Копия"
 
-#: src/app/app_window.blp:118 src/app/copy_ops.rs:164
+#: src/app/app_window.blp:118 src/app/copy_ops.rs:180
 msgid "Copy the file (F5)"
 msgstr "Копировать файл (F5)"
 
@@ -112,7 +112,7 @@ msgstr "Копировать файл (F5)"
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:126 src/app/move_ops.rs:325
+#: src/app/app_window.blp:126 src/app/move_ops.rs:327
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
@@ -223,7 +223,7 @@ msgid "Target:"
 msgstr "Целевой: "
 
 #: src/app/checksum.rs:431 src/app/permissions.rs:685
-#: src/app/permissions.rs:729 src/progress_dialog.rs:340
+#: src/app/permissions.rs:729 src/progress_dialog.rs:400
 msgid "Close"
 msgstr "Закрыть"
 
@@ -271,7 +271,7 @@ msgstr ""
 msgid "Save…"
 msgstr "Сохранить…"
 
-#: src/app/checksum_window.rs:628 src/progress_dialog.rs:400
+#: src/app/checksum_window.rs:628 src/progress_dialog.rs:461
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
@@ -635,19 +635,19 @@ msgstr "Не удалось открыть файл"
 msgid "Other application…"
 msgstr "Другое приложение…"
 
-#: src/app/copy_ops.rs:165
+#: src/app/copy_ops.rs:181
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr "Копировать сразу, без окна (Shift+F5)"
 
-#: src/app/copy_ops.rs:166
+#: src/app/copy_ops.rs:182
 msgid "Copy at once, without the dialog (F5)"
 msgstr "Копировать сразу, без окна (F5)"
 
-#: src/app/copy_ops.rs:167
+#: src/app/copy_ops.rs:183
 msgid "Open the copy dialog (Shift+F5)"
 msgstr "Открыть окно копирования (Shift+F5)"
 
-#: src/app/copy_ops.rs:254 src/app/create_rename.rs:139 src/app/move_ops.rs:426
+#: src/app/copy_ops.rs:270 src/app/create_rename.rs:139 src/app/move_ops.rs:428
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -655,19 +655,19 @@ msgstr ""
 "Файл или директория не существует:\n"
 "{}"
 
-#: src/app/copy_ops.rs:255
+#: src/app/copy_ops.rs:271
 msgid "Copy error"
 msgstr "Ошибка копирования"
 
-#: src/app/copy_ops.rs:443
+#: src/app/copy_ops.rs:460
 msgid "Copying failed: {}"
 msgstr "Копирование не удалось: {}"
 
-#: src/app/copy_ops.rs:456
+#: src/app/copy_ops.rs:476
 msgid "Copying \"{}\""
 msgstr "Копирование \"{}\""
 
-#: src/app/copy_ops.rs:459
+#: src/app/copy_ops.rs:479
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] "Копирование {n} объекта"
@@ -692,7 +692,7 @@ msgstr "Новая папка"
 #: src/app/delete_ops.rs:152 src/app/delete_ops.rs:232
 #: src/app/history_window.rs:399 src/app/mark_group.rs:97
 #: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
-#: src/app/search_dialog.rs:325 src/app/transfer_dialog.rs:207
+#: src/app/search_dialog.rs:325 src/app/transfer_dialog.rs:229
 #: src/app/undo.rs:206 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:572
 #: src/file_panel/volumes.rs:987
 msgid "Cancel"
@@ -1197,7 +1197,7 @@ msgstr "Невозможно редактировать папку"
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
-#: src/app/move_ops.rs:123
+#: src/app/move_ops.rs:125
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
@@ -1205,7 +1205,7 @@ msgstr ""
 "\"{}\" в папке назначения — это файл, и папка не может занять его место. "
 "Сначала удалите файл или переместите папку под другим именем."
 
-#: src/app/move_ops.rs:127
+#: src/app/move_ops.rs:129
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
@@ -1213,34 +1213,34 @@ msgstr ""
 "\"{}\" в папке назначения — это папка, и файл не может занять её место. "
 "Сначала удалите папку или переместите файл под другим именем."
 
-#: src/app/move_ops.rs:326
+#: src/app/move_ops.rs:328
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr "Переместить сразу, без окна (Shift+F6)"
 
-#: src/app/move_ops.rs:327
+#: src/app/move_ops.rs:329
 msgid "Move at once, without the dialog (F6)"
 msgstr "Переместить сразу, без окна (F6)"
 
-#: src/app/move_ops.rs:328
+#: src/app/move_ops.rs:330
 msgid "Open the move dialog (Shift+F6)"
 msgstr "Открыть окно перемещения (Shift+F6)"
 
-#: src/app/move_ops.rs:507 src/app/move_ops.rs:767
+#: src/app/move_ops.rs:509 src/app/move_ops.rs:774
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
-#: src/app/move_ops.rs:539
+#: src/app/move_ops.rs:542
 msgid "Moving \"{}\""
 msgstr "Перемещение \"{}\""
 
-#: src/app/move_ops.rs:542
+#: src/app/move_ops.rs:545
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:762
+#: src/app/move_ops.rs:769
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1254,96 +1254,96 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:793
+#: src/app/move_ops.rs:800
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:795
+#: src/app/move_ops.rs:802
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:824
+#: src/app/move_ops.rs:831
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:826
+#: src/app/move_ops.rs:833
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:829
+#: src/app/move_ops.rs:836
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
-#: src/app/operations_view.rs:165
+#: src/app/operations_view.rs:186
 msgid "File operations are still going on"
 msgstr "Операции с файлами ещё идут"
 
-#: src/app/operations_view.rs:166
+#: src/app/operations_view.rs:187
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr "Если закрыть окно, они прервутся, а недописанные файлы будут удалены."
 
-#: src/app/operations_view.rs:168
+#: src/app/operations_view.rs:189
 msgid "Do Not Close"
 msgstr "Не закрывать"
 
-#: src/app/operations_view.rs:168
+#: src/app/operations_view.rs:189
 msgid "Stop and Close"
 msgstr "Прервать и закрыть"
 
-#: src/app/operations_view.rs:207 src/app/operations_view.rs:252
+#: src/app/operations_view.rs:228 src/app/operations_view.rs:273
 msgid "Details"
 msgstr "Подробнее"
 
-#: src/app/operations_view.rs:258 src/app/operations_view.rs:347
-#: src/progress_dialog.rs:268 src/progress_dialog.rs:353
+#: src/app/operations_view.rs:283 src/app/operations_view.rs:372
+#: src/progress_dialog.rs:300 src/progress_dialog.rs:414
 msgid "Pause"
 msgstr "Пауза"
 
-#: src/app/operations_view.rs:261
+#: src/app/operations_view.rs:286 src/progress_dialog.rs:408
 msgid "Start now"
 msgstr "Начать сейчас"
 
-#: src/app/operations_view.rs:264
+#: src/app/operations_view.rs:289
 msgid "Cancel the operation"
 msgstr "Отменить"
 
-#: src/app/operations_view.rs:267
+#: src/app/operations_view.rs:292
 msgid "Remove from the list"
 msgstr "Убрать из списка"
 
-#: src/app/operations_view.rs:315 src/app/operations_view.rs:350
+#: src/app/operations_view.rs:340 src/app/operations_view.rs:375
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app/operations_view.rs:347 src/progress_dialog.rs:353
+#: src/app/operations_view.rs:372 src/progress_dialog.rs:414
 msgid "Resume"
 msgstr "Продолжить"
 
-#: src/app/operations_view.rs:434
+#: src/app/operations_view.rs:459
 msgid "{}% done"
 msgstr "Готово на {}%"
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:435 src/operations.rs:314
-#: src/progress_dialog.rs:225 src/progress_dialog.rs:358
+#: src/app/operations_view.rs:460 src/operations.rs:314
+#: src/progress_dialog.rs:257 src/progress_dialog.rs:419
 msgid "Preparing..."
 msgstr "Подготовка..."
 
-#: src/app/operations_view.rs:437
+#: src/app/operations_view.rs:462
 msgid "All operations are done"
 msgstr "Все операции завершены"
 
-#: src/app/operations_view.rs:438
+#: src/app/operations_view.rs:463
 msgid "An operation failed"
 msgstr "Операция не удалась"
 
@@ -1567,48 +1567,72 @@ msgstr ""
 "С параметрами окна по умолчанию. Окно открывают Shift+F6 и щелчок по кнопке "
 "F6 с Shift или Ctrl"
 
-#: src/app/preferences.rs:149
+#: src/app/preferences.rs:144 src/app/transfer_dialog.rs:164
+msgid "Copy in the background"
+msgstr "Копировать в фоне"
+
+#: src/app/preferences.rs:146
+msgid ""
+"No progress window: the button in the header bar shows how it goes. The F5 "
+"dialog can choose otherwise for one copy"
+msgstr ""
+"Без окна прогресса: ход виден на кнопке в заголовке. В окне F5 можно выбрать "
+"иначе для одного копирования"
+
+#: src/app/preferences.rs:155 src/app/transfer_dialog.rs:162
+msgid "Move in the background"
+msgstr "Перемещать в фоне"
+
+#: src/app/preferences.rs:157
+msgid ""
+"No progress window: the button in the header bar shows how it goes. The F6 "
+"dialog can choose otherwise for one move"
+msgstr ""
+"Без окна прогресса: ход виден на кнопке в заголовке. В окне F6 можно выбрать "
+"иначе для одного перемещения"
+
+#: src/app/preferences.rs:171
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr "Удаление"
 
-#: src/app/preferences.rs:152
+#: src/app/preferences.rs:174
 msgid "Ask for confirmation before deleting permanently"
 msgstr "Запрашивать подтверждение перед безвозвратным удалением"
 
-#: src/app/preferences.rs:153
+#: src/app/preferences.rs:175
 msgid ""
 "For one file or folder its name is typed, for several how many there are"
 msgstr "Для одного файла или папки вводится его имя, для нескольких — их число"
 
-#: src/app/preferences.rs:168
+#: src/app/preferences.rs:190
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr "Перетаскивание"
 
-#: src/app/preferences.rs:169
+#: src/app/preferences.rs:191
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
 
-#: src/app/preferences.rs:174 src/app/shortcuts.rs:102
-#: src/app/transfer_dialog.rs:209
+#: src/app/preferences.rs:196 src/app/shortcuts.rs:102
+#: src/app/transfer_dialog.rs:231
 msgid "Copy"
 msgstr "Копировать"
 
-#: src/app/preferences.rs:175
+#: src/app/preferences.rs:197
 msgid "Move within a disk, copy onto another"
 msgstr "Перемещать в пределах диска, на другой — копировать"
 
-#: src/app/preferences.rs:179
+#: src/app/preferences.rs:201
 msgid "Dropping files"
 msgstr "При перетаскивании"
 
-#: src/app/preferences.rs:198
+#: src/app/preferences.rs:220
 msgid "Ask before copying"
 msgstr "Спрашивать перед копированием"
 
-#: src/app/preferences.rs:199
+#: src/app/preferences.rs:221
 msgid ""
 "When copying by dragging, first show the dialog to set the options and "
 "confirm"
@@ -1616,39 +1640,39 @@ msgstr ""
 "При копировании через перетаскивание сначала показывать диалоговое окно для "
 "настройки параметров и подтверждения"
 
-#: src/app/preferences.rs:205
+#: src/app/preferences.rs:227
 msgid "Ask before moving"
 msgstr "Спрашивать перед перемещением"
 
-#: src/app/preferences.rs:206
+#: src/app/preferences.rs:228
 msgid ""
 "When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 "При перемещении через перетаскивание сначала показывать диалоговое окно для "
 "настройки параметров и подтверждения"
 
-#: src/app/preferences.rs:220
+#: src/app/preferences.rs:242
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:221
+#: src/app/preferences.rs:243
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:224
+#: src/app/preferences.rs:246
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:228
+#: src/app/preferences.rs:250
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:242
+#: src/app/preferences.rs:264
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:244
+#: src/app/preferences.rs:266
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1802,7 +1826,7 @@ msgstr "Существующий файл:"
 msgid "Existing folder:"
 msgstr "Существующая папка:"
 
-#: src/app/replace_dialog.rs:168 src/app/transfer_dialog.rs:181
+#: src/app/replace_dialog.rs:168 src/app/transfer_dialog.rs:203
 msgid "Skip"
 msgstr "Пропустить"
 
@@ -2150,98 +2174,98 @@ msgid "Sort the panel, newest and largest first; again to turn the order round"
 msgstr ""
 "Сортировать панель, новые и крупные сверху; повторно — в обратном порядке"
 
-#: src/app/transfer_dialog.rs:99
+#: src/app/transfer_dialog.rs:101
 msgid "Copy the folder \"{}\" to:"
 msgstr "Копировать папку \"{}\" в:"
 
-#: src/app/transfer_dialog.rs:100
+#: src/app/transfer_dialog.rs:102
 msgid "Copy the file \"{}\" to:"
 msgstr "Копировать файл \"{}\" в:"
 
-#: src/app/transfer_dialog.rs:101
+#: src/app/transfer_dialog.rs:103
 msgid "Copy {n} item to:"
 msgid_plural "Copy {n} items to:"
 msgstr[0] "Копировать {n} элемент в:"
 msgstr[1] "Копировать {n} элемента в:"
 msgstr[2] "Копировать {n} элементов в:"
 
-#: src/app/transfer_dialog.rs:102
+#: src/app/transfer_dialog.rs:104
 msgid "Move the folder \"{}\" to:"
 msgstr "Переместить папку \"{}\" в:"
 
-#: src/app/transfer_dialog.rs:103
+#: src/app/transfer_dialog.rs:105
 msgid "Move the file \"{}\" to:"
 msgstr "Переместить файл \"{}\" в:"
 
-#: src/app/transfer_dialog.rs:104
+#: src/app/transfer_dialog.rs:106
 msgid "Move {n} item to:"
 msgid_plural "Move {n} items to:"
 msgstr[0] "Переместить {n} элемент в:"
 msgstr[1] "Переместить {n} элемента в:"
 msgstr[2] "Переместить {n} элементов в:"
 
-#: src/app/transfer_dialog.rs:106
+#: src/app/transfer_dialog.rs:108
 msgid "Copy files"
 msgstr "Копировать файлы"
 
-#: src/app/transfer_dialog.rs:106
+#: src/app/transfer_dialog.rs:108
 msgid "Move files"
 msgstr "Переместить файлы"
 
-#: src/app/transfer_dialog.rs:146
+#: src/app/transfer_dialog.rs:148
 msgid "Files to copy"
 msgstr "Файлы для копирования"
 
-#: src/app/transfer_dialog.rs:146
+#: src/app/transfer_dialog.rs:148
 msgid "Files to move"
 msgstr "Файлы для перемещения"
 
-#: src/app/transfer_dialog.rs:154
+#: src/app/transfer_dialog.rs:175
 msgid "Verify checksums after copying (MD5):"
 msgstr "Проверить контрольные суммы после копирования (MD5):"
 
-#: src/app/transfer_dialog.rs:159
+#: src/app/transfer_dialog.rs:180
 msgid "Turn on file integrity checking with MD5"
 msgstr "Включить проверку целостности файлов с помощью MD5"
 
-#: src/app/transfer_dialog.rs:165
+#: src/app/transfer_dialog.rs:186
 msgid "Write directly to the disk, bypassing the cache"
 msgstr "Писать напрямую на диск, минуя кэш"
 
 #. How symbolic links are treated
-#: src/app/transfer_dialog.rs:180
+#: src/app/transfer_dialog.rs:202
 msgid "Copy as links"
 msgstr "Копировать как ссылки"
 
-#: src/app/transfer_dialog.rs:182
+#: src/app/transfer_dialog.rs:204
 msgid "Follow (files), skip (directories)"
 msgstr "Следовать (файлы), пропустить (директории)"
 
-#: src/app/transfer_dialog.rs:195
+#: src/app/transfer_dialog.rs:217
 msgid "Symbolic links"
 msgstr "Символические ссылки"
 
 #. Folded away, every time: most transfers take the defaults.
-#: src/app/transfer_dialog.rs:199
+#: src/app/transfer_dialog.rs:221
 msgid "Copy options"
 msgstr "Параметры копирования"
 
 #. Folded away, every time: most transfers take the defaults.
-#: src/app/transfer_dialog.rs:199
+#: src/app/transfer_dialog.rs:221
 msgid "Move options"
 msgstr "Параметры перемещения"
 
 #. In a context of its own: the shortcuts window's "Move" is a noun in Russian.
-#: src/app/transfer_dialog.rs:209
+#: src/app/transfer_dialog.rs:231
 msgctxt "button"
 msgid "Move"
 msgstr "Переместить"
 
-#: src/app/transfer_dialog.rs:322
+#: src/app/transfer_dialog.rs:345
 msgid "The server is connected first, when the button is pressed"
 msgstr "Сначала подключится сервер — по нажатию кнопки"
 
-#: src/app/transfer_dialog.rs:339
+#: src/app/transfer_dialog.rs:362
 msgid ""
 "Slower on a fast disk, but the speed shown is the real one, and there is no "
 "long wait at the end of each file"
@@ -2249,22 +2273,22 @@ msgstr ""
 "На быстром диске медленнее, зато скорость показывается настоящая и в конце "
 "каждого файла не приходится долго ждать"
 
-#: src/app/transfer_dialog.rs:396
+#: src/app/transfer_dialog.rs:419
 msgid "Could not make the folder: {}"
 msgstr "Не удалось создать папку: {}"
 
-#: src/app/transfer_dialog.rs:407
+#: src/app/transfer_dialog.rs:430
 msgid "The destination could not be checked"
 msgstr "Не удалось проверить, куда"
 
-#: src/app/transfer_dialog.rs:472
+#: src/app/transfer_dialog.rs:496
 msgid ""
 "Not needed here: this location is written to directly, without the cache"
 msgstr "Здесь не нужно: в это место запись и так идёт напрямую, без кэша"
 
 #. Within one disk a move renames, and writes nothing. Merging a folder into
 #. one already there copies even so, and then through the cache.
-#: src/app/transfer_dialog.rs:476
+#: src/app/transfer_dialog.rs:500
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr "Здесь не нужно: на одном диске файлы только переименовываются"
 
@@ -2774,7 +2798,7 @@ msgstr "Не папка: {}"
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:335
+#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:395
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
@@ -2848,7 +2872,7 @@ msgstr "Не удалось инициализировать libadwaita: {}"
 msgid "No text editor is installed"
 msgstr "Не установлено ни одного текстового редактора"
 
-#: src/operations.rs:305 src/progress_dialog.rs:346
+#: src/operations.rs:305 src/progress_dialog.rs:406
 msgid "Waiting: the disk is busy"
 msgstr "В очереди: диск занят"
 
@@ -2860,13 +2884,13 @@ msgstr "Готово"
 msgid "Cancelling..."
 msgstr "Отмена..."
 
-#: src/operations.rs:310 src/progress_dialog.rs:371
+#: src/operations.rs:310 src/progress_dialog.rs:432
 msgid "Paused"
 msgstr "Приостановлено"
 
 #. Verification reads every byte of both copies over again, so on a
 #. large operation it takes as long as the copy did.
-#: src/operations.rs:312 src/progress_dialog.rs:365
+#: src/operations.rs:312 src/progress_dialog.rs:426
 msgid "Verifying checksums..."
 msgstr "Проверка контрольных сумм..."
 
@@ -2910,28 +2934,64 @@ msgstr "{}/с"
 msgid "About {} left"
 msgstr "Осталось примерно {}"
 
-#: src/progress_dialog.rs:241
+#: src/progress_dialog.rs:273
 msgid "Overall progress"
 msgstr "Общий прогресс"
 
-#: src/progress_dialog.rs:264
+#: src/progress_dialog.rs:296
 msgid "Current file"
 msgstr "Текущий файл"
 
 #. A context of its own: this button interrupts an operation already under way, which
 #. many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:272
+#: src/progress_dialog.rs:304
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr "Отменить"
 
-#: src/progress_dialog.rs:338
+#: src/progress_dialog.rs:309
+msgid "Copy in the Background"
+msgstr "Копировать в фоне"
+
+#: src/progress_dialog.rs:310
+msgid "Move in the Background"
+msgstr "Переместить в фоне"
+
+#: src/progress_dialog.rs:398
 msgid "Cancelled. Not everything was copied."
 msgstr "Отменено. Скопировано не всё."
 
-#: src/progress_dialog.rs:370
+#: src/progress_dialog.rs:431
 msgid "Copied: {} of {}"
 msgstr "Скопировано: {} из {}"
+
+#: src/progress_dialog.rs:476
+msgid "Cancel the Copy"
+msgstr "Отменить копирование"
+
+#: src/progress_dialog.rs:476
+msgid "Cancel the copy?"
+msgstr "Отменить копирование?"
+
+#: src/progress_dialog.rs:477
+msgid "Cancel the Move"
+msgstr "Отменить перемещение"
+
+#: src/progress_dialog.rs:477
+msgid "Cancel the move?"
+msgstr "Отменить перемещение?"
+
+#: src/progress_dialog.rs:481
+msgid "What is done stays done; the file being written is removed."
+msgstr "Уже сделанное останется, недописанный файл будет удалён."
+
+#: src/progress_dialog.rs:484
+msgid "Do Not Cancel"
+msgstr "Не отменять"
+
+#: src/progress_dialog.rs:485
+msgid "Go On in the Background"
+msgstr "Продолжить в фоне"
 
 #: src/remote.rs:589
 msgid "Could not connect: {}"
@@ -3035,13 +3095,13 @@ msgid "The first date is after the last"
 msgstr "Первая дата позже последней"
 
 #. The line break separates the diagnosis from what to do about it; keep it.
-#: src/settings.rs:56
+#: src/settings.rs:60
 msgid ""
 "The GSettings schema \"{}\" is not installed.\n"
-"Install the application: sudo make install"
+"Install the application: make && sudo make install"
 msgstr ""
 "Схема GSettings «{}» не установлена.\n"
-"Установите приложение: sudo make install"
+"Установите приложение: make && sudo make install"
 
 #: src/terminal.rs:80
 msgid "No terminal was found; name one in the preferences"
