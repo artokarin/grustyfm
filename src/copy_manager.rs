@@ -262,6 +262,65 @@ fn temp_path_beside(target: &Path) -> PathBuf {
 
 // === The shared file-copying loop ===
 
+/// The environment variable that holds copies to so many megabytes a second — for the GUI
+/// tests, and nothing else sets it.
+const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_COPY_MBPS";
+
+/// The pace the tests ask for, in bytes a second; `None` — the copy as fast as it goes —
+/// everywhere else.
+///
+/// A test that pauses a copy needs it still going when the pause arrives. Its 3 GB copy into
+/// tmpfs is over in a second and a half, and a pause sent through AT-SPI arrives about a
+/// second in: with no change to the code, that tests failed five times in eight one day,
+/// after an update of D-Bus. Only the pace differs: the blocks are the same, read, written
+/// and reported as they are without it.
+fn test_pace() -> Option<u64> {
+    static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *PACE.get_or_init(|| {
+        std::env::var(TEST_PACE_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|megabytes| *megabytes > 0)
+            .map(|megabytes| megabytes * 1_000_000)
+    })
+}
+
+/// Holds a copy to so many bytes a second: each block is due after the one before it by
+/// its share of a second. A copy that fell behind — paused, or slowed by its disk — goes on
+/// from where it is, not in a burst to catch up.
+struct Pace {
+    bytes_per_second: u64,
+    due: std::time::Instant,
+}
+
+impl Pace {
+    /// The longest sleep between two looks at the pause and the cancellation.
+    const SLICE: std::time::Duration = std::time::Duration::from_millis(5);
+
+    fn new(bytes_per_second: u64) -> Self {
+        Self { bytes_per_second, due: std::time::Instant::now() }
+    }
+
+    /// Waits for the next block's turn, `bytes` having just been written. In slices, each
+    /// followed by `checkpoint` — which parks a paused copy — so a pause or a cancellation
+    /// is taken as soon as without it. `false` if cancelled.
+    fn wait(&mut self, bytes: u64, checkpoint: &impl Fn() -> bool) -> bool {
+        let now = std::time::Instant::now();
+        self.due = self.due.max(now)
+            + std::time::Duration::from_secs_f64(bytes as f64 / self.bytes_per_second as f64);
+        while let Some(left) = self.due.checked_duration_since(std::time::Instant::now()) {
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(Self::SLICE));
+            if checkpoint() {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// Copies one file block by block, checking for cancellation and reporting progress.
 /// `is_cancelled` reads the cancellation flag.
 /// `on_bytes_copied` is called after every block is written.
@@ -293,6 +352,7 @@ fn copy_file_buffered(
         .io_ctx(|| tr!("Opening {}", source_path.display()))?;
 
     let mut destination = Destination::open(target_path, mode, cancellable)?;
+    let mut pace = test_pace().map(Pace::new);
 
     loop {
         if is_cancelled() {
@@ -318,6 +378,11 @@ fn copy_file_buffered(
         on_wait(None);
         written.io_ctx(|| tr!("Writing {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
+        if let Some(pace) = pace.as_mut() {
+            if !pace.wait(bytes_read as u64, &is_cancelled) {
+                return Err(FmError::Cancelled);
+            }
+        }
 
         // A short pause so the system is not hammered
         if total_copied().is_multiple_of(BUFFER_SIZE as u64 * 5) {
@@ -933,6 +998,38 @@ mod tests {
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
         }
+    }
+
+    #[test]
+    fn a_pace_holds_the_copy_to_its_rate() {
+        let started = std::time::Instant::now();
+        let mut pace = Pace::new(100_000_000);
+        for _ in 0..20 {
+            assert!(pace.wait(1_000_000, &|| false));
+        }
+        assert!(started.elapsed() >= std::time::Duration::from_millis(190), "{:?}", started.elapsed());
+    }
+
+    /// Behind its pace — paused, say — a copy goes on at it, not in a burst to catch up.
+    #[test]
+    fn a_pace_fallen_behind_makes_up_for_nothing() {
+        let mut pace = Pace::new(100_000_000);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let started = std::time::Instant::now();
+        for _ in 0..10 {
+            assert!(pace.wait(1_000_000, &|| false));
+        }
+        assert!(started.elapsed() >= std::time::Duration::from_millis(90), "{:?}", started.elapsed());
+    }
+
+    /// A gigabyte at a megabyte a second is due in a quarter of an hour; a cancellation is
+    /// taken at the first look.
+    #[test]
+    fn a_pace_gives_way_to_a_cancellation_at_once() {
+        let started = std::time::Instant::now();
+        let mut pace = Pace::new(1_000_000);
+        assert!(!pace.wait(1_000_000_000, &|| true));
+        assert!(started.elapsed() < std::time::Duration::from_millis(100), "{:?}", started.elapsed());
     }
 
     #[test]

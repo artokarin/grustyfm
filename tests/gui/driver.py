@@ -279,6 +279,7 @@ class App:
         mtimes=None,
         modes=None,
         apps=None,
+        copy_limit=None,
     ):
         """files is names, each written with its own name for contents, or {name: contents}.
 
@@ -311,6 +312,12 @@ class App:
         handed to ``opened(id)``. With "default" it is what the desktop opens those types
         with. GIO reads them when the application starts, from ``.local/share`` and
         ``.config`` — the XDG directories are pinned there for that.
+
+        copy_limit holds the application's copies to so many megabytes a second
+        (``GRUSTYFM_TEST_COPY_MBPS``, which nothing but the tests sets): for a test whose
+        copy has to be still going when it is paused. Only the pace differs — the blocks
+        are read, written and reported as without it — and a file under a megabyte waits
+        for nanoseconds, so a test of small copies would not see it anyway.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -373,6 +380,9 @@ class App:
         # from the developer's session cannot override the locale asked for here.
         env.update(LC_ALL=lang, LANG=lang)
         env.pop("LANGUAGE", None)
+        env.pop("GRUSTYFM_TEST_COPY_MBPS", None)
+        if copy_limit:
+            env["GRUSTYFM_TEST_COPY_MBPS"] = str(copy_limit)
 
         try:
             self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))

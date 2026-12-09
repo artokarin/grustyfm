@@ -58,11 +58,13 @@ NEEDS_PREVIEWER = pytest.mark.skipif(
 
 
 @pytest.fixture
-def app():
-    """An application whose home directory has known contents."""
+def app(request):
+    """An application whose home directory has known contents — its copies held to a pace
+    for a test marked `copies_slowly`."""
     instance = App(
         files=["alpha.txt", "beta.txt", "gamma.log", ".hidden"],
         dirs=["subdir"],
+        copy_limit=getattr(request.function, "copy_limit", None),
     )
     try:
         yield instance
@@ -599,6 +601,22 @@ def test_copy_progress_dialog_closes_itself_when_done(app):
     assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
 
 
+# The pace a test's copy is held to when it has to be still going as the test pauses it.
+# Unheld, a 3 GB copy into tmpfs is over in a second and a half, and a pause sent through
+# AT-SPI arrives about a second in: with no change to the code, the tests of pausing failed
+# five times in eight one day (after D-Bus was updated). At this pace the copy takes six
+# seconds, and what is written before the pause — into /tmp, which is memory — is half a
+# gigabyte rather than nearly two.
+COPY_LIMIT = 500
+
+
+def copies_slowly(test):
+    """Marks a test whose copy must still be going when it looks: its application's copies
+    are held to COPY_LIMIT megabytes a second — the `app` fixture reads the mark."""
+    test.copy_limit = COPY_LIMIT
+    return test
+
+
 def _bytes_written(app):
     """How much of gamma.log has reached subdir so far.
 
@@ -610,11 +628,13 @@ def _bytes_written(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
     """"Пауза" really stops the worker, and "Продолжить" lets it finish.
 
     The source is sparse, so it costs no disk to make and reads as fast as memory; 3 GB
-    is what keeps the copy running long enough for the click to land in the middle of it.
+    at COPY_LIMIT is what keeps the copy running long enough for the click to land in the
+    middle of it.
     Held means held: nothing more reaches the destination for a whole second.
     """
     size = 3 * 1024 ** 3
@@ -644,8 +664,8 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 # Operations in the background. A copy or a move opens no window: it goes into a queue
 # and runs on its own thread, shown by the header bar's button and the list it opens
 # (`App.click_operation`). The big file is sparse, so making it costs no disk and reading
-# it is as fast as memory; each copy of it is paused at once, so that it stays going and
-# writes little.
+# it is as fast as memory; each copy of it is held to COPY_LIMIT (`copies_slowly`) and
+# paused at once, so that it stays going and writes little.
 
 BIG = 3 * 1024 ** 3
 GAMMA_COPY = 'Копирование "gamma.log"'
@@ -671,6 +691,7 @@ def _finish_big_copy(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_a_copy_goes_on_in_the_background_and_the_panels_stay_usable(app):
     """No window stands in the way while a copy goes on: F7 makes a folder meanwhile,
     and the copy ends whole."""
@@ -686,6 +707,7 @@ def test_a_copy_goes_on_in_the_background_and_the_panels_stay_usable(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_details_bring_the_copy_back_in_front(app):
     """"Подробнее" brings the copy back in front, in the very window it has there: with
     the button that sends it to the background again, and an X that asks. It was two
@@ -708,6 +730,7 @@ def test_details_bring_the_copy_back_in_front(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_a_second_copy_onto_the_same_disk_waits_its_turn(app):
     """Copies onto one disk take turns, and "Начать сейчас" starts one out of turn."""
     _big_copy_paused(app)
@@ -764,6 +787,7 @@ def test_a_move_asks_everything_first_and_then_moves(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_closing_the_window_while_a_copy_goes_on_asks_first(app):
     """"Не закрывать" keeps the window, and the copy."""
     _big_copy_paused(app)
@@ -777,6 +801,7 @@ def test_closing_the_window_while_a_copy_goes_on_asks_first(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_stopping_the_operations_closes_the_window_cleanly(app):
     """"Прервать и закрыть" stops the copy, lets it take away what it was writing, and only
     then lets the window go — quietly, as a plain close does."""
@@ -820,6 +845,7 @@ def test_a_failed_copy_stays_in_the_list_until_removed(app):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_the_dock_hears_how_far_the_copy_is(app):
     """The progress goes to the dock as Unity's LauncherEntry signal, for the desktop file
     named after the application, and is taken down at the end. The signature is checked
@@ -881,7 +907,7 @@ def _big_copy_in_front(app):
 def test_a_copy_shows_its_window_and_goes_to_the_background_from_it():
     """By default a copy has its window, as it always had; "Копировать в фоне" lets the
     window go and the copy on, in the operations' list."""
-    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         window = _big_copy_in_front(app)
         app.click("Копировать в фоне", root=window)
         app.wait_for_dialog_closed(GAMMA_COPY)
@@ -893,7 +919,7 @@ def test_a_copy_shows_its_window_and_goes_to_the_background_from_it():
 def test_closing_the_window_in_front_asks_what_is_meant():
     """Its X asks: "Не отменять" keeps the window and the copy, "Продолжить в фоне" lets
     the window go and the copy on."""
-    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         _big_copy_in_front(app)
         app.close_dialog_gracefully(GAMMA_COPY)
         question = app.wait_for_dialog("Отменить копирование?")
@@ -912,7 +938,7 @@ def test_closing_the_window_in_front_asks_what_is_meant():
 def test_cancelling_from_the_question_stops_the_copy():
     """"Отменить копирование" stops it; the window stays to say so, and nothing is left in
     the destination."""
-    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         _big_copy_in_front(app)
         app.close_dialog_gracefully(GAMMA_COPY)
         question = app.wait_for_dialog("Отменить копирование?")
@@ -932,7 +958,7 @@ def test_cancelling_from_the_question_stops_the_copy():
 def test_the_dialogs_switch_sends_one_copy_to_the_background():
     """The switch starts where the setting is, and sends this copy alone to the
     background: no window, and the setting as it was."""
-    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         with open(app.path("gamma.log"), "wb") as handle:
             handle.truncate(BIG)
         dialog = _copy_gamma_into_subdir(app)
@@ -1642,6 +1668,7 @@ def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
 
 
 @NEEDS_KEYBOARD
+@copies_slowly
 def test_cancelling_from_the_operations_list_stops_the_copy(app):
     """"Отменить" in the list stops the copy, and what it was writing goes with it; what
     was not copied stays marked, for another go.
