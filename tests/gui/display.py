@@ -258,6 +258,13 @@ class X11Display:
         origin = win.translate_coords(d.screen().root, 0, 0)
         return -origin.x, -origin.y, geometry.width, geometry.height
 
+    def resize(self, width, height):
+        """Asks for the main window to be `width` × `height`, as a hand dragging its corner
+        would: the window manager is asked, and the client told."""
+        d, win, *_ = self._find_closable_window()
+        win.configure(width=width, height=height)
+        d.sync()
+
     def snapshot(self, box):
         """The pixels of `box` on the screen, a row of bytes per line."""
         from Xlib import X, display as xdisplay
@@ -441,6 +448,15 @@ class WaylandDisplay:
             " if (!w) return null; const r = w.get_frame_rect();"
             " return [r.x, r.y, r.width, r.height];"
         ), "main window"))
+
+    def resize(self, width, height):
+        """Has the shell make the main window's frame `width` × `height`, where it stands —
+        as a resize by the user: the client is sent the new size."""
+        self._wait_for(self._windows(
+            "const w = windows.find(w => !w.get_transient_for());"
+            " if (!w) return null; const r = w.get_frame_rect();"
+            f" w.move_resize_frame(true, r.x, r.y, {int(width)}, {int(height)}); return true;"
+        ), "main window")
 
     def snapshot(self, box):
         raise NotImplementedError("on Wayland the rows are placed by AT-SPI, not by pictures")

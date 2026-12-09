@@ -81,6 +81,34 @@
       <summary>Ask before moving dropped files</summary>
       <description>Whether a drop that moves opens the move dialog first, as F6 does unless move-at-once is set, rather than starting at once with the dialog's defaults.</description>
     </key>
+    <key name="window-width" type="i">
+      <range min="360" max="20000"/>
+      <default>1200</default>
+      <summary>Window width</summary>
+      <description>The width of the main window when it was last closed, not counting a maximized window's: the size it comes back to when it is no longer maximized.</description>
+    </key>
+    <key name="window-height" type="i">
+      <range min="360" max="20000"/>
+      <default>800</default>
+      <summary>Window height</summary>
+      <description>The height of the main window when it was last closed, not counting a maximized window's.</description>
+    </key>
+    <key name="window-maximized" type="b">
+      <default>false</default>
+      <summary>Window maximized</summary>
+      <description>Whether the main window was maximized when it was last closed.</description>
+    </key>
+    <key name="panel-split" type="d">
+      <range min="0.05" max="0.95"/>
+      <default>0.5</default>
+      <summary>Where the panels are divided</summary>
+      <description>The share of the window's width the left panel took when the window was last closed. Used only while remember-panel-split is on.</description>
+    </key>
+    <key name="remember-panel-split" type="b">
+      <default>true</default>
+      <summary>Remember where the panels are divided</summary>
+      <description>Whether the divider between the panels comes back where it was when the window was last closed. If off, the panels are of equal width at every start.</description>
+    </key>
     <key name="link-relative" type="b">
       <default>false</default>
       <summary>Relative path in a symbolic link</summary>

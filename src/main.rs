@@ -84,6 +84,9 @@ fn main() -> glib::ExitCode {
         places::flush();
         journal::flush();
         search_history::flush();
+        // What the window wrote as it closed — its size — is on its way to dconf, and the
+        // process may end before it gets there.
+        gio::Settings::sync();
     });
     app.run()
 }

@@ -84,8 +84,6 @@ menu app_menu {
 
 template $GrustyFmAppWindow : Gtk.ApplicationWindow {
   title: "";
-  default-width: 1200;
-  default-height: 800;
 
   titlebar: Gtk.HeaderBar {
     [start]
@@ -163,9 +161,8 @@ template $GrustyFmAppWindow : Gtk.ApplicationWindow {
   };
 
   Adw.ToastOverlay toast_overlay {
-    Gtk.Paned {
+    Gtk.Paned panes {
       orientation: horizontal;
-      position: 600;
       resize-start-child: true;
       resize-end-child: true;
       shrink-start-child: false;

@@ -1004,6 +1004,19 @@ class App:
         x, top, height, width = geometry
         return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
 
+    def window_size(self):
+        """The main window's size on the screen: (width, height) — its frame, without the
+        shadow round it."""
+        return tuple(self._display.window_box()[2:])
+
+    def resize_window(self, width, height):
+        """Resizes the main window as a hand would, through the display."""
+        self._display.resize(width, height)
+
+    def panel_widths(self):
+        """How wide the two file lists are, left then right, in pixels."""
+        return [table.get_extents(Atspi.CoordType.WINDOW).width for table in self.find_all("tree table")]
+
     def widget_point(self, node):
         """The screen point at the middle of `node`, a widget of the main window.
 

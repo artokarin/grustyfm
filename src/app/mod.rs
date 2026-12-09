@@ -13,6 +13,7 @@ pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
 pub(crate) mod transfer_dialog;
 pub(crate) mod link_ops;
+pub(crate) mod window_state;
 pub(crate) mod mark_group;
 pub(crate) mod operations_view;
 pub(crate) mod history_window;
@@ -72,6 +73,9 @@ mod imp {
         pub right_panel: TemplateChild<FilePanel>,
         #[template_child]
         pub toast_overlay: TemplateChild<ToastOverlay>,
+        /// The two panels side by side, and the divider between them.
+        #[template_child]
+        pub panes: TemplateChild<gtk::Paned>,
         #[template_child]
         pub rename_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -199,7 +203,13 @@ impl AppWindow {
         window.install_actions(app, settings);
         window.install_context_actions(settings);
         window.install_operations_view();
-        window.connect_close_request(|window| window.close_requested());
+        window.restore_size(settings);
+        window.connect_close_request(|window| {
+            // First, whatever the answer: a close held off by a question is harmless to
+            // have saved for.
+            window.save_size();
+            window.close_requested()
+        });
         window.install_help_overlay(app);
         window.open_home(settings);
         window.sync_copy_tooltip();

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 21:21+0300\n"
+"POT-Creation-Date: 2026-12-09 16:17+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -73,63 +73,63 @@ msgstr ""
 msgid "About GrustyFM"
 msgstr ""
 
-#: src/app/app_window.blp:93
+#: src/app/app_window.blp:91
 msgid "F2 Rename"
 msgstr ""
 
-#: src/app/app_window.blp:94
+#: src/app/app_window.blp:92
 msgid "Rename the file or folder (F2)"
 msgstr ""
 
-#: src/app/app_window.blp:101
+#: src/app/app_window.blp:99
 msgid "F3 View"
 msgstr ""
 
-#: src/app/app_window.blp:102
+#: src/app/app_window.blp:100
 msgid "View the file (F3)"
 msgstr ""
 
-#: src/app/app_window.blp:109
+#: src/app/app_window.blp:107
 msgid "F4 Edit"
 msgstr ""
 
-#: src/app/app_window.blp:110
+#: src/app/app_window.blp:108
 msgid "Edit the file (F4)"
 msgstr ""
 
-#: src/app/app_window.blp:117
+#: src/app/app_window.blp:115
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:118 src/app/copy_ops.rs:180
+#: src/app/app_window.blp:116 src/app/copy_ops.rs:180
 msgid "Copy the file (F5)"
 msgstr ""
 
-#: src/app/app_window.blp:125
+#: src/app/app_window.blp:123
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:126 src/app/move_ops.rs:327
+#: src/app/app_window.blp:124 src/app/move_ops.rs:327
 msgid "Move the file (F6)"
 msgstr ""
 
-#: src/app/app_window.blp:133
+#: src/app/app_window.blp:131
 msgid "F7 Folder"
 msgstr ""
 
-#: src/app/app_window.blp:134
+#: src/app/app_window.blp:132
 msgid "Create a new folder (F7)"
 msgstr ""
 
-#: src/app/app_window.blp:141
+#: src/app/app_window.blp:139
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:142 src/app/delete_ops.rs:182
+#: src/app/app_window.blp:140 src/app/delete_ops.rs:182
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
-#: src/app/app_window.blp:160 src/app/shortcuts.rs:97
+#: src/app/app_window.blp:158 src/app/shortcuts.rs:97
 msgid "File operations"
 msgstr ""
 
@@ -1098,11 +1098,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/link_ops.rs:72
+#: src/app/link_ops.rs:76
 msgid "Could not make the link \"{}\": {}"
 msgstr ""
 
-#: src/app/link_ops.rs:104
+#: src/app/link_ops.rs:108
 msgid "Links not made"
 msgstr ""
 
@@ -1156,15 +1156,15 @@ msgid_plural "{n} names fit"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/mod.rs:680
+#: src/app/mod.rs:690
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:692
+#: src/app/mod.rs:702
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:761
+#: src/app/mod.rs:771
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1467,156 +1467,164 @@ msgstr ""
 msgid "One button per folder; Ctrl+L switches to typing a path"
 msgstr ""
 
-#: src/app/preferences.rs:56
+#: src/app/preferences.rs:53
+msgid "Remember where the panels are divided"
+msgstr ""
+
+#: src/app/preferences.rs:54
+msgid "If off, the panels are of equal width at every start"
+msgstr ""
+
+#: src/app/preferences.rs:65
 msgctxt "preferences group"
 msgid "Viewing"
 msgstr ""
 
-#: src/app/preferences.rs:60
+#: src/app/preferences.rs:69
 msgid "External previewer"
 msgstr ""
 
-#: src/app/preferences.rs:61
+#: src/app/preferences.rs:70
 msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 
-#: src/app/preferences.rs:73
+#: src/app/preferences.rs:82
 msgctxt "preferences group"
 msgid "History"
 msgstr ""
 
-#: src/app/preferences.rs:76
+#: src/app/preferences.rs:85
 msgid "Keep a history"
 msgstr ""
 
-#: src/app/preferences.rs:78
+#: src/app/preferences.rs:87
 msgid ""
 "The path entry suggests the folders visited; turning it off erases the "
 "history"
 msgstr ""
 
-#: src/app/preferences.rs:123
+#: src/app/preferences.rs:132
 msgctxt "preferences group"
 msgid "Copying and moving"
 msgstr ""
 
-#: src/app/preferences.rs:126
+#: src/app/preferences.rs:135
 msgid "Copy with F5 at once, without the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:128
+#: src/app/preferences.rs:137
 msgid ""
 "With the dialog's defaults. Shift+F5, and a click on the F5 button with "
 "Shift or Ctrl, open the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:135
+#: src/app/preferences.rs:144
 msgid "Move with F6 at once, without the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:137
+#: src/app/preferences.rs:146
 msgid ""
 "With the dialog's defaults. Shift+F6, and a click on the F6 button with "
 "Shift or Ctrl, open the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:144 src/app/transfer_dialog.rs:350
+#: src/app/preferences.rs:153 src/app/transfer_dialog.rs:350
 msgid "Copy in the background"
 msgstr ""
 
-#: src/app/preferences.rs:146
+#: src/app/preferences.rs:155
 msgid ""
 "Start copying in the background right away. The progress window can be "
 "opened from the background operations menu"
 msgstr ""
 
-#: src/app/preferences.rs:155 src/app/transfer_dialog.rs:348
+#: src/app/preferences.rs:164 src/app/transfer_dialog.rs:348
 msgid "Move in the background"
 msgstr ""
 
-#: src/app/preferences.rs:157
+#: src/app/preferences.rs:166
 msgid ""
 "Start moving in the background right away. The progress window can be opened "
 "from the background operations menu"
 msgstr ""
 
-#: src/app/preferences.rs:171
+#: src/app/preferences.rs:180
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr ""
 
-#: src/app/preferences.rs:174
+#: src/app/preferences.rs:183
 msgid "Ask for confirmation before deleting permanently"
 msgstr ""
 
-#: src/app/preferences.rs:175
+#: src/app/preferences.rs:184
 msgid ""
 "For one file or folder its name is typed, for several how many there are"
 msgstr ""
 
-#: src/app/preferences.rs:190
+#: src/app/preferences.rs:199
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr ""
 
-#: src/app/preferences.rs:191
+#: src/app/preferences.rs:200
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
-#: src/app/preferences.rs:196 src/app/shortcuts.rs:102
+#: src/app/preferences.rs:205 src/app/shortcuts.rs:102
 #: src/app/transfer_dialog.rs:273
 msgid "Copy"
 msgstr ""
 
-#: src/app/preferences.rs:197
+#: src/app/preferences.rs:206
 msgid "Move within a disk, copy onto another"
 msgstr ""
 
-#: src/app/preferences.rs:201
+#: src/app/preferences.rs:210
 msgid "Dropping files"
 msgstr ""
 
-#: src/app/preferences.rs:220
+#: src/app/preferences.rs:229
 msgid "Ask before copying"
 msgstr ""
 
-#: src/app/preferences.rs:221
+#: src/app/preferences.rs:230
 msgid ""
 "When copying by dragging, first show the dialog to set the options and "
 "confirm"
 msgstr ""
 
-#: src/app/preferences.rs:227
+#: src/app/preferences.rs:236
 msgid "Ask before moving"
 msgstr ""
 
-#: src/app/preferences.rs:228
+#: src/app/preferences.rs:237
 msgid ""
 "When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 
-#: src/app/preferences.rs:242
+#: src/app/preferences.rs:251
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr ""
 
-#: src/app/preferences.rs:243
+#: src/app/preferences.rs:252
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:246
+#: src/app/preferences.rs:255
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:250
+#: src/app/preferences.rs:259
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:264
+#: src/app/preferences.rs:273
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:266
+#: src/app/preferences.rs:275
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""

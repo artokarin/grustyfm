@@ -1387,6 +1387,66 @@ def test_closing_the_window_is_clean():
     assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
 
 
+# --- the window's size and the divider between the panels ------------------------------
+
+# A size both runs can give: wider than the toolbar lets the window be (about 1142 pixels
+# across), narrower than the X11 run's screen (1280), which openbox does not let it pass.
+WINDOW_SIZED = {"window-width": "1250", "window-height": "700"}
+WINDOW_KEYS = ("window-width", "window-height", "window-maximized")
+
+
+def _left_share(app):
+    """How much of the two file lists' width the left one takes."""
+    left, right = app.panel_widths()
+    return left / (left + right)
+
+
+def test_the_window_opens_at_the_size_it_was_closed_at():
+    """Seeded as a close leaves it, the size is the window's from the start; resized as a
+    hand would, the new one is what the close writes — and GTK says nothing about it."""
+    with App(files=["alpha.txt"], settings=WINDOW_SIZED) as app:
+        _wait_until(lambda: app.window_size() == (1250, 700), f"the window is {app.window_size()}")
+        app.resize_window(1180, 760)
+        _wait_until(lambda: app.window_size() == (1180, 760), f"the window is {app.window_size()}")
+        code, output = app.close_window_gracefully()
+        assert code == 0 and not _complaints(output), output
+        assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1180", "760", "false"]
+
+
+def test_a_maximized_window_comes_back_maximized_and_keeps_its_own_size():
+    """What is kept of a maximized window is the size it comes back to when restored."""
+    with App(files=["alpha.txt"], settings=WINDOW_SIZED) as app:
+        _wait_until(lambda: app.window_size() == (1250, 700), f"the window is {app.window_size()}")
+        app.click("Развернуть")
+        _wait_until(lambda: app.window_size()[1] > 700, "the window was never maximized")
+        app.close_window_gracefully()
+        assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1250", "700", "true"]
+
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "window-maximized": "true"}) as app:
+        _wait_until(lambda: app.window_size()[1] > 700, f"it opened at {app.window_size()}, not maximized")
+
+
+@NEEDS_KEYBOARD
+def test_the_divider_comes_back_where_it_was_unless_the_preferences_say_not_to():
+    """Kept as a share of the width; turned off in the preferences, the panels go even at
+    once, and start even."""
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.3"}) as app:
+        _wait_until(lambda: _left_share(app) < 0.36, f"the lists are {app.panel_widths()}")
+        app.close_window_gracefully()
+        assert abs(float(app.get_setting("panel-split")) - 0.3) < 0.01
+
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.3"}) as app:
+        _wait_until(lambda: _left_share(app) < 0.36, f"the lists are {app.panel_widths()}")
+        app.activate_action("preferences")
+        window = app.wait_for_dialog("Настройки")
+        app.find("check box", "Запоминать положение разделителя панелей", root=window, depth=40).do_action(0)
+        _wait_until(lambda: app.get_setting("remember-panel-split") == "false", "the switch was not kept")
+        _wait_until(lambda: abs(_left_share(app) - 0.5) < 0.01, f"the lists are {app.panel_widths()}")
+
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.3", "remember-panel-split": "false"}) as app:
+        _wait_until(lambda: abs(_left_share(app) - 0.5) < 0.01, f"the lists are {app.panel_widths()}")
+
+
 def _complaints(output):
     """The lines of the application's output in which GTK or GLib complains.
 

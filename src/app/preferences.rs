@@ -49,6 +49,15 @@ impl AppWindow {
             .build();
         group.add(&breadcrumbs_row);
 
+        let split_row = adw::SwitchRow::builder()
+            .title(tr!("Remember where the panels are divided"))
+            .subtitle(tr!("If off, the panels are of equal width at every start"))
+            .build();
+        settings
+            .bind(super::window_state::REMEMBER_SPLIT_KEY, &split_row, "active")
+            .build();
+        group.add(&split_row);
+
         page.add(&group);
 
         // The "Viewing" group
