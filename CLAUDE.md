@@ -36,6 +36,7 @@ src/
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
     undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
+    wastebasket.rs   — putting back from the wastebasket and emptying it: the menu, the bar
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
     dnd.rs           — carrying out a drop: the F5 and F6 paths, with or without the dialog
@@ -62,8 +63,11 @@ src/
     marks.rs         — the cursor and the marks, as in Total Commander: what the operations take
     mark_color.rs    — the colour a mark is drawn in, readable on a light style and a dark one
     watch.rs         — following what other programs change in the panel's folder: merged, not replaced
+    lists.rs         — the lists that are no plain folder's: their columns and their own order
+    wastebasket.rs   — the bar under the path in the wastebasket: how much, restore, empty
     dnd.rs           — dragging files out of the list and dropping them onto it: where, and which action
-    search.rs        — searching the tree under a folder, and the results shown in the list
+    search.rs        — searching the tree under a folder, and the results shown in the list;
+                       the recent files, shown the same way
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
@@ -86,7 +90,9 @@ src/
   journal.rs         — the journal of file operations: what each did, for undoing
   links.rs           — links from the menu: where one may be made, what a symbolic one holds
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late
-  trash.rs           — putting back what went into the wastebasket (freedesktop spec)
+  trash.rs           — the wastebasket (freedesktop spec): every trash, a path's place in it,
+                       putting back, deleting for good — for its panel and for undoing
+  mounts.rs          — what /proc/self/mounts says: the mount points, near and far
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   copy_manager.rs    — carrying a copy plan out, with progress
@@ -159,11 +165,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 245 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 255 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~28 min → 240 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~28 min → 250 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -355,7 +361,17 @@ button must.
 `trash:///` cannot see it: `gvfsd-trash` is D-Bus activated with the bus daemon's
 environment and watches the *developer's* trash. That is one reason undoing a deletion
 reads the trash directories itself ([trash.rs](src/trash.rs)) — `g_file_trash`, which F8
-uses, runs in the application and puts things by the application's own `HOME`.
+uses, runs in the application and puts things by the application's own `HOME`. And the
+reason the wastebasket's panel reads them itself: a test emptying `trash:///` would have
+emptied the developer's. **The driver pins the wastebasket to the home trash**
+(`GRUSTYFM_TEST_TRASH_HOME_ONLY`, which nothing else sets): a disk's own trash —
+`/media/u/STICK/.Trash-1000`, or one at the top of `/tmp` — is the developer's too, and
+[trash.rs](src/trash.rs) would otherwise list it and empty it. `App.trash_files()` and
+`trash_infos()` say where the home trash is. The **recent files** are GTK's list in the
+home's data folder (`recently-used.xbel`, read by `GtkRecentManager` in the application),
+which `App(recent=[…])` writes before the start, the last opened first. Neither the
+wastebasket nor the recent files can be picked from the volumes dropdown over AT-SPI, so
+the tests type `trash:///` and `recent:///` into the path entry, as a user may too.
 
 **The archive tests need `XDG_RUNTIME_DIR` set from outside, and the driver cannot do
 it.** gvfsd-fuse mounts at `$XDG_RUNTIME_DIR/gvfs`, and only one daemon can own that
@@ -1233,7 +1249,8 @@ share that is already mounted there) does.
   F8, F2 and F7 did, and the links made from the menu, where each already knows how it
   ended: the copy's completion, the end of the move's walk (`report_move_result`, which
   sees the whole of it), the deletion's, F2's and F7's success — their failures keep the
-  dialog up to try again, so they are not operations — and the links' pass on the pool. An operation keeps what was picked, the top level only: per item where it
+  dialog up to try again, so they are not operations — and the links' pass on the pool,
+  and putting back from the wastebasket (`restore`). An operation keeps what was picked, the top level only: per item where it
   was and where it is (paths as bytes — they need not be UTF-8 — written as GVariant
   bytestrings, `b'…'`, which carry a NUL that reading strips), the titles as the panel
   showed them, how many were asked for against how many were done ("3 of 5"), how it ended
@@ -1258,7 +1275,8 @@ share that is already mounted there) does.
   deletion cannot be undone, and says so; a symbolic link is deleted while it is still a
   link, and a hard link only while it is still a second name of its file
   (`gfile::same_file`) — with the file deleted or replaced since, the link may be all that
-  is left of the data, and it stays. What a copy or a move *replaced* is gone for
+  is left of the data, and it stays; what was put back from the wastebasket goes into it
+  again (`g_file_trash`). What a copy or a move *replaced* is gone for
   good, as after Nautilus's undo. The undoing is not journalled itself: the move and the
   deletion take a `Journalled::UndoOf(id)` and mark the operation undone (in part, where
   only part could be) instead of recording a new one. **Ctrl+Z walks this session's
@@ -1318,10 +1336,16 @@ share that is already mounted there) does.
   selection is listened to instead: the failure mode is the old behaviour, not none.
   The `updating_dropdown` flag guards that fallback only — activation is never emitted
   by `set_selected`.
+- **The standard places are Nautilus's, in its order**: Recent, Home, Desktop, Wastebasket,
+  Filesystem root (`standard_places`, pure). The desktop only where it is a folder of its
+  own — with none set up, GLib names the home itself — and it is an ordinary folder; the
+  recent files lead to no folder (`Standard::Recent`, `FilePanel::show_recent`); the
+  wastebasket to its top, [`trash::root`](src/trash.rs).
 - **The selection is a function of where the panel stands** (`sync_volume_selection`,
   called from every navigation and from the rebuild of the list): the volume whose root
   is the **longest** prefix of the current path, because the roots nest and the shortest
-  match would name `/` for everything. Nothing else sets it — it used to be set by a pick
+  match would name `/` for everything — except that a path in the wastebasket is the
+  wastebasket whatever disk its trash is on, and the recent files are the recent files. Nothing else sets it — it used to be set by a pick
   and by nothing else, so the button named a volume the panel had long since left. Two
   details: the match is on the path as *displayed*, so inside an archive it names the
   volume the archive file lives on rather than `/` (the gvfs mount point is under `/run`
@@ -1612,7 +1636,11 @@ share that is already mounted there) does.
   Nautilus's set less "Recency" (it comes from the recently-used list and is empty outside
   its "Recent" view), with type, size, modified and permissions shown by default.
   `column-order` and `visible-columns`, shared by both panels, decide the rest; the view is
-  `reorderable: false`, so dragging a header cannot make it disagree with them. What each
+  `reorderable: false`, so dragging a header cannot make it disagree with them. **A new
+  order takes them out of the view and puts them back in it** (`apply_column_layout`):
+  moved with `insert_column`, GTK 4.22 put the headers in order and the rows' cells not —
+  the name came last of three over AT-SPI — once three hidden columns stood before them
+  (the search's folder, the wastebasket's and the recent files' dates). What each
   cell shows is read with the entry, on the worker ([`Details`](src/file_entry.rs)), and
   costs no extra round trip: locally from the one `lstat` the type already needed — a
   listing of 10 000 files went from ~2.4 ms of `readdir` to ~15 ms, owners' names looked
@@ -2161,6 +2189,55 @@ share that is already mounted there) does.
   the main thread. Reads finish in whatever order the disk gives them back, so each
   carries a generation number and a stale one is discarded — otherwise walking quickly
   through directories could leave the panel showing one the user had already left.
+- **The wastebasket is a place, as an archive is** ([trash.rs](src/trash.rs),
+  [file_panel/wastebasket.rs](src/file_panel/wastebasket.rs),
+  [app/wastebasket.rs](src/app/wastebasket.rs)) — read through the freedesktop.org
+  specification directly, never through gvfs's `trash:///` (see Testing: under the tests
+  `gvfsd-trash` watches the developer's trash). Its top is `$XDG_DATA_HOME/Trash/files`, the
+  home trash's own folder, so that going there, back and forth, refreshing and watching
+  are a folder's; what the listing puts there is every trash's items (`trash::all`: the
+  home one and each near filesystem's `.Trash/$uid` and `.Trash-$uid`, far mounts not
+  asked, a filesystem bound twice counted once), each by the name it had (`.trashinfo`),
+  with "Original location" (the folder column, retitled) and "Deleted", a column only it
+  has. Where a path is in it is told by the path's shape (`trash::locate`), as an archive's
+  is by the mount's name, and the three funnels ask it first: it is shown `trash:///docs/a`,
+  its crumbs start at the wastebasket's icon, ".." from an item leads to the top and from
+  the top nowhere. `trash:///` typed in the path entry goes there, even before anything has
+  gone in (the folder is not there yet, and the listing does not need it). It is no visit.
+  A folder in it can be walked into and looked at, read-only: F2, F4, F5 and F6 out of it,
+  a drag out of it, links, Ctrl+F, the permissions, and F5, F6, F7 and a drop into it are
+  refused, each with a sentence that says what to do instead (`trash::Block`); F3, Enter
+  and the properties work. **There is no wastebasket in the wastebasket**: F8 and Shift+F8
+  on its items delete them for good, with the `.trashinfo` (`trash::forget`), after
+  `confirm_permanent` — the name or the number typed, as the preferences say — and inside
+  an item nothing is deleted. The bar under the path (a box drawn as the path's field;
+  `AdwBanner` takes one button, and this has two) says how much it holds, counted afresh,
+  and offers "Restore" at the top and "Empty the Wastebasket…". **Putting back** goes where
+  the item was, making the folders that have gone since, as Nautilus does, and refuses a
+  place taken — on the pool, journalled as `restore`, undone by trashing again. **Emptying**
+  deletes every trash's items, after the same question with the count, and the infos no
+  item answers any more. A panel standing in the wastebasket is read again when anything
+  goes in, comes out or is deleted there (`refresh_wastebasket`), and one in a folder of it
+  that went goes up to the top: only the home trash is watched.
+- **The recent files are a list, as a search's results are** (`Run::recent` in
+  [search.rs](src/file_panel/search.rs)): GTK's list of recently used files, read by
+  `GtkRecentManager` in this process — gvfs's `recent:///` would read another's — the
+  files of this machine that are still there, with a column of when each was last opened.
+  The line of the results stands in the place of the path ("Recent files: 12"), ".." and
+  "×" lead back, the operations are the ordinary ones, and nothing can be put into it. It
+  is read again when GTK's list changes. "Remove from Recent" takes a file off the list,
+  by its path (an application writes its URI as it pleases), and leaves the file.
+  **What is opened here joins it**, as in Nautilus (`open_with::remember`): Enter, F4 and
+  "Open with" — this machine's files, not the wastebasket's. `recent:///` typed in the path
+  entry shows it (`location::is_recent`).
+- **The recent files and the wastebasket's top have an order of their own**, newest first
+  ([lists.rs](src/file_panel/lists.rs)): `use_list_order` keeps the panel's to come back
+  to, a header clicked there changes it there and is not saved, and leaving the list puts
+  the panel's back. `SortBy::Deleted` and `SortBy::Used` mean the name's order in a folder,
+  as `SortBy::Folder` does. Beside a column of dates, the folder column has a fixed width
+  there and the name takes the rest; and **a name keeps sixteen letters whatever the other
+  columns take** — the list scrolls sideways instead. Before that, the name came down to
+  three letters in a panel half a window wide.
 - **The tree is searched from a dialog, and what is found stands in the panel**
   ([search.rs](src/search.rs) the query, [file_panel/search.rs](src/file_panel/search.rs)
   the walk and the results, [search_dialog.rs](src/app/search_dialog.rs) the dialog) — Total
