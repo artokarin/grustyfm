@@ -681,7 +681,15 @@ share that is already mounted there) does.
   second spent looking let a 3 GB copy finish before the pause landed. A
   copy that must still be going when the test looks at it is a 3 GB sparse file paused at
   once (`_big_copy_paused`): sparse, it costs nothing to make; paused, it writes little —
-  `/tmp` may well be tmpfs, that is memory. `App.request_close()` asks the window to close
+  `/tmp` may well be tmpfs, that is memory. **Such a test holds its copy to a pace**
+  (`@copies_slowly`, or `App(copy_limit=COPY_LIMIT)`: 500 MB/s, through
+  `GRUSTYFM_TEST_COPY_MBPS`, which nothing else sets). Unheld, the copy into tmpfs was over
+  in a second and a half while the pause arrived about a second in, and one day — no code
+  changed, D-Bus updated — the tests of pausing failed five times in eight on X11, at the
+  commit before as much as after. Only the pace differs (`Pace` in
+  [copy_manager.rs](src/copy_manager.rs), a sleep between blocks in slices of 5 ms, each
+  followed by the checkpoint that parks a pause and takes a cancellation); a file under a
+  megabyte waits nanoseconds, and the tests of small copies are not held. `App.request_close()` asks the window to close
   without waiting for the process, for the question it puts up first.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
