@@ -2,8 +2,8 @@
 
 //! The path as a row of buttons, one per folder — breadcrumbs.
 //!
-//! Optional, and off unless asked for (`path-breadcrumbs`): the text path is what a
-//! two-panel file manager has always shown. The two share a `GtkStack`, and the entry is
+//! On unless turned off (`path-breadcrumbs`), as in Nautilus; off, the path is text, as a
+//! two-panel file manager has always shown it. The two share a `GtkStack`, and the entry is
 //! never far — Ctrl+L, Alt+D, `/` or `~` typed in the list, or a click beside the buttons
 //! bring it to the front, and leaving it puts the buttons back.
 //!

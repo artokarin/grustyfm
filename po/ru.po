@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 16:17+0300\n"
+"POT-Creation-Date: 2026-12-09 19:28+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -59,12 +59,12 @@ msgstr "Обратить пометки"
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/app/app_window.blp:62 src/app/shortcuts.rs:172 src/app/shortcuts.rs:266
+#: src/app/app_window.blp:62 src/app/shortcuts.rs:172 src/app/shortcuts.rs:268
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
 #: src/app/app_window.blp:69 src/app/history_window.rs:216
-#: src/app/shortcuts.rs:233
+#: src/app/shortcuts.rs:235
 msgid "History"
 msgstr "История"
 
@@ -501,7 +501,7 @@ msgstr "Другой цвет…"
 msgid "Mark colour"
 msgstr "Цвет пометок"
 
-#: src/app/column_chooser.rs:418 src/file_panel/file_panel.blp:258
+#: src/app/column_chooser.rs:418 src/file_panel/file_panel.blp:271
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
@@ -1223,15 +1223,15 @@ msgstr[0] "Подходит {n} имя"
 msgstr[1] "Подходят {n} имени"
 msgstr[2] "Подходят {n} имён"
 
-#: src/app/mod.rs:690
+#: src/app/mod.rs:692
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:702
+#: src/app/mod.rs:704
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:771
+#: src/app/mod.rs:773
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -2147,75 +2147,75 @@ msgstr "Скрытые файлы"
 msgid "Show or hide hidden files"
 msgstr "Показать/скрыть скрытые файлы"
 
-#: src/app/shortcuts.rs:208
-msgid "Back in history"
-msgstr "Назад по истории"
+#: src/app/shortcuts.rs:210
+msgid "Back, forward"
+msgstr "Назад, вперёд"
 
-#: src/app/shortcuts.rs:209
-msgid "Go to the previous folder in the navigation history"
-msgstr "Перейти к предыдущей папке в истории навигации"
+#: src/app/shortcuts.rs:211
+msgid "Go to the previous or the next folder in the navigation history"
+msgstr "Перейти к предыдущей или следующей папке в истории"
 
-#: src/app/shortcuts.rs:213
-msgid "Forward in history"
-msgstr "Вперед по истории"
+#: src/app/shortcuts.rs:215 src/file_panel/file_panel.blp:165
+msgid "Refresh"
+msgstr "Обновить"
 
-#: src/app/shortcuts.rs:214
-msgid "Go to the next folder in the navigation history"
-msgstr "Перейти к следующей папке в истории навигации"
+#: src/app/shortcuts.rs:216
+msgid "Read the panel's folder again"
+msgstr "Перечитать папку панели"
 
-#: src/app/shortcuts.rs:218
+#: src/app/shortcuts.rs:220
 msgid "Go to a location"
 msgstr "Перейти по адресу"
 
-#: src/app/shortcuts.rs:219
+#: src/app/shortcuts.rs:221
 msgid "Type a path or a server address into the path entry"
 msgstr "Ввести путь или адрес сервера в адресную строку"
 
-#: src/app/shortcuts.rs:223
+#: src/app/shortcuts.rs:225
 msgid "Start a path"
 msgstr "Начать ввод пути"
 
-#: src/app/shortcuts.rs:224
+#: src/app/shortcuts.rs:226
 msgid "Typed in the file list, starts a path in the path entry"
 msgstr "Набранный в списке файлов, начинает путь в адресной строке"
 
-#: src/app/shortcuts.rs:228
+#: src/app/shortcuts.rs:230
 msgid "Leave the path entry"
 msgstr "Выйти из адресной строки"
 
-#: src/app/shortcuts.rs:229
+#: src/app/shortcuts.rs:231
 msgid "Show where the panel is again and return to the file list"
 msgstr "Снова показать, где стоит панель, и вернуться к списку файлов"
 
-#: src/app/shortcuts.rs:234
+#: src/app/shortcuts.rs:236
 msgid "Show the folders visited"
 msgstr "Показать посещённые папки"
 
-#: src/app/shortcuts.rs:238
+#: src/app/shortcuts.rs:240
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/shortcuts.rs:239
+#: src/app/shortcuts.rs:241
 msgid "Open a terminal in the panel's folder"
 msgstr "Открыть терминал в папке панели"
 
-#: src/app/shortcuts.rs:247
+#: src/app/shortcuts.rs:249
 msgid "Sorting"
 msgstr "Сортировка"
 
-#: src/app/shortcuts.rs:251
+#: src/app/shortcuts.rs:253
 msgid "By name, by type"
 msgstr "По имени, по типу"
 
-#: src/app/shortcuts.rs:252
+#: src/app/shortcuts.rs:254
 msgid "Sort the panel by name or by type; again to turn the order round"
 msgstr "Сортировать панель по имени или по типу; повторно — в обратном порядке"
 
-#: src/app/shortcuts.rs:256
+#: src/app/shortcuts.rs:258
 msgid "By date, by size"
 msgstr "По дате, по размеру"
 
-#: src/app/shortcuts.rs:257
+#: src/app/shortcuts.rs:259
 msgid "Sort the panel, newest and largest first; again to turn the order round"
 msgstr ""
 "Сортировать панель, новые и крупные сверху; повторно — в обратном порядке"
@@ -2512,40 +2512,40 @@ msgstr "Для работы с архивами нужен пакет gvfs-fuse"
 msgid "Creating {}"
 msgstr "Создание {}"
 
-#: src/copy_manager.rs:291 src/copy_manager.rs:482 src/copy_plan.rs:274
+#: src/copy_manager.rs:350 src/copy_manager.rs:547 src/copy_plan.rs:274
 #: src/copy_plan.rs:299 src/copy_plan.rs:306
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
-#: src/copy_manager.rs:293
+#: src/copy_manager.rs:352
 msgid "Opening {}"
 msgstr "Открытие {}"
 
-#: src/copy_manager.rs:309
+#: src/copy_manager.rs:369
 msgid "Reading {}"
 msgstr "Чтение {}"
 
-#: src/copy_manager.rs:319 src/copy_manager.rs:337
+#: src/copy_manager.rs:379 src/copy_manager.rs:402
 msgid "Writing {}"
 msgstr "Запись {}"
 
-#: src/copy_manager.rs:331
+#: src/copy_manager.rs:396
 msgid "Flushing the buffer of {}"
 msgstr "Сброс буфера {}"
 
-#: src/copy_manager.rs:413
+#: src/copy_manager.rs:478
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:453
+#: src/copy_manager.rs:518
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:525
+#: src/copy_manager.rs:590
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:602
+#: src/copy_manager.rs:667
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 
@@ -2805,36 +2805,40 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперед"
 
-#: src/file_panel/file_panel.blp:212
+#: src/file_panel/file_panel.blp:161
+msgid "Refresh (Ctrl+R)"
+msgstr "Обновить (Ctrl+R)"
+
+#: src/file_panel/file_panel.blp:225
 msgid "Change…"
 msgstr "Изменить…"
 
-#: src/file_panel/file_panel.blp:213
+#: src/file_panel/file_panel.blp:226
 msgid "Change the search (Ctrl+F)"
 msgstr "Изменить поиск (Ctrl+F)"
 
-#: src/file_panel/file_panel.blp:218
+#: src/file_panel/file_panel.blp:231
 msgid "Stop"
 msgstr "Стоп"
 
-#: src/file_panel/file_panel.blp:219
+#: src/file_panel/file_panel.blp:232
 msgid "Stop searching (Escape)"
 msgstr "Остановить поиск (Escape)"
 
-#: src/file_panel/file_panel.blp:225 src/file_panel/file_panel.blp:229
+#: src/file_panel/file_panel.blp:238 src/file_panel/file_panel.blp:242
 msgid "Close the results"
 msgstr "Закрыть результаты"
 
-#: src/file_panel/file_panel.blp:266
+#: src/file_panel/file_panel.blp:279
 msgctxt "file list column"
 msgid "Folder"
 msgstr "Папка"
 
-#: src/file_panel/file_panel.blp:282
+#: src/file_panel/file_panel.blp:295
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
-#: src/file_panel/file_panel.blp:297
+#: src/file_panel/file_panel.blp:310
 msgid "Quick search"
 msgstr "Быстрый поиск"
 

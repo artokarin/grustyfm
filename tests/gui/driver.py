@@ -83,9 +83,9 @@ SCHEMA_SOURCE = os.path.join(REPO_ROOT, "data", f"{APP_ID}.gschema.xml")
 # system-wide org.gnome.NautilusPreviewer.service — so on a machine with gnome-sushi
 # installed F3 would really start Sushi and the viewer window would never appear.
 #
-# The breadcrumbs are pinned off, though that is their default too: in their place the
-# path entry is a hidden page of a stack, and `panel_path` reads the entry. A test that
-# wants them asks for them.
+# The breadcrumbs are pinned off, though their default is on: in their place the path
+# entry is a hidden page of a stack, and `panel_path` reads the entry. A test that wants
+# them asks for them.
 #
 # Copies and moves run in the background, which is not their default: by default each
 # shows its progress window, modal. The tests written for operations in the background
@@ -138,6 +138,8 @@ DIALOG_DEPTH = 30
 # The lock button on each panel's top row: the folder as the administrator. A toggle button,
 # named in the markup. No test presses it — pkexec would ask the developer's own desktop.
 ADMIN_BUTTON = "От имени администратора"
+# The button between the history's and the path on each panel: the folder read again.
+REFRESH_BUTTON = "Обновить"
 
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
@@ -294,7 +296,8 @@ class App:
         depending on the machine. Pass C_LOCALE to get the untranslated msgids.
 
         settings is {key: value} of GSettings to seed, merged over DEFAULT_SETTINGS.
-        Values are in the syntax ``gsettings set`` takes, i.e. "true"/"false".
+        Values are in the syntax ``gsettings set`` takes, i.e. "true"/"false"; None leaves
+        a key to the schema's default, one DEFAULT_SETTINGS pins included.
 
         history is paths to put in the history file before the application starts, as if
         each had been visited once a minute ago; one that starts with "~/" is in the
@@ -515,6 +518,8 @@ class App:
 
         seed_env = dict(env, GSETTINGS_SCHEMA_DIR=_schema_dir())
         for key, value in settings.items():
+            if value is None:
+                continue
             subprocess.run(
                 ["gsettings", "set", APP_ID, key, value],
                 env=seed_env,
@@ -1189,6 +1194,19 @@ class App:
         if not entries:
             raise AssertionError(f"panel {side} shows no path entry")
         return entries[0]
+
+    def refresh_button(self, side=0):
+        """A panel's refresh button: 0 is the left one, 1 the right. Each panel has one,
+        named alike, so it is looked for under the panel."""
+        for button in self.find_all("push button", root=self._panel_root(side)):
+            if button.get_name() == REFRESH_BUTTON:
+                return button
+        raise AssertionError(f"panel {side} has no refresh button")
+
+    def refresh(self, side=0):
+        """Presses a panel's refresh button, as a click does."""
+        if not self.refresh_button(side).do_action(0):
+            raise AssertionError(f"could not press panel {side}'s refresh button")
 
     def panel_path(self, side=0):
         """What a panel's path entry says — a path, or the address of a server."""

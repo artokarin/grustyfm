@@ -108,6 +108,8 @@ mod imp {
         #[template_child]
         pub forward_button: TemplateChild<Button>,
         #[template_child]
+        pub refresh_button: TemplateChild<Button>,
+        #[template_child]
         pub address_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub path_entry: TemplateChild<Entry>,
@@ -187,6 +189,11 @@ mod imp {
         /// the one above it answers "is a read still running?", which is what decides
         /// whether the spinner comes up.
         pub finished_generation: Cell<u64>,
+        /// Where the navigation being read would go back to, and the results it would put
+        /// back, should the folder not open — while that read is in flight. A read started
+        /// meanwhile with nowhere of its own to go back to (a refresh, the hidden files
+        /// switch) calls the navigation's off, and takes this over in its place.
+        pub(in crate::file_panel) reading_reverts_to: RefCell<Option<(PathBuf, Option<Rc<super::search::Run>>)>>,
         /// Bumped by every navigation, and by every line typed into the path entry. What a
         /// typed path names is found out asynchronously, and an answer that arrives after
         /// the user has gone somewhere else is dropped rather than obeyed.
@@ -447,7 +454,9 @@ impl FilePanel {
         }
         let imp = self.imp();
         let path = self.current_path();
-        // Nowhere to fall back to: this is already where the panel is.
+        // Nowhere to fall back to: this is already where the panel is — unless the panel
+        // has only just been sent here and the folder is still being read, and then the
+        // read takes over where that one would have gone back to.
         self.read_directory_into_model(&path, imp.show_hidden.get(), None, None);
     }
 
@@ -458,6 +467,10 @@ impl FilePanel {
     /// on a hung server mount is precisely the freeze the asynchronous read exists to
     /// avoid — so the question is put to the read itself, and the answer undoes the move.
     /// `results` is the search the panel showed there, if it showed one: put back too.
+    ///
+    /// A read with neither, started while a navigation is still being read — a refresh
+    /// pressed while a slow server answers — calls that one off and takes over both, or a
+    /// folder that would not open left the panel standing in it.
     fn read_directory_into_model(
         &self,
         path: &Path,
@@ -466,6 +479,13 @@ impl FilePanel {
         results: Option<std::rc::Rc<search::Run>>,
     ) {
         let imp = self.imp();
+        let in_flight = imp.listing_generation.get() != imp.finished_generation.get();
+        let (revert_to, results) = match imp.reading_reverts_to.take() {
+            Some((previous, then)) if revert_to.is_none() && in_flight => (Some(previous), then),
+            _ => (revert_to, results),
+        };
+        imp.reading_reverts_to
+            .replace(revert_to.clone().map(|previous| (previous, results.clone())));
         let generation = imp.listing_generation.get().wrapping_add(1);
         imp.listing_generation.set(generation);
         self.show_loading_after_a_moment(generation);
@@ -512,6 +532,7 @@ impl FilePanel {
                     }
                 }
                 panel.imp().finished_generation.set(generation);
+                panel.imp().reading_reverts_to.take();
                 panel.set_loading(false);
                 // A directory there was no reading used to come back as an empty one,
                 // which is exactly what an empty directory looks like.

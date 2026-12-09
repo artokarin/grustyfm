@@ -152,7 +152,8 @@ pub(super) fn turned_over(from: u32, to: u32, count: u32, jump: bool) -> std::op
 /// path, the rows themselves being replaced.
 pub(super) struct Kept {
     marked: HashSet<PathBuf>,
-    cursor: Option<(PathBuf, u32)>,
+    /// The cursor's row — the object itself, not only its path — and its position.
+    cursor: Option<(FileEntry, u32)>,
     /// Whether the list had the keyboard: the row that had it may be among those replaced,
     /// and with it gone the focus is nowhere by the time the cursor is put back.
     focused: bool,
@@ -664,16 +665,21 @@ impl FilePanel {
         let marked = picked.iter().map(FileEntry::path).collect();
         let cursor = self
             .cursor_position()
-            .and_then(|position| Some((self.row_at(position)?.path(), position)));
+            .and_then(|position| Some((self.row_at(position)?, position)));
         Kept { marked, cursor, focused: self.list_has_focus() }
     }
 
     /// Marks again the rows whose paths were marked, and puts the cursor back on its path —
-    /// or, its row gone, where it was. Not when the cursor's row is the very one it was on:
-    /// that would scroll the list to it, and a change elsewhere is no reason to.
+    /// or, its row gone, where it was. Not when the cursor's row is the very one it was on,
+    /// the same object: that would scroll the list to it, and a change elsewhere is no
+    /// reason to. A row read afresh is a new object even at the same path and position, and
+    /// the keyboard did not stay on it: with every row replaced, GTK's selection kept its
+    /// position while its focus went to the first row, "..", and the arrows went on from
+    /// there.
     pub(super) fn restore_place(&self, kept: Kept) {
         let model = self.imp().selection_model();
         let count = model.n_items();
+        let cursor_path = kept.cursor.as_ref().map(|(row, _)| row.path());
         let mut cursor_at = None;
         for position in 0..count {
             let Some(entry) = model.item(position).and_downcast::<FileEntry>() else {
@@ -688,12 +694,14 @@ impl FilePanel {
                     }
                 }
             }
-            if cursor_at.is_none() && kept.cursor.as_ref().is_some_and(|(at, _)| *at == path) {
+            if cursor_at.is_none() && cursor_path.as_ref() == Some(&path) {
                 cursor_at = Some(position);
             }
         }
-        let Some((path, was)) = kept.cursor else { return };
-        if self.row_at(self.cursor_position().unwrap_or(u32::MAX)).is_some_and(|row| row.path() == path) {
+        let Some((row, was)) = kept.cursor else { return };
+        // A list without the keyboard has no focus to lose: a row of the same path will do.
+        let in_place = |now: FileEntry| now == row || (!kept.focused && now.path() == row.path());
+        if self.row_at(self.cursor_position().unwrap_or(u32::MAX)).is_some_and(in_place) {
             return;
         }
         let position = cursor_at.unwrap_or_else(|| was.min(count.saturating_sub(1)));

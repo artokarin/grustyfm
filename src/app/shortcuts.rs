@@ -203,15 +203,17 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
                 tr!("Hidden files"),
                 tr!("Show or hide hidden files"),
             ),
+            // One line for the two, as the marks' Ctrl+A and Ctrl+Shift+A: with a line
+            // each, Ctrl+R pushed the window onto a second page.
             (
-                "<Alt>Left",
-                tr!("Back in history"),
-                tr!("Go to the previous folder in the navigation history"),
+                "<Alt>Left <Alt>Right",
+                tr!("Back, forward"),
+                tr!("Go to the previous or the next folder in the navigation history"),
             ),
             (
-                "<Alt>Right",
-                tr!("Forward in history"),
-                tr!("Go to the next folder in the navigation history"),
+                "<Control>r",
+                tr!("Refresh"),
+                tr!("Read the panel's folder again"),
             ),
             (
                 "<Control>l <Alt>d",

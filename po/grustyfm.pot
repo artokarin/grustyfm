@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 16:17+0300\n"
+"POT-Creation-Date: 2026-12-09 19:28+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -56,12 +56,12 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: src/app/app_window.blp:62 src/app/shortcuts.rs:172 src/app/shortcuts.rs:266
+#: src/app/app_window.blp:62 src/app/shortcuts.rs:172 src/app/shortcuts.rs:268
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/app/app_window.blp:69 src/app/history_window.rs:216
-#: src/app/shortcuts.rs:233
+#: src/app/shortcuts.rs:235
 msgid "History"
 msgstr ""
 
@@ -484,7 +484,7 @@ msgstr ""
 msgid "Mark colour"
 msgstr ""
 
-#: src/app/column_chooser.rs:418 src/file_panel/file_panel.blp:258
+#: src/app/column_chooser.rs:418 src/file_panel/file_panel.blp:271
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
@@ -1156,15 +1156,15 @@ msgid_plural "{n} names fit"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/mod.rs:690
+#: src/app/mod.rs:692
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:702
+#: src/app/mod.rs:704
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:771
+#: src/app/mod.rs:773
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -2037,75 +2037,75 @@ msgstr ""
 msgid "Show or hide hidden files"
 msgstr ""
 
-#: src/app/shortcuts.rs:208
-msgid "Back in history"
+#: src/app/shortcuts.rs:210
+msgid "Back, forward"
 msgstr ""
 
-#: src/app/shortcuts.rs:209
-msgid "Go to the previous folder in the navigation history"
+#: src/app/shortcuts.rs:211
+msgid "Go to the previous or the next folder in the navigation history"
 msgstr ""
 
-#: src/app/shortcuts.rs:213
-msgid "Forward in history"
+#: src/app/shortcuts.rs:215 src/file_panel/file_panel.blp:165
+msgid "Refresh"
 msgstr ""
 
-#: src/app/shortcuts.rs:214
-msgid "Go to the next folder in the navigation history"
+#: src/app/shortcuts.rs:216
+msgid "Read the panel's folder again"
 msgstr ""
 
-#: src/app/shortcuts.rs:218
+#: src/app/shortcuts.rs:220
 msgid "Go to a location"
 msgstr ""
 
-#: src/app/shortcuts.rs:219
+#: src/app/shortcuts.rs:221
 msgid "Type a path or a server address into the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:223
+#: src/app/shortcuts.rs:225
 msgid "Start a path"
 msgstr ""
 
-#: src/app/shortcuts.rs:224
+#: src/app/shortcuts.rs:226
 msgid "Typed in the file list, starts a path in the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:228
+#: src/app/shortcuts.rs:230
 msgid "Leave the path entry"
 msgstr ""
 
-#: src/app/shortcuts.rs:229
+#: src/app/shortcuts.rs:231
 msgid "Show where the panel is again and return to the file list"
 msgstr ""
 
-#: src/app/shortcuts.rs:234
+#: src/app/shortcuts.rs:236
 msgid "Show the folders visited"
 msgstr ""
 
-#: src/app/shortcuts.rs:238
+#: src/app/shortcuts.rs:240
 msgid "Terminal"
 msgstr ""
 
-#: src/app/shortcuts.rs:239
+#: src/app/shortcuts.rs:241
 msgid "Open a terminal in the panel's folder"
 msgstr ""
 
-#: src/app/shortcuts.rs:247
+#: src/app/shortcuts.rs:249
 msgid "Sorting"
 msgstr ""
 
-#: src/app/shortcuts.rs:251
+#: src/app/shortcuts.rs:253
 msgid "By name, by type"
 msgstr ""
 
-#: src/app/shortcuts.rs:252
+#: src/app/shortcuts.rs:254
 msgid "Sort the panel by name or by type; again to turn the order round"
 msgstr ""
 
-#: src/app/shortcuts.rs:256
+#: src/app/shortcuts.rs:258
 msgid "By date, by size"
 msgstr ""
 
-#: src/app/shortcuts.rs:257
+#: src/app/shortcuts.rs:259
 msgid "Sort the panel, newest and largest first; again to turn the order round"
 msgstr ""
 
@@ -2388,40 +2388,40 @@ msgstr ""
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:291 src/copy_manager.rs:482 src/copy_plan.rs:274
+#: src/copy_manager.rs:350 src/copy_manager.rs:547 src/copy_plan.rs:274
 #: src/copy_plan.rs:299 src/copy_plan.rs:306
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:293
+#: src/copy_manager.rs:352
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:309
+#: src/copy_manager.rs:369
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:319 src/copy_manager.rs:337
+#: src/copy_manager.rs:379 src/copy_manager.rs:402
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:331
+#: src/copy_manager.rs:396
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:413
+#: src/copy_manager.rs:478
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:453
+#: src/copy_manager.rs:518
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:525
+#: src/copy_manager.rs:590
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:602
+#: src/copy_manager.rs:667
 msgid "Moving {} to {}"
 msgstr ""
 
@@ -2672,36 +2672,40 @@ msgstr ""
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:212
+#: src/file_panel/file_panel.blp:161
+msgid "Refresh (Ctrl+R)"
+msgstr ""
+
+#: src/file_panel/file_panel.blp:225
 msgid "Change…"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:213
+#: src/file_panel/file_panel.blp:226
 msgid "Change the search (Ctrl+F)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:218
+#: src/file_panel/file_panel.blp:231
 msgid "Stop"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:219
+#: src/file_panel/file_panel.blp:232
 msgid "Stop searching (Escape)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:225 src/file_panel/file_panel.blp:229
+#: src/file_panel/file_panel.blp:238 src/file_panel/file_panel.blp:242
 msgid "Close the results"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:266
+#: src/file_panel/file_panel.blp:279
 msgctxt "file list column"
 msgid "Folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:282
+#: src/file_panel/file_panel.blp:295
 msgid "Reading the folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:297
+#: src/file_panel/file_panel.blp:310
 msgid "Quick search"
 msgstr ""
 

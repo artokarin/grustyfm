@@ -325,6 +325,12 @@ impl FilePanel {
         ));
         self.connect_history_menus();
 
+        imp.refresh_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| panel.refresh()
+        ));
+
         imp.hidden_button.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,

@@ -1081,6 +1081,34 @@ def test_toolbar_buttons_are_wired(app):
 
 
 @NEEDS_KEYBOARD
+def test_refreshing_keeps_the_marks_and_the_cursor(app):
+    """The panel's refresh button reads the folder again and leaves what was picked: the
+    marks and the cursor stay, and the keyboard stays in the list — the button takes no
+    focus — so the arrows go on from the same row.
+
+    Where a widget's place is known (Wayland) the button is clicked with the mouse, which
+    is what could take the keyboard; elsewhere it is pressed over AT-SPI.
+    """
+    assert app.refresh_button(1) is not None
+    app.press("Home")
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    app.focus_row("gamma.log")
+
+    button = app.refresh_button(0)
+    if widget_points_supported():
+        app.mouse_click(app.widget_point(button))
+    else:
+        assert button.do_action(0)
+    time.sleep(1)
+
+    assert app.marked_rows(0) == ["alpha.txt"]
+    assert app.focused_row() == "gamma.log"
+    app.press("Up")
+    assert app.focused_row() == "beta.txt", "the keyboard left the list"
+
+
+@NEEDS_KEYBOARD
 def test_move_reports_result_with_toast(app):
     """When a move finishes, a summary notification is shown."""
     app.press("Tab")
@@ -2196,6 +2224,29 @@ def test_creating_a_folder_on_a_share(app_on_a_share):
 
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
+def test_the_refresh_button_shows_what_changed_on_a_share(app_on_a_share):
+    """A folder on a server is not watched — a monitor there is a round trip on the main
+    thread — so what another program puts there shows once the panel reads it again: by
+    the panel's button, or by Ctrl+R in the panel with the keyboard."""
+    app = app_on_a_share
+    _share_subdir_on_the_left(app, then_switch=False)
+    _wait_for_files(app, [".."])
+
+    with open(app.path("subdir", "first.txt"), "w") as fh:
+        fh.write("from elsewhere")
+    time.sleep(1.5)
+    assert "first.txt" not in app.panel_files(0), "the share is watched: this proves nothing"
+    app.refresh(0)
+    app.wait_for_file_in_panel("first.txt", side=0)
+
+    with open(app.path("subdir", "second.txt"), "w") as fh:
+        fh.write("from elsewhere")
+    app.press("r", mods=["ctrl"])
+    app.wait_for_file_in_panel("second.txt", side=0)
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
 def test_renaming_on_a_share(app_on_a_share):
     """F2 on a gvfs location is g_file_set_display_name.
 
@@ -2597,6 +2648,22 @@ def test_breadcrumbs_lead_up_and_keep_the_way_back_down():
 
         app.click("middle", depth=POPOVER_DEPTH)
         _wait_for_files(app, [".."])
+
+
+def test_the_path_shows_as_buttons_by_default():
+    """Unless the preferences say otherwise, each panel's path is a row of buttons — the
+    home folder's last — and the entry is out of sight until Ctrl+L asks for it."""
+    with App(files=["alpha.txt"], settings={"path-breadcrumbs": None}) as app:
+        home = os.path.basename(app.home)
+        crumbs = [
+            button
+            for button in app.find_all("push button", depth=POPOVER_DEPTH)
+            if button.get_name() == home
+        ]
+        assert len(crumbs) == 2, f"{len(crumbs)} buttons name the home folder, not one a panel"
+        for side in (0, 1):
+            with pytest.raises(AssertionError, match="no path entry"):
+                app.path_entry(side)
 
 
 # --- the history of visited folders ---------------------------------------------

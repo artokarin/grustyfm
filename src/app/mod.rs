@@ -282,6 +282,8 @@ impl AppWindow {
                         window.show_properties()
                     }
                     _ if chord(gdk::Key::h, ctrl) => window.toggle_hidden_files(),
+                    // Total Commander's, Double Commander's and Nautilus's: F5 is copying.
+                    _ if chord(gdk::Key::r, ctrl) => window.active_panel().refresh(),
                     // Total Commander's, ahead of F7, which takes no notice of modifiers;
                     // and Nautilus's, since GNOME's window manager keeps Alt+F7 for itself.
                     _ if chord(gdk::Key::F7, alt) || chord(gdk::Key::f, ctrl) => {
