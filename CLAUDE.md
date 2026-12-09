@@ -29,6 +29,7 @@ src/
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded;
                        the links' dialog too
     link_ops.rs      — making links from the menu of files: the dialog's answer, made on the pool
+    window_state.rs  — the window's size and the divider between the panels, kept between runs
     mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
     operations_view.rs — the header bar's button of the operations, their list, the close question
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
@@ -158,11 +159,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 239 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 242 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~28 min → 234 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~28 min → 237 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -779,6 +780,25 @@ share that is already mounted there) does.
   backend answers `Exists`, which is both the message and the absence of a race. They used
   to be `std::fs` calls on the UI thread, which on a server froze the window for a round
   trip.
+- **The window comes back as it was closed** ([window_state.rs](src/app/window_state.rs)),
+  as the gtk-rs book does it: the close request writes `default_size()` — which GTK keeps
+  as the size of the window *not* maximized, so a maximized one is restored to it — and
+  `is_maximized()` into `window-width`, `window-height` and `window-maximized`, before the
+  question about unfinished operations (a close that question holds off has saved for
+  nothing, harmlessly); `AppWindow::new` sets them back before the window is shown, and
+  the template sets no size. The shutdown calls `gio::Settings::sync`, or the write could
+  still be on its way to dconf as the process ends. **The window cannot be narrower than
+  its toolbar**, about 1142 pixels: a smaller width asked for comes out at that — measured,
+  which is why the GUI tests use 1250, narrower than the X11 run's 1280-pixel screen, which
+  openbox does not let a window pass. The **divider** is `panel-split`, the share of the
+  width the left panel takes, so a window of another size divides in the same proportion;
+  it can only be placed once the panes have a width, so a handler on `notify::max-position`
+  — GtkPaned works that out at its first allocation — places it and disconnects, and from
+  then on GTK keeps the proportion, both panels being resizable. With
+  `remember-panel-split` off ("Display" in the preferences) the panels start even, and
+  turning it off evens them at once; the share is written either way, so turning it on
+  again brings back the last. Driven in the tests through the display
+  (`App.resize_window`, `window_size`) and the title bar's "Развернуть".
 - **Construction order**: `constructed()` only wires signals; anything needing
   `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
   **after** the panels are pointed at a directory — `grab_focus` on an empty list
