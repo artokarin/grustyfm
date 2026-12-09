@@ -159,11 +159,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 242 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 245 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~28 min → 237 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~28 min → 240 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -317,8 +317,10 @@ the current one, so mtime alone is not enough.
 built-in viewer's window. Its real default is on, and under `dbus-run-session` the fresh
 bus can see the system-wide `org.gnome.NautilusPreviewer.service`, so on a machine with
 gnome-sushi installed F3 would really start Sushi and that window would never appear.
-It also pins the **breadcrumbs off** — their default too, but with them on the path entry
-is a hidden page of a stack, and `panel_path()` reads the entry. A page out of sight is not
+It also pins the **breadcrumbs off** — not their default, which is on, but with them on
+the path entry is a hidden page of a stack, and `panel_path()` reads the entry. A value of
+`None` in `settings` leaves a key to the schema's default, pinned or not: that is how
+`test_the_path_shows_as_buttons_by_default` sees what a user does. A page out of sight is not
 in the tree at all, so `path_entry(side)` looks under the panel itself (`_panel_root`: up
 from its file list to the node that holds its search button) rather than counting entries
 across the window — counted, the other panel's took the place of one behind the results'
@@ -858,8 +860,8 @@ share that is already mounted there) does.
     second page to itself, and with the marks' group GTK filled two pages in an order of
     its own, the navigation off the first; twenty made the window a thousand pixels high.
     So keys that belong together share a line: Ctrl+A and Ctrl+Shift+A, Num+, Num− and
-    Num*, and the sorting's two by two — with the marks' fourth line the sorting went to a
-    second page. Num* on Ctrl+A's line widened the column of keys for both groups in it.
+    Num*, the sorting's two by two — with the marks' fourth line the sorting went to a
+    second page — and Alt+← and Alt+→, which made room for Ctrl+R. Num* on Ctrl+A's line widened the column of keys for both groups in it.
 - **F3's external previewer is GNOME Sushi, over D-Bus**
   ([previewer.rs](src/previewer.rs)), behind the `use-external-previewer` setting, which
   defaults to on. A plugin system was considered for this and is the wrong shape: Sushi
@@ -1275,9 +1277,10 @@ share that is already mounted there) does.
   first (`FilePanel::show_item`). Undoing from the window closes it first: a move back may
   ask questions over the main window, and a modal window would stand in their way.
 
-  **Breadcrumbs** ([breadcrumbs.rs](src/file_panel/breadcrumbs.rs)) are optional and off
-  by default (`path-breadcrumbs`, a switch in the preferences): the text path is what a
-  two-panel file manager has always shown. Entry and buttons are two pages of one
+  **Breadcrumbs** ([breadcrumbs.rs](src/file_panel/breadcrumbs.rs)) are on by default, as
+  in Nautilus, and a switch in the preferences turns them off (`path-breadcrumbs`): the
+  text path, which a two-panel file manager has always shown. Nothing flashes at the start
+  either way: the panels are set up in `AppWindow::new`, before the window is shown. Entry and buttons are two pages of one
   `GtkStack`, the entry first so it is what shows before the setting is read; the line of a
   search's results is the third, shown over both while the list holds them
   (`show_resting_page` picks among the three). Ctrl+L,
@@ -1353,8 +1356,17 @@ share that is already mounted there) does.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: a copy, a move and the MD5 pass on a thread of their own; the short ones — F2, F7, F8, a listing — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
-- **Panel refresh**: happens in those completion callbacks, and when the folder's watch
-  reports a change (see below) — never on a timer. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
+- **Panel refresh**: happens in those completion callbacks, when the folder's watch
+  reports a change (see below), and by hand — never on a timer. By hand is each panel's
+  button between the history's and the path, and Ctrl+R (Total Commander's, Double
+  Commander's and Nautilus's: F5 is copying), as well as Enter on the path the panel
+  stands at and a click on its own crumb; all of them are `FilePanel::refresh`, which over
+  a search's results reads again the folders of what was found. On a server it is the only
+  way to see what others changed: nothing there is watched. The button takes no focus, so
+  the keyboard stays in the list. A refresh while a navigation is still being read — a slow
+  server — calls that read off and takes over where it would go back to should the folder
+  not open (`reading_reverts_to`); it used to leave the panel standing on a path that was
+  not there. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
 - **Sequencing**: a move asks all its questions first, on the main thread, and then carries out the whole list on its operation's thread (`ask_about_moves`, `carry_out_moves` in `move_ops.rs`); there is no chain of completion callbacks any more
 - **Copy buffer**: 1 MB
 - **One plan, one walk**: [copy_plan.rs](src/copy_plan.rs) walks the source tree once
@@ -2228,7 +2240,11 @@ share that is already mounted there) does.
   the generation — it would call off a navigation under way — nor runs while one is in
   flight, and shows no spinner. A folder gone from under the panel leads it up to the
   nearest one still there, with a toast. Refreshes after the application's own operations
-  still replace the list, keeping the marks and the cursor by path. **Only this machine's folders are watched**: on a gvfs
+  still replace the list, keeping the marks and the cursor by path — the cursor's row
+  compared as the *object* (`restore_place`): with every row replaced, GTK keeps the
+  selection's position and sends the focus to the first row, "..", so a row of the same
+  path at the same place looked put back while the arrows went on from "..". Found by the
+  refresh button's test; every refresh of a focused list did it. **Only this machine's folders are watched**: on a gvfs
   mount, making a monitor is a synchronous D-Bus call to the backend — a hung server would
   hold the main thread — and `gio::FileMonitor` is not `Send`, so it cannot be made on a
   worker and handed over without `unsafe`.
@@ -2347,7 +2363,7 @@ into a GPLv3 program.
   F8 or Delete=Delete (into the wastebasket), Shift+F8 or Shift+Delete=delete permanently,
   past it (Total Commander's and Nautilus's), F9=a terminal in the panel's folder (Double
   Commander's); Tab=switch panel,
-  Ctrl+H=hidden files, Alt+←/→=history, Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
+  Ctrl+H=hidden files, Ctrl+R=read the panel's folder again (Total Commander's), Alt+←/→=history, Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size
   (Total Commander's; again to turn the order round), Menu or Shift+F10=the context
