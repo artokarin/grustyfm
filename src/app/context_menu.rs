@@ -73,6 +73,12 @@ mod action {
     pub const MARK_GROUP: &str = "mark-group";
     pub const UNMARK_GROUP: &str = "unmark-group";
     pub const INVERT_MARKS: &str = "invert-marks";
+    /// The items of the wastebasket selected, back where they were.
+    pub const RESTORE: &str = "restore-from-wastebasket";
+    /// Everything in the wastebasket, deleted for good: the bar's button too.
+    pub const EMPTY_WASTEBASKET: &str = "empty-wastebasket";
+    /// The selected files off the list of recent ones; the files stay.
+    pub const FORGET_RECENT: &str = "remove-from-recent";
 }
 
 /// The actions that write into the folder, which an archive refuses.
@@ -110,6 +116,13 @@ pub(crate) struct Subject {
     /// The rows are not on this computer's own disks — a server, a phone, an administrator's
     /// place — where a hard link cannot be made.
     pub no_hard_links: bool,
+    /// The panel stands at the wastebasket's top: the rows are its items, to be put back or
+    /// deleted for good, and nothing else.
+    pub wastebasket: bool,
+    /// The panel stands in a folder of the wastebasket: the rows can be looked at only.
+    pub inside_wastebasket: bool,
+    /// The list holds the recent files.
+    pub in_recent: bool,
 }
 
 impl Subject {
@@ -142,6 +155,9 @@ fn item(action: &'static str, label: String, accel: Option<&'static str>) -> Ite
 
 /// What the menu offers, section by section.
 pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
+    if subject.wastebasket || subject.inside_wastebasket {
+        return wastebasket_sections(subject);
+    }
     if subject.is_folder_itself() {
         return vec![
             vec![item(action::NEW_FOLDER, tr!("New folder…"), Some("F7"))],
@@ -171,6 +187,9 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     }
 
     let mut menu = vec![opening];
+    if subject.in_recent {
+        menu.push(vec![item(action::FORGET_RECENT, tr!("Remove from Recent"), None)]);
+    }
     if subject.files > 0 {
         let mut looking = vec![
             item(action::VIEW, tr!("context menu item" => "View"), Some("F3")),
@@ -229,6 +248,57 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
     }
     if subject.folders == 1 && subject.files == 0 {
         paths.push(item(action::TERMINAL_IN_FOLDER, tr!("Open in a terminal"), None));
+    }
+    menu.push(paths);
+    menu.push(vec![properties()]);
+    menu
+}
+
+/// What the menu offers in the wastebasket: at its top, putting back and deleting for good;
+/// in a folder of it, looking only — what is in there is kept as it went in.
+fn wastebasket_sections(subject: &Subject) -> Vec<Vec<Item>> {
+    let marks = vec![
+        item(action::MARK_GROUP, tr!("Mark by Pattern…"), Some("KP_Add")),
+        item(action::UNMARK_GROUP, tr!("Unmark by Pattern…"), Some("KP_Subtract")),
+        item(action::INVERT_MARKS, tr!("Invert Marks"), Some("KP_Multiply")),
+    ];
+    if subject.is_folder_itself() {
+        let mut menu = Vec::new();
+        if subject.wastebasket {
+            menu.push(vec![item(action::EMPTY_WASTEBASKET, tr!("Empty the Wastebasket…"), None)]);
+        }
+        menu.push(vec![item(action::COPY_PATH, tr!("Copy the path"), None)]);
+        menu.push(vec![item(action::SHOW_HIDDEN, tr!("Show hidden files"), Some("<Control>h"))]);
+        menu.push(marks);
+        return menu;
+    }
+
+    let mut opening = vec![item(action::OPEN, tr!("Open"), None), Item::OpenWith];
+    if subject.folders == 1 && subject.files == 0 {
+        opening.push(item(action::OPEN_IN_OTHER_PANEL, tr!("Open in the other panel"), None));
+    }
+    let mut menu = vec![opening];
+    if subject.files > 0 {
+        menu.push(vec![item(action::VIEW, tr!("context menu item" => "View"), Some("F3"))]);
+    }
+    if subject.wastebasket {
+        // There is no wastebasket in the wastebasket: both deletions are for good, and
+        // either of the two items Shift swaps says so.
+        let delete = |action, accel| Item::Action {
+            action,
+            label: tr!("Delete permanently"),
+            accel: Some(accel),
+            swaps: true,
+        };
+        menu.push(vec![
+            item(action::RESTORE, tr!("Restore from the Wastebasket"), None),
+            delete(action::DELETE, "F8"),
+            delete(action::DELETE_PERMANENTLY, "<Shift>F8"),
+        ]);
+    }
+    let mut paths = vec![item(action::COPY_PATH, tr!("Copy the path"), Some(super::COPY_PATH_ACCEL))];
+    if subject.folders == 0 {
+        paths.push(item(action::CHECKSUM, tr!("Checksum…"), None));
     }
     menu.push(paths);
     menu.push(vec![properties()]);
@@ -355,6 +425,9 @@ impl AppWindow {
             simple(action::MARK_GROUP, Self::mark_group),
             simple(action::UNMARK_GROUP, Self::unmark_group),
             simple(action::INVERT_MARKS, Self::invert_marks),
+            simple(action::RESTORE, |window| window.restore_from_wastebasket(&window.active_panel())),
+            simple(action::EMPTY_WASTEBASKET, |window| window.empty_wastebasket(&window.active_panel())),
+            simple(action::FORGET_RECENT, Self::forget_recent),
         ]);
         // A check item that follows the setting, whoever changes it.
         self.add_action(&settings.create_action("show-hidden-files"));
@@ -379,6 +452,9 @@ impl AppWindow {
             copies_at_once: self.copies_at_once(),
             moves_at_once: self.moves_at_once(),
             no_hard_links: crate::remote::is_remote(&panel.current_path()),
+            wastebasket: panel.in_wastebasket() && crate::trash::is_top(&panel.current_path()),
+            inside_wastebasket: panel.in_wastebasket() && !crate::trash::is_top(&panel.current_path()),
+            in_recent: panel.showing_recent(),
         };
 
         for name in WRITING {
@@ -442,6 +518,15 @@ impl AppWindow {
         }
     }
 
+    /// "Remove from Recent": the targets off GTK's list of recent files, which the panel
+    /// then reads again — the files stay where they are.
+    fn forget_recent(&self) {
+        let panel = self.active_panel();
+        let paths: Vec<PathBuf> = panel.targets().iter().map(FileEntry::path).collect();
+        crate::file_panel::forget_recent(&paths);
+        panel.refresh();
+    }
+
     /// "Open": one row as Enter opens it. Of several, the files — walking into several
     /// folders at once is not a thing a panel can do.
     fn open_selection(&self) {
@@ -466,16 +551,15 @@ impl AppWindow {
             debug!(id, "No such application");
             return;
         };
-        let files: Vec<gio::File> = self
-            .active_panel()
-            .target_paths()
-            .iter()
-            .map(|path| crate::gfile::file(path))
-            .collect();
+        let paths = self.active_panel().target_paths();
+        let files: Vec<gio::File> = paths.iter().map(|path| crate::gfile::file(path)).collect();
         let context = WidgetExt::display(self).app_launch_context();
-        if let Err(error) = application.launch(&files, Some(&context)) {
-            debug!(id, %error, "The application would not start");
-            self.show_toast(&tr!("Could not start {}", application.name()));
+        match application.launch(&files, Some(&context)) {
+            Ok(()) => paths.iter().for_each(|path| crate::open_with::remember(path)),
+            Err(error) => {
+                debug!(id, %error, "The application would not start");
+                self.show_toast(&tr!("Could not start {}", application.name()));
+            }
         }
     }
 
@@ -889,5 +973,58 @@ mod tests {
         let paths = [PathBuf::from("/home/u/a.txt"), PathBuf::from("/home/u/b c.txt")];
         assert_eq!(path_lines(&paths), "/home/u/a.txt\n/home/u/b c.txt");
         assert_eq!(path_lines(&paths[..1]), "/home/u/a.txt");
+    }
+
+    #[test]
+    fn in_the_wastebasket_an_item_is_put_back_or_deleted_for_good_and_nothing_else() {
+        let menu = actions(Subject { files: 1, wastebasket: true, ..Subject::default() });
+        assert_eq!(
+            menu,
+            [
+                vec!["open", "<open with>"],
+                vec!["view"],
+                vec!["restore-from-wastebasket", "delete", "delete-permanently"],
+                vec!["copy-path", "checksum"],
+                vec!["properties"],
+            ]
+        );
+        // Either deletion says it is for good.
+        let deletions: Vec<String> = sections(&Subject { files: 1, wastebasket: true, ..Subject::default() })
+            .concat()
+            .into_iter()
+            .filter_map(|line| match line {
+                Item::Action { action, label, .. } if action.starts_with("delete") => Some(label),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deletions.len(), 2);
+        assert!(deletions.iter().all(|label| label == "Delete permanently"));
+    }
+
+    #[test]
+    fn inside_a_folder_of_the_wastebasket_things_are_only_looked_at() {
+        let menu = actions(Subject { files: 1, inside_wastebasket: true, ..Subject::default() });
+        let all = menu.concat();
+        for writing in ["restore-from-wastebasket", "delete", "rename", "copy-to-other", "make-symlink", "edit"] {
+            assert!(!all.contains(&writing), "{writing}");
+        }
+        assert!(all.contains(&"view") && all.contains(&"properties"));
+    }
+
+    #[test]
+    fn the_wastebasket_itself_is_emptied_from_its_menu_and_nothing_is_made_there() {
+        let top = actions(Subject { wastebasket: true, ..Subject::default() }).concat();
+        assert!(top.contains(&"empty-wastebasket"));
+        assert!(!top.contains(&"new-folder") && !top.contains(&"terminal-here"));
+        let inside = actions(Subject { inside_wastebasket: true, ..Subject::default() }).concat();
+        assert!(!inside.contains(&"empty-wastebasket") && !inside.contains(&"new-folder"));
+    }
+
+    #[test]
+    fn a_recent_file_can_be_taken_off_the_list() {
+        let recent = actions(Subject { files: 2, in_results: true, in_recent: true, ..Subject::default() });
+        assert!(recent.concat().contains(&"remove-from-recent"));
+        let found = actions(Subject { files: 2, in_results: true, ..Subject::default() });
+        assert!(!found.concat().contains(&"remove-from-recent"));
     }
 }

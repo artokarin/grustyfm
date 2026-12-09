@@ -38,6 +38,7 @@ use crate::utils;
 
 use super::directory::{self, Owners};
 use super::history::Place;
+use super::lists::Listing;
 use super::FilePanel;
 
 /// How often what the search found is taken into the list.
@@ -48,7 +49,7 @@ const TAKE_AT_MOST: usize = 2000;
 
 /// Where a search does not go unless it starts there: the kernel's own trees; the runtime
 /// directory, which holds every gvfs mount — servers — and the document portal's; and
-/// `mounts` of a kind that is far away (see [`far_mounts`]). A search in an administrator's
+/// `mounts` of a kind that is far away (see [`crate::mounts::far`]). A search in an administrator's
 /// place skips the same places, as the administrator's.
 fn skipped_places(root: &Path, runtime_dir: Option<&Path>, mounts: &[PathBuf]) -> Vec<PathBuf> {
     if let Some(local) = crate::admin::local_of(root) {
@@ -64,61 +65,6 @@ fn skipped_places(root: &Path, runtime_dir: Option<&Path>, mounts: &[PathBuf]) -
         .chain(mounts.iter().cloned())
         .filter(|place| !root.starts_with(place))
         .collect()
-}
-
-/// The mount points in `mounts` — `/proc/self/mounts` — whose files are far away: every
-/// FUSE filesystem (rclone, sshfs, a monorepo fetched on demand), the network's own, and
-/// autofs, which mounts whatever is entered. A search from the home folder went into an
-/// FUSE mount there and did not come back; `find -xdev` had not gone in.
-fn far_mounts(mounts: &str) -> Vec<PathBuf> {
-    mounts
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split(' ');
-            let (_device, point, kind) = (fields.next()?, fields.next()?, fields.next()?);
-            let far = kind == "fuse"
-                || kind.starts_with("fuse.")
-                || matches!(
-                    kind,
-                    "nfs"
-                        | "nfs4"
-                        | "cifs"
-                        | "smb3"
-                        | "smbfs"
-                        | "autofs"
-                        | "9p"
-                        | "ceph"
-                        | "glusterfs"
-                        | "afs"
-                );
-            far.then(|| PathBuf::from(unescape_mount_field(point)))
-        })
-        .collect()
-}
-
-/// A field of `/proc/self/mounts`, where a space, a tab, a newline and a backslash are
-/// written as three octal digits after a backslash.
-fn unescape_mount_field(field: &str) -> String {
-    let mut out = String::with_capacity(field.len());
-    let mut rest = field;
-    while let Some(at) = rest.find('\\') {
-        out.push_str(&rest[..at]);
-        let code = rest
-            .get(at + 1..at + 4)
-            .and_then(|digits| u8::from_str_radix(digits, 8).ok());
-        match code {
-            Some(byte) => {
-                out.push(char::from(byte));
-                rest = &rest[at + 4..];
-            }
-            None => {
-                out.push('\\');
-                rest = &rest[at + 1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 /// What a search has found so far: written by the thread that walks, read by the panel.
@@ -156,7 +102,7 @@ impl<'a> Walk<'a> {
             skipped: skipped_places(
                 &query.root,
                 Some(&glib::user_runtime_dir()),
-                &far_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default()),
+                &crate::mounts::far(&crate::mounts::table()),
             ),
             owners: Owners::default(),
             cancellable,
@@ -333,6 +279,9 @@ fn search_again(
 pub struct Run {
     pub fields: Fields,
     query: Query,
+    /// The recent files rather than a search: the query holds only the folder the panel
+    /// was in, which ".." and the line's "×" lead back to.
+    recent: bool,
     progress: Arc<Progress>,
     cancellable: gio::Cancellable,
 }
@@ -355,13 +304,50 @@ impl Run {
         Rc::new(Run {
             fields,
             query,
+            recent: false,
             progress,
             cancellable,
         })
     }
 
+    /// The recent files, read now, with `root` the folder the panel was in.
+    fn recent(root: PathBuf) -> Rc<Run> {
+        let progress = Arc::new(Progress::default());
+        let cancellable = gio::Cancellable::new();
+        let used = recently_used();
+        let read = Arc::clone(&progress);
+        crate::thread_pool::spawn(move || {
+            *read.found.lock().unwrap() = recent_entries(used);
+            read.done.store(true, Ordering::Release);
+        });
+        let query = Query {
+            root,
+            masks: Vec::new(),
+            text: None,
+            min_size: None,
+            max_size: None,
+            modified_from: None,
+            modified_to: None,
+            hidden: true,
+        };
+        Rc::new(Run { fields: Fields::default(), query, recent: true, progress, cancellable })
+    }
+
     pub fn root(&self) -> &Path {
         &self.query.root
+    }
+
+    pub fn is_recent(&self) -> bool {
+        self.recent
+    }
+
+    /// What the back button's menu calls it.
+    pub fn label(&self) -> String {
+        if self.recent {
+            tr!("Recent files")
+        } else {
+            tr!("Search: {}", self.fields.describe())
+        }
     }
 
     fn is_running(&self) -> bool {
@@ -376,6 +362,45 @@ impl Run {
 impl Drop for Run {
     fn drop(&mut self) {
         self.cancellable.cancel();
+    }
+}
+
+/// The files GTK's list of recently used ones holds, on this machine, each with when it was
+/// last opened, the latest first. Read on the main thread: the manager is GTK's, and it has
+/// the list in memory.
+fn recently_used() -> Vec<(PathBuf, i64)> {
+    let mut used: Vec<(PathBuf, i64)> = gtk::RecentManager::default()
+        .items()
+        .into_iter()
+        .filter(|info| info.uri().starts_with("file://"))
+        .filter_map(|info| Some((gio::File::for_uri(&info.uri()).path()?, info.visited().to_unix())))
+        .collect();
+    used.sort_by(|a, b| b.1.cmp(&a.1));
+    used
+}
+
+/// The rows of the recent files that are still there. On the worker: each is a `stat`.
+fn recent_entries(used: Vec<(PathBuf, i64)>) -> Vec<EntryData> {
+    used.into_iter()
+        .filter_map(|(path, at)| {
+            let mut entry = directory::entry_of(&path).ok()?;
+            entry.details.used = Some(at);
+            Some(entry)
+        })
+        .collect()
+}
+
+/// Takes `paths` off GTK's list of recently used files; the files stay as they are. Each
+/// is looked for by its path, an application having written its URI as it pleased.
+pub fn forget_recent(paths: &[PathBuf]) {
+    let manager = gtk::RecentManager::default();
+    for info in manager.items() {
+        let path = gio::File::for_uri(&info.uri()).path();
+        if path.is_some_and(|path| paths.contains(&path)) {
+            if let Err(error) = manager.remove_item(&info.uri()) {
+                warn!(uri = %info.uri(), %error, "A recent file stayed on the list");
+            }
+        }
     }
 }
 
@@ -455,6 +480,17 @@ impl FilePanel {
             }
         ));
 
+        // Something opened elsewhere, or taken off the list: the recent files show it.
+        gtk::RecentManager::default().connect_changed(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| {
+                if panel.showing_recent() {
+                    panel.refresh_results();
+                }
+            }
+        ));
+
         imp.folder_factory.connect_setup(|_, item| {
             let label = gtk::Label::builder()
                 .xalign(0.0)
@@ -481,7 +517,24 @@ impl FilePanel {
                 let text = if entry.is_parent() {
                     String::new()
                 } else {
-                    folder_text(&panel.current_path(), &entry.path())
+                    match panel.imp().listing.get() {
+                        // Where the item was, as it was put there.
+                        Listing::Wastebasket => entry
+                            .data()
+                            .details
+                            .original
+                            .as_deref()
+                            .and_then(Path::parent)
+                            .map(utils::format_path_for_display)
+                            .unwrap_or_default(),
+                        // From anywhere: the whole of it.
+                        Listing::Recent => entry
+                            .path()
+                            .parent()
+                            .map(utils::format_path_for_display)
+                            .unwrap_or_default(),
+                        _ => folder_text(&panel.current_path(), &entry.path()),
+                    }
                 };
                 label.set_text(&utils::sanitize_string_for_gtk(&text));
             }
@@ -517,18 +570,37 @@ impl FilePanel {
         self.grab_focus();
     }
 
-    /// Whether the list holds the results of a search rather than a folder's contents.
+    /// Whether the list holds the results of a search, or the recent files, rather than a
+    /// folder's contents.
     pub fn showing_results(&self) -> bool {
         self.imp().results.borrow().is_some()
     }
 
+    /// Whether the list holds the recent files.
+    pub fn showing_recent(&self) -> bool {
+        self.imp().results.borrow().as_ref().is_some_and(|run| run.is_recent())
+    }
+
+    /// Shows the recent files, the latest opened first — or reads them again, when they are
+    /// what the panel shows already. ".." and the line's "×" lead back to the folder the
+    /// panel was in.
+    pub fn show_recent(&self) {
+        if self.showing_recent() {
+            self.refresh_results();
+        } else {
+            self.show_results(Run::recent(self.current_path()), true);
+        }
+        self.grab_focus();
+    }
+
     /// The search the panel shows, and where it started: what the dialog opens with to
-    /// change it.
+    /// change it. Not the recent files: they are no search.
     pub fn shown_search(&self) -> Option<(Fields, PathBuf)> {
         self.imp()
             .results
             .borrow()
             .as_ref()
+            .filter(|run| !run.is_recent())
             .map(|run| (run.fields.clone(), run.root().to_path_buf()))
     }
 
@@ -575,7 +647,9 @@ impl FilePanel {
         imp.results_taken.set(0);
         imp.store()
             .splice(0, imp.store().n_items(), &[FileEntry::parent_link(&root)]);
-        imp.folder_column.set_visible(true);
+        self.sync_listing();
+        // The recent files are a place of the dropdown's.
+        self.sync_volume_selection();
         imp.results_bar.set_visible(true);
         self.show_resting_page();
         self.show_sort_in_header();
@@ -641,27 +715,37 @@ impl FilePanel {
         self.take_pending_focus();
         let more = running || left > 0;
 
-        let at = below_root(run.root(), &run.progress.at.lock().unwrap());
-        // Where it began, the path being no longer in sight.
-        let asked = tr!(
-            "{} in {}",
-            run.fields.describe(),
-            utils::format_path_for_display(run.root())
-        );
-        let status = status_text(
-            &asked,
-            imp.results_taken.get(),
-            more,
-            run.cancellable.is_cancelled(),
-            &at,
-            run.progress.unreadable.load(Ordering::Relaxed),
-        );
+        let status = if run.recent {
+            tr!("Recent files: {}", imp.results_taken.get())
+        } else {
+            let at = below_root(run.root(), &run.progress.at.lock().unwrap());
+            // Where it began, the path being no longer in sight.
+            let asked = tr!(
+                "{} in {}",
+                run.fields.describe(),
+                utils::format_path_for_display(run.root())
+            );
+            status_text(
+                &asked,
+                imp.results_taken.get(),
+                more,
+                run.cancellable.is_cancelled(),
+                &at,
+                run.progress.unreadable.load(Ordering::Relaxed),
+            )
+        };
         imp.results_label
             .set_text(&utils::sanitize_string_for_gtk(&status));
         imp.results_spinner.set_visible(more);
         imp.results_spinner.set_spinning(more);
         imp.results_icon.set_visible(!more);
-        imp.results_stop.set_visible(running);
+        imp.results_icon.set_icon_name(Some(if run.recent {
+            "document-open-recent-symbolic"
+        } else {
+            "system-search-symbolic"
+        }));
+        imp.results_stop.set_visible(running && !run.recent);
+        imp.results_edit.set_visible(!run.recent);
         if !more && directory::reading_is_local(run.root()) {
             self.learn_unclaimed_types();
         }
@@ -694,7 +778,7 @@ impl FilePanel {
         if let Some(timer) = imp.results_timer.take() {
             timer.remove();
         }
-        imp.folder_column.set_visible(false);
+        self.sync_listing();
         // The path back in its place first: a stack whose page is hidden picks another
         // of its own accord. Not under the hands of someone typing a path there.
         if !self.address_has_focus() {
@@ -712,6 +796,10 @@ impl FilePanel {
         let Some(run) = imp.results.borrow().clone() else {
             return;
         };
+        if run.recent {
+            self.refresh_recent(run);
+            return;
+        }
         let store = imp.store();
         let rows: Vec<EntryData> = (0..store.n_items())
             .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
@@ -760,6 +848,30 @@ impl FilePanel {
                 {
                     // Done: what the list holds now is what the search found.
                     panel.keep_rows_as_found();
+                }
+            });
+        });
+    }
+
+    /// Reads the recent files again, and merges them: a file opened since comes in, one
+    /// taken off the list goes, and the marks and the cursor stay.
+    fn refresh_recent(&self, run: Rc<Run>) {
+        let used = recently_used();
+        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
+        let weak = glib::thread_guard::ThreadGuard::new(Rc::downgrade(&run));
+        crate::thread_pool::spawn(move || {
+            let fresh = recent_entries(used);
+            glib::idle_add_once(move || {
+                let panel = panel.get_ref();
+                let shown = panel.imp().results.borrow().clone();
+                let still = match (shown, weak.get_ref().upgrade()) {
+                    (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run),
+                    _ => false,
+                };
+                if still {
+                    panel.merge_entries(fresh, |_| true);
+                    panel.keep_rows_as_found();
+                    panel.take_found();
                 }
             });
         });
@@ -987,35 +1099,18 @@ mod tests {
 
     #[test]
     fn far_mounts_are_left_alone_unless_the_search_starts_in_one() {
-        let mounts = "/dev/nvme0n1p2 / ext4 rw 0 0\n\
-            vcs /home/u/projects fuse.vcs rw 0 0\n\
-            remote: /home/u/My\\040Drive fuse.rclone rw 0 0\n\
-            server:/export /mnt/nfs nfs4 rw 0 0\n\
-            /dev/sda1 /media/u/STICK vfat rw 0 0\n\
-            systemd-1 /proc/sys/fs/binfmt_misc autofs rw 0 0\n";
-        let far = far_mounts(mounts);
-        assert_eq!(
-            far,
-            [
-                "/home/u/projects",
-                "/home/u/My Drive",
-                "/mnt/nfs",
-                "/proc/sys/fs/binfmt_misc"
-            ]
-            .map(PathBuf::from)
-        );
+        let far = [
+            "/home/u/projects",
+            "/home/u/My Drive",
+            "/mnt/nfs",
+            "/proc/sys/fs/binfmt_misc",
+        ]
+        .map(PathBuf::from);
         let from_home = skipped_places(Path::new("/home/u"), None, &far);
         assert!(from_home.contains(&PathBuf::from("/home/u/projects")));
         let inside = skipped_places(Path::new("/home/u/projects/project"), None, &far);
         assert!(!inside.contains(&PathBuf::from("/home/u/projects")));
         assert!(inside.contains(&PathBuf::from("/home/u/My Drive")));
-    }
-
-    #[test]
-    fn a_mount_field_is_unescaped() {
-        assert_eq!(unescape_mount_field("/a\\040b\\011c\\134d"), "/a b\tc\\d");
-        assert_eq!(unescape_mount_field("/plain"), "/plain");
-        assert_eq!(unescape_mount_field("/odd\\x"), "/odd\\x");
     }
 
     #[test]

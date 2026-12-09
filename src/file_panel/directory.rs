@@ -127,7 +127,9 @@ pub(super) fn read_listing(
     // The cancellable reaches the remote reader and nowhere else, which is where the
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
     // round trip that a dead server never answers.
-    let (mut entries, error, sniff, denied) = if crate::remote::is_remote(path) {
+    let (mut entries, error, sniff, denied) = if crate::trash::is_top(path) {
+        (read_trash_entries(show_hidden), None, true, false)
+    } else if crate::remote::is_remote(path) {
         let (entries, error) = read_remote_entries(path, show_hidden, cancellable);
         // So that the path entry can name the folders on the way by their titles. Not as
         // the administrator: the names there are this machine's, and their own titles.
@@ -156,6 +158,36 @@ pub(super) fn read_listing(
         sniff,
         denied,
     }
+}
+
+/// What the wastebasket holds, every trash's: each item by the name it had, with where it
+/// was and when it went in. A trash that cannot be read is left out — a stick's, say,
+/// unplugged since — and a hidden item is by the name it had.
+fn read_trash_entries(show_hidden: bool) -> Vec<EntryData> {
+    let mut owners = Owners::default();
+    let mut entries = Vec::new();
+    for trash in crate::trash::all() {
+        let Ok(read_dir) = std::fs::read_dir(trash.files()) else {
+            continue;
+        };
+        for dir_entry in read_dir.flatten() {
+            let Ok(mut entry) = read_entry(&dir_entry, &mut owners) else {
+                continue;
+            };
+            if let Some((original, deleted)) = trash.origin_of(&dir_entry.file_name()) {
+                if let Some(name) = original.file_name() {
+                    entry.name = name.to_string_lossy().into_owned();
+                    entry.sort_key = sorting::name_key(&entry.name);
+                }
+                entry.details.original = Some(original);
+                entry.details.deleted = Some(deleted);
+            }
+            if show_hidden || !entry.name.starts_with('.') {
+                entries.push(entry);
+            }
+        }
+    }
+    entries
 }
 
 /// Reads a directory on this machine: the entries, why there are none if there are none,
@@ -353,6 +385,7 @@ fn remote_details(info: &gio::FileInfo, name: &str, is_dir: bool, is_broken: boo
         } else {
             guess_content_type(name)
         },
+        ..Details::default()
     }
 }
 
@@ -419,6 +452,7 @@ fn local_details(
         owner: Some(owners.user(metadata.uid())),
         group: Some(owners.group(metadata.gid())),
         content_type: if file { guess_content_type(name) } else { None },
+        ..Details::default()
     }
 }
 

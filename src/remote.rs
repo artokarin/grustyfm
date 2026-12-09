@@ -137,6 +137,9 @@ pub fn server_of(path: &Path) -> Option<String> {
 /// [`crate::archive`]; at the top of a share there is no answer at all, exactly as at the
 /// root of the filesystem — the way back out is the history or the volumes dropdown.
 pub fn parent_of(path: &Path) -> Option<PathBuf> {
+    if let Some(parent) = crate::trash::parent_of(path) {
+        return parent;
+    }
     match gvfs_root() {
         Some(root) => parent_of_under(path, &root),
         None => path.parent().map(Path::to_path_buf),
@@ -168,6 +171,9 @@ pub(crate) fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> 
 /// Inside an archive the answer is [`crate::archive`]'s: the archive's own path with the
 /// path inside it appended.
 pub fn display(path: &Path) -> String {
+    if let Some(shown) = crate::trash::display(path) {
+        return shown;
+    }
     match gvfs_root() {
         Some(root) => display_under(path, &root),
         None => path.to_string_lossy().into_owned(),
@@ -343,6 +349,9 @@ pub struct Crumb {
 /// for the archive's top, then what is inside; an archive inside another one nests as
 /// that suggests.
 pub fn crumbs(path: &Path) -> Vec<Crumb> {
+    if let Some(crumbs) = crate::trash::crumbs(path) {
+        return crumbs;
+    }
     match gvfs_root() {
         Some(root) => crumbs_under(path, &root, &title_book(), &|mount| uri_of(mount)),
         None => local_crumbs(path),

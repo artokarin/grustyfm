@@ -53,6 +53,10 @@ impl AppWindow {
             PanelSide::Right
         };
         self.activate_panel(side);
+        if panel.in_wastebasket() {
+            self.show_toast(&crate::trash::Block::Search.message());
+            return;
+        }
         let past = crate::search_history::list();
         let (fields, root) = match panel.shown_search() {
             Some(shown) => shown,

@@ -47,14 +47,17 @@ mod marks;
 mod mount_state;
 mod quick_search;
 mod search;
+mod lists;
 pub mod sorting;
 mod volumes;
+pub mod wastebasket;
 mod watch;
 
 use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::{NavigationHistory, Place};
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
+pub use search::forget_recent;
 pub(crate) use directory::entry_of;
 pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 pub use mark_color::{
@@ -107,6 +110,14 @@ mod imp {
         pub back_button: TemplateChild<Button>,
         #[template_child]
         pub forward_button: TemplateChild<Button>,
+        #[template_child]
+        pub trash_bar: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub trash_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub trash_restore: TemplateChild<Button>,
+        #[template_child]
+        pub trash_empty: TemplateChild<Button>,
         #[template_child]
         pub refresh_button: TemplateChild<Button>,
         #[template_child]
@@ -284,8 +295,18 @@ mod imp {
         pub(in crate::file_panel) results_taken: Cell<usize>,
         /// Takes what the search finds into the list while it goes on.
         pub(in crate::file_panel) results_timer: RefCell<Option<glib::SourceId>>,
+        /// Which list the panel shows: a folder's, or one with columns of its own.
+        pub(in crate::file_panel) listing: Cell<super::lists::Listing>,
+        /// "Deleted" and "Last opened": the wastebasket's and the recent files' own.
+        pub(in crate::file_panel) deleted_column: OnceCell<gtk::ColumnViewColumn>,
+        pub(in crate::file_panel) used_column: OnceCell<gtk::ColumnViewColumn>,
+        /// The panel's own order, while a list with an order of its own is shown.
+        pub(in crate::file_panel) panel_order: Cell<Option<super::sorting::SortOrder>>,
         /// Opens the search dialog: the window's.
         pub on_search_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
+        /// Puts back or empties, for the wastebasket's bar: the window's, which asks first.
+        pub(in crate::file_panel) on_wastebasket_callback:
+            RefCell<Option<std::boxed::Box<dyn Fn(&super::FilePanel, super::wastebasket::Ask)>>>,
     }
 
     impl FilePanel {
@@ -389,12 +410,14 @@ impl FilePanel {
         self.update_volumes();
 
         self.connect_factories();
+        self.create_list_columns();
         self.create_columns();
         self.connect_handlers();
         self.connect_marks();
         self.connect_address();
         self.setup_completion();
         self.connect_results();
+        self.connect_wastebasket();
         self.connect_admin();
     }
 
@@ -534,6 +557,7 @@ impl FilePanel {
                 panel.imp().finished_generation.set(generation);
                 panel.imp().reading_reverts_to.take();
                 panel.set_loading(false);
+                panel.sync_wastebasket_bar();
                 // A directory there was no reading used to come back as an empty one,
                 // which is exactly what an empty directory looks like.
                 let pending_focus = panel.imp().pending_focus.take();
@@ -829,6 +853,8 @@ impl FilePanel {
         self.rebuild_crumbs();
         self.update_nav_buttons();
         self.sync_volume_selection();
+        self.sync_listing();
+        self.sync_wastebasket_bar();
     }
 
     /// Navigates home when the volume we are standing on is unmounted.

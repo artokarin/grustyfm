@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 19:28+0300\n"
+"POT-Creation-Date: 2026-12-09 20:57+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -31,7 +31,7 @@ msgstr ""
 "папка;менеджер;файлы;диск;файловая система;две "
 "панели;коммандер;folder;manager;files;explore;disk;filesystem;commander;"
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:170
+#: src/app/administrator.rs:91 src/app/context_menu.rs:186
 msgid "Open as the administrator"
 msgstr "Открыть как администратор"
 
@@ -43,15 +43,18 @@ msgstr "Найти файлы…"
 msgid "Act as the Administrator"
 msgstr "Работать как администратор"
 
-#: src/app/app_window.blp:33 src/app/context_menu.rs:154
+#: src/app/app_window.blp:33 src/app/context_menu.rs:170
+#: src/app/context_menu.rs:261
 msgid "Mark by Pattern…"
 msgstr "Пометить по шаблону…"
 
-#: src/app/app_window.blp:39 src/app/context_menu.rs:155
+#: src/app/app_window.blp:39 src/app/context_menu.rs:171
+#: src/app/context_menu.rs:262
 msgid "Unmark by Pattern…"
 msgstr "Снять пометки по шаблону…"
 
-#: src/app/app_window.blp:45 src/app/context_menu.rs:156
+#: src/app/app_window.blp:45 src/app/context_menu.rs:172
+#: src/app/context_menu.rs:263
 msgid "Invert Marks"
 msgstr "Обратить пометки"
 
@@ -63,7 +66,7 @@ msgstr "Отменить"
 msgid "Keyboard Shortcuts"
 msgstr "Горячие клавиши"
 
-#: src/app/app_window.blp:69 src/app/history_window.rs:216
+#: src/app/app_window.blp:69 src/app/history_window.rs:221
 #: src/app/shortcuts.rs:235
 msgid "History"
 msgstr "История"
@@ -128,7 +131,7 @@ msgstr "Создать новую папку (F7)"
 msgid "F8 Delete"
 msgstr "F8 Удалить"
 
-#: src/app/app_window.blp:140 src/app/delete_ops.rs:182
+#: src/app/app_window.blp:140 src/app/delete_ops.rs:194
 msgid "Move to the wastebasket (F8)"
 msgstr "Удалить в корзину (F8)"
 
@@ -222,8 +225,8 @@ msgstr "Исходный:"
 msgid "Target:"
 msgstr "Целевой: "
 
-#: src/app/checksum.rs:431 src/app/permissions.rs:685
-#: src/app/permissions.rs:729 src/progress_dialog.rs:389
+#: src/app/checksum.rs:431 src/app/permissions.rs:689
+#: src/app/permissions.rs:733 src/progress_dialog.rs:389
 msgid "Close"
 msgstr "Закрыть"
 
@@ -501,7 +504,7 @@ msgstr "Другой цвет…"
 msgid "Mark colour"
 msgstr "Цвет пометок"
 
-#: src/app/column_chooser.rs:418 src/file_panel/file_panel.blp:271
+#: src/app/column_chooser.rs:418 src/file_panel/file_panel.blp:296
 msgctxt "file list column"
 msgid "Name"
 msgstr "Имя"
@@ -530,116 +533,131 @@ msgstr "В конец"
 msgid "Move the column \"{}\""
 msgstr "Переместить столбец «{}»"
 
-#: src/app/context_menu.rs:147
+#: src/app/context_menu.rs:163
 msgid "New folder…"
 msgstr "Новая папка…"
 
-#: src/app/context_menu.rs:149
+#: src/app/context_menu.rs:165
 msgid "Open a terminal here"
 msgstr "Открыть терминал здесь"
 
-#: src/app/context_menu.rs:150 src/app/context_menu.rs:221
+#: src/app/context_menu.rs:166 src/app/context_menu.rs:240
+#: src/app/context_menu.rs:270 src/app/context_menu.rs:299
 #: src/app/shortcuts.rs:123 src/file_panel/breadcrumbs.rs:377
 msgid "Copy the path"
 msgstr "Копировать путь"
 
-#: src/app/context_menu.rs:152 src/app/preferences.rs:32
+#: src/app/context_menu.rs:168 src/app/context_menu.rs:271
+#: src/app/preferences.rs:32
 msgid "Show hidden files"
 msgstr "Показывать скрытые файлы"
 
-#: src/app/context_menu.rs:162
+#: src/app/context_menu.rs:178 src/app/context_menu.rs:276
 msgid "Open"
 msgstr "Открыть"
 
-#: src/app/context_menu.rs:164 src/file_panel/breadcrumbs.rs:361
+#: src/app/context_menu.rs:180 src/app/context_menu.rs:278
+#: src/file_panel/breadcrumbs.rs:361
 msgid "Open in the other panel"
 msgstr "Открыть в другой панели"
 
-#: src/app/context_menu.rs:167
+#: src/app/context_menu.rs:183
 msgid "Show in its folder"
 msgstr "Показать в папке"
 
-#: src/app/context_menu.rs:176
+#: src/app/context_menu.rs:191
+msgid "Remove from Recent"
+msgstr "Убрать из недавних"
+
+#: src/app/context_menu.rs:195 src/app/context_menu.rs:282
 msgctxt "context menu item"
 msgid "View"
 msgstr "Просмотреть"
 
-#: src/app/context_menu.rs:177
+#: src/app/context_menu.rs:196
 msgctxt "context menu item"
 msgid "Edit"
 msgstr "Править"
 
-#: src/app/context_menu.rs:180
+#: src/app/context_menu.rs:199
 msgid "Edit as the administrator"
 msgstr "Изменить как администратор"
 
-#: src/app/context_menu.rs:187 src/app/delete_ops.rs:152
-#: src/app/shortcuts.rs:108 src/app/undo.rs:211
+#: src/app/context_menu.rs:206 src/app/delete_ops.rs:164
+#: src/app/shortcuts.rs:108 src/app/undo.rs:217
 msgid "Delete"
 msgstr "Удалить"
 
-#: src/app/context_menu.rs:187 src/app/context_menu.rs:213
-#: src/app/delete_ops.rs:232
+#: src/app/context_menu.rs:206 src/app/context_menu.rs:232
+#: src/app/context_menu.rs:289 src/app/delete_ops.rs:254
 msgid "Delete permanently"
 msgstr "Удалить безвозвратно"
 
-#: src/app/context_menu.rs:190
+#: src/app/context_menu.rs:209
 msgid "Copy to the other panel"
 msgstr "Копировать в другую панель"
 
-#: src/app/context_menu.rs:192
+#: src/app/context_menu.rs:211
 msgid "Copy to the other panel…"
 msgstr "Копировать в другую панель…"
 
-#: src/app/context_menu.rs:195
+#: src/app/context_menu.rs:214
 msgid "Move to the other panel"
 msgstr "Переместить в другую панель"
 
-#: src/app/context_menu.rs:197
+#: src/app/context_menu.rs:216
 msgid "Move to the other panel…"
 msgstr "Переместить в другую панель…"
 
-#: src/app/context_menu.rs:202
+#: src/app/context_menu.rs:221
 msgid "Make a symbolic link…"
 msgstr "Создать символическую ссылку…"
 
-#: src/app/context_menu.rs:206
+#: src/app/context_menu.rs:225
 msgid "Make a hard link…"
 msgstr "Создать жёсткую ссылку…"
 
-#: src/app/context_menu.rs:209
+#: src/app/context_menu.rs:228
 msgid "Rename…"
 msgstr "Переименовать…"
 
-#: src/app/context_menu.rs:225
+#: src/app/context_menu.rs:244 src/app/context_menu.rs:301
 msgid "Checksum…"
 msgstr "Контрольная сумма…"
 
-#: src/app/context_menu.rs:228
+#: src/app/context_menu.rs:247
 msgid "Verify the checksums"
 msgstr "Проверить контрольные суммы"
 
-#: src/app/context_menu.rs:231
+#: src/app/context_menu.rs:250
 msgid "Open in a terminal"
 msgstr "Открыть в терминале"
 
-#: src/app/context_menu.rs:239 src/app/shortcuts.rs:128
+#: src/app/context_menu.rs:268 src/file_panel/file_panel.blp:270
+msgid "Empty the Wastebasket…"
+msgstr "Очистить корзину…"
+
+#: src/app/context_menu.rs:294
+msgid "Restore from the Wastebasket"
+msgstr "Восстановить из корзины"
+
+#: src/app/context_menu.rs:309 src/app/shortcuts.rs:128
 msgid "Properties"
 msgstr "Свойства"
 
-#: src/app/context_menu.rs:418
+#: src/app/context_menu.rs:494
 msgid "Open with"
 msgstr "Открыть с помощью"
 
-#: src/app/context_menu.rs:478
+#: src/app/context_menu.rs:561
 msgid "Could not start {}"
 msgstr "Не удалось запустить {}"
 
-#: src/app/context_menu.rs:501
+#: src/app/context_menu.rs:585
 msgid "Could not open the file"
 msgstr "Не удалось открыть файл"
 
-#: src/app/context_menu.rs:590
+#: src/app/context_menu.rs:674
 msgid "Other application…"
 msgstr "Другое приложение…"
 
@@ -697,12 +715,12 @@ msgid "New folder"
 msgstr "Новая папка"
 
 #: src/app/create_rename.rs:33 src/app/create_rename.rs:174
-#: src/app/delete_ops.rs:152 src/app/delete_ops.rs:232
-#: src/app/history_window.rs:412 src/app/mark_group.rs:97
-#: src/app/permissions.rs:598 src/app/replace_dialog.rs:167
-#: src/app/search_dialog.rs:325 src/app/transfer_dialog.rs:270
-#: src/app/undo.rs:211 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:572
-#: src/file_panel/volumes.rs:987
+#: src/app/delete_ops.rs:164 src/app/delete_ops.rs:256
+#: src/app/history_window.rs:417 src/app/mark_group.rs:97
+#: src/app/permissions.rs:602 src/app/replace_dialog.rs:167
+#: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
+#: src/app/undo.rs:217 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
+#: src/file_panel/volumes.rs:1065
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -802,93 +820,115 @@ msgstr ""
 "\n"
 "{}"
 
-#: src/app/delete_ops.rs:143
+#: src/app/delete_ops.rs:155
 msgid "Delete the folder \"{}\"?"
 msgstr "Удалить папку \"{}\"?"
 
-#: src/app/delete_ops.rs:144
+#: src/app/delete_ops.rs:156
 msgid "Delete the file \"{}\"?"
 msgstr "Удалить файл \"{}\"?"
 
-#: src/app/delete_ops.rs:145
+#: src/app/delete_ops.rs:157
 msgid "Delete {n} item?"
 msgid_plural "Delete {n} items?"
 msgstr[0] "Удалить {n} элемент?"
 msgstr[1] "Удалить {n} элемента?"
 msgstr[2] "Удалить {n} элементов?"
 
-#: src/app/delete_ops.rs:151
+#: src/app/delete_ops.rs:163
 msgid "The files will be moved to the wastebasket."
 msgstr "Файлы будут перемещены в корзину."
 
-#: src/app/delete_ops.rs:180
+#: src/app/delete_ops.rs:192
 msgid "Delete permanently, past the wastebasket (Shift+F8)"
 msgstr "Удалить безвозвратно, мимо корзины (Shift+F8)"
 
-#: src/app/delete_ops.rs:181
+#: src/app/delete_ops.rs:193
 msgid "Delete permanently: there is no wastebasket here (F8)"
 msgstr "Удалить безвозвратно: корзины здесь нет (F8)"
 
-#: src/app/delete_ops.rs:205
+#: src/app/delete_ops.rs:217
+msgid "Empty the wastebasket?"
+msgstr "Очистить корзину?"
+
+#: src/app/delete_ops.rs:218
 msgid "Delete the folder \"{}\" permanently?"
 msgstr "Удалить папку \"{}\" безвозвратно?"
 
-#: src/app/delete_ops.rs:206
+#: src/app/delete_ops.rs:219
 msgid "Delete the file \"{}\" permanently?"
 msgstr "Удалить файл \"{}\" безвозвратно?"
 
-#: src/app/delete_ops.rs:208
+#: src/app/delete_ops.rs:221
 msgid "Delete {n} item permanently?"
 msgid_plural "Delete {n} items permanently?"
 msgstr[0] "Удалить безвозвратно {n} элемент?"
 msgstr[1] "Удалить безвозвратно {n} элемента?"
 msgstr[2] "Удалить безвозвратно {n} элементов?"
 
-#: src/app/delete_ops.rs:213
+#: src/app/delete_ops.rs:225
+msgid "What is deleted from the wastebasket cannot be brought back."
+msgstr "Удалённое из корзины вернуть будет нельзя."
+
+#: src/app/delete_ops.rs:227
+msgid "{n} item will be deleted permanently, and it cannot be brought back."
+msgid_plural ""
+"All {n} items will be deleted permanently, and they cannot be brought back."
+msgstr[0] "{n} элемент будет удалён безвозвратно, вернуть его будет нельзя."
+msgstr[1] ""
+"Все {n} элемента будут удалены безвозвратно, вернуть их будет нельзя."
+msgstr[2] ""
+"Все {n} элементов будут удалены безвозвратно, вернуть их будет нельзя."
+
+#: src/app/delete_ops.rs:232
 msgid "It will not go to the wastebasket, and it cannot be brought back."
 msgstr "Мимо корзины: вернуть не получится."
 
-#: src/app/delete_ops.rs:216
+#: src/app/delete_ops.rs:235
 msgid "They will not go to the wastebasket, and they cannot be brought back."
 msgstr "Мимо корзины: вернуть их не получится."
 
-#: src/app/delete_ops.rs:219
+#: src/app/delete_ops.rs:238
 msgid "There is no wastebasket here, so it cannot be brought back."
 msgstr "Корзины здесь нет: вернуть не получится."
 
-#: src/app/delete_ops.rs:222
+#: src/app/delete_ops.rs:241
 msgid "There is no wastebasket here, so they cannot be brought back."
 msgstr "Корзины здесь нет: вернуть их не получится."
 
-#: src/app/delete_ops.rs:429
+#: src/app/delete_ops.rs:252
+msgid "Empty the Wastebasket"
+msgstr "Очистить корзину"
+
+#: src/app/delete_ops.rs:471
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] "Копирование отменено: удалена {n} копия"
 msgstr[1] "Копирование отменено: удалено {n} копии"
 msgstr[2] "Копирование отменено: удалено {n} копий"
 
-#: src/app/delete_ops.rs:432
+#: src/app/delete_ops.rs:474
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] "Копирование отменено: {n} копия перемещена в корзину"
 msgstr[1] "Копирование отменено: {n} копии перемещены в корзину"
 msgstr[2] "Копирование отменено: {n} копий перемещено в корзину"
 
-#: src/app/delete_ops.rs:478 src/app/history_window.rs:122
+#: src/app/delete_ops.rs:520 src/app/history_window.rs:122
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] "Безвозвратно удалён {n} элемент"
 msgstr[1] "Безвозвратно удалено {n} элемента"
 msgstr[2] "Безвозвратно удалено {n} элементов"
 
-#: src/app/delete_ops.rs:481 src/app/history_window.rs:118
+#: src/app/delete_ops.rs:523 src/app/history_window.rs:118
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] "В корзину перемещён {n} элемент"
 msgstr[1] "В корзину перемещено {n} элемента"
 msgstr[2] "В корзину перемещено {n} элементов"
 
-#: src/app/delete_ops.rs:499
+#: src/app/delete_ops.rs:541
 msgid ""
 "Could not delete:\n"
 "{}"
@@ -896,7 +936,7 @@ msgstr ""
 "Не удалось удалить:\n"
 "{}"
 
-#: src/app/delete_ops.rs:502
+#: src/app/delete_ops.rs:544
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
@@ -904,19 +944,19 @@ msgstr ""
 "Удалено {} из {}. Не удалось:\n"
 "{}"
 
-#: src/app/delete_ops.rs:509
+#: src/app/delete_ops.rs:551
 msgid "Deletion error"
 msgstr "Ошибка удаления"
 
-#: src/app/delete_ops.rs:520
+#: src/app/delete_ops.rs:562
 msgid "To confirm, type the name of the folder:"
 msgstr "Чтобы подтвердить, введите имя папки:"
 
-#: src/app/delete_ops.rs:521
+#: src/app/delete_ops.rs:563
 msgid "To confirm, type the name of the file:"
 msgstr "Чтобы подтвердить, введите имя файла:"
 
-#: src/app/delete_ops.rs:522
+#: src/app/delete_ops.rs:564
 msgid "To confirm, type how many items are deleted:"
 msgstr "Чтобы подтвердить, введите, сколько элементов удаляется:"
 
@@ -1073,59 +1113,70 @@ msgstr[0] "Создана {n} жёсткая ссылка"
 msgstr[1] "Создано {n} жёсткие ссылки"
 msgstr[2] "Создано {n} жёстких ссылок"
 
-#: src/app/history_window.rs:161
+#: src/app/history_window.rs:142
+msgid "\"{}\" restored from the wastebasket"
+msgstr "Из корзины: \"{}\""
+
+#: src/app/history_window.rs:144 src/app/wastebasket.rs:120
+msgid "{n} item restored from the wastebasket"
+msgid_plural "{n} items restored from the wastebasket"
+msgstr[0] "Из корзины восстановлен {n} элемент"
+msgstr[1] "Из корзины восстановлено {n} элемента"
+msgstr[2] "Из корзины восстановлено {n} элементов"
+
+#: src/app/history_window.rs:165
 msgid "Undone in part"
 msgstr "Отменено частично"
 
-#: src/app/history_window.rs:163
+#: src/app/history_window.rs:167
 msgid "Undone"
 msgstr "Отменено"
 
-#: src/app/history_window.rs:169 src/operations.rs:307
+#: src/app/history_window.rs:173 src/operations.rs:307
 msgid "Cancelled"
 msgstr "Прервано"
 
-#: src/app/history_window.rs:171
+#: src/app/history_window.rs:175
 msgid "Done in part: {} of {}"
 msgstr "Сделано {} из {}"
 
-#: src/app/history_window.rs:173
+#: src/app/history_window.rs:177
 msgid "Failed"
 msgstr "Не удалось"
 
-#: src/app/history_window.rs:222
+#: src/app/history_window.rs:227
 msgid "Search the history"
 msgstr "Поиск по истории"
 
-#: src/app/history_window.rs:229 src/app/history_window.rs:231
+#: src/app/history_window.rs:234 src/app/history_window.rs:236
 msgid "Clear History…"
 msgstr "Очистить историю…"
 
-#: src/app/history_window.rs:387
+#: src/app/history_window.rs:392
 msgid "History Is Off"
 msgstr "История выключена"
 
-#: src/app/history_window.rs:388
+#: src/app/history_window.rs:393
 msgid "Turn it on in the preferences"
 msgstr "Её можно включить в настройках"
 
-#: src/app/history_window.rs:391
+#: src/app/history_window.rs:396
 msgid "No History"
 msgstr "История пуста"
 
-#: src/app/history_window.rs:393
+#: src/app/history_window.rs:398
 msgid "The folders you visit and what you do with files will show up here"
 msgstr "Здесь появятся посещённые папки и операции с файлами"
 
-#: src/app/history_window.rs:397
+#: src/app/history_window.rs:402
 msgid "Nothing Found"
 msgstr "Ничего не найдено"
 
-#: src/app/history_window.rs:408
+#: src/app/history_window.rs:413
 msgid "Clear the history?"
 msgstr "Очистить историю?"
 
-#: src/app/history_window.rs:410
+#: src/app/history_window.rs:415
 msgid ""
 "The folders visited, the searches asked for and the file operations done "
 "will be forgotten."
@@ -1133,42 +1184,42 @@ msgstr ""
 "Посещённые папки, прошлые поиски и выполненные операции с файлами будут "
 "забыты."
 
-#: src/app/history_window.rs:412
+#: src/app/history_window.rs:417
 msgid "Clear"
 msgstr "Очистить"
 
-#: src/app/history_window.rs:570
+#: src/app/history_window.rs:575
 msgid "Visited {n} time"
 msgid_plural "Visited {n} times"
 msgstr[0] "Посещений: {n}"
 msgstr[1] "Посещений: {n}"
 msgstr[2] "Посещений: {n}"
 
-#: src/app/history_window.rs:573
+#: src/app/history_window.rs:578
 msgid "Remove \"{}\" from the history"
 msgstr "Убрать \"{}\" из истории"
 
-#: src/app/history_window.rs:583
+#: src/app/history_window.rs:588
 msgid "Undo: {}"
 msgstr "Отменить: {}"
 
-#: src/app/history_window.rs:590
+#: src/app/history_window.rs:595
 msgid "Remove from the history: {}"
 msgstr "Убрать из истории: {}"
 
-#: src/app/history_window.rs:663
+#: src/app/history_window.rs:669
 msgid "Today"
 msgstr "Сегодня"
 
-#: src/app/history_window.rs:668 src/file_panel/columns.rs:223
+#: src/app/history_window.rs:674 src/file_panel/columns.rs:223
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/app/link_ops.rs:76
+#: src/app/link_ops.rs:78
 msgid "Could not make the link \"{}\": {}"
 msgstr "Не удалось создать ссылку \"{}\": {}"
 
-#: src/app/link_ops.rs:108
+#: src/app/link_ops.rs:110
 msgid "Links not made"
 msgstr "Ссылки не созданы"
 
@@ -1223,15 +1274,19 @@ msgstr[0] "Подходит {n} имя"
 msgstr[1] "Подходят {n} имени"
 msgstr[2] "Подходят {n} имён"
 
-#: src/app/mod.rs:692
+#: src/app/mod.rs:694
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:704
+#: src/app/mod.rs:709
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:773
+#: src/app/mod.rs:799
+msgid "These are the recent files, not a folder"
+msgstr "Это недавние файлы, а не папка"
+
+#: src/app/mod.rs:803
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -1385,142 +1440,142 @@ msgstr "Все операции завершены"
 msgid "An operation failed"
 msgstr "Операция не удалась"
 
-#: src/app/permissions.rs:111
+#: src/app/permissions.rs:113
 msgid "For others"
 msgstr "Для остальных"
 
-#: src/app/permissions.rs:111
+#: src/app/permissions.rs:113
 msgid "For the group"
 msgstr "Для группы"
 
-#: src/app/permissions.rs:111
+#: src/app/permissions.rs:113
 msgid "For the owner"
 msgstr "Для владельца"
 
-#: src/app/permissions.rs:113
+#: src/app/permissions.rs:115
 msgctxt "permission"
 msgid "Read"
 msgstr "Чтение"
 
-#: src/app/permissions.rs:114
+#: src/app/permissions.rs:116
 msgctxt "permission"
 msgid "Write"
 msgstr "Запись"
 
-#: src/app/permissions.rs:142
+#: src/app/permissions.rs:144
 msgctxt "permission of a folder"
 msgid "Enter"
 msgstr "Вход"
 
-#: src/app/permissions.rs:144
+#: src/app/permissions.rs:146
 msgctxt "permission"
 msgid "Run"
 msgstr "Выполнение"
 
-#: src/app/permissions.rs:190
+#: src/app/permissions.rs:192
 msgctxt "preferences group"
 msgid "Ownership"
 msgstr "Владение"
 
-#: src/app/permissions.rs:192 src/app/properties.rs:249
+#: src/app/permissions.rs:194 src/app/properties.rs:249
 msgid "Owner"
 msgstr "Владелец"
 
-#: src/app/permissions.rs:193 src/app/properties.rs:252
+#: src/app/permissions.rs:195 src/app/properties.rs:252
 msgid "Group"
 msgstr "Группа"
 
-#: src/app/permissions.rs:198
+#: src/app/permissions.rs:200
 msgctxt "preferences group"
 msgid "Access"
 msgstr "Права доступа"
 
-#: src/app/permissions.rs:204
+#: src/app/permissions.rs:206
 msgid "Special"
 msgstr "Особые"
 
-#: src/app/permissions.rs:206
+#: src/app/permissions.rs:208
 msgid "Runs as its owner, whoever starts it"
 msgstr "Запускается от имени владельца, кто бы его ни запустил"
 
-#: src/app/permissions.rs:207
+#: src/app/permissions.rs:209
 msgid "Runs as its group; in a folder, new files take the folder's group"
 msgstr "Запускается от имени группы; в папке новые файлы получают группу папки"
 
-#: src/app/permissions.rs:208
+#: src/app/permissions.rs:210
 msgid "In a folder, only a file's owner may delete or rename it"
 msgstr "В папке удалить или переименовать файл может только его владелец"
 
-#: src/app/permissions.rs:218
+#: src/app/permissions.rs:220
 msgid "As a number"
 msgstr "Числом"
 
-#: src/app/permissions.rs:252
+#: src/app/permissions.rs:254
 msgid "To the contents…"
 msgstr "К содержимому…"
 
-#: src/app/permissions.rs:253
+#: src/app/permissions.rs:255
 msgid "Give the files and folders inside permissions of their own"
 msgstr "Задать права вложенным файлам и папкам"
 
-#: src/app/permissions.rs:309
+#: src/app/permissions.rs:311
 msgid "\"{}\" is not a set of permissions, such as 644"
 msgstr "«{}» — не права; нужно что-то вроде 644"
 
-#: src/app/permissions.rs:421
+#: src/app/permissions.rs:425
 msgid "Where these files are, permissions cannot be changed"
 msgstr "Там, где лежат эти файлы, права не меняются"
 
-#: src/app/permissions.rs:423
+#: src/app/permissions.rs:427
 msgid "This takes the administrator, and gvfs's admin backend is not installed"
 msgstr "Нужны права администратора, а бэкенд admin из gvfs не установлен"
 
-#: src/app/permissions.rs:445
+#: src/app/permissions.rs:449
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:464 src/app/permissions.rs:684 src/app/undo.rs:90
-#: src/file_panel/address.rs:319 src/remote.rs:592
+#: src/app/permissions.rs:468 src/app/permissions.rs:688 src/app/undo.rs:90
+#: src/file_panel/address.rs:326 src/remote.rs:601
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
 
-#: src/app/permissions.rs:486
+#: src/app/permissions.rs:490
 msgid "Could not change \"{}\": {}"
 msgstr "Не удалось изменить «{}»: {}"
 
-#: src/app/permissions.rs:518
+#: src/app/permissions.rs:522
 msgid "(different)"
 msgstr "(разные)"
 
-#: src/app/permissions.rs:558
+#: src/app/permissions.rs:562
 msgid "Permissions of the contents of \"{}\""
 msgstr "Права содержимого «{}»"
 
-#: src/app/permissions.rs:567
+#: src/app/permissions.rs:571
 msgid "Folders inside"
 msgstr "Вложенные папки"
 
-#: src/app/permissions.rs:568
+#: src/app/permissions.rs:572
 msgid "Files inside"
 msgstr "Вложенные файлы"
 
-#: src/app/permissions.rs:587
+#: src/app/permissions.rs:591
 msgid "Retry as the administrator"
 msgstr "Повторить от имени администратора"
 
-#: src/app/permissions.rs:599
+#: src/app/permissions.rs:603
 msgid "Apply"
 msgstr "Применить"
 
-#: src/app/permissions.rs:676
+#: src/app/permissions.rs:680
 msgid "Changing…"
 msgstr "Изменение…"
 
-#: src/app/permissions.rs:709
+#: src/app/permissions.rs:713
 msgid "Changed so far: {}"
 msgstr "Изменено пока: {}"
 
-#: src/app/permissions.rs:721
+#: src/app/permissions.rs:725
 msgid "Changed: {}. Failed: {}."
 msgstr "Изменено: {}. Не удалось: {}."
 
@@ -1740,7 +1795,7 @@ msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
 #: src/app/properties.rs:135 src/app/properties.rs:331
-#: src/file_panel/dnd.rs:617
+#: src/file_panel/dnd.rs:622
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
@@ -1755,7 +1810,7 @@ msgstr "Битая ссылка"
 msgid "Type"
 msgstr "Тип"
 
-#: src/app/properties.rs:228 src/app/search_dialog.rs:290
+#: src/app/properties.rs:228 src/app/search_dialog.rs:294
 msgid "Size"
 msgstr "Размер"
 
@@ -1763,7 +1818,7 @@ msgstr "Размер"
 msgid "Location"
 msgstr "Расположение"
 
-#: src/app/properties.rs:239 src/app/search_dialog.rs:300
+#: src/app/properties.rs:239 src/app/search_dialog.rs:304
 msgid "Modified"
 msgstr "Изменён"
 
@@ -1888,107 +1943,107 @@ msgstr "Слить"
 msgid "Replace all"
 msgstr "Заменить все"
 
-#: src/app/search_dialog.rs:93 src/app/search_dialog.rs:98
+#: src/app/search_dialog.rs:97 src/app/search_dialog.rs:102
 msgid "Any day"
 msgstr "Любой день"
 
-#: src/app/search_dialog.rs:180
+#: src/app/search_dialog.rs:184
 msgid "any day"
 msgstr "любой день"
 
-#: src/app/search_dialog.rs:193
+#: src/app/search_dialog.rs:197
 msgid "0 is no limit"
 msgstr "0 — без ограничения"
 
-#: src/app/search_dialog.rs:198 src/app/search_dialog.rs:312
+#: src/app/search_dialog.rs:202 src/app/search_dialog.rs:316
 msgid "Unit"
 msgstr "Единица"
 
-#: src/app/search_dialog.rs:244
+#: src/app/search_dialog.rs:248
 msgid "Find Files"
 msgstr "Поиск файлов"
 
-#: src/app/search_dialog.rs:263
+#: src/app/search_dialog.rs:267
 msgid ""
 "Masks are separated by \";\", as in *.rs; *.toml. Without * or ? a part of "
 "the name is looked for."
 msgstr ""
 "Маски разделяются «;», например *.rs; *.toml. Без * и ? ищется часть имени."
 
-#: src/app/search_dialog.rs:267
+#: src/app/search_dialog.rs:271
 msgid "Look in"
 msgstr "Искать в"
 
-#: src/app/search_dialog.rs:270
+#: src/app/search_dialog.rs:274
 msgid "Name"
 msgstr "Имя"
 
-#: src/app/search_dialog.rs:273
+#: src/app/search_dialog.rs:277
 msgid "Text inside"
 msgstr "Текст внутри"
 
-#: src/app/search_dialog.rs:275
+#: src/app/search_dialog.rs:279
 msgid "Match case in the text"
 msgstr "Учитывать регистр в тексте"
 
-#: src/app/search_dialog.rs:278
+#: src/app/search_dialog.rs:282
 msgid "Hidden files and folders"
 msgstr "Скрытые файлы и папки"
 
-#: src/app/search_dialog.rs:293
+#: src/app/search_dialog.rs:297
 msgid "At least"
 msgstr "Не меньше"
 
-#: src/app/search_dialog.rs:294
+#: src/app/search_dialog.rs:298
 msgid "At most"
 msgstr "Не больше"
 
-#: src/app/search_dialog.rs:303
+#: src/app/search_dialog.rs:307
 msgid "Between dates"
 msgstr "Между датами"
 
-#: src/app/search_dialog.rs:303
+#: src/app/search_dialog.rs:307
 msgid "Recently"
 msgstr "Недавно"
 
-#: src/app/search_dialog.rs:305
+#: src/app/search_dialog.rs:309
 msgid "When"
 msgstr "Когда"
 
-#: src/app/search_dialog.rs:309
+#: src/app/search_dialog.rs:313
 msgid "Not older than"
 msgstr "Не старше"
 
-#: src/app/search_dialog.rs:314
+#: src/app/search_dialog.rs:318
 msgid "From"
 msgstr "С"
 
-#: src/app/search_dialog.rs:315
+#: src/app/search_dialog.rs:319
 msgid "To"
 msgstr "По"
 
-#: src/app/search_dialog.rs:326
+#: src/app/search_dialog.rs:330
 msgid "Find"
 msgstr "Найти"
 
 #. Pinned, or it takes its name from every search in its menu, as the network button did.
-#: src/app/search_dialog.rs:591 src/app/search_dialog.rs:598
+#: src/app/search_dialog.rs:595 src/app/search_dialog.rs:602
 msgid "Past searches"
 msgstr "Прошлые поиски"
 
-#: src/app/search_dialog.rs:606
+#: src/app/search_dialog.rs:610
 msgid "match case"
 msgstr "с учётом регистра"
 
-#: src/app/search_dialog.rs:609
+#: src/app/search_dialog.rs:613
 msgid "hidden files"
 msgstr "скрытые файлы"
 
-#: src/app/search_dialog.rs:612
+#: src/app/search_dialog.rs:616
 msgid "size"
 msgstr "размер"
 
-#: src/app/search_dialog.rs:615
+#: src/app/search_dialog.rs:619
 msgid "date"
 msgstr "дата"
 
@@ -2419,51 +2474,58 @@ msgstr[0] "Из корзины возвращён {n} объект"
 msgstr[1] "Из корзины возвращено {n} объекта"
 msgstr[2] "Из корзины возвращено {n} объектов"
 
-#: src/app/undo.rs:148
+#: src/app/undo.rs:122
+msgid "{n} item put back into the wastebasket"
+msgid_plural "{n} items put back into the wastebasket"
+msgstr[0] "В корзину возвращён {n} элемент"
+msgstr[1] "В корзину возвращено {n} элемента"
+msgstr[2] "В корзину возвращено {n} элементов"
+
+#: src/app/undo.rs:154
 msgid "Undo error"
 msgstr "Ошибка отмены"
 
-#: src/app/undo.rs:207
+#: src/app/undo.rs:213
 msgid "Undo the copy?"
 msgstr "Отменить копирование?"
 
-#: src/app/undo.rs:209
+#: src/app/undo.rs:215
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
-#: src/app/undo.rs:234 src/app/undo.rs:248 src/app/undo.rs:270
-#: src/app/undo.rs:286
+#: src/app/undo.rs:240 src/app/undo.rs:254 src/app/undo.rs:276
+#: src/app/undo.rs:292 src/app/undo.rs:310
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:237 src/app/undo.rs:257 src/app/undo.rs:278
-#: src/app/undo.rs:290
+#: src/app/undo.rs:243 src/app/undo.rs:263 src/app/undo.rs:284
+#: src/app/undo.rs:296 src/app/undo.rs:313
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:240 src/trash.rs:51
+#: src/app/undo.rs:246 src/trash.rs:400
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
-#: src/app/undo.rs:254
+#: src/app/undo.rs:260
 msgid "The folder \"{}\" is not empty any more"
 msgstr "Папка \"{}\" уже не пуста"
 
-#: src/app/undo.rs:264
+#: src/app/undo.rs:270
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] "Удалена {n} ссылка"
 msgstr[1] "Удалено {n} ссылки"
 msgstr[2] "Удалено {n} ссылок"
 
-#: src/app/undo.rs:277
+#: src/app/undo.rs:283
 msgid "\"{}\" is not a link any more"
 msgstr "\"{}\" — уже не ссылка"
 
-#: src/app/undo.rs:294
+#: src/app/undo.rs:300
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
@@ -2471,9 +2533,13 @@ msgstr ""
 "Ссылка \"{}\" оставлена: исходный файл удалён или заменён, и данные могут "
 "остаться только в ней"
 
-#: src/app/undo.rs:304
+#: src/app/undo.rs:323
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
+
+#: src/app/wastebasket.rs:128
+msgid "Not everything was restored"
+msgstr "Восстановлено не всё"
 
 #: src/archive.rs:190
 msgid "A file inside an archive cannot be renamed"
@@ -2594,23 +2660,23 @@ msgstr "Под именем \"{}\""
 msgid "Under the name \"{}\", in the folder \"{}\" made for it"
 msgstr "Под именем \"{}\", в новой папке \"{}\""
 
-#: src/destination.rs:176
+#: src/destination.rs:177
 msgid "Type where to"
 msgstr "Укажите, куда"
 
-#: src/destination.rs:177
+#: src/destination.rs:178
 msgid "\"{}\" is a file, not a folder"
 msgstr "\"{}\" — это файл, а не папка"
 
-#: src/destination.rs:179
+#: src/destination.rs:180
 msgid "\"{}\" is a file, and a folder cannot take its place"
 msgstr "\"{}\" — это файл, папка не может встать на его место"
 
-#: src/destination.rs:181
+#: src/destination.rs:182
 msgid "There is no name here to give it"
 msgstr "Здесь нет имени, которое можно ему дать"
 
-#: src/destination.rs:182
+#: src/destination.rs:183
 msgid "It is already here, under this very name"
 msgstr "Он уже здесь, под этим же именем"
 
@@ -2629,9 +2695,9 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:69 src/file_panel/address.rs:329
-#: src/file_panel/address.rs:348 src/file_panel/address.rs:379
-#: src/file_panel/search.rs:809
+#: src/file_panel/address.rs:69 src/file_panel/address.rs:336
+#: src/file_panel/address.rs:355 src/file_panel/address.rs:386
+#: src/file_panel/search.rs:919
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -2765,15 +2831,15 @@ msgstr "Адрес сервера:"
 msgid "Connect"
 msgstr "Подключиться"
 
-#: src/file_panel/directory.rs:171 src/file_panel/directory.rs:259
+#: src/file_panel/directory.rs:203 src/file_panel/directory.rs:291
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
-#: src/file_panel/dnd.rs:568
+#: src/file_panel/dnd.rs:573
 msgid "Copy here"
 msgstr "Копировать сюда"
 
-#: src/file_panel/dnd.rs:569
+#: src/file_panel/dnd.rs:574
 msgid "Move here"
 msgstr "Переместить сюда"
 
@@ -2829,22 +2895,43 @@ msgstr "Остановить поиск (Escape)"
 msgid "Close the results"
 msgstr "Закрыть результаты"
 
-#: src/file_panel/file_panel.blp:279
+#: src/file_panel/file_panel.blp:265
+msgid "Restore"
+msgstr "Восстановить"
+
+#: src/file_panel/file_panel.blp:266
+msgid "Put the marked items back where they were, or the one under the cursor"
+msgstr ""
+"Вернуть помеченное на прежнее место, а если ничего не помечено — то, что под "
+"курсором"
+
+#: src/file_panel/file_panel.blp:304 src/file_panel/lists.rs:144
 msgctxt "file list column"
 msgid "Folder"
 msgstr "Папка"
 
-#: src/file_panel/file_panel.blp:295
+#: src/file_panel/file_panel.blp:320
 msgid "Reading the folder"
 msgstr "Чтение папки"
 
-#: src/file_panel/file_panel.blp:310
+#: src/file_panel/file_panel.blp:335
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
-#: src/file_panel/handlers.rs:181
-msgid "Search: {}"
-msgstr "Поиск: {}"
+#: src/file_panel/lists.rs:58
+msgctxt "file list column"
+msgid "Deleted"
+msgstr "Удалено"
+
+#: src/file_panel/lists.rs:59
+msgctxt "file list column"
+msgid "Last opened"
+msgstr "Когда открывали"
+
+#: src/file_panel/lists.rs:142
+msgctxt "file list column"
+msgid "Original location"
+msgstr "Откуда"
 
 #: src/file_panel/mark_color.rs:41
 msgid "Blue"
@@ -2887,109 +2974,143 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr "помечен"
 
-#: src/file_panel/search.rs:412
+#: src/file_panel/search.rs:347
+msgid "Recent files"
+msgstr "Недавние файлы"
+
+#: src/file_panel/search.rs:349
+msgid "Search: {}"
+msgstr "Поиск: {}"
+
+#: src/file_panel/search.rs:437
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:415
+#: src/file_panel/search.rs:440
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:417
+#: src/file_panel/search.rs:442
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:420
+#: src/file_panel/search.rs:445
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:424
+#: src/file_panel/search.rs:449
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
+#: src/file_panel/search.rs:717
+msgid "Recent files: {}"
+msgstr "Недавние файлы: {}"
+
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:647
+#: src/file_panel/search.rs:722
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:796
+#: src/file_panel/search.rs:906
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:808
+#: src/file_panel/search.rs:918
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
-#: src/file_panel/volumes.rs:701
-msgid "Could not mount the volume \"{}\""
-msgstr "Не удалось смонтировать том \"{}\""
+#: src/file_panel/volumes.rs:33
+msgid "Recent"
+msgstr "Недавние"
 
-#: src/file_panel/volumes.rs:702 src/progress_dialog.rs:384
-msgid "Error: {}"
-msgstr "Ошибка: {}"
-
-#: src/file_panel/volumes.rs:703 src/ui.rs:44
-msgid "OK"
-msgstr "ОК"
-
-#. The standard places
-#: src/file_panel/volumes.rs:747
+#: src/file_panel/volumes.rs:34
 msgid "Home folder"
 msgstr "Домашняя папка"
 
+#: src/file_panel/volumes.rs:35
+msgid "Desktop"
+msgstr "Рабочий стол"
+
+#: src/file_panel/volumes.rs:36 src/trash.rs:253
+msgid "Wastebasket"
+msgstr "Корзина"
+
 #. "/" over "/" says nothing; the volumes dropdown's name for it does.
-#: src/file_panel/volumes.rs:748 src/places.rs:67
+#: src/file_panel/volumes.rs:37 src/places.rs:67
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:888
+#: src/file_panel/volumes.rs:776
+msgid "Could not mount the volume \"{}\""
+msgstr "Не удалось смонтировать том \"{}\""
+
+#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:384
+msgid "Error: {}"
+msgstr "Ошибка: {}"
+
+#: src/file_panel/volumes.rs:778 src/ui.rs:44
+msgid "OK"
+msgstr "ОК"
+
+#: src/file_panel/volumes.rs:966
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:890
+#: src/file_panel/volumes.rs:968
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:892
+#: src/file_panel/volumes.rs:970
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:951 src/file_panel/volumes.rs:1007
+#: src/file_panel/volumes.rs:1029 src/file_panel/volumes.rs:1085
 msgid "Could not disconnect \"{}\": {}"
 msgstr "Не удалось отключить \"{}\": {}"
 
-#: src/file_panel/volumes.rs:985
+#: src/file_panel/volumes.rs:1063
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:986
+#: src/file_panel/volumes.rs:1064
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:987
+#: src/file_panel/volumes.rs:1065
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
+
+#: src/file_panel/wastebasket.rs:87
+msgid "The wastebasket is empty"
+msgstr "Корзина пуста"
+
+#: src/file_panel/wastebasket.rs:89
+msgid "{n} item in the wastebasket"
+msgid_plural "{n} items in the wastebasket"
+msgstr[0] "В корзине {n} элемент"
+msgstr[1] "В корзине {n} элемента"
+msgstr[2] "В корзине {n} элементов"
 
 #: src/file_panel/watch.rs:203
 msgid "The folder \"{}\" is no longer there"
 msgstr "Папки \"{}\" больше нет"
 
-#: src/journal.rs:192
+#: src/journal.rs:195
 msgid "It has been undone already"
 msgstr "Это уже отменено"
 
-#: src/journal.rs:196
+#: src/journal.rs:199
 msgid "It cannot be undone: the files were deleted permanently"
 msgstr "Это не отменить: файлы удалены безвозвратно"
 
-#: src/journal.rs:200
+#: src/journal.rs:203
 msgid "It cannot be undone: the copy replaced or merged into what was there"
 msgstr "Это не отменить: копия заменила то, что там было, или слилась с ним"
 
-#: src/journal.rs:202
+#: src/journal.rs:205
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr "Ничего из этого не было сделано, отменять нечего"
 
@@ -3032,11 +3153,11 @@ msgstr[0] "В этой папке уже есть {n} из этих имён"
 msgstr[1] "В этой папке уже есть {n} из этих имён"
 msgstr[2] "В этой папке уже есть {n} из этих имён"
 
-#: src/main.rs:61
+#: src/main.rs:62
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
-#: src/open_with.rs:131
+#: src/open_with.rs:150
 msgid "No text editor is installed"
 msgstr "Не установлено ни одного текстового редактора"
 
@@ -3161,17 +3282,17 @@ msgstr "Не отменять"
 msgid "Go On in the Background"
 msgstr "Продолжить в фоне"
 
-#: src/remote.rs:590
+#: src/remote.rs:599
 msgid "Could not connect: {}"
 msgstr ""
 "Не удалось подключиться: {}Не удалось удалить:\n"
 "{}"
 
-#: src/remote.rs:591
+#: src/remote.rs:600
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 
-#: src/remote.rs:699
+#: src/remote.rs:708
 msgid "Not a place on this machine: {}"
 msgstr "Не на этом компьютере: {}"
 
@@ -3283,11 +3404,41 @@ msgstr "Не удаётся разобрать команду терминала
 msgid "Could not start the terminal: {}"
 msgstr "Не удалось запустить терминал: {}"
 
-#: src/trash.rs:50
+#: src/trash.rs:288
+msgid "Files in the wastebasket cannot be changed; restore them first"
+msgstr "Файлы в корзине нельзя менять — сначала восстановите их"
+
+#: src/trash.rs:290
+msgid ""
+"Files cannot be copied or moved out of the wastebasket; restore them first"
+msgstr "Из корзины нельзя копировать и переносить — сначала восстановите файлы"
+
+#: src/trash.rs:293
+msgid ""
+"Files cannot be copied or moved into the wastebasket; delete them with F8"
+msgstr "В корзину нельзя копировать и переносить — удалите файлы клавишей F8"
+
+#: src/trash.rs:295
+msgid "A folder cannot be created in the wastebasket"
+msgstr "В корзине нельзя создать папку"
+
+#: src/trash.rs:297
+msgid ""
+"Nothing inside a folder in the wastebasket can be deleted; delete or restore "
+"the whole folder"
+msgstr ""
+"Внутри папки из корзины ничего удалить нельзя — удалите или восстановите "
+"папку целиком"
+
+#: src/trash.rs:299
+msgid "The wastebasket cannot be searched"
+msgstr "В корзине нельзя искать"
+
+#: src/trash.rs:399
 msgid "\"{}\" is not in the wastebasket any more"
 msgstr "\"{}\" в корзине уже нет"
 
-#: src/trash.rs:52
+#: src/trash.rs:401
 msgid "\"{}\" could not be put back: {}"
 msgstr "Не удалось вернуть \"{}\": {}"
 

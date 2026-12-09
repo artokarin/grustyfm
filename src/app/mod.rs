@@ -26,6 +26,7 @@ pub(crate) mod dnd;
 pub(crate) mod search_dialog;
 pub(crate) mod shortcuts;
 pub(crate) mod undo;
+pub(crate) mod wastebasket;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -464,6 +465,7 @@ impl AppWindow {
         }
 
         self.connect_search();
+        self.connect_wastebasket();
         self.connect_admin();
 
         // A breadcrumb's "open in the other panel": each panel's other is the window's to say.
@@ -700,6 +702,9 @@ impl AppWindow {
     fn handle_edit(&self) {
         let panel = self.active_panel();
         if let Some(selected) = panel.cursor_entry() {
+            if !self.wastebasket_allows(&selected.path(), crate::trash::Block::Change) {
+                return;
+            }
             if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be edited"));
             } else if !selected.is_broken() {
@@ -762,6 +767,27 @@ impl AppWindow {
             return false;
         }
 
+        self.wastebasket_lets_through(sources, target_dir)
+    }
+
+    /// Turns away a copy or a move out of the wastebasket or into it: said before any
+    /// dialog, which could put neither right.
+    fn wastebasket_lets_through(&self, sources: &[PathBuf], target_dir: &Path) -> bool {
+        match crate::trash::transfer_block(sources, target_dir) {
+            Some(block) => {
+                self.show_toast(&block.message());
+                false
+            }
+            None => true,
+        }
+    }
+
+    /// Turns away what the wastebasket does not allow to be done to `path`, saying why.
+    pub(super) fn wastebasket_allows(&self, path: &Path, block: crate::trash::Block) -> bool {
+        if crate::trash::is_inside(path) {
+            self.show_toast(&block.message());
+            return false;
+        }
         true
     }
 
@@ -769,6 +795,10 @@ impl AppWindow {
     /// search: they are no folder, and what landed in the one the search began in would
     /// not be among them.
     fn into_a_folder(&self, panel: &FilePanel) -> bool {
+        if panel.showing_recent() {
+            self.show_toast(&tr!("These are the recent files, not a folder"));
+            return false;
+        }
         if panel.showing_results() {
             self.show_toast(&tr!("These are search results, not a folder"));
             return false;
@@ -821,7 +851,7 @@ impl AppWindow {
         }
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
-        if !self.into_a_folder(&target) {
+        if !self.into_a_folder(&target) || !self.wastebasket_lets_through(&selected_files, &target_path) {
             return;
         }
         let window = self.upcast_ref::<ApplicationWindow>();
@@ -866,7 +896,10 @@ impl AppWindow {
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
         // Out of an archive nothing moves, wherever to: said before any dialog.
-        if !self.into_a_folder(&target) || !self.moving_out_allowed(&selected_files) {
+        if !self.into_a_folder(&target)
+            || !self.moving_out_allowed(&selected_files)
+            || !self.wastebasket_lets_through(&selected_files, &target_path)
+        {
             return;
         }
         if self.moves_at_once() != other_way {
@@ -899,7 +932,9 @@ impl AppWindow {
         let panel = self.active_panel();
         if let Some(selected) = panel.cursor_entry() {
             let selected_file = selected.path();
-            if !self.write_allowed(&selected_file, crate::archive::WriteBlock::Rename) {
+            if !self.write_allowed(&selected_file, crate::archive::WriteBlock::Rename)
+                || !self.wastebasket_allows(&selected_file, crate::trash::Block::Change)
+            {
                 return;
             }
             Self::rename_file(
@@ -917,6 +952,7 @@ impl AppWindow {
         let current_dir = panel.current_path();
         if !self.into_a_folder(&panel)
             || !self.write_allowed(&current_dir, crate::archive::WriteBlock::CreateFolder)
+            || !self.wastebasket_allows(&current_dir, crate::trash::Block::CreateFolder)
         {
             return;
         }
@@ -953,6 +989,15 @@ impl AppWindow {
         // refused, after the others were already gone.
         if selected.iter().any(|entry| crate::archive::is_inside(&entry.path())) {
             self.show_toast(&crate::archive::WriteBlock::Delete.message());
+            return;
+        }
+        // In the wastebasket an item goes whole, for good; what is inside one stays with it.
+        let inside = |entry: &FileEntry| {
+            let path = entry.path();
+            crate::trash::is_inside(&path) && !crate::trash::is_item(&path)
+        };
+        if selected.iter().any(inside) {
+            self.show_toast(&crate::trash::Block::DeleteInside.message());
             return;
         }
         Self::delete_files_multiple(

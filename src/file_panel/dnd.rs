@@ -289,6 +289,10 @@ impl FilePanel {
         if entries.is_empty() {
             return None;
         }
+        // Nothing leaves the wastebasket but by being put back.
+        if entries.iter().any(|entry| crate::trash::is_inside(&entry.path())) {
+            return None;
+        }
         // Nothing leaves an archive but as a copy: it is read-only.
         let mut actions = if entries
             .iter()
@@ -350,7 +354,8 @@ impl FilePanel {
     ) -> Option<Decision> {
         let offered = target.current_drop()?.actions();
         let allowed = |action: DropAction| {
-            utils::transfer_block_reason(sources, place).is_none()
+            crate::trash::transfer_block(sources, place).is_none()
+                && utils::transfer_block_reason(sources, place).is_none()
                 && crate::archive::transfer_block_reason(sources, place, action == DropAction::Move)
                     .is_none()
         };

@@ -391,6 +391,11 @@ impl FilePanel {
                     panel.imp().full_dates.set(settings.boolean(key));
                     panel.size_columns();
                     panel.redraw_columns(Column::is_date);
+                    for view_column in panel.list_columns() {
+                        let factory = view_column.factory();
+                        view_column.set_factory(None::<&gtk::ListItemFactory>);
+                        view_column.set_factory(factory.as_ref());
+                    }
                 }
             ),
         );
@@ -409,7 +414,7 @@ impl FilePanel {
     }
 
     /// How the cells are to write what they show, as of now.
-    fn formats(&self) -> Option<Formats> {
+    pub(super) fn formats(&self) -> Option<Formats> {
         let imp = self.imp();
         Some(Formats {
             now: glib::DateTime::now_local().ok()?,
@@ -426,15 +431,42 @@ impl FilePanel {
             return;
         };
         let read = |key| -> Vec<String> { settings.strv(key).iter().map(|id| id.to_string()).collect() };
-        let columns = imp.columns.borrow();
+        let wanted: Vec<(gtk::ColumnViewColumn, bool)> = {
+            let columns = imp.columns.borrow();
+            layout(&read(ORDER_KEY), &read(VISIBLE_KEY))
+                .into_iter()
+                .filter_map(|(column, shown)| {
+                    let (_, view_column) = columns.iter().find(|(built, _)| *built == column)?;
+                    Some((view_column.clone(), shown))
+                })
+                .collect()
+        };
 
-        for (index, (column, shown)) in layout(&read(ORDER_KEY), &read(VISIBLE_KEY)).into_iter().enumerate() {
-            let Some((_, view_column)) = columns.iter().find(|(built, _)| *built == column) else {
-                continue;
-            };
-            // Moves it if it is there already. The name is at 0, the search's folder at 1.
-            imp.column_view.insert_column(index as u32 + 2, view_column);
-            view_column.set_visible(shown);
+        // In another order, they are taken out and put back in it, after the name, the
+        // search's folder and the wastebasket's and the recent files' own (lists.rs).
+        // Moved with `insert_column` instead, GTK put the header right and the cells of the
+        // rows wrong — the name last of three — once hidden columns stood before them.
+        let present = imp.column_view.columns();
+        let current: Vec<gtk::ColumnViewColumn> = (0..present.n_items())
+            .filter_map(|i| present.item(i).and_downcast::<gtk::ColumnViewColumn>())
+            .filter(|view_column| wanted.iter().any(|(column, _)| column == view_column))
+            .collect();
+        let in_order = current.len() == wanted.len()
+            && current.iter().zip(&wanted).all(|(present, (wanted, _))| present == wanted);
+        if !in_order {
+            for (view_column, _) in &wanted {
+                imp.column_view.remove_column(view_column);
+            }
+            for (view_column, _) in &wanted {
+                imp.column_view.append_column(view_column);
+            }
+        }
+        for (view_column, shown) in &wanted {
+            view_column.set_visible(*shown);
+        }
+        if !in_order {
+            // A column taken out was taken out of the view's sorter too.
+            self.show_sort_in_header();
         }
     }
 
@@ -460,6 +492,12 @@ impl FilePanel {
             let sample = width_of(&column.sample(&formats), column.style());
             let title = width_of(&column.title(), &[]) + ARROW;
             view_column.set_fixed_width(sample.max(title) + CELL_PADDING);
+        }
+        // Dates, as wide as the modified column's.
+        let date = width_of(&Column::Modified.sample(&formats), Column::Modified.style());
+        for view_column in self.list_columns() {
+            let title = width_of(&view_column.title().unwrap_or_default(), &[]) + ARROW;
+            view_column.set_fixed_width(date.max(title) + CELL_PADDING);
         }
     }
 

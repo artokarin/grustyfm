@@ -50,6 +50,12 @@ pub struct Details {
     /// The MIME type the name suggests; files only. Where it suggests none, a local file
     /// is opened once the listing has landed ([`FileEntry::learn_type`]).
     pub content_type: Option<String>,
+    /// In the wastebasket: where the item was, and when it went in. The row is named by the
+    /// name it had there, its own in the trash's `files` being one made unique.
+    pub original: Option<PathBuf>,
+    pub deleted: Option<i64>,
+    /// Among the recent files: when it was last opened.
+    pub used: Option<i64>,
 }
 
 impl EntryData {

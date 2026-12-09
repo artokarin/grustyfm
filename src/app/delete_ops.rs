@@ -54,6 +54,10 @@ pub(crate) enum Why {
     Asked,
     /// On a server or in an administrator's place, which have none.
     NoWastebasket,
+    /// Out of the wastebasket itself.
+    FromWastebasket,
+    /// The wastebasket emptied: everything in it.
+    Emptying,
 }
 
 /// Whether a permanent deletion waits for a name or a number to be typed.
@@ -121,8 +125,16 @@ impl AppWindow {
         // location rather than by trying is what lets the confirmation say what will
         // happen *before* the user agrees to it.
         let no_wastebasket = file_paths.iter().any(|path| crate::remote::deletes_permanently(path));
-        if permanent || no_wastebasket {
-            let why = if no_wastebasket { Why::NoWastebasket } else { Why::Asked };
+        // What is deleted there is gone: there is no wastebasket in the wastebasket.
+        let from_wastebasket = file_paths.iter().any(|path| crate::trash::is_item(path));
+        if permanent || no_wastebasket || from_wastebasket {
+            let why = if from_wastebasket {
+                Why::FromWastebasket
+            } else if no_wastebasket {
+                Why::NoWastebasket
+            } else {
+                Why::Asked
+            };
             Self::confirm_permanent(parent_window, &doomed, why, move |yes| {
                 if yes {
                     Self::delete_permanently(
@@ -202,6 +214,7 @@ impl AppWindow {
     ) {
         let several = doomed.len() > 1;
         let heading = match doomed {
+            _ if why == Why::Emptying => tr!("Empty the wastebasket?"),
             [one] if one.folder => tr!("Delete the folder \"{}\" permanently?", one.name),
             [one] => tr!("Delete the file \"{}\" permanently?", one.name),
             _ => tr!(
@@ -209,6 +222,12 @@ impl AppWindow {
             ),
         };
         let body = match (why, several) {
+            (Why::FromWastebasket, _) => tr!("What is deleted from the wastebasket cannot be brought back."),
+            (Why::Emptying, _) => tr!(
+                "{n} item will be deleted permanently, and it cannot be brought back."
+                | "All {n} items will be deleted permanently, and they cannot be brought back."
+                % doomed.len()
+            ),
             (Why::Asked, false) => {
                 tr!("It will not go to the wastebasket, and it cannot be brought back.")
             }
@@ -229,7 +248,12 @@ impl AppWindow {
             .close_response(CANCEL)
             .default_response(DELETE)
             .build();
-        dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (DELETE, &tr!("Delete permanently"))]);
+        let answer_label = if why == Why::Emptying {
+            tr!("Empty the Wastebasket")
+        } else {
+            tr!("Delete permanently")
+        };
+        dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (DELETE, &answer_label)]);
         dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
 
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -298,6 +322,11 @@ impl AppWindow {
             }
 
             source_panel.refresh();
+            // A panel at the wastebasket's top shows what came in; on a stick's own trash,
+            // nothing else would.
+            if let Some(window) = parent_window.downcast_ref::<AppWindow>() {
+                window.refresh_wastebasket();
+            }
             let rest: Vec<PathBuf> = doomed
                 .iter()
                 .filter(|each| !refused.iter().any(|other: &Doomed| other.path == each.path))
@@ -374,7 +403,11 @@ impl AppWindow {
                 // Through the backend, recursively, links deleted as links and never
                 // walked — `g_file_delete` itself refuses a directory that is not empty.
                 match crate::gfile::delete_tree(file_path, None) {
-                    Ok(()) => info!(path = %file_path.display(), "File deleted permanently"),
+                    Ok(()) => {
+                        // Out of the wastebasket, what said where it came from goes too.
+                        crate::trash::forget(file_path);
+                        info!(path = %file_path.display(), "File deleted permanently")
+                    }
                     Err(error) => {
                         error!(path = %file_path.display(), %error, "Failed to delete file");
                         failures.push((file_path.clone(), error.to_string()));
@@ -384,7 +417,16 @@ impl AppWindow {
 
             glib::idle_add_once(move || {
                 let (source_panel, parent_window, toast_overlay) = ui.into_inner();
-                source_panel.refresh();
+                match parent_window.downcast_ref::<AppWindow>() {
+                    // A folder of the wastebasket may be what went: up to its top, then.
+                    Some(window) => {
+                        if !source_panel.in_wastebasket() {
+                            source_panel.refresh();
+                        }
+                        window.refresh_wastebasket();
+                    }
+                    None => source_panel.refresh(),
+                }
                 Self::finish_deletion(
                     journalled,
                     Kind::Delete,

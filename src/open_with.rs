@@ -48,12 +48,26 @@ fn spawn_detached(program: &str, file_path: &Path) -> bool {
     ) {
         Ok(_child) => {
             debug!(program, path = %file_path.display(), "Started an external program");
+            remember(file_path);
             true
         }
         Err(error) => {
             debug!(program, %error, "Could not start the program");
             false
         }
+    }
+}
+
+/// Puts what was opened on GTK's list of recently used files, as Nautilus does: the recent
+/// files then show it. Only this machine's own files — the list shows no others — and not
+/// what is in the wastebasket. On the main thread: the list is GTK's.
+pub fn remember(file_path: &Path) {
+    if crate::trash::is_inside(file_path) {
+        return;
+    }
+    let file = crate::gfile::file(file_path);
+    if file.uri_scheme().as_deref() == Some("file") {
+        gtk::RecentManager::default().add_item(&file.uri());
     }
 }
 
@@ -64,6 +78,7 @@ fn launch(app_info: &gio::AppInfo, file_path: &Path) -> bool {
     match app_info.launch(&[file], None::<&gio::AppLaunchContext>) {
         Ok(()) => {
             debug!(path = %file_path.display(), app = %app_info.name(), "Opened in an application");
+            remember(file_path);
             true
         }
         Err(error) => {
@@ -85,13 +100,17 @@ where
     F: FnOnce(bool) + 'static,
 {
     let uri = crate::gfile::file(file_path).uri();
+    let opened = file_path.to_path_buf();
 
     gio::AppInfo::launch_default_for_uri_async(
         &uri,
         None::<&gio::AppLaunchContext>,
         gio::Cancellable::NONE,
         move |result| match result {
-            Ok(()) => on_done(true),
+            Ok(()) => {
+                remember(&opened);
+                on_done(true)
+            }
             Err(error) => {
                 debug!(%error, "No default application would open the file");
                 on_done(false)

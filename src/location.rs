@@ -47,6 +47,9 @@ pub struct Context<'a> {
     /// every place it is showing — the folder it is in and each one above it — so an edit
     /// of what the entry says is read against those.
     pub known: &'a [(String, PathBuf)],
+    /// Where a panel stands to show the wastebasket ([`crate::trash::root`]): what
+    /// `trash:///` leads to.
+    pub trash: &'a Path,
 }
 
 /// Reads a line typed into the path entry; `None` when there is nothing in it.
@@ -57,7 +60,8 @@ pub struct Context<'a> {
 ///    a path copied from a terminal often comes with either.
 /// 2. Text that starts with one of the [`Context::known`] places is read against that
 ///    place's real path. The longest one wins.
-/// 3. `~` is the home folder.
+/// 3. `~` is the home folder, and `trash:///` the wastebasket — read here, not by gvfs,
+///    whose `trash:///` has no path to stand in (see [`crate::trash`]).
 /// 4. `\\server\share\folder` is a Windows share, reached through smb.
 /// 5. A URI is an address — but a scheme counts only if gvfs serves it, or if `://`
 ///    follows it. Otherwise `example-server:/mnt` would be an address with the scheme
@@ -86,6 +90,11 @@ pub fn interpret(text: &str, cx: &Context) -> Option<Target> {
     if text == "~" {
         return Some(Target::Local(cx.home.to_path_buf()));
     }
+    if let Some(rest) = text.strip_prefix("trash:") {
+        // Below the top, an item by its name in the trash: the same as the name it had,
+        // unless that was taken there. The entry's own text is a known place already.
+        return Some(Target::Local(walk(cx.trash, rest.trim_start_matches('/'), cx.gvfs_root)));
+    }
     if let Some(rest) = text.strip_prefix("~/") {
         return Some(Target::Local(walk(cx.home, &unescaped(rest), cx.gvfs_root)));
     }
@@ -105,6 +114,14 @@ pub fn interpret(text: &str, cx: &Context) -> Option<Target> {
     let path = unescaped(text);
     let base = if path.starts_with('/') { Path::new("/") } else { cx.current };
     Some(Target::Local(walk(base, &path, cx.gvfs_root)))
+}
+
+/// Whether a line typed into the path entry asks for the recent files, which are a list
+/// and no place: `recent:///`, as GNOME writes it.
+pub fn is_recent(text: &str) -> bool {
+    unquoted(text.trim())
+        .strip_prefix("recent:")
+        .is_some_and(|rest| rest.chars().all(|c| c == '/'))
 }
 
 fn remote(uri: String, landing: Landing) -> Target {
@@ -253,6 +270,7 @@ mod tests {
 
     /// A stand-in for `$XDG_RUNTIME_DIR/gvfs`, as in the tests of [`crate::remote`].
     const GVFS: &str = "/run/user/1000/gvfs";
+    const TRASH: &str = "/home/u/.local/share/Trash/files";
     const SFTP_MOUNT: &str = "sftp:host=example-server";
     const ARCHIVE_MOUNT: &str = "archive:host=file%253A%252F%252F%252Fhome%252Fu%252Fbackup.zip";
 
@@ -271,6 +289,7 @@ mod tests {
             gvfs_root: Some(Path::new(GVFS)),
             schemes: &schemes,
             known,
+            trash: Path::new(TRASH),
         };
         interpret(text, &cx)
     }
@@ -413,7 +432,7 @@ mod tests {
     /// A scheme gvfs serves, written the short way, is the scheme and not a host.
     #[test]
     fn a_served_scheme_wins_over_a_host() {
-        assert_eq!(read("trash:/"), exactly("trash:/"));
+        assert_eq!(read("localtest:/"), exactly("localtest:/"));
     }
 
     // === where the panel already is ===
@@ -564,5 +583,26 @@ mod tests {
             Some(Target::Local(under(ARCHIVE_MOUNT, "a")))
         );
         assert_eq!(read_in(Path::new("/"), &places, "/etc"), local("/etc"));
+    }
+
+    #[test]
+    fn the_wastebasket_is_its_own_and_not_gvfs_s() {
+        assert_eq!(read("trash:///"), local(TRASH));
+        assert_eq!(read("trash:"), local(TRASH));
+        assert_eq!(read("trash:///report.odt"), local(&format!("{TRASH}/report.odt")));
+        // What the entry shows of a folder inside it leads back to the folder.
+        let item = PathBuf::from(format!("{TRASH}/docs.2"));
+        let known = [("trash:///docs".to_owned(), item.clone())];
+        assert_eq!(read_in(&item, &known, "trash:///docs"), Some(Target::Local(item)));
+    }
+
+    #[test]
+    fn the_recent_files_are_asked_for_as_gnome_writes_them() {
+        for text in ["recent:///", "recent:", " 'recent:///' "] {
+            assert!(is_recent(text), "{text}");
+        }
+        for text in ["recent:///a", "recent", "/recent:///"] {
+            assert!(!is_recent(text), "{text}");
+        }
     }
 }

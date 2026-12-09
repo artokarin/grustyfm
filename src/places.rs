@@ -349,6 +349,11 @@ pub(crate) fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Opt
 /// What to remember `path` by: `(location, title)`, or `None` for a path the entry could not
 /// take back — one that is not UTF-8, or on a share that has gone.
 pub fn remembered_as(path: &Path) -> Option<(String, String)> {
+    // The wastebasket is a place of the dropdown's, not one to be suggested: what is in it
+    // comes and goes.
+    if crate::trash::is_inside(path) {
+        return None;
+    }
     let title = crate::utils::format_path_for_display(path);
     let location = if crate::archive::is_inside(path) {
         // As the entry shows it: `/home/u/backup.zip/inner`, which opens the archive.

@@ -37,10 +37,12 @@ impl AppWindow {
         if selected.is_empty() || (kind == LinkKind::Hard && selected.iter().any(FileEntry::is_dir)) {
             return;
         }
-        if !self.into_a_folder(&target) {
+        let sources: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
+        if !self.into_a_folder(&target)
+            || sources.iter().any(|source| !self.wastebasket_allows(source, crate::trash::Block::Change))
+        {
             return;
         }
-        let sources: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let names: Vec<String> = selected.iter().map(FileEntry::name).collect();
         let window = self.clone();
         let chosen = sources.clone();

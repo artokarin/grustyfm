@@ -139,6 +139,10 @@ fn describe(op: &Operation) -> (String, String) {
         }
         (Kind::HardLink, Some(name)) => tr!("Hard link to \"{}\" made", name),
         (Kind::HardLink, None) => tr!("{n} hard link made" | "{n} hard links made" % count),
+        (Kind::Restore, Some(name)) => tr!("\"{}\" restored from the wastebasket", name),
+        (Kind::Restore, None) => tr!(
+            "{n} item restored from the wastebasket" | "{n} items restored from the wastebasket" % count
+        ),
     };
 
     let detail = match op.items.first() {
@@ -147,7 +151,7 @@ fn describe(op: &Operation) -> (String, String) {
             Kind::Copy | Kind::Move | Kind::Symlink | Kind::HardLink => {
                 format!("{} → {}", folder_of(&item.from_title), folder_of(&item.to_title))
             }
-            Kind::CreateFolder => folder_of(&item.to_title).to_owned(),
+            Kind::CreateFolder | Kind::Restore => folder_of(&item.to_title).to_owned(),
             Kind::Trash | Kind::Delete | Kind::Rename => folder_of(&item.from_title).to_owned(),
         },
     };
@@ -188,7 +192,8 @@ fn shown_at(op: &Operation) -> Option<PathBuf> {
         | Kind::Rename
         | Kind::CreateFolder
         | Kind::Symlink
-        | Kind::HardLink => item.to.clone(),
+        | Kind::HardLink
+        | Kind::Restore => item.to.clone(),
         Kind::Trash | Kind::Delete => item.from.clone(),
     }
 }
@@ -619,6 +624,7 @@ fn kind_icon(kind: Kind) -> &'static str {
         Kind::Rename => "document-edit-symbolic",
         Kind::CreateFolder => "folder-new-symbolic",
         Kind::Symlink | Kind::HardLink => "insert-link-symbolic",
+        Kind::Restore => "edit-undo-symbolic",
     }
 }
 

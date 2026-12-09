@@ -117,6 +117,12 @@ impl AppWindow {
             }
             Kind::Symlink => self.undo_on_the_pool(op, remove_symlink, links_removed),
             Kind::HardLink => self.undo_on_the_pool(op, remove_hard_link, links_removed),
+            Kind::Restore => self.undo_on_the_pool(op, trash_again, |count| {
+                tr!(
+                    "{n} item put back into the wastebasket"
+                    | "{n} items put back into the wastebasket" % count
+                )
+            }),
             Kind::Move => self.undo_move(op),
             Kind::Copy => self.undo_copy(op),
             // Never undoable, so never here.
@@ -296,6 +302,19 @@ fn remove_hard_link(item: &Item) -> Result<(), String> {
         ));
     }
     crate::gfile::delete(link, None).map_err(|error| error.to_string())
+}
+
+/// Puts what was restored back into the wastebasket. Blocking.
+fn trash_again(item: &Item) -> Result<(), String> {
+    let Some(restored) = &item.to else {
+        return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
+    };
+    if !crate::gfile::exists(restored) {
+        return Err(tr!("\"{}\" is not there any more", name_in(&item.to_title)));
+    }
+    crate::gfile::file(restored)
+        .trash(gio::Cancellable::NONE)
+        .map_err(|error| error.to_string())
 }
 
 /// Puts back what went into the wastebasket between `began` and `ended`. Blocking.

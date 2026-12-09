@@ -104,6 +104,11 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             move |entry| {
+                // A list, not a place: nothing to interpret.
+                if location::is_recent(&entry.text()) {
+                    panel.show_recent();
+                    return;
+                }
                 let Some(target) = panel.interpret_typed(&entry.text()) else {
                     return;
                 };
@@ -214,6 +219,7 @@ impl FilePanel {
             .map(String::from)
             .collect();
         let known = self.known_places();
+        let trash = crate::trash::root();
 
         location::interpret(
             text,
@@ -223,6 +229,7 @@ impl FilePanel {
                 gvfs_root: gvfs_root.as_deref(),
                 schemes: &schemes,
                 known: &known,
+                trash: &trash,
             },
         )
     }
@@ -247,6 +254,12 @@ impl FilePanel {
     pub(super) fn go_to(&self, target: Target) {
         let generation = self.next_address_generation();
         match target {
+            // The wastebasket's top is there before anything has gone into it: its listing
+            // is every trash's, and there is nothing to ask the disk first.
+            Target::Local(path) if crate::trash::is_top(&path) => {
+                self.navigate_to(&path);
+                self.grab_focus();
+            }
             Target::Local(path) => self.settle(path, generation, 0),
             Target::Remote { uri, landing } => self.mount_typed(&uri, landing, generation),
         }

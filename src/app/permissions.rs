@@ -85,8 +85,10 @@ fn read_targets(items: &[(PathBuf, String)]) -> Vec<Target> {
                 return None;
             }
             let settable = file.query_settable_attributes(gio::Cancellable::NONE).ok();
+            // What is in the wastebasket is kept as it went in.
+            let kept = crate::trash::is_inside(path);
             let can = |attribute: &str| {
-                settable.as_ref().is_some_and(|list| list.lookup(attribute).is_some())
+                !kept && settable.as_ref().is_some_and(|list| list.lookup(attribute).is_some())
             };
             let id = |attribute: &str| {
                 info.has_attribute(attribute).then(|| info.attribute_uint32(attribute))
@@ -417,7 +419,9 @@ impl Editor {
             Change::Owner(_) => !target.can_owner,
             Change::Group(_) => !target.can_group,
         });
-        if backend_refuses {
+        if targets.iter().any(|target| crate::trash::is_inside(&target.path)) {
+            crate::trash::Block::Change.message()
+        } else if backend_refuses {
             tr!("Where these files are, permissions cannot be changed")
         } else {
             tr!("This takes the administrator, and gvfs's admin backend is not installed")

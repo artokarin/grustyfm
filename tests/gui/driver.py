@@ -61,6 +61,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import urllib.parse
 import typing
 import zipfile
 
@@ -282,6 +283,7 @@ class App:
         modes=None,
         apps=None,
         copy_limit=None,
+        recent=(),
     ):
         """files is names, each written with its own name for contents, or {name: contents}.
 
@@ -321,6 +323,13 @@ class App:
         copy has to be still going when it is paused. Only the pace differs — the blocks
         are read, written and reported as without it — and a file under a megabyte waits
         for nanoseconds, so a test of small copies would not see it anyway.
+
+        recent is names in the home, the last opened first, put on GTK's list of recent
+        files (``recently-used.xbel`` in the home's data folder) as opened a minute apart.
+
+        The wastebasket is the home's alone (``GRUSTYFM_TEST_TRASH_HOME_ONLY``): the home
+        trash is in the temporary home, but a disk's own — ``/media/u/STICK/.Trash-1000``
+        — is the developer's, and a test emptying the wastebasket would empty it.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -386,6 +395,9 @@ class App:
         env.pop("GRUSTYFM_TEST_COPY_MBPS", None)
         if copy_limit:
             env["GRUSTYFM_TEST_COPY_MBPS"] = str(copy_limit)
+        env["GRUSTYFM_TEST_TRASH_HOME_ONLY"] = "1"
+        if recent:
+            self._plant_recent(env["XDG_DATA_HOME"], recent)
 
         try:
             self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))
@@ -468,6 +480,44 @@ class App:
                 if lines:
                     return lines
         raise Timeout(f"{app_id} was never started")
+
+    def _plant_recent(self, data_home, names):
+        """Writes GTK's list of recent files, as GBookmarkFile writes it."""
+        now = time.time()
+        bookmarks = []
+        for age, name in enumerate(names):
+            at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60 * (age + 1)))
+            uri = "file://" + urllib.parse.quote(os.path.join(self.home, name))
+            bookmarks.append(
+                f'  <bookmark href="{uri}" added="{at}" modified="{at}" visited="{at}">\n'
+                '    <info>\n'
+                '      <metadata owner="http://freedesktop.org">\n'
+                '        <mime:mime-type type="text/plain"/>\n'
+                '        <bookmark:applications>\n'
+                '          <bookmark:application name="editor" exec="&apos;editor %u&apos;"'
+                f' modified="{at}" count="1"/>\n'
+                '        </bookmark:applications>\n'
+                '      </metadata>\n'
+                '    </info>\n'
+                '  </bookmark>\n'
+            )
+        os.makedirs(data_home, exist_ok=True)
+        with open(os.path.join(data_home, "recently-used.xbel"), "w") as fh:
+            fh.write(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<xbel version="1.0"\n'
+                '      xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"\n'
+                '      xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"\n'
+                '>\n' + "".join(bookmarks) + "</xbel>\n"
+            )
+
+    def trash_files(self):
+        """The home trash's ``files`` — the wastebasket's, under the tests."""
+        return os.path.join(self.home, ".local", "share", "Trash", "files")
+
+    def trash_infos(self):
+        """The home trash's ``info``."""
+        return os.path.join(self.home, ".local", "share", "Trash", "info")
 
     def history_file(self):
         """Where the application keeps the history of visited folders."""

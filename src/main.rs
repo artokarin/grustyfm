@@ -14,6 +14,7 @@ mod journal;
 mod links;
 mod location;
 mod modes;
+mod mounts;
 mod name_pattern;
 mod operations;
 mod utils;

@@ -5376,3 +5376,237 @@ def test_a_folder_the_user_may_not_open_is_offered_to_the_administrator():
             for label in app.find_all("label", depth=POPOVER_DEPTH)
         )
         assert app.panel_path(0) == app.home, "the panel stays where it was"
+
+
+# --- the wastebasket and the recent files ---------------------------------------
+#
+# Both are read by the application itself, not by gvfs: under the tests gvfsd-trash would
+# watch the developer's own trash, and a test emptying the wastebasket would empty it. The
+# driver pins the wastebasket to the temporary home's trash
+# (GRUSTYFM_TEST_TRASH_HOME_ONLY), and the recent files are GTK's list in its data folder.
+# The volumes dropdown cannot be driven over AT-SPI, so they are reached as an address
+# typed into the path entry, which is what the dropdown's rows lead to.
+
+WASTEBASKET = "trash:///"
+
+
+def _delete_into_the_wastebasket(app, *names):
+    """F8 on each of `names` in the left panel, confirmed."""
+    for name in names:
+        app.press("Home")
+        app.focus_row(name)
+        app.press("F8")
+        app.click("Удалить", root=app.app_root())
+        _wait_until(lambda: not app.exists(name), f"{name} never went")
+
+
+def _infos(app):
+    folder = app.trash_infos()
+    return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+
+def _wait_for_trashed_rows(app, names):
+    """The wastebasket's rows, in whatever order: newest first, and two deleted within
+    one second have one time."""
+    _wait_until(lambda: sorted(app.panel_files(0)) == sorted(names),
+                f"the wastebasket shows {app.panel_files(0)}, not {names}")
+
+
+def _wait_for_no_rows(app, side=0):
+    """Waits for a panel to show no row at all: the wastebasket's top has no ".."."""
+    import driver
+
+    def empty():
+        try:
+            return app.panel_files(side, timeout=0.5) == []
+        except driver.Timeout:
+            return True
+
+    _wait_until(empty, f"panel {side} still shows rows")
+
+
+def _bar_says(app, text):
+    _wait_until(lambda: app.find_all("label") and any(
+        label.get_name() == text for label in app.find_all("label")
+    ), f"the wastebasket's bar never said {text!r}")
+
+
+@NEEDS_KEYBOARD
+def test_what_goes_into_the_wastebasket_is_listed_there_by_its_name():
+    with App(files=["alpha.txt"], dirs=["docs"]) as app:
+        _delete_into_the_wastebasket(app, "alpha.txt")
+        app.go_to(WASTEBASKET)
+        _wait_for_files(app, ["alpha.txt"])
+        assert app.panel_path(0) == WASTEBASKET
+        assert app.volume_label(0) == "Корзина"
+        _bar_says(app, "В корзине 1 элемент")
+        # Where it came from, and the columns only the wastebasket has.
+        headers = app.panel_columns(0)
+        assert "Откуда" in headers and "Удалено" in headers, headers
+        assert app.row_cells("alpha.txt")[1] == app.home
+
+
+@NEEDS_KEYBOARD
+def test_restoring_puts_an_item_back_and_ctrl_z_takes_it_away_again():
+    with App(files=["alpha.txt"], dirs=["docs"]) as app:
+        _delete_into_the_wastebasket(app, "alpha.txt")
+        app.go_to(WASTEBASKET)
+        _wait_for_files(app, ["alpha.txt"])
+
+        _open_menu_on(app, "alpha.txt")
+        app.click_menu_item("Восстановить из корзины")
+        _wait_until(lambda: app.exists("alpha.txt"), "the file never came back")
+        assert _trashed(app) == [] and _infos(app) == []
+        _bar_says(app, "Корзина пуста")
+        assert app.find("label", "Из корзины восстановлен 1 элемент")
+
+        _undo(app)
+        _wait_until(lambda: not app.exists("alpha.txt"), "Ctrl+Z put nothing back into the wastebasket")
+        assert _trashed(app) == ["alpha.txt"]
+
+
+@NEEDS_KEYBOARD
+def test_the_bars_button_restores_and_a_place_taken_is_said():
+    with App(files=["alpha.txt", "beta.txt"]) as app:
+        _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt")
+        with open(app.path("beta.txt"), "w") as fh:
+            fh.write("another")
+        app.go_to(WASTEBASKET)
+        _wait_for_trashed_rows(app, ["alpha.txt", "beta.txt"])
+        app.press("a", mods=["ctrl"])
+
+        app.click("Восстановить")
+        _wait_until(lambda: app.exists("alpha.txt"), "the marked file never came back")
+        # After the toasts of the two deletions, which go first.
+        assert app.find("label", 'На его месте уже есть "beta.txt"', timeout=20)
+        assert _trashed(app) == ["beta.txt"], "the file whose place was taken left the wastebasket"
+        with open(app.path("beta.txt")) as fh:
+            assert fh.read() == "another"
+
+
+@NEEDS_KEYBOARD
+def test_deleting_from_the_wastebasket_is_for_good_and_waits_for_the_number():
+    with App(files=["alpha.txt", "beta.txt"], settings=TYPED) as app:
+        _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt")
+        app.go_to(WASTEBASKET)
+        _wait_for_trashed_rows(app, ["alpha.txt", "beta.txt"])
+        app.press("a", mods=["ctrl"])
+
+        app.press("F8")
+        dialog = app.wait_for_dialog("Удалить безвозвратно 2 элемента?")
+        assert app.find("label", "Удалённое из корзины вернуть будет нельзя.", root=dialog)
+        field = app.find(
+            "text", "Чтобы подтвердить, введите, сколько элементов удаляется:", root=dialog, depth=DIALOG_DEPTH
+        )
+        app.type_into(field, "2")
+        button = app.find("push button", "Удалить безвозвратно", root=dialog)
+        _wait_until(lambda: _sensitive(button), "the number typed did not let the deletion go ahead")
+        app.click("Удалить безвозвратно", root=dialog)
+
+        _wait_until(lambda: _trashed(app) == [], "the wastebasket still holds them")
+        assert _infos(app) == [], "what said where they came from stayed"
+        _bar_says(app, "Корзина пуста")
+
+
+@NEEDS_KEYBOARD
+def test_emptying_the_wastebasket_asks_first():
+    with App(files=["alpha.txt", "beta.txt"], dirs=["docs"]) as app:
+        _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt", "docs")
+        app.go_to(WASTEBASKET)
+        _wait_for_trashed_rows(app, ["docs", "alpha.txt", "beta.txt"])
+        _bar_says(app, "В корзине 3 элемента")
+
+        app.click("Очистить корзину…")
+        dialog = app.wait_for_dialog("Очистить корзину?")
+        assert app.find(
+            "label", "Все 3 элемента будут удалены безвозвратно, вернуть их будет нельзя.", root=dialog
+        )
+        app.click("Отмена", root=dialog)
+        app.wait_for_dialog_closed("Очистить корзину?")
+        assert len(_trashed(app)) == 3, "cancelled, and still emptied"
+
+        app.click("Очистить корзину…")
+        dialog = app.wait_for_dialog("Очистить корзину?")
+        app.click("Очистить корзину", root=dialog)
+        _wait_until(lambda: _trashed(app) == [] and _infos(app) == [], "the wastebasket was not emptied")
+        _bar_says(app, "Корзина пуста")
+        _wait_for_no_rows(app)
+
+
+@NEEDS_KEYBOARD
+def test_a_folder_in_the_wastebasket_is_looked_at_only():
+    with App(files=["docs/inner.txt"]) as app:
+        _delete_into_the_wastebasket(app, "docs")
+        app.go_to(WASTEBASKET)
+        _wait_for_files(app, ["docs"])
+        app.focus_row("docs")
+        app.press("Return")
+        _wait_for_files(app, ["..", "inner.txt"])
+        assert app.panel_path(0) == "trash:///docs"
+        assert app.volume_label(0) == "Корзина"
+
+        app.press("F7")
+        assert app.find("label", "В корзине нельзя создать папку")
+        app.focus_row("inner.txt")
+        app.press("F8")
+        assert app.find(
+            "label", "Внутри папки из корзины ничего удалить нельзя — удалите или восстановите папку целиком"
+        )
+        app.press("F5")
+        assert app.find("label", "Из корзины нельзя копировать и переносить — сначала восстановите файлы")
+        assert os.path.exists(os.path.join(app.trash_files(), "docs", "inner.txt"))
+
+        # ".." leads to the wastebasket, not to the trash's own folder.
+        app.press("Home")
+        app.press("Return")
+        _wait_for_files(app, ["docs"])
+        assert app.panel_path(0) == WASTEBASKET
+
+
+@NEEDS_KEYBOARD
+def test_nothing_is_copied_into_the_wastebasket(app):
+    app.press("Tab")
+    app.go_to(WASTEBASKET)
+    _wait_until(lambda: app.volume_label(1) == "Корзина", "the right panel never went to the wastebasket")
+    _wait_for_no_rows(app, side=1)
+    app.press("Tab")
+    app.focus_row("alpha.txt")
+    app.press("F5")
+    assert app.find("label", "В корзину нельзя копировать и переносить — удалите файлы клавишей F8")
+    assert _trashed(app) == []
+
+
+@NEEDS_KEYBOARD
+def test_the_recent_files_come_newest_first_and_only_those_still_there():
+    with App(files=["old.txt", "new.txt"], recent=["new.txt", "gone.txt", "old.txt"]) as app:
+        app.go_to("recent:///")
+        _wait_for_files(app, ["..", "new.txt", "old.txt"])
+        assert app.volume_label(0) == "Недавние"
+        headers = app.panel_columns(0)
+        assert "Папка" in headers and "Когда открывали" in headers, headers
+
+        # ".." leads back where the panel was.
+        app.press("Home")
+        app.press("Return")
+        _wait_for_path(app, app.home)
+
+
+@NEEDS_KEYBOARD
+def test_a_recent_file_is_taken_off_the_list_and_stays_where_it_is():
+    with App(files=["old.txt", "new.txt"], recent=["new.txt", "old.txt"]) as app:
+        app.go_to("recent:///")
+        _wait_for_files(app, ["..", "new.txt", "old.txt"])
+        _open_menu_on(app, "old.txt")
+        app.click_menu_item("Убрать из недавних")
+        _wait_for_files(app, ["..", "new.txt"])
+        assert app.exists("old.txt")
+
+
+@NEEDS_KEYBOARD
+def test_a_file_opened_here_joins_the_recent_files():
+    with App(files=["a.txt"], apps=FAKE_VIEWER) as app:
+        app.focus_row("a.txt")
+        app.press("Return")
+        assert app.wait_for_opened("fake") == [app.path("a.txt")]
+        app.go_to("recent:///")
+        _wait_for_files(app, ["..", "a.txt"])

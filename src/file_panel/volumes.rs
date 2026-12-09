@@ -14,6 +14,58 @@ use tracing::{error, info, warn};
 use super::mount_state::MountState;
 use super::FilePanel;
 
+/// One of the places above the drives in the dropdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Standard {
+    /// The recent files: a list, not a folder.
+    Recent,
+    #[default]
+    Home,
+    Desktop,
+    /// The wastebasket, standing at [`crate::trash::root`].
+    Wastebasket,
+    Root,
+}
+
+impl Standard {
+    fn name(self) -> String {
+        match self {
+            Standard::Recent => tr!("Recent"),
+            Standard::Home => tr!("Home folder"),
+            Standard::Desktop => tr!("Desktop"),
+            Standard::Wastebasket => tr!("Wastebasket"),
+            Standard::Root => tr!("Filesystem root"),
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Standard::Recent => "document-open-recent-symbolic",
+            Standard::Home => "user-home-symbolic",
+            Standard::Desktop => "user-desktop-symbolic",
+            Standard::Wastebasket => crate::trash::ICON,
+            Standard::Root => "drive-harddisk-system-symbolic",
+        }
+    }
+}
+
+/// The places above the drives, in Nautilus's order, each with where it leads — the recent
+/// files lead to no folder. The desktop only where it is a folder of its own: with none set
+/// up, GLib names the home folder itself.
+fn standard_places(home: &Path, desktop: Option<&Path>, trash: &Path) -> Vec<(Standard, Option<PathBuf>)> {
+    let desktop = desktop.filter(|desktop| *desktop != home);
+    [
+        (Standard::Recent, None),
+        (Standard::Home, Some(home.to_path_buf())),
+        (Standard::Desktop, desktop.map(Path::to_path_buf)),
+        (Standard::Wastebasket, Some(trash.to_path_buf())),
+        (Standard::Root, Some(PathBuf::from("/"))),
+    ]
+    .into_iter()
+    .filter(|(place, path)| *place != Standard::Desktop || path.is_some())
+    .collect()
+}
+
 /// The widgets of one row in the volumes dropdown (built in setup, found again in bind).
 pub(super) struct VolumeRowWidgets {
     icon: Image,
@@ -87,6 +139,8 @@ mod imp {
         /// One of the standard places (the home folder, the filesystem root) rather than
         /// a drive. This is what the list is grouped into sections by.
         pub is_standard_place: Cell<bool>,
+        /// Which one, for a standard place.
+        pub standard: Cell<Standard>,
     }
 
     #[glib::object_subclass]
@@ -136,10 +190,11 @@ impl VolumeItem {
         )
     }
 
-    fn new_system(name: String, path: PathBuf) -> Self {
-        let uri = Some(gio::File::for_path(&path).uri().to_string());
-        let item = Self::build(name, None, None, uri, false, false);
+    fn new_standard(place: Standard, path: Option<&Path>) -> Self {
+        let uri = path.map(|path| gio::File::for_path(path).uri().to_string());
+        let item = Self::build(place.name(), None, None, uri, false, false);
         item.imp().is_standard_place.set(true);
+        item.imp().standard.set(place);
         item
     }
 
@@ -217,6 +272,11 @@ impl VolumeItem {
 
     fn is_standard_place(&self) -> bool {
         self.imp().is_standard_place.get()
+    }
+
+    /// Which standard place this is; `None` for a drive.
+    fn standard(&self) -> Option<Standard> {
+        self.is_standard_place().then(|| self.imp().standard.get())
     }
 
     /// Whether this is a server rather than something attached to this machine.
@@ -453,10 +513,23 @@ impl FilePanel {
         let current = crate::admin::local_of(&current).unwrap_or(current);
         let displayed = crate::archive::display_path(&current);
 
-        // No match at all leaves the dropdown alone rather than blanking it: an absolute
-        // path always matches at least the filesystem root, so this is the panel before
-        // it has been pointed anywhere.
-        let Some(index) = Self::volume_for_path(&roots, &displayed) else {
+        // The recent files are no folder, and the wastebasket is one place whatever disk
+        // an item of it is on.
+        let special = if self.showing_recent() {
+            Some(Standard::Recent)
+        } else if crate::trash::is_inside(&current) {
+            Some(Standard::Wastebasket)
+        } else {
+            None
+        };
+        let index = match special {
+            Some(place) => self.dropdown_items().iter().position(|item| item.standard() == Some(place)),
+            // No match at all leaves the dropdown alone rather than blanking it: an
+            // absolute path always matches at least the filesystem root, so this is the
+            // panel before it has been pointed anywhere.
+            None => Self::volume_for_path(&roots, &displayed),
+        };
+        let Some(index) = index else {
             return;
         };
 
@@ -485,6 +558,8 @@ impl FilePanel {
             }
         } else if let Some(volume) = volume_item.volume() {
             self.start_mounting(&self.imp().volumes_dropdown, &volume, &volume_item.name());
+        } else if volume_item.standard() == Some(Standard::Recent) {
+            self.show_recent();
         } else if let Some(uri) = volume_item.uri() {
             // A standard directory; go there and record it in the history
             if let Some(path) = gio::File::for_uri(&uri).path() {
@@ -744,8 +819,11 @@ impl FilePanel {
         let mut volumes = Vec::new();
 
         // The standard places
-        volumes.push(VolumeItem::new_system(tr!("Home folder"), dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"))));
-        volumes.push(VolumeItem::new_system(tr!("Filesystem root"), PathBuf::from("/")));
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
+        let desktop = glib::user_special_dir(glib::UserDirectory::Desktop).filter(|desktop| desktop.is_dir());
+        for (place, path) in standard_places(&home, desktop.as_deref(), &crate::trash::root()) {
+            volumes.push(VolumeItem::new_standard(place, path.as_deref()));
+        }
 
         let mut listed_roots = HashSet::new();
 
@@ -1042,16 +1120,9 @@ impl FilePanel {
                 "drive-harddisk-symbolic"
             }
         } else {
-            // The standard places
-            // The icon follows the location, not the label. Matching on the label
-            // was only ever right in one language, and the label is now translated.
-            let uri = volume_item.uri();
-            let home_uri = dirs::home_dir().map(|home| gio::File::for_path(home).uri().to_string());
-            match uri.as_deref() {
-                Some("file:///") => "drive-harddisk-system-symbolic",
-                Some(uri) if Some(uri) == home_uri.as_deref() => "user-home-symbolic",
-                _ => "folder-symbolic",
-            }
+            // The standard places, by which one rather than by the label: matching on the
+            // label was only ever right in one language.
+            volume_item.standard().map_or("folder-symbolic", Standard::icon)
         }
     }
 }
@@ -1114,6 +1185,31 @@ mod tests {
     fn volume_of_a_path_that_is_nowhere_is_nothing() {
         // The panel as constructed, before it has been pointed at a directory.
         assert_eq!(FilePanel::volume_for_path(&roots(), Path::new("")), None);
+    }
+
+    // === standard_places ===
+
+    #[test]
+    fn the_standard_places_come_in_nautiluss_order() {
+        let home = Path::new("/home/u");
+        let trash = Path::new("/home/u/.local/share/Trash/files");
+        let places = standard_places(home, Some(Path::new("/home/u/Desktop")), trash);
+        assert_eq!(
+            places.iter().map(|(place, _)| *place).collect::<Vec<_>>(),
+            [Standard::Recent, Standard::Home, Standard::Desktop, Standard::Wastebasket, Standard::Root]
+        );
+        assert_eq!(places[0].1, None, "the recent files are no folder");
+        assert_eq!(places[3].1.as_deref(), Some(trash));
+    }
+
+    #[test]
+    fn a_desktop_that_is_no_folder_of_its_own_is_not_offered() {
+        let home = Path::new("/home/u");
+        let trash = Path::new("/t");
+        for desktop in [None, Some(home)] {
+            let places = standard_places(home, desktop, trash);
+            assert!(!places.iter().any(|(place, _)| *place == Standard::Desktop), "{desktop:?}");
+        }
     }
 
     // === is_system_path ===

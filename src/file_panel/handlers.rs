@@ -12,7 +12,6 @@ use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use gtk::{Box, EventControllerKey, GestureClick, Image, Label, ListItem};
 use std::path::Path;
-use tr::tr;
 use tracing::warn;
 
 use crate::file_entry::FileEntry;
@@ -44,6 +43,9 @@ fn row_widgets(list_item: &glib::Object) -> Option<VolumeRowWidgets> {
         .and_downcast::<Box>()?;
     VolumeRowWidgets::from_box(&main_box)
 }
+
+/// How many letters of a name its cell keeps, however little room the other columns leave.
+const NAME_AT_LEAST: i32 = 16;
 
 impl FilePanel {
     /// Mounts the archive and shows its contents, as though it were a folder.
@@ -178,7 +180,7 @@ impl FilePanel {
 
             let text = match place {
                 super::history::Place::Folder(path) => utils::format_path_for_display(path),
-                super::history::Place::Results(run) => tr!("Search: {}", run.fields.describe()),
+                super::history::Place::Results(run) => run.label(),
             };
             let label = Label::builder()
                 .label(text)
@@ -241,6 +243,11 @@ impl FilePanel {
             // In the middle, so the extension stays in sight; and at all, so that a long
             // name does not push the other columns off the edge.
             label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            // But not to a few letters: where the other columns take more than the panel
+            // has — the wastebasket's and the recent files' add one — the list scrolls
+            // sideways instead.
+            label.set_width_chars(NAME_AT_LEAST);
+            label.set_xalign(0.0);
 
             box_widget.append(&icon);
             box_widget.append(&label);

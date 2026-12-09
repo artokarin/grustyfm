@@ -247,6 +247,31 @@ template $GrustyFmFilePanel : Gtk.Box {
     }
   }
 
+  // In the wastebasket, under the path, as Nautilus's banner: how much it holds, putting
+  // back, emptying (wastebasket.rs).
+  Gtk.Box trash_bar {
+    orientation: horizontal;
+    spacing: 6;
+    visible: false;
+    styles ["trash-bar"]
+
+    Gtk.Label trash_label {
+      hexpand: true;
+      xalign: 0;
+      ellipsize: end;
+    }
+
+    Gtk.Button trash_restore {
+      label: _("Restore");
+      tooltip-text: _("Put the marked items back where they were, or the one under the cursor");
+    }
+
+    Gtk.Button trash_empty {
+      label: _("Empty the Wastebasket…");
+      styles ["destructive-action"]
+    }
+  }
+
   // The file list, with the "still working" spinner over it. An overlay rather than a
   // widget in the row above: what is loading is the list, and the old contents are left
   // in place underneath rather than blanked — see set_loading in mod.rs.

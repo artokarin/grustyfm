@@ -253,6 +253,7 @@ impl FilePanel {
         store.extend_from_slice(&arrivals);
 
         self.restore_place(kept);
+        self.sync_wastebasket_bar();
     }
 }
 

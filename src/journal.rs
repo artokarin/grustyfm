@@ -63,10 +63,12 @@ pub enum Kind {
     Symlink,
     /// A hard link made.
     HardLink,
+    /// Put back from the wastebasket: `from` where it was in there, `to` where it went.
+    Restore,
 }
 
 impl Kind {
-    const NAMES: [(Kind, &'static str); 8] = [
+    const NAMES: [(Kind, &'static str); 9] = [
         (Kind::Copy, "copy"),
         (Kind::Move, "move"),
         (Kind::Trash, "trash"),
@@ -75,6 +77,7 @@ impl Kind {
         (Kind::CreateFolder, "create-folder"),
         (Kind::Symlink, "symlink"),
         (Kind::HardLink, "hard-link"),
+        (Kind::Restore, "restore"),
     ];
 
     fn name(self) -> &'static str {

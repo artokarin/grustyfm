@@ -32,6 +32,10 @@ pub enum SortBy {
     /// they are. In a folder's own listing every row has the same folder, so this is the
     /// name's order there — no special case for a setting kept from the results.
     Folder,
+    /// When an item went into the wastebasket, and when a recent file was last opened: only
+    /// those lists have the value, and elsewhere, every row lacking it, the name decides.
+    Deleted,
+    Used,
     Column(Column),
 }
 
@@ -41,6 +45,8 @@ impl SortBy {
         match self {
             SortBy::Name => "name",
             SortBy::Folder => "folder",
+            SortBy::Deleted => "deleted",
+            SortBy::Used => "used",
             SortBy::Column(column) => column.id(),
         }
     }
@@ -50,6 +56,10 @@ impl SortBy {
             Some(SortBy::Name)
         } else if id == "folder" {
             Some(SortBy::Folder)
+        } else if id == "deleted" {
+            Some(SortBy::Deleted)
+        } else if id == "used" {
+            Some(SortBy::Used)
         } else {
             Column::from_id(id).map(SortBy::Column)
         }
@@ -61,9 +71,11 @@ impl SortBy {
     fn starts_descending(self) -> bool {
         matches!(
             self,
-            SortBy::Column(
-                Column::Size | Column::Modified | Column::Accessed | Column::Created
-            )
+            SortBy::Deleted
+                | SortBy::Used
+                | SortBy::Column(
+                    Column::Size | Column::Modified | Column::Accessed | Column::Created
+                )
         )
     }
 }
@@ -137,6 +149,19 @@ pub fn compare<R: Row>(order: SortOrder, a: &R, b: &R) -> Ordering {
         SortBy::Folder => {
             let (a, b) = (a.data(), b.data());
             return directed(compare_folders(a, b).then_with(|| compare_names(a, b)));
+        }
+        SortBy::Deleted | SortBy::Used => {
+            let when = |row: &EntryData| match order.by {
+                SortBy::Deleted => row.details.deleted,
+                _ => row.details.used,
+            };
+            let (a, b) = (a.data(), b.data());
+            return match (when(a), when(b)) {
+                (Some(x), Some(y)) => directed(x.cmp(&y)).then_with(|| compare_names(a, b)),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => directed(compare_names(a, b)),
+            };
         }
         SortBy::Column(column) => column,
     };
@@ -305,6 +330,9 @@ impl FilePanel {
         let header_only = gtk::CustomSorter::new(|_, _| gtk::Ordering::Equal);
         imp.name_column.set_sorter(Some(&header_only));
         imp.folder_column.set_sorter(Some(&header_only));
+        for view_column in self.list_columns() {
+            view_column.set_sorter(Some(&header_only));
+        }
         for (_, view_column) in imp.columns.borrow().iter() {
             view_column.set_sorter(Some(&header_only));
         }
@@ -366,7 +394,9 @@ impl FilePanel {
     fn set_sort_order(&self, order: SortOrder) {
         let imp = self.imp();
         imp.sort_order.set(order);
-        if let (Some(settings), Some(setting)) = (imp.settings.get(), imp.sort_setting.get()) {
+        // A list with an order of its own keeps it to itself.
+        let saved = imp.panel_order.get().is_none();
+        if let (true, Some(settings), Some(setting)) = (saved, imp.settings.get(), imp.sort_setting.get()) {
             let value = (order.by.id(), order.descending).to_variant();
             if let Err(error) = settings.set_value(setting, &value) {
                 tracing::warn!(%error, setting, "The sort order could not be saved");
@@ -374,6 +404,26 @@ impl FilePanel {
         }
         self.resort();
         self.show_sort_in_header();
+    }
+
+    /// Gives the list on show an order of its own, `order`, keeping the panel's to come
+    /// back to: the recent files and the wastebasket, newest first.
+    pub(super) fn use_list_order(&self, order: SortOrder) {
+        let imp = self.imp();
+        if imp.panel_order.get().is_none() {
+            imp.panel_order.set(Some(imp.sort_order.get()));
+        }
+        imp.sort_order.set(order);
+        self.resort();
+    }
+
+    /// Back to the panel's own order, once a list with one of its own has gone.
+    pub(super) fn end_list_order(&self) {
+        let imp = self.imp();
+        if let Some(order) = imp.panel_order.take() {
+            imp.sort_order.set(order);
+            self.resort();
+        }
     }
 
     /// Sorts the list again, in the order it has: after the order changed, or after the
@@ -393,6 +443,9 @@ impl FilePanel {
             // Out of the results the folder's column is hidden, and the order is the name's.
             SortBy::Folder if imp.folder_column.is_visible() => Some(imp.folder_column.get()),
             SortBy::Folder => Some(imp.name_column.get()),
+            // Out of their lists they are hidden too, and the order is the name's.
+            SortBy::Deleted => imp.deleted_column.get().filter(|column| column.is_visible()).cloned().or_else(|| Some(imp.name_column.get())),
+            SortBy::Used => imp.used_column.get().filter(|column| column.is_visible()).cloned().or_else(|| Some(imp.name_column.get())),
             SortBy::Column(column) => imp
                 .columns
                 .borrow()
@@ -418,6 +471,12 @@ impl FilePanel {
         }
         if *view_column == imp.folder_column.get() {
             return Some(SortBy::Folder);
+        }
+        if imp.deleted_column.get() == Some(view_column) {
+            return Some(SortBy::Deleted);
+        }
+        if imp.used_column.get() == Some(view_column) {
+            return Some(SortBy::Used);
         }
         imp.columns
             .borrow()
@@ -566,6 +625,24 @@ mod tests {
         // One folder: the name's order.
         let one = vec![at("/r/b"), at("/r/c"), at("/r/a")];
         assert_eq!(sorted(one, by(SortBy::Folder, false)), ["/r/a", "/r/b", "/r/c"]);
+    }
+
+    #[test]
+    fn deletion_and_use_sort_their_lists_newest_first_and_a_folder_by_name() {
+        let when = |name: &str, deleted: Option<i64>, used: Option<i64>| EntryData {
+            details: Details { deleted, used, ..Details::default() },
+            ..named(name)
+        };
+        let trash = vec![when("a", Some(1), None), when("b", Some(3), None), when("c", Some(2), None)];
+        assert_eq!(sorted(trash, by(SortBy::Deleted, true)), ["b", "c", "a"]);
+        let recent = vec![when("a", None, Some(5)), when("b", None, Some(9))];
+        assert_eq!(sorted(recent, by(SortBy::Used, true)), ["b", "a"]);
+        // Kept from such a list, in a folder: the name's order, as asked round.
+        let folder = vec![when("b", None, None), when("a", None, None)];
+        assert_eq!(sorted(folder.clone(), by(SortBy::Deleted, false)), ["a", "b"]);
+        assert_eq!(sorted(folder, by(SortBy::Used, true)), ["b", "a"]);
+        assert_eq!(SortOrder::from_setting("deleted", true), by(SortBy::Deleted, true));
+        assert_eq!(SortOrder::from_setting("used", false), by(SortBy::Used, false));
     }
 
     #[test]

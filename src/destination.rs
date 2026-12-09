@@ -167,6 +167,7 @@ pub enum Refusal {
     Archive(crate::archive::WriteBlock),
     /// What a link may not do ([`crate::links`]).
     Link(crate::links::LinkBlock),
+    Wastebasket(crate::trash::Block),
 }
 
 impl Refusal {
@@ -183,6 +184,7 @@ impl Refusal {
             Refusal::Transfer(block) => block.message(),
             Refusal::Archive(block) => block.message(),
             Refusal::Link(block) => block.message(),
+            Refusal::Wastebasket(block) => block.message(),
         }
     }
 }
@@ -215,6 +217,9 @@ pub fn resolve(facts: &Facts) -> Result<Destination, Refusal> {
 /// Holds what is resolved to the refusals of every transfer; asks the disk.
 pub fn check(destination: &Destination, sources: &[PathBuf], is_move: bool) -> Result<(), Refusal> {
     let arrival = destination.arrival();
+    if let Some(block) = crate::trash::transfer_block(sources, &arrival.folder) {
+        return Err(Refusal::Wastebasket(block));
+    }
     match (&arrival.rename, sources) {
         // One item, perhaps into its own folder: that is a copy beside it, unless the name
         // is its own too.
