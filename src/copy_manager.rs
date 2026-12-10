@@ -445,7 +445,7 @@ pub fn execute_copy_part(
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
 ) -> FmResult<()> {
-    DisplacedDirs::displace(replace_dirs).and_then(|displaced| {
+    DisplacedDirs::displace(&displaceable(plan, replace_dirs)).and_then(|displaced| {
         let result = execute_copy_items(plan, reporter, mode);
         if result.is_ok() {
             displaced.commit();
@@ -560,6 +560,21 @@ fn apply_directory_modes(plan: &CopyPlan, cancellable: Option<&gio::Cancellable>
 }
 
 // === Replacing a directory that is already at the destination ===
+
+/// Of `dirs`, the ones the plan puts a directory in place of. Only a folder that a folder
+/// takes the place of is ever moved aside — and deleted once the copy is done. A folder that
+/// reached the list some other way stays where it is, and the copy fails on it rather than
+/// deleting it: a file copied onto a folder of its name used to take the whole folder away.
+fn displaceable(plan: &CopyPlan, dirs: &[PathBuf]) -> Vec<PathBuf> {
+    dirs.iter()
+        .filter(|dir| {
+            plan.items
+                .iter()
+                .any(|item| matches!(item, CopyItem::Directory { target, .. } if target == *dir))
+        })
+        .cloned()
+        .collect()
+}
 
 /// Directories moved out of the way so a copy can take their place.
 ///
@@ -752,7 +767,7 @@ pub fn copy_async<C>(
             .map(Path::to_path_buf)
             .collect();
 
-        let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
+        let result = DisplacedDirs::displace(&displaceable(&plan, &replace_dirs)).and_then(|displaced| {
             let result = execute_copy_plan(&plan, &reporter, write_mode);
             if result.is_ok() {
                 displaced.commit();
@@ -1672,5 +1687,34 @@ mod tests {
         assert_eq!(reporter.files_done.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert_eq!(reporter.get_copied(), plan.total_bytes);
         assert_eq!(plan.total_bytes, 10);
+    }
+
+    /// A file copied onto a folder of its name must never get that folder moved aside —
+    /// moved aside, it was deleted once the file had arrived. Only a folder that a folder
+    /// replaces is.
+    #[test]
+    fn only_a_folder_a_folder_replaces_is_moved_aside() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "source");
+        let file = make_temp_file(&source, "a", b"a file");
+        let folder = make_temp_dir(&source, "d");
+        let dest = make_temp_dir(tmp.path(), "dest");
+        let kept = make_temp_dir(&dest, "a");
+        make_temp_file(&kept, "precious.txt", b"keep");
+        make_temp_dir(&dest, "d");
+
+        let plan = crate::copy_plan::build_copy_plan(&[file, folder], &dest, SymlinkMode::Preserve, None)
+            .unwrap();
+        assert_eq!(displaceable(&plan, &[dest.join("a"), dest.join("d")]), vec![dest.join("d")]);
+
+        // Reaching the engine anyway, the file fails on the folder instead of deleting it.
+        let result = execute_copy_part(
+            &plan,
+            &[dest.join("a")],
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+        );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(kept.join("precious.txt")).unwrap(), b"keep");
     }
 }

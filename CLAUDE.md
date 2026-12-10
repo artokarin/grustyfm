@@ -1530,9 +1530,16 @@ share that is already mounted there) does.
   would take a recursive per-entry move walk, which is a second engine with its own
   conflict policy, progress and undo.
 
-  Mismatched kinds — a folder onto a file, a file onto a folder — are refused before the
-  question is asked, with a sentence that names a way out. A move answers ENOTDIR and
-  EISDIR there, and neither answer in the dialog describes anything that could happen.
+  Mismatched kinds — a folder onto a file or a link, a file onto a folder — are refused
+  before the question is asked, **for a copy as for a move** (`KindClash` in
+  [copy_ops.rs](src/app/copy_ops.rs)), with a sentence that names a way out, all of them
+  in one window when the walk is over. A move answers ENOTDIR and EISDIR there, and
+  neither answer in the dialog describes anything that could happen; a copy did worse: its
+  dialog called the folder a file, and "Replace" moved the whole folder aside and deleted
+  it once the one file had arrived. The engine holds to it too: only a folder that the plan
+  puts a folder in place of is ever displaced (`displaceable`). **"Replace all" answers for
+  one kind**, the one it was pressed on — "Replace all files", "Replace all folders"
+  (`ReplaceAll`): pressed on a file, it used to take later folders away with no question.
 - **A move never rolls back the copy.** If the source cannot be removed after a
   successful copy, the copy stays and the user is told. Deleting a tree is not atomic —
   it can empty a directory and still fail to unlink it — so deleting the destination on

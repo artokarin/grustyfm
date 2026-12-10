@@ -186,9 +186,13 @@ impl AppWindow {
         button_box.append(&replace_button);
 
         // The "Replace all" button is added only when asked for (BEFORE the dialog
-        // gets its content)
+        // gets its content). It answers for conflicts of this one kind, and says which:
+        // pressed on a file it used to take whole folders away further down the list, and
+        // nothing on the button told it would. The kinds here are the same on both sides —
+        // a folder meeting a file is refused before any question.
         let replace_all_button = if show_replace_all {
-            let button = gtk::Button::with_label(&tr!("Replace all"));
+            let label = if is_directory { tr!("Replace all folders") } else { tr!("Replace all files") };
+            let button = gtk::Button::with_label(&label);
             button.add_css_class("destructive-action");
             button_box.append(&button);
             Some(button)

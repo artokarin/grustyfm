@@ -1679,6 +1679,79 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
 
 
 @NEEDS_KEYBOARD
+def test_copying_a_file_onto_a_folder_of_its_name_is_refused(app_with_tree):
+    """F5 of a file onto a folder of its name is refused before any question, as F6 is.
+
+    The conflict dialog used to call that folder a file, and "Заменить" took the whole
+    folder away: moved aside, then deleted once the one file had arrived.
+    """
+    app = app_with_tree
+    os.makedirs(app.path("dest", "alpha.txt"))
+    with open(app.path("dest", "alpha.txt", "precious.txt"), "w") as handle:
+        handle.write("keep")
+
+    dialog = _copy_into_dest(app, "alpha.txt")
+    app.click("Копировать", root=dialog)
+
+    reason = (
+        '"alpha.txt" в папке назначения — это папка, и файл не может занять её место. '
+        "Сначала удалите папку или скопируйте файл под другим именем."
+    )
+    assert app.find("label", reason, root=app.app_root()) is not None
+    assert "Конфликт при копировании" not in app.window_titles()
+    with open(app.path("dest", "alpha.txt", "precious.txt")) as handle:
+        assert handle.read() == "keep"
+
+
+@NEEDS_KEYBOARD
+def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
+    """"Заменить все папки" answers for the folders further down the list, and for them only.
+
+    Pressed on a file, "Заменить все" used to sweep up the folders after it as well, and a
+    whole folder went for good with no question about it.
+    """
+    with App(
+        files={
+            "z.txt": "new",
+            "d1/new1.txt": "new",
+            "d2/new2.txt": "new",
+            "dest/z.txt": "old",
+            "dest/d1/stale1.txt": "old",
+            "dest/d2/stale2.txt": "old",
+        },
+    ) as app:
+        app.press("Tab")
+        app.focus_row("dest")
+        app.press("Return")
+        time.sleep(1.5)
+        app.press("Tab")
+        app.focus_row("d1")
+        app.mark_current_row()
+        app.mark_current_row()
+        app.focus_row("z.txt")
+        app.mark_current_row()
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=dialog)
+
+        conflict = app.wait_for_dialog("Конфликт при копировании")
+        app.click("Заменить все папки", root=conflict)
+
+        # d2 is taken without a word; the file still gets its question.
+        about_the_file = 'Файл с именем "z.txt" уже существует в целевой папке.\n\nЧто вы хотите сделать?'
+        app.find("label", about_the_file, root=app.app_root())
+        conflict = app.wait_for_dialog("Конфликт при копировании")
+        app.click("Пропустить", root=conflict)
+        app.wait_for_dialog_closed("Конфликт при копировании")
+        app.wait_for_operations_done()
+
+        assert app.exists("dest", "d1", "new1.txt") and not app.exists("dest", "d1", "stale1.txt")
+        assert app.exists("dest", "d2", "new2.txt") and not app.exists("dest", "d2", "stale2.txt")
+        with open(app.path("dest", "z.txt")) as handle:
+            assert handle.read() == "old", "the file was replaced without its own answer"
+
+
+@NEEDS_KEYBOARD
 def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
     """Shutting the question down with the window's own X button must mean "Отмена".
 

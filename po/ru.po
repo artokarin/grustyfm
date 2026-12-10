@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-10 19:51+0300\n"
+"POT-Creation-Date: 2026-12-10 21:31+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -107,7 +107,7 @@ msgstr "Редактировать файл (F4)"
 msgid "F5 Copy"
 msgstr "F5 Копия"
 
-#: src/app/app_window.blp:116 src/app/copy_ops.rs:180
+#: src/app/app_window.blp:116 src/app/copy_ops.rs:285
 msgid "Copy the file (F5)"
 msgstr "Копировать файл (F5)"
 
@@ -115,7 +115,7 @@ msgstr "Копировать файл (F5)"
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:327
+#: src/app/app_window.blp:124 src/app/move_ops.rs:301
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
@@ -661,19 +661,67 @@ msgstr "Не удалось открыть файл"
 msgid "Other application…"
 msgstr "Другое приложение…"
 
-#: src/app/copy_ops.rs:181
+#: src/app/copy_ops.rs:89
+msgid ""
+"\"{}\" in the target folder is a file, and a folder cannot take its place. "
+"Remove the file first, or copy the folder under another name."
+msgstr ""
+"\"{}\" в папке назначения — это файл, и папка не может занять его место. "
+"Сначала удалите файл или скопируйте папку под другим именем."
+
+#: src/app/copy_ops.rs:93
+msgid ""
+"\"{}\" in the target folder is a file, and a folder cannot take its place. "
+"Remove the file first, or move the folder under another name."
+msgstr ""
+"\"{}\" в папке назначения — это файл, и папка не может занять его место. "
+"Сначала удалите файл или переместите папку под другим именем."
+
+#: src/app/copy_ops.rs:97
+msgid ""
+"\"{}\" in the target folder is a link, and a folder cannot take its place. "
+"Remove the link first, or copy the folder under another name."
+msgstr ""
+"\"{}\" в папке назначения — это ссылка, и папка не может занять её место. "
+"Сначала удалите ссылку или скопируйте папку под другим именем."
+
+#: src/app/copy_ops.rs:101
+msgid ""
+"\"{}\" in the target folder is a link, and a folder cannot take its place. "
+"Remove the link first, or move the folder under another name."
+msgstr ""
+"\"{}\" в папке назначения — это ссылка, и папка не может занять её место. "
+"Сначала удалите ссылку или переместите папку под другим именем."
+
+#: src/app/copy_ops.rs:105
+msgid ""
+"\"{}\" in the target folder is a folder, and a file cannot take its place. "
+"Remove the folder first, or copy the file under another name."
+msgstr ""
+"\"{}\" в папке назначения — это папка, и файл не может занять её место. "
+"Сначала удалите папку или скопируйте файл под другим именем."
+
+#: src/app/copy_ops.rs:109
+msgid ""
+"\"{}\" in the target folder is a folder, and a file cannot take its place. "
+"Remove the folder first, or move the file under another name."
+msgstr ""
+"\"{}\" в папке назначения — это папка, и файл не может занять её место. "
+"Сначала удалите папку или переместите файл под другим именем."
+
+#: src/app/copy_ops.rs:286
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr "Копировать сразу, без окна (Shift+F5)"
 
-#: src/app/copy_ops.rs:182
+#: src/app/copy_ops.rs:287
 msgid "Copy at once, without the dialog (F5)"
 msgstr "Копировать сразу, без окна (F5)"
 
-#: src/app/copy_ops.rs:183
+#: src/app/copy_ops.rs:288
 msgid "Open the copy dialog (Shift+F5)"
 msgstr "Открыть окно копирования (Shift+F5)"
 
-#: src/app/copy_ops.rs:270 src/app/create_rename.rs:139 src/app/move_ops.rs:428
+#: src/app/copy_ops.rs:375 src/app/create_rename.rs:139 src/app/move_ops.rs:402
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -681,19 +729,19 @@ msgstr ""
 "Файл или директория не существует:\n"
 "{}"
 
-#: src/app/copy_ops.rs:271
+#: src/app/copy_ops.rs:451
 msgid "Copy error"
 msgstr "Ошибка копирования"
 
-#: src/app/copy_ops.rs:460
+#: src/app/copy_ops.rs:582
 msgid "Copying failed: {}"
 msgstr "Копирование не удалось: {}"
 
-#: src/app/copy_ops.rs:476
+#: src/app/copy_ops.rs:598
 msgid "Copying \"{}\""
 msgstr "Копирование \"{}\""
 
-#: src/app/copy_ops.rs:479
+#: src/app/copy_ops.rs:601
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] "Копирование {n} объекта"
@@ -1290,50 +1338,34 @@ msgstr "Это недавние файлы, а не папка"
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
-#: src/app/move_ops.rs:125
-msgid ""
-"\"{}\" in the target folder is a file, and a folder cannot take its place. "
-"Remove the file first, or move the folder under another name."
-msgstr ""
-"\"{}\" в папке назначения — это файл, и папка не может занять его место. "
-"Сначала удалите файл или переместите папку под другим именем."
-
-#: src/app/move_ops.rs:129
-msgid ""
-"\"{}\" in the target folder is a folder, and a file cannot take its place. "
-"Remove the folder first, or move the file under another name."
-msgstr ""
-"\"{}\" в папке назначения — это папка, и файл не может занять её место. "
-"Сначала удалите папку или переместите файл под другим именем."
-
-#: src/app/move_ops.rs:328
+#: src/app/move_ops.rs:302
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr "Переместить сразу, без окна (Shift+F6)"
 
-#: src/app/move_ops.rs:329
+#: src/app/move_ops.rs:303
 msgid "Move at once, without the dialog (F6)"
 msgstr "Переместить сразу, без окна (F6)"
 
-#: src/app/move_ops.rs:330
+#: src/app/move_ops.rs:304
 msgid "Open the move dialog (Shift+F6)"
 msgstr "Открыть окно перемещения (Shift+F6)"
 
-#: src/app/move_ops.rs:509 src/app/move_ops.rs:774
+#: src/app/move_ops.rs:485 src/app/move_ops.rs:752
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
-#: src/app/move_ops.rs:542
+#: src/app/move_ops.rs:518
 msgid "Moving \"{}\""
 msgstr "Перемещение \"{}\""
 
-#: src/app/move_ops.rs:545
+#: src/app/move_ops.rs:521
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:769
+#: src/app/move_ops.rs:747
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1347,30 +1379,30 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:800
+#: src/app/move_ops.rs:778
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:802
+#: src/app/move_ops.rs:780
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:831
+#: src/app/move_ops.rs:809
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:833
+#: src/app/move_ops.rs:811
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:836
+#: src/app/move_ops.rs:814
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
@@ -1939,9 +1971,13 @@ msgstr "Заменить"
 msgid "Merge"
 msgstr "Слить"
 
-#: src/app/replace_dialog.rs:191
-msgid "Replace all"
-msgstr "Заменить все"
+#: src/app/replace_dialog.rs:194
+msgid "Replace all files"
+msgstr "Заменить все файлы"
+
+#: src/app/replace_dialog.rs:194
+msgid "Replace all folders"
+msgstr "Заменить все папки"
 
 #: src/app/search_dialog.rs:97 src/app/search_dialog.rs:102
 msgid "Any day"
@@ -2506,7 +2542,7 @@ msgstr "Неизвестно, куда делся \"{}\""
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:246 src/trash.rs:400
+#: src/app/undo.rs:246 src/trash.rs:481
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
@@ -2607,11 +2643,11 @@ msgstr "Создание директории {}"
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:590
+#: src/copy_manager.rs:605
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:667
+#: src/copy_manager.rs:682
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 
@@ -3034,7 +3070,7 @@ msgstr "Домашняя папка"
 msgid "Desktop"
 msgstr "Рабочий стол"
 
-#: src/file_panel/volumes.rs:36 src/trash.rs:253
+#: src/file_panel/volumes.rs:36 src/trash.rs:334
 msgid "Wastebasket"
 msgstr "Корзина"
 
@@ -3404,25 +3440,25 @@ msgstr "Не удаётся разобрать команду терминала
 msgid "Could not start the terminal: {}"
 msgstr "Не удалось запустить терминал: {}"
 
-#: src/trash.rs:288
+#: src/trash.rs:369
 msgid "Files in the wastebasket cannot be changed; restore them first"
 msgstr "Файлы в корзине нельзя менять — сначала восстановите их"
 
-#: src/trash.rs:290
+#: src/trash.rs:371
 msgid ""
 "Files cannot be copied or moved out of the wastebasket; restore them first"
 msgstr "Из корзины нельзя копировать и переносить — сначала восстановите файлы"
 
-#: src/trash.rs:293
+#: src/trash.rs:374
 msgid ""
 "Files cannot be copied or moved into the wastebasket; delete them with F8"
 msgstr "В корзину нельзя копировать и переносить — удалите файлы клавишей F8"
 
-#: src/trash.rs:295
+#: src/trash.rs:376
 msgid "A folder cannot be created in the wastebasket"
 msgstr "В корзине нельзя создать папку"
 
-#: src/trash.rs:297
+#: src/trash.rs:378
 msgid ""
 "Nothing inside a folder in the wastebasket can be deleted; delete or restore "
 "the whole folder"
@@ -3430,15 +3466,15 @@ msgstr ""
 "Внутри папки из корзины ничего удалить нельзя — удалите или восстановите "
 "папку целиком"
 
-#: src/trash.rs:299
+#: src/trash.rs:380
 msgid "The wastebasket cannot be searched"
 msgstr "В корзине нельзя искать"
 
-#: src/trash.rs:399
+#: src/trash.rs:480
 msgid "\"{}\" is not in the wastebasket any more"
 msgstr "\"{}\" в корзине уже нет"
 
-#: src/trash.rs:401
+#: src/trash.rs:482
 msgid "\"{}\" could not be put back: {}"
 msgstr "Не удалось вернуть \"{}\": {}"
 

@@ -13,7 +13,7 @@ use crate::copy_plan::SymlinkMode;
 use crate::copy_manager::WriteMode;
 
 use super::AppWindow;
-use super::copy_ops::{CopyOptions, ExistingDir};
+use super::copy_ops::{CopyOptions, ExistingDir, KindClash, ReplaceAll};
 use super::transfer_dialog::Transfer;
 use crate::destination::Arrival;
 use crate::journal::Journalled;
@@ -106,33 +106,6 @@ fn moved_name(source: &Path, arrival: &Arrival) -> Option<std::ffi::OsString> {
     }
 }
 
-/// Why a move was not attempted at all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MoveRefusal {
-    /// A folder onto a file that is already there.
-    DirectoryOntoFile,
-    /// A file, or a link, onto a folder that is already there.
-    FileOntoDirectory,
-}
-
-impl MoveRefusal {
-    /// Whole sentences, one per case, each naming a way out: a message assembled from a
-    /// frame and a noun cannot be translated into a language that inflects.
-    fn message(self, target: &Path) -> String {
-        let name = target.file_name().unwrap_or_default().to_string_lossy();
-        match self {
-            Self::DirectoryOntoFile => tr!(
-                "\"{}\" in the target folder is a file, and a folder cannot take its place. Remove the file first, or move the folder under another name.",
-                name
-            ),
-            Self::FileOntoDirectory => tr!(
-                "\"{}\" in the target folder is a folder, and a file cannot take its place. Remove the folder first, or move the file under another name.",
-                name
-            ),
-        }
-    }
-}
-
 /// How one move is actually carried out.
 ///
 /// `replace_existing_dir` is the same idea as `copy_async`'s `replace_dirs`, and it is the
@@ -147,7 +120,7 @@ enum MoveMechanism {
     /// The copy plan and the copy engine, then `remove_moved_source`.
     CopyThenDelete { replace_existing_dir: bool },
     /// The two sides are of different kinds, which no answer in the dialog is about.
-    Refused(MoveRefusal),
+    Refused(KindClash),
 }
 
 /// Chooses how one move is carried out, from what is on disk and what the user answered.
@@ -168,10 +141,10 @@ fn choose_move_mechanism(situation: MoveSituation) -> MoveMechanism {
         // fails just as surely a few hundred files later — neither "Replace" nor "Merge"
         // describes anything that could happen here.
         MoveSituation { target_is_dir: false, source_is_dir: true, .. } => {
-            MoveMechanism::Refused(MoveRefusal::DirectoryOntoFile)
+            MoveMechanism::Refused(KindClash::FolderOntoFile)
         }
         MoveSituation { target_is_dir: true, source_is_dir: false, .. } => {
-            MoveMechanism::Refused(MoveRefusal::FileOntoDirectory)
+            MoveMechanism::Refused(KindClash::FileOntoFolder)
         }
 
         // A file or a link over a file or a link. `rename` replaces it atomically and the
@@ -289,7 +262,8 @@ struct Asking {
     window: ApplicationWindow,
     sources: Vec<PathBuf>,
     arrival: Arrival,
-    replace_all: bool,
+    /// The kinds of conflict "Replace all" was pressed for.
+    replace_all: ReplaceAll,
     decisions: Decisions,
     then: std::rc::Rc<dyn Fn(Decisions)>,
 }
@@ -406,7 +380,7 @@ impl AppWindow {
                 window,
                 sources,
                 arrival: arrival.clone(),
-                replace_all: false,
+                replace_all: ReplaceAll::default(),
                 decisions: Decisions::default(),
                 then: std::rc::Rc::new(start),
             },
@@ -447,15 +421,17 @@ impl AppWindow {
             // refusal does not depend on that answer, which is why the default one may be
             // handed in here — a unit test pins that.
             let situation = MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::default());
-            if let MoveMechanism::Refused(reason) = choose_move_mechanism(situation) {
-                asking.decisions.messages.push(reason.message(&target));
+            if let MoveMechanism::Refused(clash) = choose_move_mechanism(situation) {
+                asking.decisions.messages.push(clash.message_at(&target, ConflictOperation::Move));
                 asking.decisions.refused += 1;
                 continue;
             }
+            // The kinds match, so this is a conflict over a folder or over a file.
+            let folder = situation.target_is_dir;
 
-            if asking.replace_all {
-                // "Replace all" carries the replacing answer to every item it sweeps up,
-                // the way ConflictResolution::accept does for a copy.
+            if asking.replace_all.covers(folder) {
+                // "Replace all" carries the replacing answer to every item of its kind it
+                // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
                 asking.decisions.planned.push(Planned { source, target, existing_dir: ExistingDir::Replace });
                 continue;
             }
@@ -484,7 +460,7 @@ impl AppWindow {
                         ReplaceDecision::Replace => plan(ExistingDir::Replace),
                         ReplaceDecision::ReplaceAll => {
                             plan(ExistingDir::Replace);
-                            asking.replace_all = true;
+                            asking.replace_all.set(folder);
                         }
                         // Offered only when there is a real directory on both sides
                         // (`can_merge`). This is the one answer `rename` cannot express,
@@ -607,7 +583,9 @@ impl AppWindow {
                 },
                 // Reachable even though the questions checked for this: the disk can
                 // change in between.
-                MoveMechanism::Refused(reason) => Step::Refused(reason.message(&item.target)),
+                MoveMechanism::Refused(clash) => {
+                    Step::Refused(clash.message_at(&item.target, ConflictOperation::Move))
+                }
             });
         }
         let (bytes, files) = steps.iter().fold((0, 0), |(bytes, files), step| match step {
@@ -1012,7 +990,7 @@ mod tests {
         };
         assert_eq!(
             choose_move_mechanism(situation),
-            MoveMechanism::Refused(MoveRefusal::DirectoryOntoFile)
+            MoveMechanism::Refused(KindClash::FolderOntoFile)
         );
     }
 
@@ -1026,7 +1004,7 @@ mod tests {
         };
         assert_eq!(
             choose_move_mechanism(situation),
-            MoveMechanism::Refused(MoveRefusal::FileOntoDirectory)
+            MoveMechanism::Refused(KindClash::FileOntoFolder)
         );
     }
 
@@ -1094,7 +1072,7 @@ mod tests {
         assert!(situation.source_is_dir);
         assert_eq!(
             choose_move_mechanism(situation),
-            MoveMechanism::Refused(MoveRefusal::DirectoryOntoFile)
+            MoveMechanism::Refused(KindClash::FolderOntoFile)
         );
     }
 
