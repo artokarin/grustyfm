@@ -5578,17 +5578,25 @@ def test_nothing_is_copied_into_the_wastebasket(app):
 
 @NEEDS_KEYBOARD
 def test_the_recent_files_come_newest_first_and_only_those_still_there():
-    with App(files=["old.txt", "new.txt"], recent=["new.txt", "gone.txt", "old.txt"]) as app:
+    """A file of this machine's disks that has gone is left out; one in a far place — the
+    runtime directory, as a FUSE mount — is shown as GTK's list has it, never asked after:
+    a FUSE mount held the reading there for good."""
+    far = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()), "far.txt")
+    with App(files=["old.txt", "new.txt"], recent=["new.txt", "gone.txt", far, "old.txt"]) as app:
+        # From the wastebasket: its bar goes with it.
+        app.go_to(WASTEBASKET)
+        _bar_says(app, "Корзина пуста")
         app.go_to("recent:///")
-        _wait_for_files(app, ["..", "new.txt", "old.txt"])
+        _wait_for_files(app, ["..", "new.txt", "far.txt", "old.txt"])
         assert app.volume_label(0) == "Недавние"
+        assert not any(label.get_name() == "Корзина пуста" for label in app.find_all("label"))
         headers = app.panel_columns(0)
         assert "Папка" in headers and "Когда открывали" in headers, headers
 
         # ".." leads back where the panel was.
         app.press("Home")
         app.press("Return")
-        _wait_for_path(app, app.home)
+        _wait_for_path(app, WASTEBASKET)
 
 
 @NEEDS_KEYBOARD

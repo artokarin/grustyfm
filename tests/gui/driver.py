@@ -324,7 +324,7 @@ class App:
         are read, written and reported as without it — and a file under a megabyte waits
         for nanoseconds, so a test of small copies would not see it anyway.
 
-        recent is names in the home, the last opened first, put on GTK's list of recent
+        recent is names in the home, or whole paths, the last opened first, put on GTK's list of recent
         files (``recently-used.xbel`` in the home's data folder) as opened a minute apart.
 
         The wastebasket is the home's alone (``GRUSTYFM_TEST_TRASH_HOME_ONLY``): the home

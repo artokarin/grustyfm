@@ -314,10 +314,9 @@ impl Run {
     fn recent(root: PathBuf) -> Rc<Run> {
         let progress = Arc::new(Progress::default());
         let cancellable = gio::Cancellable::new();
-        let used = recently_used();
         let read = Arc::clone(&progress);
-        crate::thread_pool::spawn(move || {
-            *read.found.lock().unwrap() = recent_entries(used);
+        read_recent(move |rows| {
+            *read.found.lock().unwrap() = rows;
             read.done.store(true, Ordering::Release);
         });
         let query = Query {
@@ -365,29 +364,90 @@ impl Drop for Run {
     }
 }
 
-/// The files GTK's list of recently used ones holds, on this machine, each with when it was
-/// last opened, the latest first. Read on the main thread: the manager is GTK's, and it has
-/// the list in memory.
-fn recently_used() -> Vec<(PathBuf, i64)> {
-    let mut used: Vec<(PathBuf, i64)> = gtk::RecentManager::default()
+/// One of GTK's recently used files: what its list knows of it, with no disk asked.
+struct Used {
+    path: PathBuf,
+    /// When it was last opened, in unix seconds.
+    at: i64,
+    name: String,
+    content_type: String,
+}
+
+/// The files GTK's list of recently used ones holds, on this machine, the latest opened
+/// first. Read on the main thread: the manager is GTK's, and it has the list in memory.
+fn recently_used() -> Vec<Used> {
+    let mut used: Vec<Used> = gtk::RecentManager::default()
         .items()
         .into_iter()
         .filter(|info| info.uri().starts_with("file://"))
-        .filter_map(|info| Some((gio::File::for_uri(&info.uri()).path()?, info.visited().to_unix())))
+        .filter_map(|info| {
+            Some(Used {
+                path: gio::File::for_uri(&info.uri()).path()?,
+                at: info.visited().to_unix(),
+                name: info.display_name().to_string(),
+                content_type: info.mime_type().to_string(),
+            })
+        })
         .collect();
-    used.sort_by(|a, b| b.1.cmp(&a.1));
+    used.sort_by(|a, b| b.at.cmp(&a.at));
     used
 }
 
-/// The rows of the recent files that are still there. On the worker: each is a `stat`.
-fn recent_entries(used: Vec<(PathBuf, i64)>) -> Vec<EntryData> {
+/// Where a recent file is not asked after: every FUSE filesystem and the network's
+/// (`mounts::far`), and the runtime directory, where gvfs and the document portal are. A
+/// `stat` there waits on a daemon or a server; a FUSE mount held four threads so, for
+/// good, and the list never came.
+fn far_places() -> Vec<PathBuf> {
+    let mut far = crate::mounts::far(&crate::mounts::table());
+    far.push(glib::user_runtime_dir());
+    far
+}
+
+/// The rows of the recent files: on this machine's own disks those that are still there,
+/// each asked after; on a far one as GTK's list knows it, unasked — no size, and perhaps
+/// gone. Off the main thread: each near one is a `stat`.
+fn recent_entries(used: Vec<Used>, far: &[PathBuf]) -> Vec<EntryData> {
     used.into_iter()
-        .filter_map(|(path, at)| {
-            let mut entry = directory::entry_of(&path).ok()?;
-            entry.details.used = Some(at);
+        .filter_map(|used| {
+            let mut entry = if far.iter().any(|place| used.path.starts_with(place)) {
+                as_listed(&used)
+            } else {
+                directory::entry_of(&used.path).ok()?
+            };
+            entry.details.used = Some(used.at);
             Some(entry)
         })
         .collect()
+}
+
+/// A recent file's row from what GTK's list says of it.
+fn as_listed(used: &Used) -> EntryData {
+    let is_dir = used.content_type == "inode/directory";
+    EntryData {
+        sort_key: name_key(&used.name),
+        name: used.name.clone(),
+        path: used.path.clone(),
+        is_dir,
+        details: crate::file_entry::Details {
+            content_type: (!is_dir).then(|| used.content_type.clone()),
+            ..Default::default()
+        },
+        ..EntryData::default()
+    }
+}
+
+/// Reads the rows of the recent files on a thread of its own, not the shared pool — a disk
+/// of this machine can hang too — and hands them to `done` on the main thread.
+fn read_recent(done: impl FnOnce(Vec<EntryData>) + Send + 'static) {
+    let used = recently_used();
+    let far = far_places();
+    let spawned = std::thread::Builder::new().name("recent".to_string()).spawn(move || {
+        let rows = recent_entries(used, &far);
+        glib::idle_add_once(move || done(rows));
+    });
+    if let Err(error) = spawned {
+        warn!(%error, "The recent files could not be read");
+    }
 }
 
 /// Takes `paths` off GTK's list of recently used files; the files stay as they are. Each
@@ -648,9 +708,17 @@ impl FilePanel {
         imp.store()
             .splice(0, imp.store().n_items(), &[FileEntry::parent_link(&root)]);
         self.sync_listing();
-        // The recent files are a place of the dropdown's.
+        // The recent files are a place of the dropdown's, and the wastebasket's bar goes
+        // with the folder the panel stood in — which may have been the wastebasket.
         self.sync_volume_selection();
+        self.sync_wastebasket_bar();
         imp.results_bar.set_visible(true);
+        // Read as a folder is, and shown working where a folder is: over the list, once the
+        // reading has taken a moment. A search's spinner is its line's: the search goes on
+        // while what it found is already in the list.
+        if run.recent {
+            self.show_reading_recent_after_a_moment(&run);
+        }
         self.show_resting_page();
         self.show_sort_in_header();
         let more = self.take_found();
@@ -687,6 +755,29 @@ impl FilePanel {
             );
             imp.results_timer.replace(Some(timer));
         }
+    }
+
+    /// Brings the list's spinner up if the recent files `run` is reading are still not in
+    /// when the delay is out — as a folder's reading does.
+    fn show_reading_recent_after_a_moment(&self, run: &Rc<Run>) {
+        let weak = Rc::downgrade(run);
+        glib::timeout_add_local_once(
+            super::LOADING_HINT_DELAY,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move || {
+                    let shown = panel.imp().results.borrow().clone();
+                    let still = match (shown, weak.upgrade()) {
+                        (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run) && run.is_running(),
+                        _ => false,
+                    };
+                    if still {
+                        panel.set_loading(true);
+                    }
+                }
+            ),
+        );
     }
 
     /// Takes into the list what the search found since the last time — some of it, when
@@ -736,9 +827,13 @@ impl FilePanel {
         };
         imp.results_label
             .set_text(&utils::sanitize_string_for_gtk(&status));
-        imp.results_spinner.set_visible(more);
-        imp.results_spinner.set_spinning(more);
-        imp.results_icon.set_visible(!more);
+        let spinning = more && !run.recent;
+        imp.results_spinner.set_visible(spinning);
+        imp.results_spinner.set_spinning(spinning);
+        imp.results_icon.set_visible(!spinning);
+        if run.recent && !more {
+            self.set_loading(false);
+        }
         imp.results_icon.set_icon_name(Some(if run.recent {
             "document-open-recent-symbolic"
         } else {
@@ -779,6 +874,7 @@ impl FilePanel {
             timer.remove();
         }
         self.sync_listing();
+        self.set_loading(false);
         // The path back in its place first: a stack whose page is hidden picks another
         // of its own accord. Not under the hands of someone typing a path there.
         if !self.address_has_focus() {
@@ -856,24 +952,20 @@ impl FilePanel {
     /// Reads the recent files again, and merges them: a file opened since comes in, one
     /// taken off the list goes, and the marks and the cursor stay.
     fn refresh_recent(&self, run: Rc<Run>) {
-        let used = recently_used();
         let panel = glib::thread_guard::ThreadGuard::new(self.clone());
         let weak = glib::thread_guard::ThreadGuard::new(Rc::downgrade(&run));
-        crate::thread_pool::spawn(move || {
-            let fresh = recent_entries(used);
-            glib::idle_add_once(move || {
-                let panel = panel.get_ref();
-                let shown = panel.imp().results.borrow().clone();
-                let still = match (shown, weak.get_ref().upgrade()) {
-                    (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run),
-                    _ => false,
-                };
-                if still {
-                    panel.merge_entries(fresh, |_| true);
-                    panel.keep_rows_as_found();
-                    panel.take_found();
-                }
-            });
+        read_recent(move |fresh| {
+            let panel = panel.get_ref();
+            let shown = panel.imp().results.borrow().clone();
+            let still = match (shown, weak.get_ref().upgrade()) {
+                (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run),
+                _ => false,
+            };
+            if still {
+                panel.merge_entries(fresh, |_| true);
+                panel.keep_rows_as_found();
+                panel.take_found();
+            }
         });
     }
 
