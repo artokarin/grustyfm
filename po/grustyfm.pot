@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-10 21:48+0300\n"
+"POT-Creation-Date: 2026-12-10 22:57+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -750,7 +750,7 @@ msgstr ""
 #: src/app/create_rename.rs:33 src/app/create_rename.rs:174
 #: src/app/delete_ops.rs:157 src/app/delete_ops.rs:249
 #: src/app/history_window.rs:417 src/app/mark_group.rs:97
-#: src/app/merge_question.rs:83 src/app/merge_question.rs:182
+#: src/app/merge_question.rs:84 src/app/merge_question.rs:185
 #: src/app/permissions.rs:602 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
 #: src/app/undo.rs:217 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
@@ -764,7 +764,7 @@ msgstr ""
 
 #: src/app/create_rename.rs:54 src/app/create_rename.rs:61
 #: src/app/create_rename.rs:97 src/app/create_rename.rs:201
-#: src/app/create_rename.rs:218 src/app/create_rename.rs:269
+#: src/app/create_rename.rs:218 src/app/create_rename.rs:275
 msgid "Error"
 msgstr ""
 
@@ -794,7 +794,7 @@ msgstr ""
 msgid "Folder creation error"
 msgstr ""
 
-#: src/app/create_rename.rs:138 src/app/create_rename.rs:282
+#: src/app/create_rename.rs:138 src/app/create_rename.rs:288
 msgid "Rename error"
 msgstr ""
 
@@ -831,11 +831,11 @@ msgid ""
 "A name cannot contain / or \\0"
 msgstr ""
 
-#: src/app/create_rename.rs:270
+#: src/app/create_rename.rs:276
 msgid "A file or folder named \"{}\" already exists in this directory"
 msgstr ""
 
-#: src/app/create_rename.rs:283
+#: src/app/create_rename.rs:289
 msgid ""
 "Could not rename \"{}\":\n"
 "\n"
@@ -1257,45 +1257,45 @@ msgid_plural "{n} names fit"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/merge_question.rs:82
+#: src/app/merge_question.rs:83
 msgid "Looking for files that are already there..."
 msgstr ""
 
-#: src/app/merge_question.rs:168
+#: src/app/merge_question.rs:171
 msgid "Some of these files are in \"{}\" already"
 msgstr ""
 
-#: src/app/merge_question.rs:169
+#: src/app/merge_question.rs:172
 msgid "Some of these files are in the target folders already"
 msgstr ""
 
-#: src/app/merge_question.rs:172
+#: src/app/merge_question.rs:175
 msgid "{n} file is there already. Keep it, or replace it?"
 msgid_plural "{n} files are there already. Keep them, or replace them?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/merge_question.rs:183
+#: src/app/merge_question.rs:186
 msgid "Keep"
 msgstr ""
 
-#: src/app/merge_question.rs:184
+#: src/app/merge_question.rs:187
 msgid "Replace older"
 msgstr ""
 
-#: src/app/merge_question.rs:185
+#: src/app/merge_question.rs:188
 msgid "Replace all"
 msgstr ""
 
-#: src/app/merge_question.rs:195
+#: src/app/merge_question.rs:198
 msgid "newer in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:196
+#: src/app/merge_question.rs:199
 msgid "older in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:197
+#: src/app/merge_question.rs:200
 msgid "the same date"
 msgstr ""
 
@@ -1327,7 +1327,7 @@ msgstr ""
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:586 src/app/move_ops.rs:890
+#: src/app/move_ops.rs:586 src/app/move_ops.rs:901
 msgid "Move error"
 msgstr ""
 
@@ -1341,7 +1341,7 @@ msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:885
+#: src/app/move_ops.rs:896
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1350,38 +1350,38 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:901
+#: src/app/move_ops.rs:912
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:911
+#: src/app/move_ops.rs:922
 msgid "Not everything was moved"
 msgstr ""
 
-#: src/app/move_ops.rs:936
+#: src/app/move_ops.rs:947
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:938
+#: src/app/move_ops.rs:949
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:967
+#: src/app/move_ops.rs:978
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:969
+#: src/app/move_ops.rs:980
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:972
+#: src/app/move_ops.rs:983
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -2468,13 +2468,13 @@ msgid ""
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:240 src/app/undo.rs:254 src/app/undo.rs:276
-#: src/app/undo.rs:292 src/app/undo.rs:310
+#: src/app/undo.rs:240 src/app/undo.rs:257 src/app/undo.rs:287
+#: src/app/undo.rs:303 src/app/undo.rs:321
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:243 src/app/undo.rs:263 src/app/undo.rs:284
-#: src/app/undo.rs:296 src/app/undo.rs:313
+#: src/app/undo.rs:243 src/app/undo.rs:264 src/app/undo.rs:274
+#: src/app/undo.rs:295 src/app/undo.rs:307 src/app/undo.rs:324
 msgid "\"{}\" is not there any more"
 msgstr ""
 
@@ -2482,27 +2482,31 @@ msgstr ""
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:260
+#: src/app/undo.rs:262
+msgid "\"{}\" is not a folder any more"
+msgstr ""
+
+#: src/app/undo.rs:271
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:270
+#: src/app/undo.rs:281
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:283
+#: src/app/undo.rs:294
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:300
+#: src/app/undo.rs:311
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:323
+#: src/app/undo.rs:334
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -2543,48 +2547,48 @@ msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
 #. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:129 src/copy_manager.rs:152
+#: src/copy_manager.rs:147 src/copy_manager.rs:159 src/copy_manager.rs:186
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:350 src/copy_manager.rs:564 src/copy_plan.rs:277
+#: src/copy_manager.rs:384 src/copy_manager.rs:598 src/copy_plan.rs:277
 #: src/copy_plan.rs:303 src/copy_plan.rs:310 src/merge.rs:128
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:352
+#: src/copy_manager.rs:386
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:369
+#: src/copy_manager.rs:403
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:379 src/copy_manager.rs:402
+#: src/copy_manager.rs:413 src/copy_manager.rs:436
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:396
+#: src/copy_manager.rs:430
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:514
+#: src/copy_manager.rs:548
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:518
+#: src/copy_manager.rs:552
 msgid "a file or a link is in its place"
 msgstr ""
 
-#: src/copy_manager.rs:535
+#: src/copy_manager.rs:569
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:622
+#: src/copy_manager.rs:681
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:699
+#: src/copy_manager.rs:758
 msgid "Moving {} to {}"
 msgstr ""
 

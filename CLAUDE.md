@@ -1273,8 +1273,9 @@ share that is already mounted there) does.
 
   **Undoing** ([undo.rs](src/app/undo.rs)) runs each mechanism backwards, after checking
   the disk, because an old operation may find it changed: a rename renames back unless the
-  new name is gone or the old one taken; a new folder is deleted only while empty
-  (`NotEmpty` is the refusal); a move goes back through `move_files_multiple` itself, with
+  new name is gone or the old one taken; a new folder is deleted only while it is a folder
+  and empty (`NotEmpty` is the refusal; `g_file_delete` takes a file as readily, and took
+  one that had come to stand under the folder's name since, for good); a move goes back through `move_files_multiple` itself, with
   its questions and its progress; a copy loses only its `fresh` items — into the
   wastebasket, or on a server for good after asking — since taking away a copy that
   replaced or merged into something takes that too; a deletion into the wastebasket is put

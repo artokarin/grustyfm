@@ -3221,6 +3221,20 @@ def test_ctrl_z_removes_a_new_folder_only_while_it_is_empty(app):
 
 
 @NEEDS_KEYBOARD
+def test_ctrl_z_leaves_a_file_that_took_the_new_folders_place(app):
+    """Undoing a new folder deletes a folder and nothing else: `g_file_delete` took a file
+    that had come to stand under its name since, and for good."""
+    _create_folder(app, "новая")
+    os.rmdir(app.path("новая"))
+    with open(app.path("новая"), "w") as handle:
+        handle.write("somebody's file")
+    _undo(app)
+    assert app.find("label", '"новая" уже не папка', root=app.app_root()) is not None
+    with open(app.path("новая")) as handle:
+        assert handle.read() == "somebody's file"
+
+
+@NEEDS_KEYBOARD
 def test_ctrl_z_moves_back(app):
     _right_panel_into_subdir(app)
     app.focus_row("gamma.log")

@@ -248,12 +248,23 @@ fn rename_back(item: &Item) -> Result<(), String> {
     crate::gfile::rename_to(new, old, None).map_err(|error| error.to_string())
 }
 
-/// Deletes a folder the operation created — only while it is empty. Blocking.
+/// Deletes a folder the operation created — only while it is a folder, and empty. Blocking.
+///
+/// `g_file_delete` deletes a file as readily as an empty folder, and for good: undoing an
+/// old "New folder" took away a file that had come to stand under its name since.
 fn remove_new_folder(item: &Item) -> Result<(), String> {
     let Some(folder) = &item.to else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
+    match crate::gfile::query(folder, false, None) {
+        Ok(info) if info.kind == crate::gfile::Kind::Dir => {}
+        Ok(_) => return Err(tr!("\"{}\" is not a folder any more", name)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(tr!("\"{}\" is not there any more", name));
+        }
+        Err(error) => return Err(error.to_string()),
+    }
     match crate::gfile::file(folder).delete(gio::Cancellable::NONE) {
         Ok(()) => Ok(()),
         Err(error) if error.matches(gio::IOErrorEnum::NotEmpty) => {
@@ -349,6 +360,36 @@ mod tests {
         std::fs::write(&link, "other").unwrap();
         assert!(remove_symlink(&made(&target, &link)).is_err());
         assert!(link.exists());
+    }
+
+    /// What stands under a new folder's name when its making is undone: only the folder
+    /// itself goes, and only empty — a file or a link put there since stays as it is.
+    #[test]
+    fn a_new_folder_is_removed_only_while_it_is_an_empty_folder() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = tmp.path().join("new");
+        let made = Item::new(None, Some(&folder), false);
+
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.txt"), "data").unwrap();
+        assert!(remove_new_folder(&made).is_err());
+        assert!(folder.join("a.txt").exists());
+
+        std::fs::remove_file(folder.join("a.txt")).unwrap();
+        assert_eq!(remove_new_folder(&made), Ok(()));
+        assert!(std::fs::symlink_metadata(&folder).is_err());
+
+        std::fs::write(&folder, "somebody's file").unwrap();
+        assert!(remove_new_folder(&made).is_err());
+        assert_eq!(std::fs::read_to_string(&folder).unwrap(), "somebody's file");
+
+        std::fs::remove_file(&folder).unwrap();
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        assert!(remove_new_folder(&made).is_err());
+        assert!(std::fs::symlink_metadata(&folder).unwrap().file_type().is_symlink());
+        assert!(elsewhere.is_dir());
     }
 
     #[test]
