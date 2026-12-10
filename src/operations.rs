@@ -624,7 +624,13 @@ fn tell_the_dock(now: Instant) {
         return;
     }
     REGISTRY.with(|registry| registry.borrow_mut().dock = Some((now, shown)));
-    let Some(connection) = gio::Application::default().and_then(|application| application.dbus_connection()) else {
+    // Not once the application has left the bus. At exit GApplication runs what is still
+    // pending after it has unregistered, the last tick among them, and asking for the
+    // connection then is a GLib-CRITICAL — one run in four of "Stop and Close" on Wayland.
+    let Some(application) = gio::Application::default().filter(|application| application.is_registered()) else {
+        return;
+    };
+    let Some(connection) = application.dbus_connection() else {
         return;
     };
     if let Err(error) = connection.emit_signal(
