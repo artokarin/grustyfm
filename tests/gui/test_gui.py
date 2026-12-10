@@ -1455,13 +1455,25 @@ def _left_share(app):
     return left / (left + right)
 
 
+def _sizes(app):
+    """The main window's size on the display and in the application."""
+    return app.window_size(), app.app_window_size()
+
+
+def _wait_for_window(app, fits, what):
+    """Waits until both the display and the application have the window `fits` takes:
+    the display can be first, and a close then keeps the size the application still had —
+    one full run in five or so on X11."""
+    _wait_until(lambda: all(fits(size) for size in _sizes(app)), f"{what}: {_sizes(app)}")
+
+
 def test_the_window_opens_at_the_size_it_was_closed_at():
     """Seeded as a close leaves it, the size is the window's from the start; resized as a
     hand would, the new one is what the close writes — and GTK says nothing about it."""
     with App(files=["alpha.txt"], settings=WINDOW_SIZED) as app:
-        _wait_until(lambda: app.window_size() == (1250, 700), f"the window is {app.window_size()}")
+        _wait_for_window(app, lambda size: size == (1250, 700), "the window is not 1250×700")
         app.resize_window(1180, 760)
-        _wait_until(lambda: app.window_size() == (1180, 760), f"the window is {app.window_size()}")
+        _wait_for_window(app, lambda size: size == (1180, 760), "the window is not 1180×760")
         code, output = app.close_window_gracefully()
         assert code == 0 and not _complaints(output), output
         assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1180", "760", "false"]
@@ -1470,9 +1482,9 @@ def test_the_window_opens_at_the_size_it_was_closed_at():
 def test_a_maximized_window_comes_back_maximized_and_keeps_its_own_size():
     """What is kept of a maximized window is the size it comes back to when restored."""
     with App(files=["alpha.txt"], settings=WINDOW_SIZED) as app:
-        _wait_until(lambda: app.window_size() == (1250, 700), f"the window is {app.window_size()}")
+        _wait_for_window(app, lambda size: size == (1250, 700), "the window is not 1250×700")
         app.click("Развернуть")
-        _wait_until(lambda: app.window_size()[1] > 700, "the window was never maximized")
+        _wait_for_window(app, lambda size: size[1] > 700, "the window was never maximized")
         app.close_window_gracefully()
         assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1250", "700", "true"]
 
@@ -4493,7 +4505,15 @@ def test_the_setting_asks_before_moving_as_f6_does():
 
         _wait_until(lambda: "alpha.txt" not in app.panel_files(0), "the left panel kept it")
         app.drag(app.row_point(geometry, "beta.txt"), app.empty_point(geometry, side=1))
-        _wait_until(lambda: _in_dest(app, "beta.txt"), "the copy asked, or did nothing")
+        try:
+            _wait_until(lambda: _in_dest(app, "beta.txt"), "the copy asked, or did nothing")
+        except AssertionError:
+            # One Wayland run in a dozen or so, not caught since: what was there, then.
+            raise AssertionError(
+                f"the copy asked, or did nothing — windows {app.window_titles()}, "
+                f"left {app.panel_files(0)}, right {app.panel_files(1)}, "
+                f"dest {sorted(os.listdir(os.path.join(app.home, 'dest')))}"
+            ) from None
         assert os.path.exists(os.path.join(app.home, "beta.txt"))
 
 

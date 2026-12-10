@@ -1080,6 +1080,13 @@ class App:
         shadow round it."""
         return tuple(self._display.window_box()[2:])
 
+    def app_window_size(self):
+        """The main window's size as the application knows it, over AT-SPI — which is
+        after GTK has taken in what the display says. The display may know a new size first:
+        a window closed in between writes the old one."""
+        size = self.main_window().get_size()
+        return (size.x, size.y)
+
     def resize_window(self, width, height):
         """Resizes the main window as a hand would, through the display."""
         self._display.resize(width, height)
