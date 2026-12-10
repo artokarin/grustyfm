@@ -1507,6 +1507,9 @@ share that is already mounted there) does.
   copy that follows can still be cancelled, and deleting first would leave neither the
   old folder nor a complete new one. `Drop` puts it back; only success removes it. Both
   renames stay in the folder (`gfile::rename_to`), which is what makes this work on a phone.
+  A rename aside that says it failed is believed only once the disk agrees: a folder gone
+  from its place and found under the aside name is put back with the rest, and with the
+  folder still in its place nothing is touched (`DisplacedDirs::displace_with`).
   "Merge" and "Replace" are separate answers in the conflict dialog, and **both are
   offered for a move as well as for a copy**. How one move is carried out is a pure
   function over a snapshot of the disk (`choose_move_mechanism` in
@@ -2010,7 +2013,12 @@ share that is already mounted there) does.
   (`file_from_full_path`), so a `std::fs` call that slips through finds no file rather
   than acting on one as the user. That is also why a panel's paths are not `stat`ed with
   `Path::is_dir` and the like any more: F3, F4 and their buttons ask the row, F2's and
-  F8's wording, the replace dialog and the into-itself check ask `gfile`.
+  F8's wording, the replace dialog and the into-itself check ask `gfile`. **A file GIO
+  hands back is named with `gfile::path_of`, never `path()`**, which an `admin://` file
+  does not have. Asked for it, every rename there reported a failure after it had
+  happened — "Replace" on a folder then left the folder hidden under its aside name, and
+  F2 journalled nowhere to undo from — and a completion row with no path was taken for a
+  server's address, its name for the address.
   - **It is an address, not a mode**: a plain path, `~`, a bookmark or a volume leads out;
     a relative path, `..` (which stops at `admin:///`) and the history stay. Typed,
     `admin:///…` goes through `remote::open`, as every address does, which mounts and

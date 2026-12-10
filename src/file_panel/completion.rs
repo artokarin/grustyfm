@@ -399,7 +399,9 @@ async fn list(folder: gio::File) -> Listing {
                 label: shown.clone(),
                 detail: None,
                 emphasis: Emphasis::default(),
-                path: folder.child(info.name()).path(),
+                // In an administrator's place a child has no path of its own, and a row
+                // with none was taken for a server's address, its name for the address.
+                path: crate::gfile::path_of(&folder.child(info.name())),
                 shown,
                 is_dir,
                 whole: false,

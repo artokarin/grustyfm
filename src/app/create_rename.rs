@@ -247,7 +247,13 @@ impl AppWindow {
                             "Renamed"
                         );
                         // A failure is not journalled: the dialog stays up to try again.
-                        let after = crate::journal::Item::new(None, renamed.path().as_deref(), false);
+                        // `path_of`, not `path`: in an administrator's place the renamed
+                        // file has none, and the journal knew of nowhere to undo it from.
+                        let after = crate::journal::Item::new(
+                            None,
+                            crate::gfile::path_of(&renamed).as_deref(),
+                            false,
+                        );
                         crate::journal::record(crate::journal::Operation::new(
                             crate::journal::Kind::Rename,
                             began,

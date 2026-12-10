@@ -351,17 +351,20 @@ pub fn replace(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Resul
 /// This, and not a move, is what renames a file on every backend. A move within one
 /// folder is refused by mtp outright, and gphoto2 carries it out by downloading the file
 /// and uploading it again under the new name.
+///
+/// Nothing is asked of the file it hands back. It used to be asked for its path, which an
+/// `admin://` file does not have: in an administrator's place every rename reported a
+/// failure after it had happened, and "Replace" on a folder left the folder hidden beside
+/// itself. Where a renamed file has to be named, [`path_of`] names it.
 pub fn rename_in_place(
     path: &Path,
     new_name: &str,
     cancellable: Option<&gio::Cancellable>,
-) -> io::Result<PathBuf> {
-    let renamed = file(path)
+) -> io::Result<()> {
+    file(path)
         .set_display_name(new_name, cancellable)
-        .map_err(to_io)?;
-    renamed
-        .path()
-        .ok_or_else(|| io::Error::other("the renamed file has no local path"))
+        .map(drop)
+        .map_err(to_io)
 }
 
 /// Renames `path` to `new_path`, which is in the same folder.
@@ -371,7 +374,7 @@ pub fn rename_in_place(
 /// names only occur on local disks, where [`move_to`] is a plain `rename(2)`.
 pub fn rename_to(path: &Path, new_path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
     match new_path.file_name().and_then(|name| name.to_str()) {
-        Some(name) => rename_in_place(path, name, cancellable).map(drop),
+        Some(name) => rename_in_place(path, name, cancellable),
         None => move_to(path, new_path, cancellable),
     }
 }
@@ -580,17 +583,28 @@ mod tests {
         assert_eq!(file(Path::new("/etc/a b")).uri(), "file:///etc/a%20b");
     }
 
+    /// What a rename or a listing hands back in an administrator's place has no path of its
+    /// own; it is named by the place that stands in for one. A rename there asked for the
+    /// path, and reported a failure after the file had been renamed.
+    #[test]
+    fn a_file_of_an_administrators_place_is_named_by_the_place() {
+        let Some(admin) = crate::admin::path_of(Path::new("/etc/a b")) else { return };
+        let file = file(&admin);
+
+        assert_eq!(path_of(&file), Some(admin.clone()));
+        assert_eq!(path_of(&file.child("c")), Some(admin.join("c")));
+    }
+
     #[test]
     fn a_rename_in_place_keeps_the_folder() {
         let dir = tmp();
         let a = dir.path().join("a.txt");
         std::fs::write(&a, b"content").unwrap();
 
-        let renamed = rename_in_place(&a, "b.txt", None).unwrap();
+        rename_in_place(&a, "b.txt", None).unwrap();
 
-        assert_eq!(renamed, dir.path().join("b.txt"));
         assert!(!a.exists());
-        assert_eq!(std::fs::read(&renamed).unwrap(), b"content");
+        assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"content");
     }
 
     #[test]

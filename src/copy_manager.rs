@@ -609,13 +609,38 @@ impl DisplacedDirs {
     /// Renames each directory aside. On the first failure everything already moved is
     /// put back, so the destination is never left half-dismantled.
     fn displace(targets: &[PathBuf]) -> FmResult<Self> {
+        Self::displace_with(targets, |target, aside| gfile::rename_to(target, aside, None))
+    }
+
+    /// [`Self::displace`], each directory renamed by `rename`.
+    ///
+    /// A rename that reports a failure is believed only once the disk agrees. One that had
+    /// happened all the same — every rename in an administrator's place did, while
+    /// [`gfile::rename_in_place`] asked for a path GIO had none of — left the folder hidden
+    /// under its aside name, and nothing put it back: it was in no list. So a folder gone
+    /// from its place and found under the aside name is put back with the rest. With the
+    /// folder still in its place nothing is touched, whatever the aside name holds: the
+    /// putting back deletes what stands in the folder's place first, and nothing is deleted
+    /// on a guess.
+    fn displace_with(
+        targets: &[PathBuf],
+        rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> FmResult<Self> {
         let mut displaced = Self { moved: Vec::new() };
 
         for target in targets {
             let aside = temp_path_beside(target);
-            match gfile::rename_to(target, &aside, None) {
+            match rename(target, &aside) {
                 Ok(()) => displaced.moved.push((aside, target.clone())),
                 Err(error) => {
+                    if !gfile::exists(target) && gfile::exists(&aside) {
+                        warn!(
+                            path = %target.display(),
+                            %error,
+                            "A folder was moved aside though the rename said it failed"
+                        );
+                        displaced.moved.push((aside, target.clone()));
+                    }
                     displaced.restore();
                     return Err(FmError::io(
                         error,
@@ -1453,6 +1478,45 @@ mod tests {
 
         assert!(result.is_err());
         assert_eq!(std::fs::read_to_string(first.join("a.txt")).unwrap(), "a");
+    }
+
+    /// A rename that reports a failure after it has happened — every rename in an
+    /// administrator's place did — must not leave the folder hidden under its aside name.
+    #[test]
+    fn a_folder_moved_aside_by_a_rename_that_said_it_failed_is_put_back() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let victim = make_temp_dir(tmp.path(), "victim");
+        make_temp_file(&victim, "old.txt", b"precious");
+
+        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), |target, aside| {
+            std::fs::rename(target, aside)?;
+            Err(std::io::Error::other("the renamed file has no local path"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(victim.join("old.txt")).unwrap(), "precious");
+        let names: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["victim"], "the folder stayed hidden beside itself");
+    }
+
+    /// ...while one that failed with the folder still in its place leaves it there,
+    /// whatever turned up under the aside name: putting back would delete the folder first.
+    #[test]
+    fn a_rename_that_failed_with_the_folder_still_in_place_touches_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let victim = make_temp_dir(tmp.path(), "victim");
+        make_temp_file(&victim, "old.txt", b"precious");
+
+        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), |_, aside| {
+            std::fs::create_dir(aside)?;
+            Err(std::io::Error::other("refused halfway"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(victim.join("old.txt")).unwrap(), "precious");
     }
 
     #[test]
