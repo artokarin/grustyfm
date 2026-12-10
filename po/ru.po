@@ -4,9 +4,9 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: grustyfm 0.1.0\n"
+"Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 20:57+0300\n"
+"POT-Creation-Date: 2026-12-10 19:51+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -970,11 +970,11 @@ msgstr "Двухпанельный файловый менеджер в стил
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
-#: src/app/file_view_edit.rs:53
+#: src/app/file_view_edit.rs:55
 msgid "Could not open the external previewer"
 msgstr "Не удалось открыть внешний просмотрщик"
 
-#: src/app/file_view_edit.rs:83
+#: src/app/file_view_edit.rs:85
 msgid ""
 "The file \"{}\" is a binary file of type \".{}\".\n"
 "\n"
@@ -990,18 +990,18 @@ msgstr ""
 "Используйте F4 для открытия во внешнем приложении или дважды щелкните по "
 "файлу для открытия в системном приложении по умолчанию."
 
-#: src/app/file_view_edit.rs:95
+#: src/app/file_view_edit.rs:97
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] "Файл слишком большой для просмотра (размер: {n} байт)"
 msgstr[1] "Файл слишком большой для просмотра (размер: {n} байта)"
 msgstr[2] "Файл слишком большой для просмотра (размер: {n} байт)"
 
-#: src/app/file_view_edit.rs:100
+#: src/app/file_view_edit.rs:102
 msgid "The file is empty"
 msgstr "Файл пуст"
 
-#: src/app/file_view_edit.rs:107
+#: src/app/file_view_edit.rs:109
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -1023,7 +1023,7 @@ msgstr[2] ""
 "\n"
 "Используйте F4 для открытия во внешнем приложении."
 
-#: src/app/file_view_edit.rs:116
+#: src/app/file_view_edit.rs:118
 msgid "Error reading the file: {}"
 msgstr "Ошибка чтения файла: {}"
 
@@ -1535,7 +1535,7 @@ msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
 #: src/app/permissions.rs:468 src/app/permissions.rs:688 src/app/undo.rs:90
-#: src/file_panel/address.rs:326 src/remote.rs:601
+#: src/file_panel/address.rs:338 src/remote.rs:601
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
 
@@ -2695,9 +2695,9 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:69 src/file_panel/address.rs:336
-#: src/file_panel/address.rs:355 src/file_panel/address.rs:386
-#: src/file_panel/search.rs:919
+#: src/file_panel/address.rs:69 src/file_panel/address.rs:366
+#: src/file_panel/address.rs:388 src/file_panel/address.rs:419
+#: src/file_panel/search.rs:1018
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -2905,7 +2905,7 @@ msgstr ""
 "Вернуть помеченное на прежнее место, а если ничего не помечено — то, что под "
 "курсором"
 
-#: src/file_panel/file_panel.blp:304 src/file_panel/lists.rs:144
+#: src/file_panel/file_panel.blp:304 src/file_panel/lists.rs:154
 msgctxt "file list column"
 msgid "Folder"
 msgstr "Папка"
@@ -2918,17 +2918,17 @@ msgstr "Чтение папки"
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
-#: src/file_panel/lists.rs:58
+#: src/file_panel/lists.rs:62
 msgctxt "file list column"
 msgid "Deleted"
 msgstr "Удалено"
 
-#: src/file_panel/lists.rs:59
+#: src/file_panel/lists.rs:63
 msgctxt "file list column"
 msgid "Last opened"
 msgstr "Когда открывали"
 
-#: src/file_panel/lists.rs:142
+#: src/file_panel/lists.rs:152
 msgctxt "file list column"
 msgid "Original location"
 msgstr "Откуда"
@@ -2974,51 +2974,51 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr "помечен"
 
-#: src/file_panel/search.rs:347
+#: src/file_panel/search.rs:346
 msgid "Recent files"
 msgstr "Недавние файлы"
 
-#: src/file_panel/search.rs:349
+#: src/file_panel/search.rs:348
 msgid "Search: {}"
 msgstr "Поиск: {}"
 
-#: src/file_panel/search.rs:437
+#: src/file_panel/search.rs:502
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:440
+#: src/file_panel/search.rs:505
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:442
+#: src/file_panel/search.rs:507
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:445
+#: src/file_panel/search.rs:510
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:449
+#: src/file_panel/search.rs:514
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:717
+#: src/file_panel/search.rs:815
 msgid "Recent files: {}"
 msgstr "Недавние файлы: {}"
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:722
+#: src/file_panel/search.rs:820
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:906
+#: src/file_panel/search.rs:1005
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:918
+#: src/file_panel/search.rs:1017
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 

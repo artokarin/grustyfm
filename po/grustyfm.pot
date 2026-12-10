@@ -5,9 +5,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: grustyfm 0.1.0\n"
+"Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 20:57+0300\n"
+"POT-Creation-Date: 2026-12-10 19:51+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -925,11 +925,11 @@ msgstr ""
 msgid "View - {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:53
+#: src/app/file_view_edit.rs:55
 msgid "Could not open the external previewer"
 msgstr ""
 
-#: src/app/file_view_edit.rs:83
+#: src/app/file_view_edit.rs:85
 msgid ""
 "The file \"{}\" is a binary file of type \".{}\".\n"
 "\n"
@@ -939,17 +939,17 @@ msgid ""
 "it in the system's default application."
 msgstr ""
 
-#: src/app/file_view_edit.rs:95
+#: src/app/file_view_edit.rs:97
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:100
+#: src/app/file_view_edit.rs:102
 msgid "The file is empty"
 msgstr ""
 
-#: src/app/file_view_edit.rs:107
+#: src/app/file_view_edit.rs:109
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -961,7 +961,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:116
+#: src/app/file_view_edit.rs:118
 msgid "Error reading the file: {}"
 msgstr ""
 
@@ -1452,7 +1452,7 @@ msgid "\"{}\" cannot be changed here"
 msgstr ""
 
 #: src/app/permissions.rs:468 src/app/permissions.rs:688 src/app/undo.rs:90
-#: src/file_panel/address.rs:326 src/remote.rs:601
+#: src/file_panel/address.rs:338 src/remote.rs:601
 msgid "Could not act as the administrator: {}"
 msgstr ""
 
@@ -2557,9 +2557,9 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:69 src/file_panel/address.rs:336
-#: src/file_panel/address.rs:355 src/file_panel/address.rs:386
-#: src/file_panel/search.rs:919
+#: src/file_panel/address.rs:69 src/file_panel/address.rs:366
+#: src/file_panel/address.rs:388 src/file_panel/address.rs:419
+#: src/file_panel/search.rs:1018
 msgid "Not found: {}"
 msgstr ""
 
@@ -2765,7 +2765,7 @@ msgstr ""
 msgid "Put the marked items back where they were, or the one under the cursor"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:304 src/file_panel/lists.rs:144
+#: src/file_panel/file_panel.blp:304 src/file_panel/lists.rs:154
 msgctxt "file list column"
 msgid "Folder"
 msgstr ""
@@ -2778,17 +2778,17 @@ msgstr ""
 msgid "Quick search"
 msgstr ""
 
-#: src/file_panel/lists.rs:58
+#: src/file_panel/lists.rs:62
 msgctxt "file list column"
 msgid "Deleted"
 msgstr ""
 
-#: src/file_panel/lists.rs:59
+#: src/file_panel/lists.rs:63
 msgctxt "file list column"
 msgid "Last opened"
 msgstr ""
 
-#: src/file_panel/lists.rs:142
+#: src/file_panel/lists.rs:152
 msgctxt "file list column"
 msgid "Original location"
 msgstr ""
@@ -2834,50 +2834,50 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""
 
-#: src/file_panel/search.rs:347
+#: src/file_panel/search.rs:346
 msgid "Recent files"
 msgstr ""
 
-#: src/file_panel/search.rs:349
+#: src/file_panel/search.rs:348
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:437
+#: src/file_panel/search.rs:502
 msgid "Found: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:440
+#: src/file_panel/search.rs:505
 msgid "searching…"
 msgstr ""
 
-#: src/file_panel/search.rs:442
+#: src/file_panel/search.rs:507
 msgid "searching in {}…"
 msgstr ""
 
-#: src/file_panel/search.rs:445
+#: src/file_panel/search.rs:510
 msgid "stopped"
 msgstr ""
 
-#: src/file_panel/search.rs:449
+#: src/file_panel/search.rs:514
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:717
+#: src/file_panel/search.rs:815
 msgid "Recent files: {}"
 msgstr ""
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:722
+#: src/file_panel/search.rs:820
 msgid "{} in {}"
 msgstr ""
 
-#: src/file_panel/search.rs:906
+#: src/file_panel/search.rs:1005
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:918
+#: src/file_panel/search.rs:1017
 msgid "Not a folder: {}"
 msgstr ""
 
