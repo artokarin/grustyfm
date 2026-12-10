@@ -165,11 +165,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 255 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set → 257 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~28 min → 250 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~28 min → 252 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -2223,6 +2223,12 @@ share that is already mounted there) does.
   [search.rs](src/file_panel/search.rs)): GTK's list of recently used files, read by
   `GtkRecentManager` in this process — gvfs's `recent:///` would read another's — the
   files of this machine that are still there, with a column of when each was last opened.
+  **As gvfs's `recent:///` takes them**, which is what Nautilus shows (its
+  `gvfsbackendrecent.c`, read): no folders — written down as one, or found to be one — and
+  none an application marked private. **When is the entry's last change** (`modified`),
+  not its `visited`: an application opening a file again changes the first and leaves the
+  second — on the developer's list, a file opened that day was visited in March, and stayed
+  down the list.
   **A recent file in a far place is never asked after** — every FUSE filesystem, the
   network's, and the runtime directory, where gvfs and the document portal are: its row is
   what GTK's list says (name, type, when), with no size, and it may have gone. Asked, an
@@ -2235,8 +2241,8 @@ share that is already mounted there) does.
   the list. The wastebasket's bar goes with the folder the panel left for it. It
   is read again when GTK's list changes. "Remove from Recent" takes a file off the list,
   by its path (an application writes its URI as it pleases), and leaves the file.
-  **What is opened here joins it**, as in Nautilus (`open_with::remember`): Enter, F4 and
-  "Open with" — this machine's files, not the wastebasket's. `recent:///` typed in the path
+  **What is opened here joins it**, as in Nautilus (`open_with::remember`): Enter, F4,
+  "Open with" and F3, either viewer — this machine's files, not the wastebasket's. `recent:///` typed in the path
   entry shows it (`location::is_recent`).
 - **The recent files and the wastebasket's top have an order of their own**, newest first
   ([lists.rs](src/file_panel/lists.rs)): `use_list_order` keeps the panel's to come back
