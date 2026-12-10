@@ -473,14 +473,11 @@ fn execute_copy_items(
         }
 
         match item {
-            CopyItem::Directory { target, .. } => {
-                gfile::make_dir_all(target, cancellable)
-                    .io_ctx(|| tr!("Creating the directory {}", target.display()))?;
-            }
+            CopyItem::Directory { target, .. } => make_directory(target, cancellable)?,
             CopyItem::Symlink { target, link_target, .. } => {
                 create_symlink(link_target, target, cancellable)?;
             }
-            CopyItem::File { source, target, display_name, size } => {
+            CopyItem::File { source, target, display_name, size, .. } => {
                 // The size comes straight off the plan, which measured it during the one
                 // walk. It used to be announced by a pass over every item before the
                 // loop, into a counter per file held in a map.
@@ -506,6 +503,26 @@ fn execute_copy_items(
 
     apply_directory_modes(plan, cancellable)?;
     Ok(())
+}
+
+/// Makes a directory of the plan — or takes the one already there, a real one only. A
+/// link where a directory of the plan goes is never walked into: merged into, a link to a
+/// folder poured the copy into wherever it led, far outside the folder copied into. A merge
+/// leaves such a place out beforehand ([`crate::merge::settle`]); this holds for anything
+/// that turned up in between.
+fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
+    let context = || tr!("Creating the directory {}", target.display());
+    match gfile::query(target, false, cancellable) {
+        Ok(info) if info.kind == gfile::Kind::Dir => Ok(()),
+        Ok(_) => Err(FmError::io(
+            std::io::Error::new(std::io::ErrorKind::AlreadyExists, tr!("a file or a link is in its place")),
+            context(),
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            gfile::make_dir_all(target, cancellable).io_ctx(context)
+        }
+        Err(error) => Err(error).io_ctx(context),
+    }
 }
 
 /// Recreates a symbolic link, replacing whatever occupies the destination.
@@ -700,6 +717,23 @@ pub struct CopyOutcome {
     /// What the copy made where nothing stood before it, at the top: what undoing it may
     /// take away. Not what it replaced or poured into — that would go with it.
     pub created: Vec<PathBuf>,
+    /// Files a merge found already there and left as they were, by the answer given.
+    pub kept: Vec<PathBuf>,
+    /// What a merge could not do: a folder where a file is, and the like.
+    pub mismatches: Vec<crate::merge::Mismatch>,
+}
+
+impl CopyOutcome {
+    /// A copy that came to nothing before it started.
+    fn failed(error: FmError) -> Self {
+        CopyOutcome {
+            plan: CopyPlan::default(),
+            result: Err(error),
+            created: Vec::new(),
+            kept: Vec::new(),
+            mismatches: Vec::new(),
+        }
+    }
 }
 
 /// Works out the plan and carries it out, both off the main thread.
@@ -717,7 +751,8 @@ pub struct CopyOutcome {
 /// here. It carries the file count to the window the same way it carries the byte total.
 ///
 /// `rename` names the copy of a single source, see
-/// [`crate::copy_plan::build_copy_plan_named`].
+/// [`crate::copy_plan::build_copy_plan_named`]. `existing_files` is the answer about the
+/// files a folder poured into has already ([`crate::merge::settle`]).
 #[allow(clippy::too_many_arguments)]
 pub fn copy_async<C>(
     sources: Vec<PathBuf>,
@@ -726,6 +761,7 @@ pub fn copy_async<C>(
     symlink_mode: crate::copy_plan::SymlinkMode,
     replace_dirs: Vec<PathBuf>,
     write_mode: WriteMode,
+    existing_files: crate::merge::ExistingFiles,
     reporter: MultiFileProgressReporter,
     on_complete: C,
 ) where
@@ -745,13 +781,7 @@ pub fn copy_async<C>(
         ) {
             Ok(plan) => plan,
             Err(error) => {
-                glib::idle_add_once(move || {
-                    on_complete(CopyOutcome {
-                        plan: CopyPlan::default(),
-                        result: Err(error),
-                        created: Vec::new(),
-                    });
-                });
+                glib::idle_add_once(move || on_complete(CopyOutcome::failed(error)));
                 return;
             }
         };
@@ -766,9 +796,35 @@ pub fn copy_async<C>(
             .filter(|target| !crate::gfile::exists(target))
             .map(Path::to_path_buf)
             .collect();
+        let replace_dirs = displaceable(&plan, &replace_dirs);
 
-        let result = DisplacedDirs::displace(&displaceable(&plan, &replace_dirs)).and_then(|displaced| {
-            let result = execute_copy_plan(&plan, &reporter, write_mode);
+        // The folders poured into: a folder of the plan at the top whose place was taken
+        // already, by a folder that is not to be replaced. What is in them already is
+        // settled by the answer about it before anything is copied.
+        let merged: Vec<PathBuf> = plan
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                CopyItem::Directory { target, .. }
+                    if target.parent() == Some(target_dir.as_path())
+                        && !created.contains(target)
+                        && !replace_dirs.contains(target) =>
+                {
+                    Some(target.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        let settled = match crate::merge::settle(plan, &merged, existing_files, Some(&reporter.cancellable)) {
+            Ok(settled) => settled,
+            Err(error) => {
+                glib::idle_add_once(move || on_complete(CopyOutcome::failed(error)));
+                return;
+            }
+        };
+
+        let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
+            let result = execute_copy_plan(&settled.plan, &reporter, write_mode);
             if result.is_ok() {
                 displaced.commit();
             }
@@ -778,9 +834,11 @@ pub fn copy_async<C>(
 
         glib::idle_add_once(move || {
             on_complete(CopyOutcome {
-                plan,
+                plan: settled.plan,
                 result,
                 created,
+                kept: settled.kept,
+                mismatches: settled.mismatches,
             });
         });
     });
@@ -1716,5 +1774,24 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(kept.join("precious.txt")).unwrap(), b"keep");
+    }
+
+    /// A folder of the plan where a link to a folder is: the copy stops there rather than
+    /// pour into wherever the link leads — a merge into it overwrote what was there, far
+    /// outside the folder copied into.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_never_copied_through_a_link_in_its_place() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "tree");
+        make_temp_file(&source, "a.txt", b"copied");
+        let elsewhere = make_temp_dir(tmp.path(), "elsewhere");
+        make_temp_file(&elsewhere, "a.txt", b"elsewhere");
+        let dest = make_temp_dir(tmp.path(), "dest");
+        make_symlink(&elsewhere, &dest.join("tree"));
+
+        let plan = crate::copy_plan::build_copy_plan(&[source], &dest, SymlinkMode::Preserve, None).unwrap();
+        assert!(execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).is_err());
+        assert_eq!(std::fs::read(elsewhere.join("a.txt")).unwrap(), b"elsewhere");
     }
 }

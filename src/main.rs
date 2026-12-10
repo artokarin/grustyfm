@@ -13,6 +13,7 @@ mod i18n;
 mod journal;
 mod links;
 mod location;
+mod merge;
 mod modes;
 mod mounts;
 mod name_pattern;

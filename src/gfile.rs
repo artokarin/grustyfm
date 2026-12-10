@@ -53,10 +53,14 @@ pub struct Info {
     pub fs_id: Option<String>,
     /// Which object this is: `l<dev>:<ino>` locally. gvfs backends mostly leave it unset.
     pub file_id: Option<String>,
+    /// When it was last changed, in unix seconds — of a link, the link's own. Not every
+    /// backend keeps it.
+    pub modified: Option<u64>,
 }
 
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
-                                standard::is-volatile,unix::mode,id::filesystem,id::file";
+                                standard::is-volatile,unix::mode,id::filesystem,id::file,\
+                                time::modified";
 
 /// The file a path names: an administrator's place as its `admin://` file (see
 /// [`crate::admin`] — it has no path of its own), anything else as GIO maps the path.
@@ -174,6 +178,9 @@ pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) 
             .then(|| info.attribute_uint32("unix::mode")),
         fs_id: string("id::filesystem"),
         file_id: string("id::file"),
+        modified: info
+            .has_attribute("time::modified")
+            .then(|| info.attribute_uint64("time::modified")),
     })
 }
 

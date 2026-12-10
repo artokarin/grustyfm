@@ -25,6 +25,7 @@ src/
     app_window.blp   — the window's widget tree (blueprint markup)
     mod.rs           — AppWindow GObject subclass, hotkeys, panel switching
     copy_ops.rs      — copying: name-conflict resolution, the copy itself
+    merge_question.rs — the question before a merge: the files already there, what to do
     move_ops.rs      — move, sequential traversal of the file list
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded;
                        the links' dialog too
@@ -95,6 +96,7 @@ src/
   mounts.rs          — what /proc/self/mounts says: the mount points, near and far
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
+  merge.rs           — what a merge finds already in the folder it pours into, and does with it
   copy_manager.rs    — carrying a copy plan out, with progress
   operations.rs      — the operations in the background: the queue by disks, sleep held off, the dock
   progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
@@ -1515,7 +1517,7 @@ share that is already mounted there) does.
     displaces the old one first, because a move refuses a destination directory that
     is not empty. That refusal used to surface as "Nothing was moved" and no reason;
   - **merging**, anywhere, and anything across filesystems → the copy engine, then
-    `remove_moved_source`.
+    `remove_moved_items`.
 
   A native move the backend refuses falls back to the copy engine
   (`falls_back_to_copying`): on `NotSupported` anywhere, and on a plain `Failed` off the
@@ -1544,7 +1546,31 @@ share that is already mounted there) does.
   successful copy, the copy stays and the user is told. Deleting a tree is not atomic —
   it can empty a directory and still fail to unlink it — so deleting the destination on
   that path destroyed the last surviving copy of the data. The decision is a free
-  function (`remove_moved_source`) precisely so the awkward case is a unit test.
+  function (`remove_moved_items`) precisely so the awkward cases are unit tests. **It
+  takes away only what the copy took**: each file and link of the plan while it is still
+  what the plan found (size and time; a link still a link), then each folder of the plan,
+  deepest first, once empty. It used to delete the whole source tree — with it what a
+  merge kept, what changed or turned up while the copy ran, and the special files and
+  online documents the plan leaves out, none of which existed anywhere else. What stays is
+  counted and said in a toast; the move counts as done.
+- **A merge asks once about what is there already**
+  ([merge_question.rs](src/app/merge_question.rs), [merge.rs](src/merge.rs)). "Merge" used
+  to overwrite every file of the same name inside the folder, in silence — an older copy of
+  a project merged in from a stick took the newer edits away. Once the conflict dialog has
+  its answers, the folders merged into are looked at off the main thread (`merge::look`:
+  one query per item of the plan inside them, no link followed), a toast with "Cancel"
+  saying so after half a second; with nothing there already nothing is asked. Otherwise
+  one `AdwAlertDialog` lists the files (the shared `ui::short_list`, each row saying which
+  of the two is newer) and takes "Keep" (the default), "Replace older", "Replace all" or
+  "Cancel" — the last, and closing it, calls the whole operation off. The answer
+  (`ExistingFiles`, in `CopyOptions`) is applied on the operation's thread as it starts
+  (`merge::settle`), so a file that turned up in between is kept too: what it keeps leaves
+  the plan, and so the bar, the journal and the MD5 pass; a folder of the merge where a
+  file or a link is, and a file where a folder is, leave it with everything under them, and
+  are named at the end in one window. **A link in the way is never walked into** — a
+  folder merged onto a link to a folder used to pour into wherever it led — and the engine
+  holds to that whatever settled the plan (`make_directory`: a directory of the plan takes
+  only a real one in its place).
 - **An operation is told how it ended** (`OperationOutcome`, `operations::end`), rather
   than inferring it from `copied >= total`. That guess left a cancelled or failed
   operation with a window that never closed and a timer that ran for the life of the

@@ -97,13 +97,6 @@ impl Typed {
 const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 
-/// How many rows the list of what goes is made tall enough for; more scroll.
-const ROWS_SHOWN: usize = 6;
-
-/// What a row of a `GtkListView` adds to what it holds: Adwaita's 2 px of padding above
-/// and below, and the separator's 1 px.
-const ROW_FRAME: i32 = 5;
-
 impl AppWindow {
     /// Deletes `doomed` after asking: into the wastebasket, or past it when `permanent`
     /// asks for that or there is none where they are.
@@ -592,83 +585,19 @@ fn typing_field(extra: &gtk::Box, doomed: &[Doomed], dialog: &adw::AlertDialog) 
     entry
 }
 
-/// The list of what a permanent deletion takes: an icon and a name a row, as many rows as
-/// [`ROWS_SHOWN`] before it scrolls.
-///
-/// A `GtkListView`, so that Ctrl+A over thousands of files builds a screenful of rows and
-/// not thousands. Its height is a row measured beforehand: a list view's natural height is
-/// a guess made before any row exists (the checksum window's lesson).
+/// The list of what a permanent deletion takes: an icon and a name a row — the shared
+/// short list of [`crate::ui`], which the question before a merge lists its files in too.
 fn doomed_list(doomed: &[Doomed]) -> gtk::ScrolledWindow {
-    let rows = gio::ListStore::new::<glib::BoxedAnyObject>();
-    let objects: Vec<glib::BoxedAnyObject> =
-        doomed.iter().cloned().map(glib::BoxedAnyObject::new).collect();
-    rows.splice(0, 0, &objects);
-
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
-        item.set_child(Some(&doomed_row()));
-    });
-    factory.connect_bind(|_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
-        let (Some(row), Some(object)) = (
-            item.child().and_downcast::<gtk::Box>(),
-            item.item().and_downcast::<glib::BoxedAnyObject>(),
-        ) else {
-            return;
-        };
-        bind_doomed_row(&row, &object.borrow::<Doomed>());
-    });
-
-    let view = gtk::ListView::builder()
-        .model(&gtk::NoSelection::new(Some(rows)))
-        .factory(&factory)
-        .show_separators(true)
-        .build();
-    // Nothing in it takes the keyboard: the answers do.
-    view.set_focusable(false);
-
-    let sample = doomed_row();
-    bind_doomed_row(&sample, &Doomed { path: PathBuf::new(), name: "Xg".into(), folder: true });
-    let (_, height, _, _) = sample.measure(gtk::Orientation::Vertical, -1);
-    let shown = doomed.len().min(ROWS_SHOWN) as i32;
-
-    let scroller = gtk::ScrolledWindow::builder()
-        .child(&view)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(shown * (height + ROW_FRAME))
-        .build();
-    scroller.add_css_class("card");
-    scroller.set_overflow(gtk::Overflow::Hidden);
-    scroller.set_focusable(false);
-    scroller
-}
-
-fn doomed_row() -> gtk::Box {
-    let row = gtk::Box::builder()
-        .spacing(8)
-        .margin_start(10)
-        .margin_end(10)
-        .margin_top(4)
-        .margin_bottom(4)
-        .build();
-    row.append(&gtk::Image::new());
-    let name = gtk::Label::builder()
-        .xalign(0.0)
-        .ellipsize(gtk::pango::EllipsizeMode::Middle)
-        .hexpand(true)
-        .build();
-    row.append(&name);
-    row
-}
-
-fn bind_doomed_row(row: &gtk::Box, doomed: &Doomed) {
-    if let Some(icon) = row.first_child().and_downcast::<gtk::Image>() {
-        icon.set_icon_name(Some(if doomed.folder { "folder-symbolic" } else { "text-x-generic-symbolic" }));
-    }
-    if let Some(name) = row.last_child().and_downcast::<gtk::Label>() {
-        name.set_text(&doomed.name);
-    }
+    crate::ui::short_list(
+        doomed
+            .iter()
+            .map(|each| crate::ui::ListRow {
+                icon: if each.folder { "folder-symbolic" } else { "text-x-generic-symbolic" },
+                text: each.name.clone(),
+                detail: None,
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

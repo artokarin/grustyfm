@@ -28,6 +28,9 @@ pub(crate) struct CopyOptions {
     pub write_mode: WriteMode,
     /// No progress window: the operation is shown only by the header bar's button.
     pub background: bool,
+    /// What a merge does with the files already in the folder it pours into: the answer
+    /// to the question asked before it starts ([`super::merge_question`]).
+    pub existing_files: crate::merge::ExistingFiles,
 }
 
 use crate::destination::Arrival;
@@ -122,6 +125,37 @@ impl KindClash {
     }
 }
 
+/// How many of a merge's mismatches are named; the rest are counted.
+const MISMATCHES_NAMED: usize = 10;
+
+/// The sentences for what a merge could not do, named by their path below `folder`, where
+/// the merged folders are — the same sentences as for a folder meeting a file at the top.
+pub(crate) fn mismatch_messages(
+    mismatches: &[crate::merge::Mismatch],
+    folder: &Path,
+    operation: ConflictOperation,
+) -> String {
+    use crate::merge::Clash;
+    let mut lines: Vec<String> = mismatches
+        .iter()
+        .take(MISMATCHES_NAMED)
+        .map(|mismatch| {
+            let name = mismatch.target.strip_prefix(folder).unwrap_or(&mismatch.target).to_string_lossy();
+            let (clash, link) = match mismatch.clash {
+                Clash::FolderOntoFile => (KindClash::FolderOntoFile, false),
+                Clash::FolderOntoLink => (KindClash::FolderOntoFile, true),
+                Clash::FileOntoFolder => (KindClash::FileOntoFolder, false),
+            };
+            clash.message(&name, link, operation)
+        })
+        .collect();
+    let rest = mismatches.len().saturating_sub(MISMATCHES_NAMED);
+    if rest > 0 {
+        lines.push(tr!("…and {n} more" | "…and {n} more" % rest));
+    }
+    lines.join("\n\n")
+}
+
 /// Which kinds of conflict "Replace all" has been pressed for: those are replaced from then
 /// on without asking. Each kind on its own — pressed on a file, it used to take whole
 /// folders further down the list away as well, and no question about them was ever shown.
@@ -166,6 +200,8 @@ pub(crate) struct ConflictResolution {
     /// What was left out without a question — a folder meeting a file, a source gone — to
     /// be said once, together, when the walk is over.
     messages: Vec<String>,
+    /// The sources answered "Merge": what is in their folders already is asked about next.
+    merges: Vec<PathBuf>,
 }
 
 impl ConflictResolution {
@@ -185,10 +221,10 @@ impl ConflictResolution {
     /// over a file.
     pub(crate) fn apply(&mut self, path: PathBuf, decision: ReplaceDecision, folder: bool) {
         match decision {
-            ReplaceDecision::Merge => self.approved.push(ApprovedSource {
-                path,
-                existing_dir: ExistingDir::Merge,
-            }),
+            ReplaceDecision::Merge => {
+                self.merges.push(path.clone());
+                self.approved.push(ApprovedSource { path, existing_dir: ExistingDir::Merge });
+            }
             ReplaceDecision::Replace => self.approved.push(ApprovedSource {
                 path,
                 existing_dir: ExistingDir::Replace,
@@ -204,8 +240,20 @@ impl ConflictResolution {
             ReplaceDecision::Cancel => {
                 self.cancelled = true;
                 self.approved.clear();
+                self.merges.clear();
             }
         }
+    }
+
+    /// The folders the copy pours into, for the question about what is in them already.
+    pub(crate) fn pours(&self, arrival: &Arrival) -> Vec<super::merge_question::Pour> {
+        self.merges
+            .iter()
+            .filter_map(|source| {
+                let name = arrival.name_of(source)?;
+                Some(super::merge_question::Pour { source: source.clone(), target: arrival.folder.join(name) })
+            })
+            .collect()
     }
 
     /// Leaves an item out, saying why once the walk is over.
@@ -455,13 +503,23 @@ impl AppWindow {
             return;
         }
 
-        Self::start_actual_copy_operation(
-            &resolution,
-            &arrival,
-            &target_panel,
-            options,
-            &parent_window,
-        );
+        // Then what the folders merged into hold already, asked about once — or nothing,
+        // where they hold none of these files.
+        let pours = resolution.pours(&arrival);
+        let window = parent_window.clone();
+        Self::ask_about_existing_files(&parent_window, pours, options.symlink_mode, move |answer| {
+            let Some(existing_files) = answer else {
+                debug!("Copy called off at the question about the files already there");
+                return;
+            };
+            Self::start_actual_copy_operation(
+                &resolution,
+                &arrival,
+                &target_panel,
+                CopyOptions { existing_files, ..options },
+                &window,
+            );
+        });
     }
 
     /// Notes the copy in the journal — cancelled or failed too, since what it made by then
@@ -534,6 +592,7 @@ impl AppWindow {
                 options.symlink_mode,
                 replace_dirs,
                 options.write_mode,
+                options.existing_files,
                 progress.clone(),
                 move |outcome| {
                     let parent_window = window_guard.into_inner();
@@ -554,6 +613,24 @@ impl AppWindow {
                         info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
                         if let Some(window) = window {
                             window.show_toast(&message);
+                        }
+                    }
+                    // What a merge left as it was, by the answer given, and what it could not
+                    // do at all.
+                    if let Some(window) = window {
+                        if !outcome.kept.is_empty() {
+                            window.show_toast(&tr!(
+                                "{n} file was not replaced: it was in the target folder already"
+                                    | "{n} files were not replaced: they were in the target folder already"
+                                    % outcome.kept.len()
+                            ));
+                        }
+                        if !outcome.mismatches.is_empty() {
+                            Self::show_error_dialog(
+                                window.upcast_ref::<ApplicationWindow>(),
+                                &tr!("Not everything was copied"),
+                                &mismatch_messages(&outcome.mismatches, &journal_target, ConflictOperation::Copy),
+                            );
                         }
                     }
 

@@ -11,6 +11,7 @@ pub(crate) mod create_rename;
 pub(crate) mod delete_ops;
 pub(crate) mod move_ops;
 pub(crate) mod copy_ops;
+pub(crate) mod merge_question;
 pub(crate) mod transfer_dialog;
 pub(crate) mod link_ops;
 pub(crate) mod window_state;

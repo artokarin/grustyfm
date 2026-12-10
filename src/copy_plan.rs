@@ -36,10 +36,13 @@ pub enum SymlinkMode {
 pub enum CopyItem {
     /// A directory, created before anything inside it.
     Directory { source: PathBuf, target: PathBuf },
-    /// A symbolic link, recreated pointing at the same path as the original.
-    Symlink { source: PathBuf, target: PathBuf, link_target: PathBuf },
-    /// A file whose contents are copied.
-    File { source: PathBuf, target: PathBuf, display_name: String, size: u64 },
+    /// A symbolic link, recreated pointing at the same path as the original. `modified` is
+    /// the link's own, as the walk found it.
+    Symlink { source: PathBuf, target: PathBuf, link_target: PathBuf, modified: Option<u64> },
+    /// A file whose contents are copied. `size` and `modified` as the walk found them: a
+    /// merge compares the times ([`crate::merge`]), and a move takes the source away only
+    /// while it is still what was copied.
+    File { source: PathBuf, target: PathBuf, display_name: String, size: u64, modified: Option<u64> },
 }
 
 impl CopyItem {
@@ -286,6 +289,7 @@ fn add_to_plan(
                     source: source.to_path_buf(),
                     target: target.to_path_buf(),
                     link_target,
+                    modified: info.modified,
                 });
                 return Ok(());
             }
@@ -318,6 +322,7 @@ fn add_to_plan(
                     target: target.to_path_buf(),
                     display_name: display_name.to_string(),
                     size: behind.size,
+                    modified: behind.modified,
                 });
                 return Ok(());
             }
@@ -364,6 +369,7 @@ fn add_to_plan(
         target: target.to_path_buf(),
         display_name: display_name.to_string(),
         size: info.size,
+        modified: info.modified,
     });
 
     Ok(())

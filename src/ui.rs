@@ -99,6 +99,113 @@ pub fn framed(title: &str, child: &impl IsA<gtk::Widget>) -> gtk::Frame {
     frame
 }
 
+/// One row of [`short_list`]: an icon, a name, and something dim said after it.
+#[derive(Clone, Debug)]
+pub struct ListRow {
+    pub icon: &'static str,
+    pub text: String,
+    pub detail: Option<String>,
+}
+
+/// How many rows a short list is made tall enough for; more scroll.
+const ROWS_SHOWN: usize = 6;
+
+/// What a row of a `GtkListView` adds to what it holds: Adwaita's 2 px of padding above
+/// and below, and the separator's 1 px.
+const ROW_FRAME: i32 = 5;
+
+/// A list of what a question is about — the files a permanent deletion takes, the files a
+/// merge finds already there — as many rows as [`ROWS_SHOWN`] before it scrolls.
+///
+/// A `GtkListView`, so that Ctrl+A over thousands of files builds a screenful of rows and
+/// not thousands. Its height is a row measured beforehand: a list view's natural height is
+/// a guess made before any row exists (the checksum window's lesson).
+pub fn short_list(rows: Vec<ListRow>) -> gtk::ScrolledWindow {
+    let count = rows.len();
+    let store = gio::ListStore::new::<gtk::glib::BoxedAnyObject>();
+    let objects: Vec<gtk::glib::BoxedAnyObject> = rows.into_iter().map(gtk::glib::BoxedAnyObject::new).collect();
+    store.splice(0, 0, &objects);
+
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        item.set_child(Some(&list_row()));
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        let (Some(row), Some(object)) = (
+            item.child().and_downcast::<gtk::Box>(),
+            item.item().and_downcast::<gtk::glib::BoxedAnyObject>(),
+        ) else {
+            return;
+        };
+        bind_list_row(&row, &object.borrow::<ListRow>());
+    });
+
+    let view = gtk::ListView::builder()
+        .model(&gtk::NoSelection::new(Some(store)))
+        .factory(&factory)
+        .show_separators(true)
+        .build();
+    // Nothing in it takes the keyboard: the answers do.
+    view.set_focusable(false);
+
+    let sample = list_row();
+    bind_list_row(
+        &sample,
+        &ListRow { icon: "folder-symbolic", text: "Xg".into(), detail: Some("Xg".into()) },
+    );
+    let (_, height, _, _) = sample.measure(Orientation::Vertical, -1);
+    let shown = count.min(ROWS_SHOWN) as i32;
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&view)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(shown * (height + ROW_FRAME))
+        .build();
+    scroller.add_css_class("card");
+    scroller.set_overflow(gtk::Overflow::Hidden);
+    scroller.set_focusable(false);
+    scroller
+}
+
+fn list_row() -> gtk::Box {
+    let row = gtk::Box::builder()
+        .spacing(8)
+        .margin_start(10)
+        .margin_end(10)
+        .margin_top(4)
+        .margin_bottom(4)
+        .build();
+    row.append(&gtk::Image::new());
+    let name = gtk::Label::builder()
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .hexpand(true)
+        .build();
+    row.append(&name);
+    let detail = gtk::Label::new(None);
+    detail.add_css_class("dim-label");
+    row.append(&detail);
+    row
+}
+
+fn bind_list_row(row: &gtk::Box, list_row: &ListRow) {
+    let mut child = row.first_child();
+    if let Some(icon) = child.as_ref().and_then(|widget| widget.downcast_ref::<gtk::Image>()) {
+        icon.set_icon_name(Some(list_row.icon));
+    }
+    child = child.and_then(|widget| widget.next_sibling());
+    if let Some(name) = child.as_ref().and_then(|widget| widget.downcast_ref::<gtk::Label>()) {
+        name.set_text(&list_row.text);
+    }
+    child = child.and_then(|widget| widget.next_sibling());
+    if let Some(detail) = child.as_ref().and_then(|widget| widget.downcast_ref::<gtk::Label>()) {
+        detail.set_text(list_row.detail.as_deref().unwrap_or(""));
+        detail.set_visible(list_row.detail.is_some());
+    }
+}
+
 /// Wraps a callback so that only the first answer reaches it.
 ///
 /// What this is for: a dialog whose callback carries the state of an operation has to be

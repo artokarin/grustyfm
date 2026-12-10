@@ -1751,6 +1751,143 @@ def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
             assert handle.read() == "old", "the file was replaced without its own answer"
 
 
+def _merge_tree_into_dest(app, operation):
+    """F5 or F6 of "tree" into dest, where a "tree" is already: "Слить" answered."""
+    if operation == "copy":
+        dialog = _copy_into_dest(app, "tree")
+        app.click("Копировать", root=dialog)
+        conflict = app.wait_for_dialog("Конфликт при копировании")
+    else:
+        app.press("Tab")
+        app.focus_row("dest")
+        app.press("Return")
+        time.sleep(1.5)
+        app.press("Tab")
+        app.focus_row("tree")
+        app.press("F6")
+        _confirm_move(app)
+        conflict = app.wait_for_dialog("Конфликт при перемещении")
+    app.click("Слить", root=conflict)
+
+
+MERGE_QUESTION = 'В папке "tree" уже есть такие файлы'
+
+
+@NEEDS_KEYBOARD
+def test_merging_asks_once_about_the_files_already_there(app_with_tree):
+    """"Слить" used to overwrite every file of the same name inside, in silence. The files
+    already there are now listed in one question before the copy, and kept if so answered;
+    the rest of the folder is copied as ever."""
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "inner.txt"), "w") as handle:
+        handle.write("there")
+
+    _merge_tree_into_dest(app, "copy")
+    question = app.wait_for_dialog(MERGE_QUESTION)
+    assert app.find("label", "inner.txt", root=question, depth=DIALOG_DEPTH) is not None
+    app.click("Оставить", root=question)
+    app.wait_for_dialog_closed(MERGE_QUESTION)
+    app.wait_for_operations_done()
+
+    with open(app.path("dest", "tree", "inner.txt")) as handle:
+        assert handle.read() == "there", "the file already there was replaced"
+    assert os.path.isdir(app.path("dest", "tree", "hollow")), "the rest of the folder was not copied"
+    assert os.path.islink(app.path("dest", "tree", "link.txt"))
+    assert app.find("label", "1 файл не заменён: он уже был в папке назначения", timeout=20, depth=POPOVER_DEPTH)
+
+
+@NEEDS_KEYBOARD
+def test_merging_can_replace_every_file_already_there(app_with_tree):
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "inner.txt"), "w") as handle:
+        handle.write("there")
+
+    _merge_tree_into_dest(app, "copy")
+    question = app.wait_for_dialog(MERGE_QUESTION)
+    app.click("Заменить все", root=question)
+    app.wait_for_dialog_closed(MERGE_QUESTION)
+    app.wait_for_operations_done()
+
+    with open(app.path("dest", "tree", "inner.txt")) as handle:
+        assert handle.read() == "inner"
+
+
+@NEEDS_KEYBOARD
+def test_merging_replaces_only_the_older_files_when_asked_to():
+    now = time.time()
+    with App(
+        files={
+            "tree/older-there.txt": "copied",
+            "tree/newer-there.txt": "copied",
+            "dest/tree/older-there.txt": "there",
+            "dest/tree/newer-there.txt": "there",
+        },
+        mtimes={
+            "tree/older-there.txt": now - 60,
+            "dest/tree/older-there.txt": now - 86400,
+            "tree/newer-there.txt": now - 86400,
+            "dest/tree/newer-there.txt": now - 60,
+        },
+    ) as app:
+        _merge_tree_into_dest(app, "copy")
+        question = app.wait_for_dialog(MERGE_QUESTION)
+        assert app.find("label", "в источнике новее", root=question, depth=DIALOG_DEPTH) is not None
+        assert app.find("label", "в источнике старше", root=question, depth=DIALOG_DEPTH) is not None
+        app.click("Заменить более старые", root=question)
+        app.wait_for_dialog_closed(MERGE_QUESTION)
+        app.wait_for_operations_done()
+
+        with open(app.path("dest", "tree", "older-there.txt")) as handle:
+            assert handle.read() == "copied", "the older file there was not replaced"
+        with open(app.path("dest", "tree", "newer-there.txt")) as handle:
+            assert handle.read() == "there", "the newer file there was replaced"
+
+
+@NEEDS_KEYBOARD
+def test_a_merging_move_leaves_in_the_source_what_it_kept(app_with_tree):
+    """F6 used to delete the whole source tree after the copy — what the merge had kept
+    included, and it existed nowhere else. Only what was copied goes now."""
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "inner.txt"), "w") as handle:
+        handle.write("there")
+
+    _merge_tree_into_dest(app, "move")
+    question = app.wait_for_dialog(MERGE_QUESTION)
+    app.click("Оставить", root=question)
+    app.wait_for_dialog_closed(MERGE_QUESTION)
+    app.wait_for_operations_done()
+
+    with open(app.path("dest", "tree", "inner.txt")) as handle:
+        assert handle.read() == "there"
+    with open(app.path("tree", "inner.txt")) as handle:
+        assert handle.read() == "inner", "the file the merge kept was deleted from the source"
+    assert not app.lexists("tree", "link.txt"), "the link was not moved"
+    assert os.path.islink(app.path("dest", "tree", "link.txt"))
+    assert not app.exists("tree", "hollow"), "the empty folder was not moved"
+    assert app.find("label", '1 файл остался в "tree"', timeout=20, depth=POPOVER_DEPTH)
+
+
+@NEEDS_KEYBOARD
+def test_calling_the_merge_question_off_copies_nothing(app_with_tree):
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "inner.txt"), "w") as handle:
+        handle.write("there")
+
+    _merge_tree_into_dest(app, "copy")
+    question = app.wait_for_dialog(MERGE_QUESTION)
+    app.click("Отмена", root=question)
+    app.wait_for_dialog_closed(MERGE_QUESTION)
+    time.sleep(1.5)
+
+    assert not os.path.exists(app.path("dest", "tree", "hollow")), "something was copied"
+    with open(app.path("dest", "tree", "inner.txt")) as handle:
+        assert handle.read() == "there"
+
+
 @NEEDS_KEYBOARD
 def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
     """Shutting the question down with the window's own X button must mean "Отмена".
