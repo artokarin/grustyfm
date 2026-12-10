@@ -2223,8 +2223,16 @@ share that is already mounted there) does.
   [search.rs](src/file_panel/search.rs)): GTK's list of recently used files, read by
   `GtkRecentManager` in this process — gvfs's `recent:///` would read another's — the
   files of this machine that are still there, with a column of when each was last opened.
-  The line of the results stands in the place of the path ("Recent files: 12"), ".." and
+  **A recent file in a far place is never asked after** — every FUSE filesystem, the
+  network's, and the runtime directory, where gvfs and the document portal are: its row is
+  what GTK's list says (name, type, when), with no size, and it may have gone. Asked, an
+  FUSE mount held four threads of the shared pool in `request_wait_answer` for good and the
+  list never came; the reading now has a thread of its own besides, as a search does. The
+  line of the results stands in the place of the path ("Recent files: 12"), ".." and
   "×" lead back, the operations are the ordinary ones, and nothing can be put into it. It
+  shows that it is working as a folder does — the list's spinner, after a moment — and not
+  with the line's, which is a search's: a search goes on while what it found is already in
+  the list. The wastebasket's bar goes with the folder the panel left for it. It
   is read again when GTK's list changes. "Remove from Recent" takes a file off the list,
   by its path (an application writes its URI as it pleases), and leaves the file.
   **What is opened here joins it**, as in Nautilus (`open_with::remember`): Enter, F4 and
