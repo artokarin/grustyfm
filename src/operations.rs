@@ -71,28 +71,33 @@ pub enum Disk {
 pub enum Footprint {
     /// Reads the sources, writes into the destination.
     Copy { sources: Vec<PathBuf>, destination: PathBuf },
-    /// The same as a copy, unless every source is on the destination's filesystem and no
-    /// folder is merged into one there: then it only renames, and takes no turn.
-    Move { sources: Vec<PathBuf>, destination: PathBuf, merges: bool },
+    /// Each source and the folder it goes into — one for all, but for the undoing of a
+    /// move, which takes each back where it came from. The same as a copy, unless every
+    /// source is on its folder's filesystem and no folder is merged into one there: then
+    /// it only renames, and takes no turn.
+    Move { moves: Vec<(PathBuf, PathBuf)>, merges: bool },
 }
 
 impl Footprint {
     fn disks(&self) -> Vec<Disk> {
-        let (sources, destination) = match self {
-            Footprint::Copy { sources, destination } => (sources, destination),
-            Footprint::Move { sources, destination, merges } => {
-                let renames = !merges
-                    && sources
-                        .iter()
-                        .all(|source| crate::gfile::same_filesystem(source, destination));
-                if renames {
+        let paths: Vec<&Path> = match self {
+            Footprint::Copy { sources, destination } => sources
+                .iter()
+                .map(PathBuf::as_path)
+                .chain(std::iter::once(destination.as_path()))
+                .collect(),
+            Footprint::Move { moves, merges } => {
+                if Self::only_renames(moves, *merges) {
                     return Vec::new();
                 }
-                (sources, destination)
+                moves
+                    .iter()
+                    .flat_map(|(source, folder)| [source.as_path(), folder.as_path()])
+                    .collect()
             }
         };
         let mut disks = Vec::new();
-        for path in sources.iter().chain(std::iter::once(destination)) {
+        for path in paths {
             if let Some(disk) = disk_of(path) {
                 if !disks.contains(&disk) {
                     disks.push(disk);
@@ -100,6 +105,15 @@ impl Footprint {
             }
         }
         disks
+    }
+
+    /// Whether a move writes no data: every source is on its folder's filesystem, and no
+    /// folder is merged into — a merge copies even there.
+    fn only_renames(moves: &[(PathBuf, PathBuf)], merges: bool) -> bool {
+        !merges
+            && moves
+                .iter()
+                .all(|(source, folder)| crate::gfile::same_filesystem(source, folder))
     }
 }
 
@@ -726,6 +740,27 @@ mod tests {
     fn a_move_that_only_renames_takes_no_turn() {
         let a = [device("a")];
         assert_eq!(startable(&[Place::Running(Some(&a)), waiting(&[])]), vec![1]);
+    }
+
+    /// A move into several folders — the undoing of a move out of a search's results —
+    /// only renames while each source is on its own folder's filesystem, and nothing is
+    /// merged into.
+    #[test]
+    fn a_move_renames_only_while_each_source_is_on_its_folders_filesystem() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        let (one, two) = (a.join("one"), b.join("two"));
+        std::fs::write(&one, "").unwrap();
+        std::fs::write(&two, "").unwrap();
+
+        let back = vec![(one.clone(), b.clone()), (two.clone(), a.clone())];
+        assert!(Footprint::only_renames(&back, false));
+        assert!(!Footprint::only_renames(&back, true));
+        // /proc is no temporary folder's filesystem.
+        let across = vec![(one, b), (two, PathBuf::from("/proc"))];
+        assert!(!Footprint::only_renames(&across, false));
     }
 
     #[test]

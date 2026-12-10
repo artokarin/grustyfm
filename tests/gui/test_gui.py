@@ -3248,6 +3248,55 @@ def test_ctrl_z_moves_back(app):
 
 
 @NEEDS_KEYBOARD
+def test_ctrl_z_puts_a_renamed_move_back_under_its_name(app):
+    """F6 to a path ending in another name, then Ctrl+Z: the file comes back under the name
+    it had — it used to come back under the new one."""
+    app.focus_row("gamma.log")
+    app.press("F6")
+    dialog = app.wait_for_dialog("Переместить файлы")
+    app.type_into(_destination_field(app, dialog), app.path("subdir", "renamed.log"))
+    _verdict_says(app, dialog, 'Под именем "renamed.log"')
+    _wait_until(lambda: _sensitive(app.find("push button", "Переместить", root=dialog)), "still greyed")
+    app.click("Переместить", root=dialog)
+    _wait_until(lambda: app.exists("subdir", "renamed.log"), "the file was never moved")
+
+    _undo(app)
+    _wait_until(lambda: app.exists("gamma.log"), "the move was never undone under the old name")
+    assert not app.exists("subdir", "renamed.log")
+    assert not app.exists("renamed.log")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_puts_what_was_moved_out_of_the_results_back_into_each_folder():
+    """A search's results hold files of many folders. Undoing their move used to take back
+    only those of the first one's folder, and to count the whole move undone."""
+    with App(files={"one/a.txt": "a", "two/b.txt": "b"}, dirs=["dest"]) as app:
+        app.press("Tab")
+        app.focus_row("dest")
+        app.press("Return")
+        _wait_for_path(app, app.path("dest"), side=1)
+        app.press("Tab")
+        app.search("*.txt")
+        app.focus_row("a.txt")
+        app.mark_current_row()
+        app.mark_current_row()
+        app.press("F6")
+        _confirm_move(app)
+        _wait_until(
+            lambda: app.exists("dest", "a.txt") and app.exists("dest", "b.txt"),
+            "the found files were never moved",
+        )
+
+        _undo(app)
+        _wait_until(
+            lambda: app.exists("one", "a.txt") and app.exists("two", "b.txt"),
+            "the files did not go back each into its own folder",
+        )
+        assert not app.exists("dest", "a.txt")
+        assert not app.exists("dest", "b.txt")
+
+
+@NEEDS_KEYBOARD
 def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
     """The fresh copy goes; the file the copy replaced stays, with what the copy put there."""
     with open(app.path("subdir", "beta.txt"), "w") as fh:

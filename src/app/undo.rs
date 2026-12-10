@@ -30,6 +30,7 @@ use libadwaita::Toast;
 use std::path::{Path, PathBuf};
 use tr::tr;
 
+use crate::destination::Arrival;
 use crate::journal::{self, Item, Journalled, Kind, Operation};
 
 use super::AppWindow;
@@ -159,30 +160,28 @@ impl AppWindow {
         });
     }
 
-    /// Moves what was moved back where it came from, through the move itself.
+    /// Moves what was moved back where it came from, through the move itself: each item
+    /// into its own folder, under the name it had there.
+    ///
+    /// A selection is one folder's, but a search's results and the recent files hold many:
+    /// everything used to go back into the first item's folder — only what had come from
+    /// there, the rest staying where it was while the whole move counted as undone.
     fn undo_move(&self, op: Operation) {
-        // A selection is one folder's, so everything goes back to one place.
-        let Some(home) = op
+        let items: Vec<(PathBuf, Arrival)> = op
             .items
             .iter()
-            .find_map(|item| item.from.as_deref().and_then(Path::parent))
-            .map(Path::to_path_buf)
-        else {
+            .filter_map(|item| {
+                let (from, to) = (item.from.as_deref()?, item.to.as_deref()?);
+                Some((to.to_path_buf(), arrival_back(from, to)?))
+            })
+            .collect();
+        if items.is_empty() {
             journal::end_undo(op.id, None);
             return;
-        };
-        let moved: Vec<PathBuf> = op
-            .items
-            .iter()
-            .filter(|item| item.from.as_deref().and_then(Path::parent) == Some(home.as_path()))
-            .filter_map(|item| item.to.clone())
-            .collect();
-        let (active, other) = self.panels();
-        Self::move_files_multiple(
-            &moved,
-            &crate::destination::Arrival::into(home.clone()),
-            &active,
-            &other,
+        }
+        Self::move_each(
+            self.upcast_ref::<gtk::ApplicationWindow>(),
+            items,
             Journalled::UndoOf(op.id),
             self.transfer_options(super::transfer_dialog::Transfer::Move),
         );
@@ -232,6 +231,22 @@ impl AppWindow {
         active.refresh();
         other.refresh();
     }
+}
+
+/// Where undoing a move takes what went to `to`: into the folder `from` is in, under
+/// `from`'s name where the move gave it another — F6 to a path ending in a new name. It
+/// used to come back under the new one.
+///
+/// Not where a path ends in an object's id ([`crate::remote::names_by_id`], Google Drive):
+/// there the last components differ with no rename at all, and an id is no name to give —
+/// the copy engine would make it the title. There it comes back under the name it has.
+fn arrival_back(from: &Path, to: &Path) -> Option<Arrival> {
+    let folder = from.parent()?.to_path_buf();
+    let renamed = from.file_name() != to.file_name()
+        && !crate::remote::names_by_id(from)
+        && !crate::remote::names_by_id(to);
+    let rename = renamed.then(|| from.file_name().map(ToOwned::to_owned)).flatten();
+    Some(Arrival { folder, rename })
 }
 
 /// Renames back. Blocking.
@@ -360,6 +375,23 @@ mod tests {
         std::fs::write(&link, "other").unwrap();
         assert!(remove_symlink(&made(&target, &link)).is_err());
         assert!(link.exists());
+    }
+
+    /// A move is undone into the folder each item came from, under the name it had there —
+    /// except where a path ends in an id, which is no name to give back.
+    #[test]
+    fn a_move_goes_back_into_its_folder_under_its_name_there() {
+        let back = |from: &str, to: &str| arrival_back(Path::new(from), Path::new(to)).unwrap();
+        assert_eq!(back("/a/x.txt", "/b/x.txt"), Arrival::into("/a"));
+        assert_eq!(
+            back("/a/x.txt", "/b/y.txt"),
+            Arrival { folder: PathBuf::from("/a"), rename: Some("x.txt".into()) }
+        );
+        assert_eq!(arrival_back(Path::new("/"), Path::new("/b/x")), None);
+
+        let Some(gvfs) = crate::remote::gvfs_root() else { return };
+        let drive = gvfs.join("google-drive:host=example.com,user=someone/0AbC");
+        assert_eq!(arrival_back(&drive.join("1AbC"), Path::new("/b/Report.pdf")), Some(Arrival::into(drive)));
     }
 
     /// What stands under a new folder's name when its making is undone: only the folder

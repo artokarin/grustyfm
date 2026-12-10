@@ -297,6 +297,9 @@ impl MoveTally {
 struct Planned {
     source: PathBuf,
     target: PathBuf,
+    /// The folder `target` is in, and the name given there, if one was: what a copy of it
+    /// is planned into and named by.
+    arrival: Arrival,
     existing_dir: ExistingDir,
 }
 
@@ -320,8 +323,9 @@ struct Decisions {
 #[derive(Clone)]
 struct Asking {
     window: ApplicationWindow,
-    sources: Vec<PathBuf>,
-    arrival: Arrival,
+    /// What is moved, and where each goes: one folder for all, but for the undoing of a
+    /// move, which takes each back where it came from.
+    items: Vec<(PathBuf, Arrival)>,
     /// The kinds of conflict "Replace all" was pressed for.
     replace_all: ReplaceAll,
     decisions: Decisions,
@@ -433,21 +437,33 @@ impl AppWindow {
         journalled: Journalled,
         options: CopyOptions,
     ) {
-        let began = crate::utils::now();
         let Some(window) = target_panel.root().and_downcast::<ApplicationWindow>() else {
             warn!("No window to move from");
             return;
         };
-        let sources = source_paths.to_vec();
-        let asked = sources.len();
+        let items = source_paths.iter().map(|source| (source.clone(), arrival.clone())).collect();
+        Self::move_each(&window, items, journalled, options);
+    }
+
+    /// [`Self::move_files_multiple`] with a place of its own for each item: what undoing
+    /// a move takes, whose items came from many folders — a search's results, the recent
+    /// files — and go back each to its own, under the name it had there. Still one move:
+    /// every question first, one bar, one toast.
+    pub(crate) fn move_each(
+        window: &ApplicationWindow,
+        items: Vec<(PathBuf, Arrival)>,
+        journalled: Journalled,
+        options: CopyOptions,
+    ) {
+        let began = crate::utils::now();
+        let asked = items.len();
         let start = {
             let window = window.clone();
-            let sources = sources.clone();
-            let arrival = arrival.clone();
+            let items = items.clone();
             move |decisions: Decisions| {
                 // Then what the folders merged into hold already, asked about once.
                 let pours = if decisions.cancelled { Vec::new() } else { decisions.merges.clone() };
-                let (window, sources, arrival) = (window.clone(), sources.clone(), arrival.clone());
+                let (window, items) = (window.clone(), items.clone());
                 let asking_window = window.clone();
                 Self::ask_about_existing_files(&asking_window, pours, SymlinkMode::Preserve, move |answer| {
                     let mut decisions = decisions;
@@ -459,8 +475,7 @@ impl AppWindow {
                     });
                     Self::start_moving(
                         &window,
-                        &sources,
-                        &arrival,
+                        &items,
                         decisions,
                         asked,
                         began,
@@ -472,9 +487,8 @@ impl AppWindow {
         };
         Self::ask_about_moves(
             Asking {
-                window,
-                sources,
-                arrival: arrival.clone(),
+                window: window.clone(),
+                items,
                 replace_all: ReplaceAll::default(),
                 decisions: Decisions::default(),
                 then: std::rc::Rc::new(start),
@@ -486,9 +500,9 @@ impl AppWindow {
     /// Walks the items from `index` on, deciding each where nothing has to be asked, and
     /// stops at the first question — its answer walks on from the next item.
     fn ask_about_moves(mut asking: Asking, mut index: usize) {
-        let target_dir = asking.arrival.folder.clone();
-        while index < asking.sources.len() {
-            let source = asking.sources[index].clone();
+        while index < asking.items.len() {
+            let (source, arrival) = asking.items[index].clone();
+            let target_dir = arrival.folder.clone();
             index += 1;
             if !crate::utils::path_exists(&source) {
                 asking
@@ -499,7 +513,7 @@ impl AppWindow {
             }
             // file_name() is empty only for the root and for paths ending in "..";
             // there is nowhere to move those, so they are skipped
-            let Some(file_name) = moved_name(&source, &asking.arrival) else {
+            let Some(file_name) = moved_name(&source, &arrival) else {
                 warn!(path = %source.display(), "Skipping: could not work out the file name");
                 continue;
             };
@@ -507,7 +521,7 @@ impl AppWindow {
             if !crate::utils::path_exists(&target) {
                 // Nothing in the way, so the answer about an existing directory is never
                 // consulted.
-                asking.decisions.planned.push(Planned { source, target, existing_dir: ExistingDir::default() });
+                asking.decisions.planned.push(Planned { source, target, arrival, existing_dir: ExistingDir::default() });
                 continue;
             }
 
@@ -527,12 +541,12 @@ impl AppWindow {
             if asking.replace_all.covers(folder) {
                 // "Replace all" carries the replacing answer to every item of its kind it
                 // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
-                asking.decisions.planned.push(Planned { source, target, existing_dir: ExistingDir::Replace });
+                asking.decisions.planned.push(Planned { source, target, arrival, existing_dir: ExistingDir::Replace });
                 continue;
             }
 
             // The "Replace all" button appears only when more items are still to come
-            let has_more = index < asking.sources.len();
+            let has_more = index < asking.items.len();
             let window = asking.window.clone();
             let (asked_source, asked_target) = (source.clone(), target.clone());
             Self::show_replace_dialog(
@@ -548,6 +562,7 @@ impl AppWindow {
                         asking.decisions.planned.push(Planned {
                             source: source.clone(),
                             target: target.clone(),
+                            arrival: arrival.clone(),
                             existing_dir,
                         });
                     };
@@ -589,11 +604,9 @@ impl AppWindow {
     }
 
     /// Queues the move the questions came to; with nothing to move, says so at once.
-    #[allow(clippy::too_many_arguments)]
     fn start_moving(
         window: &ApplicationWindow,
-        sources: &[PathBuf],
-        arrival: &Arrival,
+        items: &[(PathBuf, Arrival)],
         decisions: Decisions,
         asked: usize,
         began: i64,
@@ -614,12 +627,11 @@ impl AppWindow {
         let merges = !decisions.merges.is_empty();
         let planned = decisions.planned;
         let footprint = crate::operations::Footprint::Move {
-            sources: planned.iter().map(|item| item.source.clone()).collect(),
-            destination: arrival.folder.clone(),
+            moves: planned.iter().map(|item| (item.source.clone(), item.arrival.folder.clone())).collect(),
             merges,
         };
-        let title = match sources {
-            [one] => tr!(
+        let title = match items {
+            [(one, _)] => tr!(
                 "Moving \"{}\"",
                 one.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()
             ),
@@ -627,28 +639,14 @@ impl AppWindow {
         };
         let parent = window.clone();
         let window = window.clone();
-        let arrival = arrival.clone();
 
         let operation = crate::operations::begin(crate::operations::Kind::Move, title, footprint, move |id, progress| {
             let ui = glib::thread_guard::ThreadGuard::new(window);
-            // Only a name the user gave. Otherwise a copy's plan names it itself, as F5's
-            // does: the target may end in a Drive id, which a native move keeps and a copy
-            // would turn into the title.
-            let rename = arrival.rename.clone();
-            let folder = arrival.folder.clone();
             crate::copy_manager::spawn_operation_thread(move || {
-                let run = Self::carry_out_moves(
-                    &planned,
-                    &folder,
-                    rename.as_deref(),
-                    tally,
-                    &progress,
-                    write_mode,
-                    existing_files,
-                );
+                let run = Self::carry_out_moves(&planned, tally, &progress, write_mode, existing_files);
                 glib::idle_add_once(move || {
                     let window = ui.into_inner();
-                    Self::finish_moving(&window, id, &planned, &folder, run, asked, journalled);
+                    Self::finish_moving(&window, id, &planned, run, asked, journalled);
                 });
             });
         });
@@ -659,26 +657,26 @@ impl AppWindow {
 
     /// The move itself, on the operation's thread: how each item goes first — the plans of
     /// those that copy are made then, so the bar is the whole move's — and then each goes.
-    #[allow(clippy::too_many_arguments)]
     fn carry_out_moves(
         planned: &[Planned],
-        folder: &Path,
-        rename: Option<&std::ffi::OsStr>,
         tally: MoveTally,
         progress: &crate::progress_dialog::MultiFileProgressReporter,
         write_mode: WriteMode,
         existing_files: crate::merge::ExistingFiles,
     ) -> MoveRun {
         let cancellable = Some(&progress.cancellable);
-        // The plan of what copying `source` takes, settled for what a folder merged into
+        // The plan of what copying `item` takes, settled for what a folder merged into
         // holds already — `merging` says it pours into one. The folder merged into is the
         // one the plan makes at the top: on Google Drive the target a native move would
-        // take ends in an id, and the copy goes by the title.
-        let plan_of = |source: &Path, merging: bool| {
+        // take ends in an id, and the copy goes by the title. Named only by a name the
+        // user gave: otherwise a copy's plan names it itself, as F5's does — the target may
+        // end in a Drive id, which a native move keeps and a copy would turn into the title.
+        let plan_of = |item: &Planned, merging: bool| {
+            let folder = item.arrival.folder.as_path();
             let plan = crate::copy_plan::build_copy_plan_named(
-                &[source.to_path_buf()],
+                std::slice::from_ref(&item.source),
                 folder,
-                rename,
+                item.arrival.rename.as_deref(),
                 // A link moved is a link: skipped, it would go with its source.
                 SymlinkMode::Preserve,
                 cancellable,
@@ -686,7 +684,7 @@ impl AppWindow {
             let roots: Vec<PathBuf> = plan
                 .items
                 .iter()
-                .filter_map(|item| match item {
+                .filter_map(|planned| match planned {
                     CopyItem::Directory { target, .. } if merging && target.parent() == Some(folder) => {
                         Some(target.clone())
                     }
@@ -701,12 +699,13 @@ impl AppWindow {
             if progress.checkpoint() {
                 return MoveRun::stopped(tally, Vec::new(), true);
             }
-            let situation = MoveSituation::look_at(&item.source, &item.target, folder, item.existing_dir);
+            let situation =
+                MoveSituation::look_at(&item.source, &item.target, &item.arrival.folder, item.existing_dir);
             steps.push(match choose_move_mechanism(situation) {
                 MoveMechanism::Rename { replace_existing_dir } => Step::Rename { replace_existing_dir },
                 MoveMechanism::CopyThenDelete { replace_existing_dir } => {
                     let merging = !replace_existing_dir && situation.target_is_dir;
-                    match plan_of(&item.source, merging) {
+                    match plan_of(item, merging) {
                         Ok(settled) => Step::Copy { settled, replace_existing_dir },
                         Err(error) if error.is_cancelled() => {
                             return MoveRun::stopped(tally, Vec::new(), true);
@@ -760,7 +759,7 @@ impl AppWindow {
                                 // copy starts from the state the move found. Its size
                                 // joins the total now. Nothing was in the way, or it is
                                 // being replaced: nothing is merged into.
-                                match plan_of(&item.source, false) {
+                                match plan_of(item, false) {
                                     Ok(settled) => {
                                         progress.total_bytes.fetch_add(settled.plan.total_bytes, std::sync::atomic::Ordering::Relaxed);
                                         progress.file_count.fetch_add(settled.plan.file_count(), std::sync::atomic::Ordering::Relaxed);
@@ -865,19 +864,23 @@ impl AppWindow {
         window: &ApplicationWindow,
         id: crate::operations::Id,
         planned: &[Planned],
-        folder: &Path,
         run: MoveRun,
         asked: usize,
         journalled: Journalled,
     ) {
+        // Where things went, and where they came from: one folder each for a plain move, but
+        // a move out of a search's results — or the undoing of one — has many of either.
+        let mut arrived: Vec<&Path> = planned.iter().map(|item| item.arrival.folder.as_path()).collect();
+        arrived.sort();
+        arrived.dedup();
         let reporting = AppWindow::reporting_window(window);
         let app_window = reporting.as_ref();
         if let Some(app_window) = app_window {
-            app_window.refresh_showing(folder);
             let mut left: Vec<&Path> = planned.iter().filter_map(|item| item.source.parent()).collect();
+            left.sort();
             left.dedup();
-            for parent in left {
-                app_window.refresh_showing(parent);
+            for folder in arrived.iter().chain(&left) {
+                app_window.refresh_showing(folder);
             }
         }
 
@@ -920,7 +923,15 @@ impl AppWindow {
             Self::show_error_dialog(
                 app_window,
                 &tr!("Not everything was moved"),
-                &super::copy_ops::mismatch_messages(&run.mismatches, folder, ConflictOperation::Move),
+                // Named below the folder moved into; below several, in full.
+                &super::copy_ops::mismatch_messages(
+                    &run.mismatches,
+                    match arrived.as_slice() {
+                        [one] => one,
+                        _ => Path::new(""),
+                    },
+                    ConflictOperation::Move,
+                ),
             );
         }
     }

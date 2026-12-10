@@ -1275,8 +1275,13 @@ share that is already mounted there) does.
   the disk, because an old operation may find it changed: a rename renames back unless the
   new name is gone or the old one taken; a new folder is deleted only while it is a folder
   and empty (`NotEmpty` is the refusal; `g_file_delete` takes a file as readily, and took
-  one that had come to stand under the folder's name since, for good); a move goes back through `move_files_multiple` itself, with
-  its questions and its progress; a copy loses only its `fresh` items — into the
+  one that had come to stand under the folder's name since, for good); a move goes back
+  through the move itself (`move_each`), with its questions and its progress, each item
+  into the folder it came from and under the name it had there (`arrival_back`) — a
+  search's results and the recent files hold many folders, and everything used to go
+  into the first one's, only what had come from there; an F6 to a new name came back under
+  that name. Not on Google Drive, whose paths end in ids (`remote::names_by_id`), which are
+  no name to give back. A copy loses only its `fresh` items — into the
   wastebasket, or on a server for good after asking — since taking away a copy that
   replaced or merged into something takes that too; a deletion into the wastebasket is put
   back by [trash.rs](src/trash.rs), which reads `info/*.trashinfo` in the home trash and the

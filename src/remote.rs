@@ -95,6 +95,20 @@ fn is_remote_under(path: &Path, gvfs_root: &Path) -> bool {
     matches!(scheme_under(path, gvfs_root), Some(scheme) if scheme != ARCHIVE_SCHEME)
 }
 
+/// The backend whose paths end in an object's id rather than its name.
+const GOOGLE_DRIVE_SCHEME: &str = "google-drive";
+
+/// Whether a path's last component is an object's id rather than its name: on Google Drive
+/// it is (`standard::name` is the id, the title being the display name), on every other
+/// backend the name. Where it is, a name can be neither read off the path nor given by one.
+pub fn names_by_id(path: &Path) -> bool {
+    gvfs_root().is_some_and(|root| names_by_id_under(path, &root))
+}
+
+fn names_by_id_under(path: &Path, gvfs_root: &Path) -> bool {
+    scheme_under(path, gvfs_root) == Some(GOOGLE_DRIVE_SCHEME)
+}
+
 /// The directory the whole share appears under — or the phone, the archive or the
 /// administrator's place: every gvfs mount has one.
 pub(crate) fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
@@ -767,6 +781,16 @@ mod tests {
     // === titles ===
 
     const DRIVE_MOUNT: &str = "google-drive:host=example.com,user=someone";
+
+    /// Only Drive's paths end in ids: a share's, a phone's and this machine's end in names.
+    #[test]
+    fn only_drive_names_by_id() {
+        let gvfs = Path::new(GVFS);
+        assert!(names_by_id_under(&under(DRIVE_MOUNT, "0AbC/1AbC"), gvfs));
+        assert!(!names_by_id_under(&under("sftp:host=example-server", "home/a.txt"), gvfs));
+        assert!(!names_by_id_under(&under("mtp:host=Phone", "Download/a.jpg"), gvfs));
+        assert!(!names_by_id_under(Path::new("/home/u/a.txt"), gvfs));
+    }
 
     fn book_with(titles: &[(&str, &str)]) -> TitleBook {
         let mut book = TitleBook::default();
