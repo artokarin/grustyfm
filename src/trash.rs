@@ -19,6 +19,12 @@
 //! filesystem's own trash) and when (`DeletionDate=`, local time). The same path can be in
 //! there several times; the one wanted is the latest deleted while the operation ran.
 //!
+//! **A filesystem's own trash is taken only once it passes the specification's checks**
+//! ([`usable`]): neither it nor its `files` and `info` a link, the user's own, and the
+//! administrator's `.Trash` with its sticky bit. A disk is anyone's to write: a trash on a
+//! stick whose `files` led to `/home` was listed as the user's deleted files, and emptying
+//! the wastebasket deleted the home through it.
+//!
 //! **A panel shows the wastebasket as a place**, `trash:///`, standing at the home trash's
 //! `files` ([`root`]) — a real folder, so going there, back and forth, refreshing and
 //! watching are a folder's. What it lists there is every trash's contents ([`all`]), each
@@ -115,25 +121,100 @@ pub fn all() -> Vec<Trash> {
     all_from(Trash::home(), &crate::mounts::near(&crate::mounts::table()), uid())
 }
 
-/// `home`, then every own trash under `tops` that is there, each once: a filesystem
-/// mounted twice, bound elsewhere, has its trash in both places.
+/// `home`, then every own trash under `tops` that is there and [`usable`], each once: a
+/// filesystem mounted twice, bound elsewhere, has its trash in both places.
 fn all_from(home: Trash, tops: &[PathBuf], uid: u32) -> Vec<Trash> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
-    let own = tops.iter().flat_map(|top| own_trashes(top, uid));
-    for trash in std::iter::once(home).chain(own) {
-        match std::fs::metadata(trash.files()) {
+    // The home one counts before anything has gone into it: a panel stands there. Its
+    // `files` is followed, as it always was: the home is the user's own, and a link there is
+    // one they made.
+    match std::fs::metadata(home.files()) {
+        Ok(meta) if meta.is_dir() => {
+            seen.insert((meta.dev(), meta.ino()));
+        }
+        _ => {}
+    }
+    found.push(home);
+
+    for trash in tops.iter().flat_map(|top| own_trashes(top, uid)) {
+        // Nothing there is what nearly every disk says.
+        if std::fs::symlink_metadata(&trash.dir).is_err() {
+            continue;
+        }
+        if !usable(&trash, uid) {
+            report_unusable(&trash.dir);
+            continue;
+        }
+        match std::fs::symlink_metadata(trash.files()) {
             Ok(meta) if meta.is_dir() => {
                 if seen.insert((meta.dev(), meta.ino())) {
                     found.push(trash);
                 }
             }
-            // The home one counts before anything has gone into it: a panel stands there.
-            _ if trash.topdir.is_none() => found.push(trash),
             _ => {}
         }
     }
     found
+}
+
+/// Whether a filesystem's own trash may be listed, emptied and put back from: the checks
+/// the specification asks for, as GLib's `g_file_trash` makes them before it trashes
+/// anything there — and the same of `files` and `info`, which nothing else stops being a
+/// link.
+///
+/// Without them a trash was whatever a disk said it was. A stick formatted elsewhere with
+/// `.Trash-1000/files` a link to `/home`, or another user's `/dev/shm/.Trash-1000`, had the
+/// home folders listed as deleted items, and "Empty the Wastebasket" deleted them through
+/// the link. Every check looks at the entry itself (`symlink_metadata`), never through it:
+///
+/// - the administrator's `.Trash` is a directory with the sticky bit, which the
+///   specification requires before a `.Trash/$uid` in it may be used;
+/// - `.Trash/$uid` or `.Trash-$uid` is a directory owned by the user — on this machine
+///   nobody else can make one so;
+/// - `files` and `info`, where they are, are directories.
+///
+/// The home trash is the user's own and is not asked: [`all_from`] never hands it here.
+fn usable(trash: &Trash, uid: u32) -> bool {
+    let Some(top) = &trash.topdir else {
+        return true;
+    };
+    let directory = |path: &Path| {
+        std::fs::symlink_metadata(path)
+            .ok()
+            .filter(|meta| meta.file_type().is_dir())
+    };
+    let shared = top.join(".Trash");
+    if trash.dir.parent() == Some(shared.as_path())
+        && directory(&shared).is_none_or(|meta| meta.mode() & libc::S_ISVTX == 0)
+    {
+        return false;
+    }
+    if directory(&trash.dir).is_none_or(|meta| meta.uid() != uid) {
+        return false;
+    }
+    ["files", "info"]
+        .iter()
+        .all(|part| match std::fs::symlink_metadata(trash.dir.join(part)) {
+            Ok(meta) => meta.file_type().is_dir(),
+            // Not made yet: nothing has gone in.
+            Err(_) => true,
+        })
+}
+
+/// Says in the log, once a run, that the trash at `dir` failed its checks — what the
+/// specification asks to be reported. Not to the user: the trash is simply not shown, and
+/// the panels ask for the trashes every time they read the wastebasket.
+fn report_unusable(dir: &Path) {
+    static REPORTED: std::sync::LazyLock<std::sync::Mutex<HashSet<PathBuf>>> =
+        std::sync::LazyLock::new(Default::default);
+    let mut reported = REPORTED.lock().unwrap_or_else(|poison| poison.into_inner());
+    if reported.insert(dir.to_path_buf()) {
+        tracing::warn!(
+            trash = %dir.display(),
+            "A disk's trash is not used: it is a link, someone else's, or lacks the sticky bit the specification asks for"
+        );
+    }
 }
 
 /// Where a path is in the wastebasket.
@@ -405,6 +486,11 @@ impl RestoreError {
 
 /// Reads a `.trashinfo`: the path it came from — resolved against `topdir` when relative,
 /// as a filesystem's own trash writes it — and when it was deleted.
+///
+/// A path with a `..` in it is no place of origin: the specification forbids one, GLib and
+/// Nautilus never write one, and it is how a trash made elsewhere would lead a restore out
+/// of its filesystem's top. Such an item is listed with no original place, and is not put
+/// back.
 pub fn parse_info(text: &str, topdir: Option<&Path>) -> Option<(PathBuf, i64)> {
     use std::os::unix::ffi::OsStrExt;
 
@@ -425,6 +511,9 @@ pub fn parse_info(text: &str, topdir: Option<&Path>) -> Option<(PathBuf, i64)> {
         }
     }
     let path = path?;
+    if path.components().any(|part| part == std::path::Component::ParentDir) {
+        return None;
+    }
     let path = match topdir {
         Some(top) if path.is_relative() => top.join(path),
         _ => path,
@@ -444,7 +533,8 @@ pub fn choose<'a>(entries: &'a [Entry], original: &Path, began: i64, ended: i64)
 }
 
 /// The trash directories `path` could have gone to, each with the top of its filesystem
-/// for a trash that keeps its paths relative to it.
+/// for a trash that keeps its paths relative to it — a filesystem's own only where it is
+/// [`usable`], as when the wastebasket is listed.
 fn trash_dirs(path: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut dirs = vec![(glib::user_data_dir().join("Trash"), None)];
 
@@ -460,7 +550,13 @@ fn trash_dirs(path: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
         .last()
         .map(Path::to_path_buf);
     if let Some(top) = top {
-        dirs.extend(own_trashes(&top, uid()).map(|trash| (trash.dir, trash.topdir)));
+        let uid = uid();
+        dirs.extend(
+            own_trashes(&top, uid)
+                .into_iter()
+                .filter(|trash| usable(trash, uid))
+                .map(|trash| (trash.dir, trash.topdir)),
+        );
     }
     dirs
 }
@@ -645,6 +741,79 @@ mod tests {
         let tops = [tmp.path().to_path_buf(), tmp.path().to_path_buf(), PathBuf::from("/nonexistent")];
         let found = all_from(home.clone(), &tops, uid());
         assert_eq!(found, [home, own]);
+    }
+
+    /// What a stick formatted elsewhere can hold: a trash whose `files` leads to the home.
+    /// Listed, the home's folders were the wastebasket's items, and emptying it deleted them.
+    #[test]
+    fn a_trash_whose_files_is_a_link_is_not_used() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let precious = tmp.path().join("precious");
+        std::fs::create_dir(&precious).unwrap();
+        std::fs::write(precious.join("thesis.odt"), "years of work").unwrap();
+        let top = tmp.path().join("stick");
+        let dir = top.join(format!(".Trash-{}", uid()));
+        std::fs::create_dir_all(dir.join("info")).unwrap();
+        std::os::unix::fs::symlink(&precious, dir.join("files")).unwrap();
+
+        let home = Trash { dir: tmp.path().join("no-home-trash-yet"), topdir: None };
+        let found = all_from(home.clone(), &[top], uid());
+        assert_eq!(found, [home]);
+        assert!(items(&found).is_empty());
+        assert!(precious.join("thesis.odt").exists());
+    }
+
+    #[test]
+    fn a_trash_that_is_a_link_itself_is_not_used() {
+        let (tmp, real) = top_with(&[("a.txt", "a.txt", false)]);
+        let top = tmp.path().join("elsewhere");
+        std::fs::create_dir(&top).unwrap();
+        std::os::unix::fs::symlink(&real.dir, top.join(format!(".Trash-{}", uid()))).unwrap();
+        let info_link_top = tmp.path().join("info-elsewhere");
+        let dir = info_link_top.join(format!(".Trash-{}", uid()));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        std::os::unix::fs::symlink(real.dir.join("info"), dir.join("info")).unwrap();
+
+        let home = Trash { dir: tmp.path().join("no-home-trash-yet"), topdir: None };
+        assert_eq!(all_from(home.clone(), &[top, info_link_top], uid()), [home]);
+    }
+
+    /// Made by this user, asked for as somebody else's: on this machine only that somebody
+    /// could have made it so, and anyone else's is not to be emptied.
+    #[test]
+    fn a_trash_owned_by_someone_else_is_not_used() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let other = uid() + 1;
+        std::fs::create_dir_all(tmp.path().join(format!(".Trash-{other}")).join("files")).unwrap();
+        let home = Trash { dir: tmp.path().join("no-home-trash-yet"), topdir: None };
+        assert_eq!(all_from(home.clone(), &[tmp.path().to_path_buf()], other), [home]);
+    }
+
+    #[test]
+    fn the_administrators_trash_is_used_only_with_its_sticky_bit() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = tmp.path().to_path_buf();
+        let shared = top.join(".Trash");
+        std::fs::create_dir_all(shared.join(uid().to_string()).join("files")).unwrap();
+        let home = Trash { dir: top.join("no-home-trash-yet"), topdir: None };
+
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let alone = all_from(home.clone(), std::slice::from_ref(&top), uid());
+        assert_eq!(alone, std::slice::from_ref(&home));
+
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        let found = all_from(home.clone(), std::slice::from_ref(&top), uid());
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[1].dir, shared.join(uid().to_string()));
+    }
+
+    #[test]
+    fn a_path_that_climbs_out_is_no_place_of_origin() {
+        for path in ["../../home/u/.bashrc", "photos/../../x", "/home/u/../../etc/x"] {
+            let text = format!("[Trash Info]\nPath={path}\nDeletionDate=2026-10-21T18:44:05\n");
+            assert_eq!(parse_info(&text, Some(Path::new("/media/stick"))), None, "{path}");
+        }
     }
 
     #[test]

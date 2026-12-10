@@ -2204,7 +2204,14 @@ share that is already mounted there) does.
   home trash's own folder, so that going there, back and forth, refreshing and watching
   are a folder's; what the listing puts there is every trash's items (`trash::all`: the
   home one and each near filesystem's `.Trash/$uid` and `.Trash-$uid`, far mounts not
-  asked, a filesystem bound twice counted once), each by the name it had (`.trashinfo`),
+  asked, a filesystem bound twice counted once — **and a filesystem's own trash only once it
+  passes the specification's checks**, `trash::usable`, as GLib's `g_file_trash` makes them:
+  it, its `files` and its `info` no links (`symlink_metadata`), the user's own, the
+  administrator's `.Trash` sticky. A disk is anyone's to write: a stick made elsewhere with
+  `.Trash-1000/files` a link to `/home`, or another user's `/dev/shm/.Trash-1000`, had the
+  home folders listed as deleted items and emptied through the link; a refused trash is
+  said in the log once a run. A `.trashinfo` whose `Path=` holds a `..` is no place of
+  origin), each by the name it had (`.trashinfo`),
   with "Original location" (the folder column, retitled) and "Deleted", a column only it
   has. Where a path is in it is told by the path's shape (`trash::locate`), as an archive's
   is by the mount's name, and the three funnels ask it first: it is shown `trash:///docs/a`,
