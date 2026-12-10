@@ -375,15 +375,21 @@ struct Used {
 
 /// The files GTK's list of recently used ones holds, on this machine, the latest opened
 /// first. Read on the main thread: the manager is GTK's, and it has the list in memory.
+///
+/// As gvfs's `recent:///` takes them, which is what Nautilus shows: no folders, and none an
+/// application marked private — kept off shared lists. When is the entry's last change: an
+/// application opening a file again changes that, and leaves the "visited" date as it was —
+/// on the developer's list, a file opened today was visited in March.
 fn recently_used() -> Vec<Used> {
     let mut used: Vec<Used> = gtk::RecentManager::default()
         .items()
         .into_iter()
         .filter(|info| info.uri().starts_with("file://"))
+        .filter(|info| !info.is_private_hint() && info.mime_type() != "inode/directory")
         .filter_map(|info| {
             Some(Used {
                 path: gio::File::for_uri(&info.uri()).path()?,
-                at: info.visited().to_unix(),
+                at: info.modified().to_unix(),
                 name: info.display_name().to_string(),
                 content_type: info.mime_type().to_string(),
             })
@@ -412,7 +418,8 @@ fn recent_entries(used: Vec<Used>, far: &[PathBuf]) -> Vec<EntryData> {
             let mut entry = if far.iter().any(|place| used.path.starts_with(place)) {
                 as_listed(&used)
             } else {
-                directory::entry_of(&used.path).ok()?
+                // A folder its application wrote down as something else is still a folder.
+                directory::entry_of(&used.path).ok().filter(|entry| !entry.is_dir)?
             };
             entry.details.used = Some(used.at);
             Some(entry)
@@ -422,14 +429,12 @@ fn recent_entries(used: Vec<Used>, far: &[PathBuf]) -> Vec<EntryData> {
 
 /// A recent file's row from what GTK's list says of it.
 fn as_listed(used: &Used) -> EntryData {
-    let is_dir = used.content_type == "inode/directory";
     EntryData {
         sort_key: name_key(&used.name),
         name: used.name.clone(),
         path: used.path.clone(),
-        is_dir,
         details: crate::file_entry::Details {
-            content_type: (!is_dir).then(|| used.content_type.clone()),
+            content_type: Some(used.content_type.clone()),
             ..Default::default()
         },
         ..EntryData::default()

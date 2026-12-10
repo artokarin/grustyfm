@@ -326,6 +326,8 @@ class App:
 
         recent is names in the home, or whole paths, the last opened first, put on GTK's list of recent
         files (``recently-used.xbel`` in the home's data folder) as opened a minute apart.
+        An entry may be ``(name, {"mime": …, "private": True})`` instead: written down as of
+        that type, or marked private, as an application may.
 
         The wastebasket is the home's alone (``GRUSTYFM_TEST_TRASH_HOME_ONLY``): the home
         trash is in the temporary home, but a disk's own — ``/media/u/STICK/.Trash-1000``
@@ -485,18 +487,22 @@ class App:
         """Writes GTK's list of recent files, as GBookmarkFile writes it."""
         now = time.time()
         bookmarks = []
-        for age, name in enumerate(names):
+        for age, entry in enumerate(names):
+            name, options = entry if isinstance(entry, tuple) else (entry, {})
             at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60 * (age + 1)))
             uri = "file://" + urllib.parse.quote(os.path.join(self.home, name))
+            mime = options.get("mime", "text/plain")
+            private = "        <bookmark:private/>\n" if options.get("private") else ""
             bookmarks.append(
                 f'  <bookmark href="{uri}" added="{at}" modified="{at}" visited="{at}">\n'
                 '    <info>\n'
                 '      <metadata owner="http://freedesktop.org">\n'
-                '        <mime:mime-type type="text/plain"/>\n'
+                f'        <mime:mime-type type="{mime}"/>\n'
                 '        <bookmark:applications>\n'
                 '          <bookmark:application name="editor" exec="&apos;editor %u&apos;"'
                 f' modified="{at}" count="1"/>\n'
                 '        </bookmark:applications>\n'
+                + private +
                 '      </metadata>\n'
                 '    </info>\n'
                 '  </bookmark>\n'

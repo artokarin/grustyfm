@@ -5600,6 +5600,41 @@ def test_the_recent_files_come_newest_first_and_only_those_still_there():
 
 
 @NEEDS_KEYBOARD
+def test_the_recent_files_are_files_and_not_those_kept_private():
+    """As gvfs's `recent:///` has them, which is what Nautilus shows: a folder is left out —
+    written down as one, or as anything else — and so is an entry its application marked
+    private."""
+    recent = [
+        "shown.txt",
+        ("docs", {"mime": "inode/directory"}),
+        "papers",
+        ("secret.txt", {"private": True}),
+    ]
+    with App(files=["shown.txt", "secret.txt"], dirs=["docs", "papers"], recent=recent) as app:
+        app.go_to("recent:///")
+        _wait_for_files(app, ["..", "shown.txt"])
+
+
+@NEEDS_KEYBOARD
+def test_a_file_looked_at_with_f3_comes_up_in_the_recent_files():
+    """F3 puts the file on the list, as opening it does — on top, though it was there
+    already: an entry opened again changes its date of change, not its date of visit, and
+    the list goes by the first."""
+    with App(files=["old.txt", "new.txt"], recent=["new.txt", "old.txt"]) as app:
+        app.press("Tab")
+        app.go_to("recent:///")
+        _wait_for_files(app, ["..", "new.txt", "old.txt"], side=1)
+        app.press("Tab")
+        app.focus_row("old.txt")
+        app.press("F3")
+        _wait_until(
+            lambda: any(title.startswith("Просмотр") for title in app.window_titles()),
+            "F3 opened no viewer",
+        )
+        _wait_for_files(app, ["..", "old.txt", "new.txt"], side=1)
+
+
+@NEEDS_KEYBOARD
 def test_a_recent_file_is_taken_off_the_list_and_stays_where_it_is():
     with App(files=["old.txt", "new.txt"], recent=["new.txt", "old.txt"]) as app:
         app.go_to("recent:///")

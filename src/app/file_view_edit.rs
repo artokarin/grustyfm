@@ -20,6 +20,8 @@ impl AppWindow {
     /// round trip, so the built-in viewer can open a moment late. That beats the
     /// alternative of asking whether the service exists before every F3.
     pub(crate) fn preview_file(&self, file_path: &Path) {
+        // Looked at is used, as opened is: the recent files show it on top.
+        crate::open_with::remember(file_path);
         let wanted = self
             .imp()
             .settings
