@@ -1171,7 +1171,12 @@ share that is already mounted there) does.
   **Where it leads is asked off the main thread** (`settle` in
   [address.rs](src/file_panel/address.rs), in `gio::spawn_blocking`): a folder is walked
   into, a file is shown in its folder with the cursor on it (`pending_focus`, picked up
-  when the listing lands), and a path that runs into an archive mounts it and goes on. Each
+  when the listing lands), and a path that runs into an archive mounts it and goes on.
+  **While the question waits, the list's spinner says so**, after the moment a folder's
+  reading waits too; Escape, or going elsewhere, lets it go. It used to say nothing: a
+  folder on an `rclone mount` took five and a half minutes to answer a `stat` (measured,
+  the remote listing the folder), and Enter on it — typed or a completion's row — looked
+  ignored. Each
   typed navigation and every navigation at all bumps `address_generation`, so an answer
   that took its time does not pull the panel away from where the user has gone since. **A
   path that leads nowhere stays in the entry**, marked with the `error` style class, and a
