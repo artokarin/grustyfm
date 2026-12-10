@@ -189,6 +189,16 @@ pub fn exists(path: &Path) -> bool {
     query(path, false, None).is_ok()
 }
 
+/// Whether the backend answered that nothing is at `path` — a broken link is something.
+///
+/// Not `!exists`: that takes every failed look for an answer, and a look fails for more
+/// reasons than absence — a server timing out, a `stat` refused. What a decision to delete
+/// or to write over rests on is this answer, and nothing short of it: a copy that took a
+/// file it could not look at for one it had made deleted the file when it failed.
+pub fn absent(path: &Path, cancellable: Option<&gio::Cancellable>) -> bool {
+    query(path, false, cancellable).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
 /// Whether `path` is a directory itself — a link to one is not.
 pub fn is_dir(path: &Path) -> bool {
     query(path, false, None).is_ok_and(|info| info.kind == Kind::Dir)
@@ -329,7 +339,8 @@ pub fn read<'a>(path: &Path, cancellable: Option<&'a gio::Cancellable>) -> io::R
 ///
 /// A file that already exists is written aside by the backend and put in place on
 /// `close` (locally: `.goutputstream-XXXXXX` and a `rename`). A new one is written under
-/// its own name from the first byte.
+/// its own name from the first byte — but a new file is made with [`create`], which says
+/// whether it was made.
 ///
 /// **The stream must be closed, never merely dropped, on a failure**: its finalizer
 /// closes it normally, which completes the replacement with whatever was written so far.
@@ -343,6 +354,16 @@ pub fn replace(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Resul
             gio::FileCreateFlags::PRIVATE | gio::FileCreateFlags::REPLACE_DESTINATION,
             cancellable,
         )
+        .map_err(to_io)
+}
+
+/// Opens a new file at `path` for writing: `g_file_create`, 0600 as [`replace`] makes one.
+/// Refused with `AlreadyExists` where anything is there already, a link included — which
+/// is the point: a file this made is one nobody else had, and the only kind a copy that
+/// fails may delete.
+pub fn create(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<gio::FileOutputStream> {
+    file(path)
+        .create(gio::FileCreateFlags::PRIVATE, cancellable)
         .map_err(to_io)
 }
 
@@ -489,6 +510,24 @@ mod tests {
         assert!(exists(&link));
         assert_eq!(query(&link, false, None).unwrap().kind, Kind::Symlink);
         assert_eq!(query(&link, true, None).unwrap().kind, Kind::Symlink);
+    }
+
+    /// Absent is the backend's answer that nothing is there, and only that: a look that
+    /// failed otherwise — here a path through a file, which is no folder — answers nothing.
+    #[test]
+    fn absent_is_an_answer_not_a_failed_look() {
+        let dir = tmp();
+        let file = dir.path().join("f");
+        std::fs::write(&file, b"").unwrap();
+        let link = dir.path().join("broken");
+        std::os::unix::fs::symlink("/nowhere/at/all", &link).unwrap();
+
+        assert!(absent(&dir.path().join("missing"), None));
+        assert!(!absent(&file, None));
+        assert!(!absent(&link, None));
+        let through_a_file = file.join("inside");
+        assert!(query(&through_a_file, false, None).is_err());
+        assert!(!absent(&through_a_file, None));
     }
 
     #[test]

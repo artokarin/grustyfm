@@ -110,7 +110,8 @@ static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 struct Destination {
     stream: Option<gio::FileOutputStream>,
     path: PathBuf,
-    /// Nothing was at `path` before: an abandoned copy is deleted rather than left behind.
+    /// The file was made here (`g_file_create`): an abandoned copy is deleted rather than
+    /// left behind. Nothing else is ever deleted.
     created: bool,
     /// The descriptor underneath, where the destination is a local file.
     fd: Option<RawFd>,
@@ -124,9 +125,42 @@ struct Destination {
 
 impl Destination {
     fn open(path: &Path, mode: WriteMode, cancellable: Option<&gio::Cancellable>) -> FmResult<Self> {
-        let created = !gfile::exists(path);
-        let stream = gfile::replace(path, cancellable)
-            .io_ctx(|| tr!("Creating {}", path.display()))?;
+        Self::open_after_looking(path, gfile::absent(path, cancellable), mode, cancellable)
+    }
+
+    /// [`Self::open`], once looking at `path` has answered whether nothing is there —
+    /// handed in, so that a test can have it answer wrongly, as a race does.
+    ///
+    /// Whether the file is new — and so deleted, should the copy not complete — is the
+    /// backend's word, never a guess. It used to be a separate `exists()`, which took a look
+    /// that failed (a server timing out, a `stat` refused) for nothing there: the file there
+    /// was then written over and, when the copy failed, deleted. Now a file is made with
+    /// `g_file_create`, which refuses a name already taken, and only one made so is ever
+    /// deleted. Asked only where the look found nothing: there `replace` would make a new
+    /// file all the same, so a backend whose `create` checked nothing would change nothing.
+    fn open_after_looking(
+        path: &Path,
+        absent: bool,
+        mode: WriteMode,
+        cancellable: Option<&gio::Cancellable>,
+    ) -> FmResult<Self> {
+        let replace = || gfile::replace(path, cancellable).io_ctx(|| tr!("Creating {}", path.display()));
+        let (stream, created) = if absent {
+            match gfile::create(path, cancellable) {
+                Ok(stream) => (stream, true),
+                // Something arrived after the look — another program's: replaced as any
+                // file there is, and never deleted. A backend that cannot create but can
+                // replace is given the same answer.
+                Err(error)
+                    if matches!(error.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::Unsupported) =>
+                {
+                    (replace()?, false)
+                }
+                Err(error) => return Err(FmError::io(error, tr!("Creating {}", path.display()))),
+            }
+        } else {
+            (replace()?, false)
+        };
         let fd = stream
             .dynamic_cast_ref::<gio::FileDescriptorBased>()
             .map(|based| based.as_raw_fd());
@@ -812,13 +846,16 @@ pub fn copy_async<C>(
         };
 
         // Asked before anything is displaced: a folder being replaced is moved aside first,
-        // and would then look like nothing stood there.
+        // and would then look like nothing stood there. Only where the backend answers that
+        // nothing is there: a look that failed made a folder there look new, so a merge
+        // into it kept nothing of what the answer about it said to keep, and undoing the
+        // copy took the folder away.
         let created: Vec<PathBuf> = plan
             .items
             .iter()
             .map(CopyItem::target)
             .filter(|target| target.parent() == Some(target_dir.as_path()))
-            .filter(|target| !crate::gfile::exists(target))
+            .filter(|target| crate::gfile::absent(target, Some(&reporter.cancellable)))
             .map(Path::to_path_buf)
             .collect();
         let replace_dirs = displaceable(&plan, &replace_dirs);
@@ -1054,6 +1091,39 @@ mod tests {
         assert!(copy_cancelled_after_one_block(&src, &dst).is_cancelled());
         assert_eq!(std::fs::read(&dst).unwrap(), b"precious old content");
         assert_eq!(entries(tmp.path()), vec!["dst.bin", "src.bin"]);
+    }
+
+    /// A file that turned up after the look — another program's, or one a look that failed
+    /// could not see — is no file the copy made, and an abandoned copy must not delete it.
+    #[test]
+    fn a_file_the_look_missed_is_not_deleted_with_an_abandoned_copy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dst = make_temp_file(tmp.path(), "dst.bin", b"somebody else's");
+
+        {
+            let mut destination =
+                Destination::open_after_looking(&dst, true, WriteMode::Cached, None).unwrap();
+            destination.write_block(&[7u8; 100], None).unwrap();
+            // Dropped without close — as on a failure or a cancellation.
+        }
+
+        assert_eq!(std::fs::read(&dst).unwrap(), b"somebody else's");
+        assert_eq!(entries(tmp.path()), vec!["dst.bin"]);
+    }
+
+    /// ...while one it made is: a half-written copy under the file's own name would pass for
+    /// the whole of it.
+    #[test]
+    fn a_file_the_copy_made_goes_with_an_abandoned_copy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dst = tmp.path().join("dst.bin");
+
+        {
+            let mut destination = Destination::open(&dst, WriteMode::Cached, None).unwrap();
+            destination.write_block(&[7u8; 100], None).unwrap();
+        }
+
+        assert!(entries(tmp.path()).is_empty(), "the half-written copy stayed");
     }
 
     /// Opening the destination by name follows a symbolic link, so replacing a link in

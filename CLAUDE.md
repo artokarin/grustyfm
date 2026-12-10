@@ -1457,7 +1457,12 @@ share that is already mounted there) does.
   `close`, so a cancelled or failed copy leaves the previous version as it was; and
   `REPLACE_DESTINATION` replaces a link rather than writing through it (without it GIO
   opens what the link points at — checked). A **new** file is written under its own name
-  from the first byte, so `Destination`'s `Drop` deletes it on every way out but success.
+  from the first byte, so `Destination`'s `Drop` deletes it on every way out but success —
+  **and only a file made with `g_file_create` counts as new**, asked where the look
+  (`gfile::absent`: the backend's `NotFound`, not any failed look) found nothing. It used
+  to be `!exists()`, and a look that failed — a server timing out, a `stat` refused — made
+  the file there "new": written over, then deleted when the copy failed. `created` in
+  `copy_async` (what counts as merged into, and `fresh` in the journal) asks `absent` too.
   **The stream must be closed, never dropped, on a failure**: its finalizer would close it
   normally and complete the replacement with the partial content. `Drop` closes it with an
   already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
