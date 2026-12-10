@@ -824,7 +824,9 @@ share that is already mounted there) does.
   `remember-panel-split` off ("Display" in the preferences) the panels start even, and
   turning it off evens them at once; the share is written either way, so turning it on
   again brings back the last. Driven in the tests through the display
-  (`App.resize_window`, `window_size`) and the title bar's "Развернуть".
+  (`App.resize_window`, `window_size`) and the title bar's "Развернуть" — **and waited for
+  in the application too** (`app_window_size`, over AT-SPI): the display can know the new
+  size first, and a close in between wrote the old one, one full X11 run in five or so.
 - **Construction order**: `constructed()` only wires signals; anything needing
   `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
   **after** the panels are pointed at a directory — `grab_focus` on an empty list
