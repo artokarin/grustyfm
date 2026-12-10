@@ -177,6 +177,12 @@ impl FilePanel {
     /// would otherwise move the panel after the user had said not to.
     fn leave_address(&self) {
         self.next_address_generation();
+        // A typed path still being asked after is not wanted any more, nor is its spinner;
+        // a folder's reading, still under way, keeps its own.
+        let imp = self.imp();
+        if imp.listing_generation.get() == imp.finished_generation.get() {
+            self.set_loading(false);
+        }
         self.set_address_text(&utils::format_path_for_display(&self.current_path()));
         self.imp().path_entry.remove_css_class("error");
         self.grab_focus();
@@ -336,14 +342,35 @@ impl FilePanel {
                         return;
                     }
                 }
+                // Said as a folder's reading says it: the list's spinner, once the question
+                // has taken a moment. A mount that does not answer — rclone's, the remote
+                // gone quiet — answered nothing at all, and the panel showed nothing either.
+                let answered = std::rc::Rc::new(std::cell::Cell::new(false));
+                glib::timeout_add_local_once(
+                    super::LOADING_HINT_DELAY,
+                    glib::clone!(
+                        #[weak]
+                        panel,
+                        #[strong]
+                        answered,
+                        move || {
+                            if !answered.get() && panel.is_current_address(generation) {
+                                panel.set_loading(true);
+                            }
+                        }
+                    ),
+                );
                 let probe = path.clone();
                 let found = gio::spawn_blocking(move || what_is_at(&probe))
                     .await
                     .unwrap_or_else(|_| Found::Missing(tr!("Not found: {}", path.display())));
+                answered.set(true);
 
+                // Gone elsewhere meanwhile: that navigation has the spinner now.
                 if !panel.is_current_address(generation) {
                     return;
                 }
+                panel.set_loading(false);
                 panel.arrive(found, generation, archives);
             }
         ));
