@@ -359,7 +359,6 @@ impl Pace {
 /// Copies one file block by block, checking for cancellation and reporting progress.
 /// `is_cancelled` reads the cancellation flag.
 /// `on_bytes_copied` is called after every block is written.
-/// `total_copied` is the running total of bytes copied so far (used for throttling).
 /// `carry` says what of the source's permissions the copy is given.
 /// `cancellable` goes to every GIO call, so a cancellation interrupts the call in flight.
 #[allow(clippy::too_many_arguments)]
@@ -369,7 +368,6 @@ fn copy_file_buffered(
     buffer: &mut [u8],
     is_cancelled: impl Fn() -> bool,
     on_bytes_copied: impl Fn(u64),
-    total_copied: impl Fn() -> u64,
     on_wait: impl Fn(Option<Wait>),
     mode: WriteMode,
     carry: Carry,
@@ -419,11 +417,6 @@ fn copy_file_buffered(
             if !pace.wait(bytes_read as u64, &is_cancelled) {
                 return Err(FmError::Cancelled);
             }
-        }
-
-        // A short pause so the system is not hammered
-        if total_copied().is_multiple_of(BUFFER_SIZE as u64 * 5) {
-            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -549,7 +542,6 @@ fn execute_copy_items(
                     buffer,
                     || reporter.checkpoint(),
                     |bytes| reporter.add_copied(bytes),
-                    || reporter.get_copied(),
                     |wait| reporter.set_waiting(wait),
                     mode,
                     carry,
@@ -1080,7 +1072,7 @@ mod tests {
         let cancellable = gio::Cancellable::new();
         let mut buf = vec![0u8; 1024];
         copy_file_buffered(
-            src, dst, &mut buf, || false, |_| cancellable.cancel(), || 0, |_| {},
+            src, dst, &mut buf, || false, |_| cancellable.cancel(), |_| {},
             WriteMode::Cached, Carry::Copy, Some(&cancellable),
         )
         .unwrap_err()
@@ -1108,7 +1100,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
@@ -1119,7 +1111,7 @@ mod tests {
         let src = make_temp_file(tmp.path(), "src.txt", b"important");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1133,7 +1125,7 @@ mod tests {
         make_symlink(&src, &link);
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1147,7 +1139,7 @@ mod tests {
         std::fs::hard_link(&src, &twin).unwrap();
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1159,7 +1151,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(err.is_cancelled());
         assert!(!dst.exists(), "a cancelled copy left a half-written destination");
     }
@@ -1174,7 +1166,7 @@ mod tests {
         let dst = make_temp_file(tmp.path(), "dst.txt", b"precious old content");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
 
         assert!(err.is_cancelled());
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "precious old content");
@@ -1188,7 +1180,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
 
         assert_eq!(entries(tmp.path()), vec!["src.txt"]);
     }
@@ -1265,7 +1257,7 @@ mod tests {
         make_symlink(&outsider, &dst);
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
 
         assert_eq!(std::fs::read_to_string(&outsider).unwrap(), "do not touch me");
         assert!(!dst.is_symlink(), "the link survived instead of being replaced");
@@ -1287,7 +1279,7 @@ mod tests {
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
             let dst = tmp.path().join(format!("dst{mode:o}"));
 
-            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
 
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
@@ -1340,7 +1332,6 @@ mod tests {
             &src, &dst, &mut buf,
             || false,
             move |bytes| { total_c.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed); },
-            || 0,
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
@@ -1361,7 +1352,7 @@ mod tests {
         let mut buf = vec![0u8; 1024];
         let waits = std::cell::RefCell::new(Vec::new());
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |wait| {
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |wait| {
             waits.borrow_mut().push(wait);
         }, WriteMode::Cached, Carry::Copy, None).unwrap();
 
@@ -1386,7 +1377,7 @@ mod tests {
             let dst = dir.path().join(format!("dst-{size}"));
 
             copy_file_buffered(
-                &src, &dst, buffer.as_mut_slice(), || false, |_| {}, || 0, |_| {},
+                &src, &dst, buffer.as_mut_slice(), || false, |_| {}, |_| {},
                 WriteMode::Direct,
                 Carry::Copy,
                 None,
@@ -1430,7 +1421,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
     }
 
