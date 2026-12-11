@@ -818,6 +818,52 @@ def test_stopping_the_operations_closes_the_window_cleanly(app):
 
 
 @NEEDS_KEYBOARD
+def test_stopping_stays_on_a_folder_it_could_not_put_back():
+    """"Прервать и закрыть" waits for each operation to clean up, and closes once they all
+    have — unless one could not put back the folder it was replacing: then the window
+    stays, the list saying where the folder is. It used to close after five seconds
+    whatever was left, the old folder hidden under a name of ours and nothing said."""
+    with App(files={"big/gamma.log": "", "subdir/big/old.txt": "old"}, copy_limit=COPY_LIMIT) as app:
+        with open(app.path("big", "gamma.log"), "wb") as handle:
+            handle.truncate(BIG)
+        app.press("Tab")
+        app.focus_row("subdir")
+        app.press("Return")
+        _wait_for_path(app, app.path("subdir"), side=1)
+        app.press("Tab")
+        app.focus_row("big")
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=dialog)
+        conflict = app.wait_for_dialog("Конфликт при копировании")
+        app.click("Заменить", root=conflict)
+        app.click_operation("Пауза", 'Копирование "big"')
+        app.press("Escape")
+        _wait_until(lambda: app.focused_row() is not None, "the keyboard did not come back to the list")
+
+        # Nothing can be renamed in subdir from now on: neither the unfinished copy out of
+        # the way, nor the old folder back.
+        os.chmod(app.path("subdir"), 0o555)
+        try:
+            app.request_close()
+            question = app.wait_for_dialog("Операции с файлами ещё идут")
+            app.click("Прервать и закрыть", root=question)
+            _wait_until(
+                lambda: app.operations_button() is not None
+                and app.operations_button().get_description() == "Операция не удалась",
+                "the stopped copy did not say it could not put the folder back",
+            )
+            time.sleep(1)
+            assert app.proc.poll() is None, "the window closed over a folder it could not put back"
+            assert any(
+                (label.get_name() or "").startswith(f'Папку "{app.path("subdir", "big")}" не удалось вернуть на место')
+                for label in app.find_all("label", root=app.app_root(), depth=POPOVER_DEPTH)
+            ), "nothing said where the old folder is"
+        finally:
+            os.chmod(app.path("subdir"), 0o755)
+
+
+@NEEDS_KEYBOARD
 def test_a_failed_copy_stays_in_the_list_until_removed(app):
     """A copy into a folder it may not write to fails: a toast says so, and the list keeps
     it, with the reason, until it is taken off."""
@@ -1638,6 +1684,38 @@ def test_folder_conflict_offers_merging(app_with_tree):
     conflict = app.wait_for_dialog("Конфликт при копировании")
     assert app.find("push button", "Слить", root=conflict) is not None
     assert app.find("push button", "Заменить", root=conflict) is not None
+
+
+@NEEDS_KEYBOARD
+def test_an_old_folder_that_cannot_be_deleted_is_said_to_be_left_beside_the_new(app_with_tree):
+    """"Заменить" on a folder moves the old one aside, and deletes it once the copy is done.
+    A deletion that failed went to the log alone: the old folder stayed under a name of
+    ours, and nothing said so."""
+    app = app_with_tree
+    locked = app.path("dest", "tree", "locked")
+    os.makedirs(locked)
+    with open(os.path.join(locked, "x.txt"), "w") as handle:
+        handle.write("x")
+    os.chmod(locked, 0o555)
+    try:
+        dialog = _copy_into_dest(app, "tree")
+        app.click("Копировать", root=dialog)
+        conflict = app.wait_for_dialog("Конфликт при копировании")
+        app.click("Заменить", root=conflict)
+        said = f'Старую папку "{app.path("dest", "tree")}" не удалось удалить: она лежит рядом с новой под именем'
+        _wait_until(
+            lambda: any(
+                (label.get_name() or "").startswith(said)
+                for label in app.find_all("label", depth=POPOVER_DEPTH)
+            ),
+            "no toast said the old folder was left beside the new one",
+        )
+        assert app.exists("dest", "tree", "inner.txt")
+        assert not app.exists("dest", "tree", "locked")
+    finally:
+        for root, folders, _ in os.walk(app.path("dest")):
+            for folder in folders:
+                os.chmod(os.path.join(root, folder), 0o755)
 
 
 @NEEDS_KEYBOARD

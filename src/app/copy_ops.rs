@@ -639,6 +639,10 @@ impl AppWindow {
                             info!(items = outcome.plan.items.len(), "All files copied successfully");
                             if let Some(window) = window {
                                 window.unmark(&copied);
+                                // The old folder a replacement could not delete, beside the new.
+                                for message in &outcome.left_aside {
+                                    window.show_toast(message);
+                                }
                             }
                             if options.verify_checksums {
                                 Self::verify_copied_files(&outcome.plan, progress, &parent_window, id);
@@ -646,17 +650,32 @@ impl AppWindow {
                                 crate::operations::end(id, OperationOutcome::Completed);
                             }
                         }
-                        Err(ref error) if error.is_cancelled() => {
+                        Err(ref error) if error.is_cancelled() && outcome.left_aside.is_empty() => {
                             debug!("Copy cancelled by user");
                             crate::operations::end(id, OperationOutcome::Cancelled);
+                        }
+                        // A folder left beside its place makes a stopped copy a failure, with
+                        // where the folder is for its reason: the list keeps it, and "Stop
+                        // and Close" stays to show it rather than closing over it.
+                        Err(ref error) if error.is_cancelled() => {
+                            warn!(left = ?outcome.left_aside, "A cancelled copy left a folder aside");
+                            let reason = outcome.left_aside.join("\n\n");
+                            crate::operations::end(id, OperationOutcome::Failed(reason.clone()));
+                            if let Some(window) = window {
+                                window.report_failed_operation(&reason);
+                            }
                         }
                         Err(error) => {
                             // Said, and kept in the list: the copy used to just stop,
                             // leaving a half-filled target directory and no explanation.
                             error!(error = %error, "File copy failed");
-                            crate::operations::end(id, OperationOutcome::Failed(error.to_string()));
+                            let reason = std::iter::once(error.to_string())
+                                .chain(outcome.left_aside.iter().cloned())
+                                .collect::<Vec<_>>()
+                                .join("\n\n");
+                            crate::operations::end(id, OperationOutcome::Failed(reason.clone()));
                             if let Some(window) = window {
-                                window.report_failed_operation(&tr!("Copying failed: {}", error));
+                                window.report_failed_operation(&tr!("Copying failed: {}", reason));
                             }
                         }
                     }

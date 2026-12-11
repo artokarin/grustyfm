@@ -37,6 +37,36 @@ const SHOWN_AFTER: Duration = Duration::from_millis(500);
 /// How long the button shows its tick once everything is done, before it goes.
 const DONE_FOR: Duration = Duration::from_secs(3);
 
+/// How long "Stop and Close" waits in silence for the operations to clean up before it
+/// asks: what they clean up is a few renames and deletions, over in a moment.
+const STOPPING_ASKS_AFTER: Duration = Duration::from_secs(5);
+
+/// What the window does, a tick at a time, after "Stop and Close".
+#[derive(Debug, PartialEq, Eq)]
+enum Stopping {
+    /// Something is still stopping.
+    Wait,
+    /// Still stopping after a while: whether to close anyway is asked.
+    Ask,
+    /// Everything has stopped and cleaned up.
+    Close,
+    /// Everything has stopped, but one failed on the way — a folder it could not put back:
+    /// the window stays, its list open on why.
+    Show,
+}
+
+/// What a tick after "Stop and Close" comes to: how many operations are `unfinished`,
+/// whether one `failed` since the stop, how long it has `waited`, and whether it has
+/// `asked` already.
+fn stopping(unfinished: usize, failed: bool, waited: Duration, asked: bool) -> Stopping {
+    match unfinished {
+        0 if failed => Stopping::Show,
+        0 => Stopping::Close,
+        _ if !asked && waited >= STOPPING_ASKS_AFTER => Stopping::Ask,
+        _ => Stopping::Wait,
+    }
+}
+
 /// The list scrolls past this height.
 const LIST_HEIGHT: i32 = 420;
 
@@ -216,22 +246,87 @@ impl AppWindow {
         glib::Propagation::Stop
     }
 
-    /// Stops every operation, and closes the window once they have stopped — each cleans
-    /// up what it was writing as it goes, and the process ending first would leave that
-    /// behind — or after five seconds, whatever is still going.
+    /// Stops every operation, and closes the window once each has cleaned up what it was
+    /// writing — put back the folder it was replacing, deleted what it had half written.
+    ///
+    /// The process ending first leaves that behind, the folder hidden under a name of ours,
+    /// and it used to end after five seconds whatever was still going: a copy waiting on a
+    /// flush to a stick, or on a server, cannot be interrupted. So it waits, and after a
+    /// while asks whether to close all the same. One that could not clean up — a folder it
+    /// could not put back — keeps the window open on the list, which says where it is.
     fn stop_operations_and_close(&self) {
+        let failed_before = operations::failed();
         operations::cancel_all();
         let window = self.downgrade();
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let began = Instant::now();
+        let mut asked = false;
+        // The question while it is up: answered, it closes itself.
+        let open: Rc<RefCell<Option<adw::AlertDialog>>> = Rc::default();
         glib::timeout_add_local(Duration::from_millis(100), move || {
             let Some(window) = window.upgrade() else { return glib::ControlFlow::Break };
-            if operations::unfinished() > 0 && Instant::now() < deadline {
-                return glib::ControlFlow::Continue;
+            // "Close Anyway" closes it itself.
+            if window.imp().closing_anyway.get() {
+                return glib::ControlFlow::Break;
             }
-            window.imp().closing_anyway.set(true);
-            window.close();
-            glib::ControlFlow::Break
+            let failed = operations::failed().iter().any(|id| !failed_before.contains(id));
+            let next = stopping(operations::unfinished(), failed, began.elapsed(), asked);
+            if matches!(next, Stopping::Close | Stopping::Show) {
+                if let Some(question) = open.take() {
+                    question.force_close();
+                }
+            }
+            match next {
+                Stopping::Wait => glib::ControlFlow::Continue,
+                Stopping::Ask => {
+                    asked = true;
+                    let question = window.ask_while_stopping();
+                    let gone = open.clone();
+                    question.connect_closed(move |_| {
+                        gone.take();
+                    });
+                    open.replace(Some(question));
+                    glib::ControlFlow::Continue
+                }
+                Stopping::Close => {
+                    window.imp().closing_anyway.set(true);
+                    window.close();
+                    glib::ControlFlow::Break
+                }
+                Stopping::Show => {
+                    window.show_operations();
+                    glib::ControlFlow::Break
+                }
+            }
         });
+    }
+
+    /// What "Stop and Close" asks when the operations take a while to stop: wait on — the
+    /// default, and what closing the question means — or close all the same.
+    fn ask_while_stopping(&self) -> adw::AlertDialog {
+        let dialog = adw::AlertDialog::new(
+            Some(&tr!("Not everything has stopped yet")),
+            Some(&tr!(
+                "{n} operation has not stopped yet: it is waiting for the disk or the server. If the window is closed now, what it was writing may stay half-written, and a folder it was replacing may stay under a temporary name."
+                    | "{n} operations have not stopped yet: they are waiting for the disk or the server. If the window is closed now, what they were writing may stay half-written, and a folder they were replacing may stay under a temporary name."
+                    % operations::unfinished()
+            )),
+        );
+        dialog.add_responses(&[("wait", &tr!("Wait")), ("close", &tr!("Close Anyway"))]);
+        dialog.set_response_appearance("close", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("wait"));
+        dialog.set_close_response("wait");
+        let window = self.downgrade();
+        dialog.connect_response(None, move |_, response| {
+            if response != "close" {
+                return;
+            }
+            if let Some(window) = window.upgrade() {
+                window.imp().closing_anyway.set(true);
+                window.close();
+            }
+        });
+        dialog.present(Some(self));
+        dialog
     }
 
     /// Says an operation failed: a toast whose button opens the list, where the failure
@@ -513,5 +608,25 @@ fn draw_ring(area: &gtk::DrawingArea, cairo: &gtk::cairo::Context, width: i32, h
         cairo.arc(x, y, radius, start, start + fraction.min(1.0) * std::f64::consts::TAU);
         cairo.close_path();
         let _ = cairo.fill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Stop and Close" closes once everything has stopped, stays where something failed
+    /// on the way, and asks — once — only after a while.
+    #[test]
+    fn stopping_closes_when_all_have_stopped_and_asks_once_after_a_while() {
+        let soon = Duration::from_secs(1);
+        let late = STOPPING_ASKS_AFTER;
+        assert_eq!(stopping(0, false, soon, false), Stopping::Close);
+        assert_eq!(stopping(0, true, soon, false), Stopping::Show);
+        assert_eq!(stopping(0, true, late, true), Stopping::Show);
+        assert_eq!(stopping(1, false, soon, false), Stopping::Wait);
+        assert_eq!(stopping(1, false, late, false), Stopping::Ask);
+        assert_eq!(stopping(1, false, late, true), Stopping::Wait);
+        assert_eq!(stopping(2, true, late * 10, true), Stopping::Wait);
     }
 }

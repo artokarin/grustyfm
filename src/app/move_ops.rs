@@ -353,12 +353,23 @@ struct MoveRun {
     mismatches: Vec<crate::merge::Mismatch>,
     /// What the copies left out — online documents, special files — said in a toast each.
     skipped: Vec<String>,
+    /// What replacing a folder left beside its place under a hidden name: not put back
+    /// after a failure, not deleted after success.
+    left_aside: Vec<String>,
     cancelled: bool,
 }
 
 impl MoveRun {
     fn stopped(tally: MoveTally, left_behind: Vec<(PathBuf, String)>, cancelled: bool) -> Self {
-        MoveRun { tally, left_behind, left: Vec::new(), mismatches: Vec::new(), skipped: Vec::new(), cancelled }
+        MoveRun {
+            tally,
+            left_behind,
+            left: Vec::new(),
+            mismatches: Vec::new(),
+            skipped: Vec::new(),
+            left_aside: Vec::new(),
+            cancelled,
+        }
     }
 }
 
@@ -742,7 +753,7 @@ impl AppWindow {
                 // that is not empty — which is what `rename_over` does.
                 Step::Rename { replace_existing_dir } => {
                     let replace_dirs = if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
-                    match crate::copy_manager::rename_over(&item.source, &item.target, &replace_dirs) {
+                    match crate::copy_manager::rename_over(&item.source, &item.target, &replace_dirs, &mut run.left_aside) {
                         Ok(()) => {
                             info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
                             MoveOutcome::Moved
@@ -820,7 +831,8 @@ impl AppWindow {
         let replace_dirs = if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
         let plan = &settled.plan;
         run.mismatches.extend(settled.mismatches.iter().cloned());
-        let result = crate::copy_manager::execute_copy_part(plan, &replace_dirs, progress, write_mode);
+        let result =
+            crate::copy_manager::execute_copy_part(plan, &replace_dirs, progress, write_mode, &mut run.left_aside);
         let source = &item.source;
         match result {
             // Nothing at all was copied — the selection was one Google document. That is
@@ -884,12 +896,25 @@ impl AppWindow {
             }
         }
 
-        let outcome = match &run.tally.first_error {
+        // A folder left beside its place makes a move that stopped short a failure, with
+        // where the folder is for its reason: the list keeps it, and "Stop and Close" stays
+        // to show it rather than closing over it. After a move that went through, it is a
+        // toast.
+        let stopped_short = run.cancelled || run.tally.failed > 0;
+        let left_aside = (stopped_short && !run.left_aside.is_empty()).then(|| {
+            let reasons: Vec<&str> = run.tally.first_error.iter().chain(&run.left_aside).map(String::as_str).collect();
+            reasons.join("\n\n")
+        });
+        let outcome = match (&run.tally.first_error, &left_aside) {
+            (_, Some(reason)) => OperationOutcome::Failed(reason.clone()),
             _ if run.cancelled => OperationOutcome::Cancelled,
-            Some(error) if run.tally.failed > 0 => OperationOutcome::Failed(error.clone()),
+            (Some(error), _) if run.tally.failed > 0 => OperationOutcome::Failed(error.clone()),
             _ => OperationOutcome::Completed,
         };
         crate::operations::end(id, outcome);
+        if let (Some(app_window), Some(_)) = (app_window, &left_aside) {
+            app_window.report_failed_operation(&run.left_aside.join("\n"));
+        }
 
         // A half-done move is the one outcome the toast cannot express: it has to name the
         // path that was left behind, while the user can still connect it to what they
@@ -918,6 +943,11 @@ impl AppWindow {
         }
         for message in &run.skipped {
             app_window.show_toast(message);
+        }
+        if !stopped_short {
+            for message in &run.left_aside {
+                app_window.show_toast(message);
+            }
         }
         if !run.mismatches.is_empty() {
             Self::show_error_dialog(

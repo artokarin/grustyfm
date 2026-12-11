@@ -1520,7 +1520,13 @@ share that is already mounted there) does.
   renames stay in the folder (`gfile::rename_to`), which is what makes this work on a phone.
   A rename aside that says it failed is believed only once the disk agrees: a folder gone
   from its place and found under the aside name is put back with the rest, and with the
-  folder still in its place nothing is touched (`DisplacedDirs::displace_with`).
+  folder still in its place nothing is touched (`DisplacedDirs::displace_with`). **Putting
+  back is two renames before any deletion**: what the stopped copy made goes out of the way
+  under a name of ours, the old folder back, and only then is the unfinished copy deleted —
+  deleted first, as it used to be, it held the old folder hidden for as long as that took.
+  What could not be put back or deleted goes into `left_aside` (`CopyOutcome`, `MoveRun`)
+  and is said, with the name it is under: a toast after an operation that went through, and
+  otherwise the operation fails with it for its reason. It used to go to the log alone.
   "Merge" and "Replace" are separate answers in the conflict dialog, and **both are
   offered for a move as well as for a copy**. How one move is carried out is a pure
   function over a snapshot of the disk (`choose_move_mechanism` in
@@ -1647,8 +1653,14 @@ share that is already mounted there) does.
     buttons a row needs change (`row_kind`); an operation merely starting changes neither,
     and rows rebuilt under an open list took the keyboard out of it.
   - **The last window asks before it closes** while anything is unfinished: "Stop and
-    Close" cancels everything and closes once each has cleaned up what it was writing, or
-    after five seconds; the window is never hidden instead (see the shortcuts window: a
+    Close" cancels everything and closes once each has cleaned up what it was writing —
+    a tick at a time, decided by `stopping` in
+    [operations_view.rs](src/app/operations_view.rs). Still stopping after five seconds, it
+    asks: "Wait" (the default) or "Close Anyway". A copy waiting on a flush to a stick, or
+    on a server, cannot be interrupted, and the window used to close after five seconds
+    whatever was left — a folder being replaced hidden under a name of ours. One that
+    failed on the way (a folder it could not put back) keeps the window open on the list,
+    which says why. The window is never hidden instead (see the shortcuts window: a
     hidden window crashes GTK 4.14 under AT-SPI). Another window of the application keeps
     the operations going, and an operation that began in a window since closed reports to
     another (`reporting_window`).

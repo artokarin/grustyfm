@@ -472,14 +472,16 @@ pub fn execute_copy_plan(
 
 /// Carries out a plan that is one part of a larger operation — a move of several items,
 /// whose total the reporter already holds: replacing the folders `replace_dirs` names as
-/// [`copy_async`] does, and leaving the total alone.
+/// [`copy_async`] does, and leaving the total alone. What replacing them could not put
+/// back or clear away is said in `left_aside`.
 pub fn execute_copy_part(
     plan: &CopyPlan,
     replace_dirs: &[PathBuf],
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
+    left_aside: &mut Vec<String>,
 ) -> FmResult<()> {
-    DisplacedDirs::displace(&displaceable(plan, replace_dirs)).and_then(|displaced| {
+    DisplacedDirs::displace(&displaceable(plan, replace_dirs), left_aside).and_then(|displaced| {
         let result = execute_copy_items(plan, reporter, mode);
         if result.is_ok() {
             displaced.commit();
@@ -635,15 +637,21 @@ fn displaceable(plan: &CopyPlan, dirs: &[PathBuf]) -> Vec<PathBuf> {
 /// So the old folder is renamed aside, and only once the copy has succeeded is it thrown
 /// away; anything else puts it back. Both renames stay within the folder
 /// ([`gfile::rename_to`]), which is what lets this work on a phone too.
-struct DisplacedDirs {
+///
+/// What it cannot do — put a folder back after a failure, delete the old one after
+/// success — goes into `left_aside`, the caller's to say: either way a folder is left
+/// beside its place under a hidden name, and only the user can see to it. It used to go to
+/// the log alone. `Drop` says it too, so an early return loses nothing.
+struct DisplacedDirs<'a> {
     moved: Vec<(PathBuf, PathBuf)>, // (aside, original)
+    left_aside: &'a mut Vec<String>,
 }
 
-impl DisplacedDirs {
+impl<'a> DisplacedDirs<'a> {
     /// Renames each directory aside. On the first failure everything already moved is
     /// put back, so the destination is never left half-dismantled.
-    fn displace(targets: &[PathBuf]) -> FmResult<Self> {
-        Self::displace_with(targets, |target, aside| gfile::rename_to(target, aside, None))
+    fn displace(targets: &[PathBuf], left_aside: &'a mut Vec<String>) -> FmResult<Self> {
+        Self::displace_with(targets, left_aside, |target, aside| gfile::rename_to(target, aside, None))
     }
 
     /// [`Self::displace`], each directory renamed by `rename`.
@@ -658,9 +666,10 @@ impl DisplacedDirs {
     /// on a guess.
     fn displace_with(
         targets: &[PathBuf],
+        left_aside: &'a mut Vec<String>,
         rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
     ) -> FmResult<Self> {
-        let mut displaced = Self { moved: Vec::new() };
+        let mut displaced = Self { moved: Vec::new(), left_aside };
 
         for target in targets {
             let aside = temp_path_beside(target);
@@ -687,41 +696,91 @@ impl DisplacedDirs {
         Ok(displaced)
     }
 
-    /// The copy succeeded: the old directories are no longer needed.
+    /// The copy succeeded: the old directories are no longer needed. One that cannot be
+    /// deleted stays beside the new one, and is said.
     fn commit(mut self) {
-        for (aside, original) in self.moved.drain(..) {
+        for (aside, original) in std::mem::take(&mut self.moved) {
             if let Err(error) = gfile::delete_tree(&aside, None) {
                 warn!(
                     path = %original.display(),
                     %error,
                     "Failed to remove the replaced folder"
                 );
+                self.left_aside.push(tr!(
+                    "The old folder \"{}\" could not be deleted: it is beside the new one, under the name \"{}\" ({})",
+                    original.display(),
+                    name_of(&aside),
+                    error
+                ));
             }
         }
     }
 
     /// The copy did not succeed: put the old directories back where they were.
+    ///
+    /// What the interrupted copy made stands in the folder's place, incomplete by
+    /// definition. It is renamed out of the way first — an instant, as putting the old
+    /// folder back is — and deleted last, since that can take a while: it used to be
+    /// deleted first, and a window closed meanwhile left the old folder hidden. Where it
+    /// cannot be renamed, it is deleted where it is, as before.
     fn restore(&mut self) {
-        for (aside, original) in self.moved.drain(..) {
-            // Whatever the interrupted copy managed to create is in the way now, and
-            // it is incomplete by definition.
-            let _ = gfile::delete_tree(&original, None);
+        for (aside, original) in std::mem::take(&mut self.moved) {
+            let unfinished = if gfile::exists(&original) {
+                let out_of_the_way = temp_path_beside(&original);
+                match gfile::rename_to(&original, &out_of_the_way, None) {
+                    Ok(()) => Some(out_of_the_way),
+                    Err(_) => {
+                        let _ = gfile::delete_tree(&original, None);
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             if let Err(error) = gfile::rename_to(&aside, &original, None) {
                 warn!(
                     path = %original.display(),
                     %error,
                     "Failed to restore the replaced folder after a failed copy"
                 );
+                self.left_aside.push(tr!(
+                    "The folder \"{}\" could not be put back: the old one is beside it, under the name \"{}\" ({})",
+                    original.display(),
+                    name_of(&aside),
+                    error
+                ));
+            }
+            if let Some(unfinished) = unfinished {
+                if let Err(error) = gfile::delete_tree(&unfinished, None) {
+                    warn!(
+                        path = %unfinished.display(),
+                        %error,
+                        "Failed to remove what a failed copy had written"
+                    );
+                    self.left_aside.push(tr!(
+                        "The unfinished copy of \"{}\" could not be deleted: it is beside it, under the name \"{}\" ({})",
+                        original.display(),
+                        name_of(&unfinished),
+                        error
+                    ));
+                }
             }
         }
     }
 }
 
-impl Drop for DisplacedDirs {
+impl Drop for DisplacedDirs<'_> {
     fn drop(&mut self) {
-        // Only reached when commit() was not called — an early return or a panic.
+        // Anything still moved aside means commit() was not reached — a failure, an early
+        // return, a panic: it goes back.
         self.restore();
     }
+}
+
+/// The last component of a path, as it is shown: what a folder left beside its place is
+/// called there.
+fn name_of(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Renames `source` onto `target`, first moving aside any directory named in `replace_dirs`.
@@ -744,13 +803,15 @@ impl Drop for DisplacedDirs {
 ///
 /// If the process dies between the displacement and the commit, the old folder survives as
 /// a `.grustyfm-tmp-*` entry beside the destination. That is already true of every F5
-/// replace, and it is the safe direction to fail in.
+/// replace, and it is the safe direction to fail in. What could not be put back or
+/// cleared away while the process lived is said in `left_aside`.
 pub(crate) fn rename_over(
     source: &Path,
     target: &Path,
     replace_dirs: &[PathBuf],
+    left_aside: &mut Vec<String>,
 ) -> FmResult<()> {
-    let displaced = DisplacedDirs::displace(replace_dirs)?;
+    let displaced = DisplacedDirs::displace(replace_dirs, left_aside)?;
 
     // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
     // old directory back.
@@ -780,6 +841,9 @@ pub struct CopyOutcome {
     pub kept: Vec<PathBuf>,
     /// What a merge could not do: a folder where a file is, and the like.
     pub mismatches: Vec<crate::merge::Mismatch>,
+    /// What replacing a folder left beside its place under a hidden name: the old folder,
+    /// not put back after a failure or not deleted after success. Said to the user.
+    pub left_aside: Vec<String>,
 }
 
 impl CopyOutcome {
@@ -791,6 +855,7 @@ impl CopyOutcome {
             created: Vec::new(),
             kept: Vec::new(),
             mismatches: Vec::new(),
+            left_aside: Vec::new(),
         }
     }
 }
@@ -885,7 +950,8 @@ pub fn copy_async<C>(
             }
         };
 
-        let result = DisplacedDirs::displace(&replace_dirs).and_then(|displaced| {
+        let mut left_aside = Vec::new();
+        let result = DisplacedDirs::displace(&replace_dirs, &mut left_aside).and_then(|displaced| {
             let result = execute_copy_plan(&settled.plan, &reporter, write_mode);
             if result.is_ok() {
                 displaced.commit();
@@ -901,6 +967,7 @@ pub fn copy_async<C>(
                 created,
                 kept: settled.kept,
                 mismatches: settled.mismatches,
+                left_aside,
             });
         });
     });
@@ -1494,11 +1561,14 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"old");
 
-        let displaced = DisplacedDirs::displace(std::slice::from_ref(&victim)).unwrap();
+        let mut left_aside = Vec::new();
+        let displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
         assert!(!victim.exists(), "the old folder is still in the way");
 
         displaced.commit();
         assert!(!victim.exists());
+        assert!(entries(tmp.path()).is_empty());
+        assert!(left_aside.is_empty());
     }
 
     /// The whole point of moving it aside rather than deleting it: a copy that fails or
@@ -1509,12 +1579,14 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
+        let mut left_aside = Vec::new();
         {
-            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim)).unwrap();
+            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
             // Dropped without commit — as on a cancellation or an error.
         }
 
         assert_eq!(std::fs::read_to_string(victim.join("old.txt")).unwrap(), "precious");
+        assert!(left_aside.is_empty());
     }
 
     /// A half-written replacement is in the way when the old folder is restored; it is
@@ -1525,8 +1597,9 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
+        let mut left_aside = Vec::new();
         {
-            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim)).unwrap();
+            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
             // The interrupted copy got as far as creating the directory and one file.
             std::fs::create_dir_all(&victim).unwrap();
             std::fs::write(victim.join("half.txt"), b"incomplete").unwrap();
@@ -1534,6 +1607,63 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(victim.join("old.txt")).unwrap(), "precious");
         assert!(!victim.join("half.txt").exists(), "the half-written copy survived");
+        // Moved out of the way before the old folder came back, then deleted: nothing of it
+        // is left under a name of ours.
+        assert_eq!(entries(tmp.path()), vec!["victim"]);
+        assert!(left_aside.is_empty());
+    }
+
+    /// A folder that cannot be put back after a failure is said, with the name it is
+    /// beside its place under: it used to go to the log alone.
+    #[test]
+    fn a_folder_that_cannot_be_put_back_is_said_with_where_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let parent = make_temp_dir(tmp.path(), "parent");
+        let victim = make_temp_dir(&parent, "victim");
+        make_temp_file(&victim, "old.txt", b"precious");
+
+        let mut left_aside = Vec::new();
+        {
+            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
+            // The interrupted copy made the folder again; then the folder above it stopped
+            // taking changes.
+            std::fs::create_dir(&victim).unwrap();
+            std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        // Write access back before the assertions, so the temporary folder can go.
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let aside = entries(&parent)
+            .into_iter()
+            .find(|name| name.starts_with(".grustyfm-tmp-"))
+            .expect("the old folder is gone");
+        assert_eq!(std::fs::read_to_string(parent.join(&aside).join("old.txt")).unwrap(), "precious");
+        assert_eq!(left_aside.len(), 1, "{left_aside:?}");
+        assert!(left_aside[0].contains(&aside), "{}", left_aside[0]);
+    }
+
+    /// An old folder that cannot be deleted once the copy is done stays beside the new one,
+    /// and is said.
+    #[test]
+    fn an_old_folder_that_cannot_be_deleted_is_said_with_where_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let victim = make_temp_dir(tmp.path(), "victim");
+        let locked = make_temp_dir(&victim, "locked");
+        make_temp_file(&locked, "x.txt", b"x");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let mut left_aside = Vec::new();
+        DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap().commit();
+
+        let aside = entries(tmp.path()).into_iter().find(|name| name.starts_with(".grustyfm-tmp-"));
+        // Write access back before the assertions, so the temporary folder can go.
+        let locked = aside.as_ref().map_or(locked, |aside| tmp.path().join(aside).join("locked"));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let aside = aside.expect("the old folder was deleted after all");
+        assert_eq!(left_aside.len(), 1, "{left_aside:?}");
+        assert!(left_aside[0].contains(&aside), "{}", left_aside[0]);
     }
 
     /// One failure part-way through must not leave the destination half-dismantled.
@@ -1544,7 +1674,8 @@ mod tests {
         make_temp_file(&first, "a.txt", b"a");
         let absent = tmp.path().join("absent");
 
-        let result = DisplacedDirs::displace(&[first.clone(), absent]);
+        let mut left_aside = Vec::new();
+        let result = DisplacedDirs::displace(&[first.clone(), absent], &mut left_aside);
 
         assert!(result.is_err());
         assert_eq!(std::fs::read_to_string(first.join("a.txt")).unwrap(), "a");
@@ -1558,7 +1689,8 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), |target, aside| {
+        let mut left_aside = Vec::new();
+        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), &mut left_aside, |target, aside| {
             std::fs::rename(target, aside)?;
             Err(std::io::Error::other("the renamed file has no local path"))
         });
@@ -1580,7 +1712,8 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), |_, aside| {
+        let mut left_aside = Vec::new();
+        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), &mut left_aside, |_, aside| {
             std::fs::create_dir(aside)?;
             Err(std::io::Error::other("refused halfway"))
         });
@@ -1704,7 +1837,8 @@ mod tests {
         // "Replace" on that folder, the way `copy_async` does it: the old one aside, the
         // copy, then the old one gone. One "tree" must be left, and nothing beside it.
         let started = Instant::now();
-        let displaced = DisplacedDirs::displace(&[remote.join("tree")]).unwrap();
+        let mut left_aside = Vec::new();
+        let displaced = DisplacedDirs::displace(&[remote.join("tree")], &mut left_aside).unwrap();
         copy_tree();
         displaced.commit();
         println!("replacing the folder: {:?}", started.elapsed());
@@ -1799,7 +1933,7 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        rename_over(&source, &target, std::slice::from_ref(&target)).unwrap();
+        rename_over(&source, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap();
 
         assert!(!source.exists(), "the source was left where it was");
         assert!(target.join("new.txt").exists());
@@ -1817,7 +1951,7 @@ mod tests {
         make_temp_file(&target, "precious.txt", b"precious");
 
         let missing = tmp.path().join("no_such_source");
-        rename_over(&missing, &target, std::slice::from_ref(&target)).unwrap_err();
+        rename_over(&missing, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap_err();
 
         assert!(target.is_dir(), "the replaced folder was not put back");
         assert_eq!(
@@ -1832,7 +1966,7 @@ mod tests {
         let source = make_temp_file(tmp.path(), "a.txt", b"data");
         let target = tmp.path().join("b.txt");
 
-        rename_over(&source, &target, &[]).unwrap();
+        rename_over(&source, &target, &[], &mut Vec::new()).unwrap();
 
         assert!(!source.exists());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "data");
@@ -1845,7 +1979,7 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        rename_over(&source, &target, std::slice::from_ref(&target)).unwrap();
+        rename_over(&source, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap();
 
         assert_eq!(entries(tmp.path()), vec!["target"]);
     }
@@ -1905,6 +2039,7 @@ mod tests {
             &[dest.join("a")],
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
+            &mut Vec::new(),
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(kept.join("precious.txt")).unwrap(), b"keep");

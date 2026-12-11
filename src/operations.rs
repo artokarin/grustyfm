@@ -493,6 +493,15 @@ pub fn unfinished() -> usize {
     all().iter().filter(|operation| operation.is_unfinished()).count()
 }
 
+/// The operations that failed, kept in the list with their reasons until taken off.
+pub fn failed() -> Vec<Id> {
+    all()
+        .iter()
+        .filter(|operation| matches!(*operation.state.borrow(), State::Ended(OperationOutcome::Failed(_))))
+        .map(|operation| operation.id)
+        .collect()
+}
+
 /// Stops everything: what closing the last window does when told to.
 pub fn cancel_all() {
     for operation in all() {
