@@ -4499,27 +4499,63 @@ def test_a_bit_two_files_differ_in_is_half_set_and_one_click_evens_it_out():
         )
 
 
+def _contents_box(app, dialog, group, row, label):
+    """A box of the contents dialog: in the group of the folders or the files, in the row
+    for a class, by what it allows. The two grids have rows of the same names, the
+    folders' first."""
+    rows = [node for node in app.find_all("list item", root=dialog, depth=40) if node.get_name() == row]
+    assert len(rows) == 2, f"rows named {row!r}: {len(rows)}"
+    kind = ["Вложенные папки", "Вложенные файлы"].index(group)
+    return app.find("check box", label, root=rows[kind], depth=6)
+
+
 @NEEDS_KEYBOARD
-def test_a_folders_contents_get_permissions_of_their_own():
-    """Folders get the folder's permissions, files the same without x; the folder itself
-    keeps its own."""
+def test_a_folders_contents_change_only_in_the_boxes_set_or_cleared():
+    """Every box starts with a dash, which leaves each one as it was — a program inside
+    keeps its running, which one mode for every file took away — and "Применить" does
+    nothing until a box is set or cleared. A box goes round: set, cleared, the dash again.
+    The folder itself keeps its own."""
     with App(
-        files=["box/f", "box/inner/g"],
-        modes={"box": 0o750, "box/inner": 0o700, "box/f": 0o600, "box/inner/g": 0o600},
+        files=["box/f", "box/run.sh", "box/inner/g"],
+        modes={"box": 0o750, "box/inner": 0o700, "box/f": 0o600, "box/run.sh": 0o700, "box/inner/g": 0o600},
     ) as app:
         _open_menu_on(app, "box")
         app.click_menu_item("Свойства")
         window = app.wait_for_dialog("Свойства «box»")
         app.click("К содержимому…", root=window, depth=40)
         dialog = app.wait_for_dialog("Права содержимого «box»")
+        apply = app.find("push button", "Применить", root=dialog, depth=20)
+        assert not _sensitive(apply), "there is something to apply before a box is touched"
+
+        for group, label in [("Вложенные папки", "Чтение"), ("Вложенные папки", "Вход"), ("Вложенные файлы", "Чтение")]:
+            box = _contents_box(app, dialog, group, "Для группы", label)
+            assert _has_state(box, "INDETERMINATE"), f"{group}: {label} does not start with its dash"
+            app.tab_to(box)
+            app.press("space")
+            _wait_until(lambda: _has_state(box, "CHECKED"), f"{group}: {label} was not set")
+
+        round_trip = _contents_box(app, dialog, "Вложенные файлы", "Для остальных", "Запись")
+        app.tab_to(round_trip)
+        app.press("space")
+        _wait_until(lambda: _has_state(round_trip, "CHECKED"), "the first press did not set the box")
+        app.press("space")
+        _wait_until(
+            lambda: not _has_state(round_trip, "CHECKED") and not _has_state(round_trip, "INDETERMINATE"),
+            "the second press did not clear the box",
+        )
+        app.press("space")
+        _wait_until(lambda: _has_state(round_trip, "INDETERMINATE"), "the third press did not bring the dash back")
+
+        assert _sensitive(apply)
         app.click("Применить", root=dialog, depth=20)
         _wait_until(
-            lambda: "Изменено: 3. Не удалось: 0." in app.secondary_window_labels(depth=40),
+            lambda: "Изменено: 4. Не удалось: 0." in app.secondary_window_labels(depth=40),
             f"the dialog says {app.secondary_window_labels(depth=40)}",
         )
         assert _mode(app, "box") == 0o750
         assert _mode(app, "box", "inner") == 0o750
         assert _mode(app, "box", "f") == 0o640
+        assert _mode(app, "box", "run.sh") == 0o740, "the program lost its running"
         assert _mode(app, "box", "inner", "g") == 0o640
 
 

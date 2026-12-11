@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 16:40+0300\n"
+"POT-Creation-Date: 2026-12-11 18:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -220,8 +220,8 @@ msgstr ""
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:431 src/app/permissions.rs:689
-#: src/app/permissions.rs:733 src/progress_dialog.rs:389
+#: src/app/checksum.rs:431 src/app/permissions.rs:723
+#: src/progress_dialog.rs:389
 msgid "Close"
 msgstr ""
 
@@ -751,7 +751,7 @@ msgstr ""
 #: src/app/delete_ops.rs:157 src/app/delete_ops.rs:249
 #: src/app/history_window.rs:417 src/app/mark_group.rs:97
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:185
-#: src/app/permissions.rs:602 src/app/replace_dialog.rs:167
+#: src/app/permissions.rs:619 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
 #: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
 #: src/file_panel/volumes.rs:1065
@@ -1497,120 +1497,120 @@ msgctxt "permission"
 msgid "Write"
 msgstr ""
 
-#: src/app/permissions.rs:144
+#: src/app/permissions.rs:136
 msgctxt "permission of a folder"
 msgid "Enter"
 msgstr ""
 
-#: src/app/permissions.rs:146
+#: src/app/permissions.rs:138
 msgctxt "permission"
 msgid "Run"
 msgstr ""
 
-#: src/app/permissions.rs:192
+#: src/app/permissions.rs:184
 msgctxt "preferences group"
 msgid "Ownership"
 msgstr ""
 
-#: src/app/permissions.rs:194 src/app/properties.rs:249
+#: src/app/permissions.rs:186 src/app/properties.rs:249
 msgid "Owner"
 msgstr ""
 
-#: src/app/permissions.rs:195 src/app/properties.rs:252
+#: src/app/permissions.rs:187 src/app/properties.rs:252
 msgid "Group"
 msgstr ""
 
-#: src/app/permissions.rs:200
+#: src/app/permissions.rs:192
 msgctxt "preferences group"
 msgid "Access"
 msgstr ""
 
-#: src/app/permissions.rs:206
+#: src/app/permissions.rs:198
 msgid "Special"
 msgstr ""
 
-#: src/app/permissions.rs:208
+#: src/app/permissions.rs:200
 msgid "Runs as its owner, whoever starts it"
 msgstr ""
 
-#: src/app/permissions.rs:209
+#: src/app/permissions.rs:201
 msgid "Runs as its group; in a folder, new files take the folder's group"
 msgstr ""
 
-#: src/app/permissions.rs:210
+#: src/app/permissions.rs:202
 msgid "In a folder, only a file's owner may delete or rename it"
 msgstr ""
 
-#: src/app/permissions.rs:220
+#: src/app/permissions.rs:212
 msgid "As a number"
 msgstr ""
 
-#: src/app/permissions.rs:254
+#: src/app/permissions.rs:248
 msgid "To the contents…"
 msgstr ""
 
-#: src/app/permissions.rs:255
+#: src/app/permissions.rs:249
 msgid "Give the files and folders inside permissions of their own"
 msgstr ""
 
-#: src/app/permissions.rs:311
+#: src/app/permissions.rs:305
 msgid "\"{}\" is not a set of permissions, such as 644"
 msgstr ""
 
-#: src/app/permissions.rs:425
+#: src/app/permissions.rs:419
 msgid "Where these files are, permissions cannot be changed"
 msgstr ""
 
-#: src/app/permissions.rs:427
+#: src/app/permissions.rs:421
 msgid "This takes the administrator, and gvfs's admin backend is not installed"
 msgstr ""
 
-#: src/app/permissions.rs:449
+#: src/app/permissions.rs:443
 msgid "\"{}\" cannot be changed here"
 msgstr ""
 
-#: src/app/permissions.rs:468 src/app/permissions.rs:688 src/app/undo.rs:91
-#: src/file_panel/address.rs:338 src/remote.rs:615
+#: src/app/permissions.rs:462 src/app/undo.rs:91 src/file_panel/address.rs:338
+#: src/remote.rs:615
 msgid "Could not act as the administrator: {}"
 msgstr ""
 
-#: src/app/permissions.rs:490
+#: src/app/permissions.rs:484
 msgid "Could not change \"{}\": {}"
 msgstr ""
 
-#: src/app/permissions.rs:522
+#: src/app/permissions.rs:516
 msgid "(different)"
 msgstr ""
 
-#: src/app/permissions.rs:562
+#: src/app/permissions.rs:592
 msgid "Permissions of the contents of \"{}\""
 msgstr ""
 
-#: src/app/permissions.rs:571
-msgid "Folders inside"
+#: src/app/permissions.rs:597
+msgid "A box with a dash leaves each one as it was"
 msgstr ""
 
-#: src/app/permissions.rs:572
+#: src/app/permissions.rs:601
 msgid "Files inside"
 msgstr ""
 
-#: src/app/permissions.rs:591
-msgid "Retry as the administrator"
+#: src/app/permissions.rs:601
+msgid "Folders inside"
 msgstr ""
 
-#: src/app/permissions.rs:603
+#: src/app/permissions.rs:620
 msgid "Apply"
 msgstr ""
 
-#: src/app/permissions.rs:680
+#: src/app/permissions.rs:691
 msgid "Changing…"
 msgstr ""
 
-#: src/app/permissions.rs:713
+#: src/app/permissions.rs:705
 msgid "Changed so far: {}"
 msgstr ""
 
-#: src/app/permissions.rs:725
+#: src/app/permissions.rs:716
 msgid "Changed: {}. Failed: {}."
 msgstr ""
 
@@ -2586,66 +2586,66 @@ msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
 #. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:147 src/copy_manager.rs:159 src/copy_manager.rs:186
+#: src/copy_manager.rs:148 src/copy_manager.rs:160 src/copy_manager.rs:187
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:384 src/copy_manager.rs:600 src/copy_plan.rs:277
+#: src/copy_manager.rs:387 src/copy_manager.rs:644 src/copy_plan.rs:277
 #: src/copy_plan.rs:303 src/copy_plan.rs:310 src/merge.rs:128
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:386
+#: src/copy_manager.rs:389
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:403
+#: src/copy_manager.rs:406
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:413 src/copy_manager.rs:436
+#: src/copy_manager.rs:416 src/copy_manager.rs:439
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:430
+#: src/copy_manager.rs:433
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:550
+#: src/copy_manager.rs:576
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:554
+#: src/copy_manager.rs:580
 msgid "a file or a link is in its place"
 msgstr ""
 
-#: src/copy_manager.rs:571
+#: src/copy_manager.rs:597
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:690
+#: src/copy_manager.rs:749
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:710
+#: src/copy_manager.rs:769
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:747
+#: src/copy_manager.rs:806
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:761
+#: src/copy_manager.rs:820
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:819
+#: src/copy_manager.rs:878
 msgid "Moving {} to {}"
 msgstr ""
 

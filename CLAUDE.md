@@ -2032,14 +2032,28 @@ share that is already mounted there) does.
   with a toast in the window. Several files change together: a box sets or clears its bit
   in each and leaves the rest of each file's permissions alone, and a bit they differ in
   is shown half-set. Links are left out (`chmod` on a link changes its target), and a link
-  alone keeps the read-only rows. "To the contents…" walks a folder on a thread of its
-  own (`modes::apply_to_contents`) — folders get one set, files another, starting from the
-  folder's without `x` — changing a folder before entering it when the new permissions let
-  its owner in, after when they do not. The lists of owners and groups are every user and
-  group NSS knows (`modes::all_users`, `all_groups`), read off the main thread — **under
-  one lock** (`NSS_WALK`): `getpwent` and `getgrent` keep their place in the database for
-  the whole process and hand back entries in a buffer their next call may move, and two
+  alone keeps the read-only rows. The lists of owners and groups are every user and group
+  NSS knows (`modes::all_users`, `all_groups`), read off the main thread — **under one
+  lock** (`NSS_WALK`): `getpwent` and `getgrent` keep their place in the database for the
+  whole process and hand back entries in a buffer their next call may move, and two
   properties windows opened together read them on two of Gio's threads at once.
+
+  "To the contents…" walks a folder on a thread of its own (`modes::apply_to_contents`),
+  the folders inside and the files each asked their own (`ForContents`, a `Bits` of what
+  to set and what to clear apiece): **every box starts with a dash, which leaves each
+  one's bit as it was**, and a click sets it, the next clears it, the one after brings the
+  dash back (`three_way` — GTK turns `active` over at a click whatever is shown, and
+  leaves the dash to us); "Apply" is greyed while every box has its dash. It used to give
+  every folder one mode and every file another, starting from the folder's without `x`,
+  which took running away from every program inside. A folder is changed before it is
+  entered when its new permissions let its owner in, after when they do not; only what
+  changes is counted. **The walk is never the administrator's**: it goes by paths, and
+  through `admin://` it could go by nothing else, so whoever may write into a folder
+  inside could put a link in a subfolder's place between two calls and have root change
+  whatever it leads to — `/etc/shadow` as soon as anything. `chmod -R` walks by
+  descriptors, and gvfs has none to give. So there is no "Retry as the administrator" any
+  more, and an administrator's place does not offer "To the contents…"; a file's own
+  permissions still change there, in the properties.
 
   **What this process may not do goes through `admin://`** ([admin.rs](src/admin.rs)),
   decided per file by `modes::needs_admin`: only the owner may change permissions or give a
@@ -2053,8 +2067,8 @@ share that is already mounted there) does.
   that way — a server's or a phone's are their backends' — and what a backend refuses
   outright (`query_settable_attributes`: WebDAV keeps no modes, an archive is read-only)
   is greyed with a word on why. Over `admin://` a call may wait on the polkit dialog for as
-  long as the user likes, which is why the contents walk has a thread of its own and not
-  one of the shared pool. Nothing of this is in the journal: Ctrl+Z does not undo it. The
+  long as the user likes, and nothing of ours waits with it: the changes are asynchronous
+  (`set_attributes_future`). Nothing of this is in the journal: Ctrl+Z does not undo it. The
   admin path cannot be tested here — under `dbus-run-session` pkexec would still ask the
   developer's own desktop — and has to be checked by hand, on a live session.
 - **A panel can stand in `admin:///`, as Nautilus can** ([admin.rs](src/admin.rs)), and the

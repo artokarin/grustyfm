@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 16:38+0300\n"
+"POT-Creation-Date: 2026-12-11 18:08+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -225,8 +225,8 @@ msgstr "Исходный:"
 msgid "Target:"
 msgstr "Целевой: "
 
-#: src/app/checksum.rs:431 src/app/permissions.rs:689
-#: src/app/permissions.rs:733 src/progress_dialog.rs:389
+#: src/app/checksum.rs:431 src/app/permissions.rs:723
+#: src/progress_dialog.rs:389
 msgid "Close"
 msgstr "Закрыть"
 
@@ -785,7 +785,7 @@ msgstr "Новая папка"
 #: src/app/delete_ops.rs:157 src/app/delete_ops.rs:249
 #: src/app/history_window.rs:417 src/app/mark_group.rs:97
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:185
-#: src/app/permissions.rs:602 src/app/replace_dialog.rs:167
+#: src/app/permissions.rs:619 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
 #: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
 #: src/file_panel/volumes.rs:1065
@@ -1602,120 +1602,120 @@ msgctxt "permission"
 msgid "Write"
 msgstr "Запись"
 
-#: src/app/permissions.rs:144
+#: src/app/permissions.rs:136
 msgctxt "permission of a folder"
 msgid "Enter"
 msgstr "Вход"
 
-#: src/app/permissions.rs:146
+#: src/app/permissions.rs:138
 msgctxt "permission"
 msgid "Run"
 msgstr "Выполнение"
 
-#: src/app/permissions.rs:192
+#: src/app/permissions.rs:184
 msgctxt "preferences group"
 msgid "Ownership"
 msgstr "Владение"
 
-#: src/app/permissions.rs:194 src/app/properties.rs:249
+#: src/app/permissions.rs:186 src/app/properties.rs:249
 msgid "Owner"
 msgstr "Владелец"
 
-#: src/app/permissions.rs:195 src/app/properties.rs:252
+#: src/app/permissions.rs:187 src/app/properties.rs:252
 msgid "Group"
 msgstr "Группа"
 
-#: src/app/permissions.rs:200
+#: src/app/permissions.rs:192
 msgctxt "preferences group"
 msgid "Access"
 msgstr "Права доступа"
 
-#: src/app/permissions.rs:206
+#: src/app/permissions.rs:198
 msgid "Special"
 msgstr "Особые"
 
-#: src/app/permissions.rs:208
+#: src/app/permissions.rs:200
 msgid "Runs as its owner, whoever starts it"
 msgstr "Запускается от имени владельца, кто бы его ни запустил"
 
-#: src/app/permissions.rs:209
+#: src/app/permissions.rs:201
 msgid "Runs as its group; in a folder, new files take the folder's group"
 msgstr "Запускается от имени группы; в папке новые файлы получают группу папки"
 
-#: src/app/permissions.rs:210
+#: src/app/permissions.rs:202
 msgid "In a folder, only a file's owner may delete or rename it"
 msgstr "В папке удалить или переименовать файл может только его владелец"
 
-#: src/app/permissions.rs:220
+#: src/app/permissions.rs:212
 msgid "As a number"
 msgstr "Числом"
 
-#: src/app/permissions.rs:254
+#: src/app/permissions.rs:248
 msgid "To the contents…"
 msgstr "К содержимому…"
 
-#: src/app/permissions.rs:255
+#: src/app/permissions.rs:249
 msgid "Give the files and folders inside permissions of their own"
 msgstr "Задать права вложенным файлам и папкам"
 
-#: src/app/permissions.rs:311
+#: src/app/permissions.rs:305
 msgid "\"{}\" is not a set of permissions, such as 644"
 msgstr "«{}» — не права; нужно что-то вроде 644"
 
-#: src/app/permissions.rs:425
+#: src/app/permissions.rs:419
 msgid "Where these files are, permissions cannot be changed"
 msgstr "Там, где лежат эти файлы, права не меняются"
 
-#: src/app/permissions.rs:427
+#: src/app/permissions.rs:421
 msgid "This takes the administrator, and gvfs's admin backend is not installed"
 msgstr "Нужны права администратора, а бэкенд admin из gvfs не установлен"
 
-#: src/app/permissions.rs:449
+#: src/app/permissions.rs:443
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:468 src/app/permissions.rs:688 src/app/undo.rs:91
-#: src/file_panel/address.rs:338 src/remote.rs:615
+#: src/app/permissions.rs:462 src/app/undo.rs:91 src/file_panel/address.rs:338
+#: src/remote.rs:615
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
 
-#: src/app/permissions.rs:490
+#: src/app/permissions.rs:484
 msgid "Could not change \"{}\": {}"
 msgstr "Не удалось изменить «{}»: {}"
 
-#: src/app/permissions.rs:522
+#: src/app/permissions.rs:516
 msgid "(different)"
 msgstr "(разные)"
 
-#: src/app/permissions.rs:562
+#: src/app/permissions.rs:592
 msgid "Permissions of the contents of \"{}\""
 msgstr "Права содержимого «{}»"
 
-#: src/app/permissions.rs:571
-msgid "Folders inside"
-msgstr "Вложенные папки"
+#: src/app/permissions.rs:597
+msgid "A box with a dash leaves each one as it was"
+msgstr "Флажок с прочерком оставляет у каждого как было"
 
-#: src/app/permissions.rs:572
+#: src/app/permissions.rs:601
 msgid "Files inside"
 msgstr "Вложенные файлы"
 
-#: src/app/permissions.rs:591
-msgid "Retry as the administrator"
-msgstr "Повторить от имени администратора"
+#: src/app/permissions.rs:601
+msgid "Folders inside"
+msgstr "Вложенные папки"
 
-#: src/app/permissions.rs:603
+#: src/app/permissions.rs:620
 msgid "Apply"
 msgstr "Применить"
 
-#: src/app/permissions.rs:680
+#: src/app/permissions.rs:691
 msgid "Changing…"
 msgstr "Изменение…"
 
-#: src/app/permissions.rs:713
+#: src/app/permissions.rs:705
 msgid "Changed so far: {}"
 msgstr "Изменено пока: {}"
 
-#: src/app/permissions.rs:725
+#: src/app/permissions.rs:716
 msgid "Changed: {}. Failed: {}."
 msgstr "Изменено: {}. Не удалось: {}."
 
@@ -2634,8 +2634,7 @@ msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
-"Папка \"{}\" остаётся на месте: перемещение слило её с той, что там уже "
-"была"
+"Папка \"{}\" остаётся на месте: перемещение слило её с той, что там уже была"
 
 #: src/app/undo.rs:182
 msgid ""
@@ -2743,48 +2742,48 @@ msgid "Archive support needs the gvfs-fuse package"
 msgstr "Для работы с архивами нужен пакет gvfs-fuse"
 
 #. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:147 src/copy_manager.rs:159 src/copy_manager.rs:186
+#: src/copy_manager.rs:148 src/copy_manager.rs:160 src/copy_manager.rs:187
 msgid "Creating {}"
 msgstr "Создание {}"
 
-#: src/copy_manager.rs:384 src/copy_manager.rs:600 src/copy_plan.rs:277
+#: src/copy_manager.rs:387 src/copy_manager.rs:644 src/copy_plan.rs:277
 #: src/copy_plan.rs:303 src/copy_plan.rs:310 src/merge.rs:128
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
-#: src/copy_manager.rs:386
+#: src/copy_manager.rs:389
 msgid "Opening {}"
 msgstr "Открытие {}"
 
-#: src/copy_manager.rs:403
+#: src/copy_manager.rs:406
 msgid "Reading {}"
 msgstr "Чтение {}"
 
-#: src/copy_manager.rs:413 src/copy_manager.rs:436
+#: src/copy_manager.rs:416 src/copy_manager.rs:439
 msgid "Writing {}"
 msgstr "Запись {}"
 
-#: src/copy_manager.rs:430
+#: src/copy_manager.rs:433
 msgid "Flushing the buffer of {}"
 msgstr "Сброс буфера {}"
 
-#: src/copy_manager.rs:550
+#: src/copy_manager.rs:576
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:554
+#: src/copy_manager.rs:580
 msgid "a file or a link is in its place"
 msgstr "на этом месте уже файл или ссылка"
 
-#: src/copy_manager.rs:571
+#: src/copy_manager.rs:597
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:690
+#: src/copy_manager.rs:749
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:710
+#: src/copy_manager.rs:769
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -2792,7 +2791,7 @@ msgstr ""
 "Старую папку \"{}\" не удалось удалить: она лежит рядом с новой под именем "
 "\"{}\" ({})"
 
-#: src/copy_manager.rs:747
+#: src/copy_manager.rs:806
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -2800,7 +2799,7 @@ msgstr ""
 "Папку \"{}\" не удалось вернуть на место: старая лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:761
+#: src/copy_manager.rs:820
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
@@ -2808,7 +2807,7 @@ msgstr ""
 "Недописанную копию \"{}\" не удалось удалить: она лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:819
+#: src/copy_manager.rs:878
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 

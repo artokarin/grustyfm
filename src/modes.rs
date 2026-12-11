@@ -230,21 +230,38 @@ pub fn needs_admin(me: &Me, file_uid: u32, file_gid: u32, change: Change) -> boo
     }
 }
 
-/// What a folder's new permissions do to its contents: the folders get one set, the files
-/// another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the contents dialog asks of one kind, the folders or the files: bits to set, bits
+/// to take away, and every other bit left as each one has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Bits {
+    pub set: u32,
+    pub clear: u32,
+}
+
+impl Bits {
+    /// `mode`'s permissions with this asked of them.
+    pub fn apply(self, mode: u32) -> u32 {
+        (mode & PERMISSION_BITS & !self.clear) | self.set
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.set == 0 && self.clear == 0
+    }
+}
+
+/// What a folder's contents are asked: the folders inside one thing, the files another,
+/// and each one keeps what it is not asked to change. It used to be one set of permissions
+/// for every folder and another for every file, which took running away from every
+/// program inside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ForContents {
-    pub folders: u32,
-    pub files: u32,
+    pub folders: Bits,
+    pub files: Bits,
 }
 
 impl ForContents {
-    /// What the dialog starts from: the folder's own permissions for the folders, and the
-    /// same without `x` for the files — a file made executable by a folder's permissions
-    /// would be a surprise.
-    pub fn from_folder(mode: u32) -> Self {
-        let mode = mode & 0o777;
-        ForContents { folders: mode, files: mode & !0o111 }
+    pub fn is_empty(self) -> bool {
+        self.folders.is_empty() && self.files.is_empty()
     }
 }
 
@@ -271,35 +288,29 @@ impl Walk {
     }
 }
 
-/// Gives everything under `root` — not `root` itself — its new permissions, then marks the
-/// walk done. Links are passed over: `chmod` on a link changes what it points at. Devices,
-/// sockets and fifos too: they are not what a folder's permissions are about.
+/// Gives everything under `root` — not `root` itself — what `modes` asks of it, then marks
+/// the walk done. Links are passed over: `chmod` on a link changes what it points at.
+/// Devices, sockets and fifos too: they are not what a folder's permissions are about. Only
+/// what changes is counted.
 ///
-/// `file_of` turns a path into the file to change: its own, or its `admin://` twin. A
-/// folder that gives its owner reading and entry is changed before it is entered, any
+/// This process's own, and never the administrator's: the walk goes by paths, and through
+/// `admin://` it could go by nothing else — whoever may write into a folder inside could
+/// put a link in a subfolder's place between two calls, and root would change whatever it
+/// leads to, `/etc/shadow` as soon as anything. `chmod -R` walks by descriptors, and gvfs
+/// has none to give.
+///
+/// A folder that gives its owner reading and entry is changed before it is entered, any
 /// other after — a folder made unreadable first could not be walked. Blocking, and
-/// possibly for a long time — over `admin://` each call can wait on polkit — so this runs
-/// on a thread of its own, not in the shared pool.
-pub fn apply_to_contents(
-    root: &Path,
-    modes: ForContents,
-    file_of: &dyn Fn(&Path) -> gio::File,
-    walk: &Walk,
-    cancellable: &gio::Cancellable,
-) {
-    walk_folder(root, modes, file_of, walk, cancellable);
+/// possibly for a long time — a big tree, a server — so this runs on a thread of its own,
+/// not in the shared pool.
+pub fn apply_to_contents(root: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::Cancellable) {
+    walk_folder(root, modes, walk, cancellable);
     walk.done.store(true, Ordering::Release);
 }
 
-fn walk_folder(
-    dir: &Path,
-    modes: ForContents,
-    file_of: &dyn Fn(&Path) -> gio::File,
-    walk: &Walk,
-    cancellable: &gio::Cancellable,
-) {
-    let children = file_of(dir).enumerate_children(
-        "standard::name,standard::type",
+fn walk_folder(dir: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::Cancellable) {
+    let children = crate::gfile::file(dir).enumerate_children(
+        "standard::name,standard::type,unix::mode",
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         Some(cancellable),
     );
@@ -316,7 +327,10 @@ fn walk_folder(
     let mut entries = Vec::new();
     loop {
         match children.next_file(Some(cancellable)) {
-            Ok(Some(info)) => entries.push((dir.join(info.name()), info.file_type())),
+            Ok(Some(info)) => {
+                let mode = info.has_attribute("unix::mode").then(|| info.attribute_uint32("unix::mode"));
+                entries.push((dir.join(info.name()), info.file_type(), mode));
+            }
             Ok(None) => break,
             Err(error) => {
                 if !cancellable.is_cancelled() {
@@ -328,36 +342,38 @@ fn walk_folder(
     }
     drop(children);
 
-    for (path, kind) in entries {
+    for (path, kind, mode) in entries {
         if cancellable.is_cancelled() {
             return;
         }
         match kind {
             gio::FileType::Directory => {
-                let enterable = modes.folders & 0o500 == 0o500;
-                if enterable {
-                    set_mode(&path, modes.folders, file_of, walk, cancellable);
+                let new = mode.map(|mode| modes.folders.apply(mode));
+                let closes = new.is_some_and(|new| new & 0o500 != 0o500);
+                if !closes {
+                    set_mode(&path, mode, new, walk, cancellable);
                 }
-                walk_folder(&path, modes, file_of, walk, cancellable);
-                if !enterable {
-                    set_mode(&path, modes.folders, file_of, walk, cancellable);
+                walk_folder(&path, modes, walk, cancellable);
+                if closes {
+                    set_mode(&path, mode, new, walk, cancellable);
                 }
             }
-            gio::FileType::Regular => set_mode(&path, modes.files, file_of, walk, cancellable),
+            gio::FileType::Regular => {
+                set_mode(&path, mode, mode.map(|mode| modes.files.apply(mode)), walk, cancellable);
+            }
             _ => {}
         }
     }
 }
 
-fn set_mode(
-    path: &Path,
-    mode: u32,
-    file_of: &dyn Fn(&Path) -> gio::File,
-    walk: &Walk,
-    cancellable: &gio::Cancellable,
-) {
-    let (attribute, value) = Change::Mode(mode).attribute();
-    match file_of(path).set_attribute_uint32(
+/// Gives `path` the permissions `new`, where it has any (`old`) and they differ.
+fn set_mode(path: &Path, old: Option<u32>, new: Option<u32>, walk: &Walk, cancellable: &gio::Cancellable) {
+    let (Some(old), Some(new)) = (old, new) else { return };
+    if new == old & PERMISSION_BITS {
+        return;
+    }
+    let (attribute, value) = Change::Mode(new).attribute();
+    match crate::gfile::file(path).set_attribute_uint32(
         attribute,
         value,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
@@ -441,12 +457,22 @@ mod tests {
         assert!(!needs_admin(&root, 1000, 1000, Change::Owner(1001)));
     }
 
+    /// A box with its dash asks nothing: only the bits set or cleared change, and the rest
+    /// stay as each one had them — the special ones too.
     #[test]
-    fn files_start_from_the_folders_permissions_without_execution() {
-        assert_eq!(
-            ForContents::from_folder(0o40755),
-            ForContents { folders: 0o755, files: 0o644 }
-        );
+    fn only_the_bits_asked_for_change() {
+        let group_reads = Bits { set: 0o040, clear: 0 };
+        assert_eq!(group_reads.apply(0o100700), 0o740);
+        assert_eq!(group_reads.apply(0o600), 0o640);
+        assert_eq!(Bits { set: 0, clear: 0o111 }.apply(0o4755), 0o4644);
+        assert_eq!(Bits::default().apply(0o2770), 0o2770);
+        assert!(Bits::default().is_empty() && ForContents::default().is_empty());
+        assert!(!ForContents { files: Bits { set: 0, clear: 0o001 }, ..ForContents::default() }.is_empty());
+    }
+
+    /// What the old dialog's every box asked: the whole mode, and nothing left as it was.
+    fn exactly(mode: u32) -> Bits {
+        Bits { set: mode, clear: 0o777 & !mode }
     }
 
     fn mode_of(path: &Path) -> u32 {
@@ -455,7 +481,7 @@ mod tests {
 
     fn apply(root: &Path, modes: ForContents) -> Walk {
         let walk = Walk::default();
-        apply_to_contents(root, modes, &|path| gio::File::for_path(path), &walk, &gio::Cancellable::new());
+        apply_to_contents(root, modes, &walk, &gio::Cancellable::new());
         assert!(walk.done.load(Ordering::Acquire));
         walk
     }
@@ -472,7 +498,7 @@ mod tests {
         std::os::unix::fs::symlink(root.join("target"), root.join("sub/link")).unwrap();
         let before = mode_of(root);
 
-        let walk = apply(root, ForContents { folders: 0o750, files: 0o640 });
+        let walk = apply(root, ForContents { folders: exactly(0o750), files: exactly(0o640) });
 
         assert_eq!(mode_of(root), before, "the folder itself is not its contents");
         assert_eq!(mode_of(&root.join("sub")), 0o750);
@@ -493,7 +519,7 @@ mod tests {
         fs::create_dir(tmp.path().join("sub")).unwrap();
         fs::write(tmp.path().join("sub/a"), b"").unwrap();
 
-        let walk = apply(tmp.path(), ForContents { folders: 0o300, files: 0o600 });
+        let walk = apply(tmp.path(), ForContents { folders: exactly(0o300), files: exactly(0o600) });
         let sub = tmp.path().join("sub");
         let closed = mode_of(&sub);
         fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
@@ -513,14 +539,45 @@ mod tests {
         let walk = Walk::default();
         apply_to_contents(
             tmp.path(),
-            ForContents { folders: 0o700, files: 0o644 },
-            &|path| gio::File::for_path(path),
+            ForContents { folders: exactly(0o700), files: exactly(0o644) },
             &walk,
             &cancellable,
         );
         assert!(walk.done.load(Ordering::Acquire));
         assert_eq!(mode_of(&tmp.path().join("a")), 0o600);
         assert_eq!(walk.failed.load(Ordering::Relaxed), 0);
+    }
+
+    /// A program keeps its running when the box for it keeps its dash, and what already
+    /// had what was asked is not counted as changed.
+    #[test]
+    fn a_box_left_with_its_dash_leaves_each_ones_bit_as_it_was() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("inner")).unwrap();
+        for (name, mode) in [("run.sh", 0o700), ("f", 0o600), ("already", 0o640), ("inner/g", 0o600)] {
+            fs::write(root.join(name), b"").unwrap();
+            fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        fs::set_permissions(root.join("inner"), fs::Permissions::from_mode(0o700)).unwrap();
+
+        let walk = apply(
+            root,
+            ForContents { folders: Bits { set: 0o050, clear: 0 }, files: Bits { set: 0o040, clear: 0 } },
+        );
+
+        assert_eq!(mode_of(&root.join("run.sh")), 0o740, "the program stopped running");
+        assert_eq!(mode_of(&root.join("f")), 0o640);
+        assert_eq!(mode_of(&root.join("already")), 0o640);
+        assert_eq!(mode_of(&root.join("inner")), 0o750);
+        assert_eq!(mode_of(&root.join("inner/g")), 0o640);
+        assert_eq!(walk.changed.load(Ordering::Relaxed), 4, "what had it already counted as changed");
+
+        // Running taken from every file, and nothing else touched.
+        let walk = apply(root, ForContents { files: Bits { set: 0, clear: 0o111 }, ..ForContents::default() });
+        assert_eq!(mode_of(&root.join("run.sh")), 0o640);
+        assert_eq!(mode_of(&root.join("inner")), 0o750, "a folder kept its entry");
+        assert_eq!(walk.changed.load(Ordering::Relaxed), 1);
     }
 
     #[test]

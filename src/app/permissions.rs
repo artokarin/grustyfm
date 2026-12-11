@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Changing permissions, the owner and the group, in the properties window — and the
-//! permissions of a folder's contents, from a dialog of their own.
+//! permissions of a folder's contents, from a dialog of their own, as this process only.
 //!
 //! A change is made at once, as in Nautilus: a check box is a `chmod`, a pick in a list a
 //! `chown`. While one is under way the controls are greyed, so quick clicks queue up in the
@@ -29,7 +29,7 @@ use tr::tr;
 use super::AppWindow;
 use crate::admin;
 use crate::file_entry::EntryData;
-use crate::modes::{self, Bit, Change, ForContents, Me};
+use crate::modes::{self, Bit, Bits, Change, ForContents, Me};
 
 /// The nine permission bits, a row per class — owner, group, others — and in each row
 /// reading, writing and running.
@@ -129,14 +129,6 @@ fn grid(exec_label: &str) -> (Vec<adw::ActionRow>, Vec<(u32, gtk::CheckButton)>)
         rows.push(row);
     }
     (rows, checks)
-}
-
-/// The permission bits the grid's check boxes say.
-fn grid_mode(checks: &[(u32, gtk::CheckButton)]) -> u32 {
-    checks
-        .iter()
-        .filter(|(_, check)| check.is_active())
-        .fold(0, |mode, (bit, _)| mode | bit)
 }
 
 fn execute_label(all_folders: bool) -> String {
@@ -248,8 +240,10 @@ pub(super) fn groups(
         app: app.downgrade(),
     });
 
+    // Not in an administrator's place: the contents are never walked as root (see
+    // `modes::apply_to_contents`).
     if let [only] = editable.as_slice() {
-        if only.is_dir {
+        if only.is_dir && !admin::is_admin(&only.path) {
             let contents = gtk::Button::builder()
                 .label(tr!("To the contents…"))
                 .tooltip_text(tr!("Give the files and folders inside permissions of their own"))
@@ -503,7 +497,7 @@ impl Editor {
     fn open_contents_dialog(self: &Rc<Self>) {
         let Some(folder) = self.targets.borrow().first().cloned() else { return };
         let Some(parent) = self.window.upgrade() else { return };
-        ContentsDialog::open(&parent, folder, self.me.clone(), self.app.clone());
+        ContentsDialog::open(&parent, folder, self.app.clone());
     }
 }
 
@@ -538,24 +532,60 @@ fn fill_combo(
     ids_of_entries.replace(entries.into_iter().map(|(id, _)| id).collect());
 }
 
+/// Makes a box of the contents dialog go round three ways: with a dash it leaves each one
+/// as it was, which is how every box starts; a click sets it, the next clears it, the one
+/// after brings the dash back. GTK turns `active` over at a click whatever is shown, and
+/// leaves the dash to us. `changed` runs once a click has settled.
+fn three_way(check: &gtk::CheckButton, changed: impl Fn() + 'static) {
+    check.set_inconsistent(true);
+    let turning_back = Rc::new(Cell::new(false));
+    check.connect_toggled(move |check| {
+        if turning_back.get() {
+            return;
+        }
+        if check.is_inconsistent() {
+            // From the dash to set: GTK has just made it active.
+            check.set_inconsistent(false);
+        } else if check.is_active() {
+            // From cleared back to the dash.
+            turning_back.set(true);
+            check.set_active(false);
+            turning_back.set(false);
+            check.set_inconsistent(true);
+        }
+        changed();
+    });
+}
+
+/// What the boxes ask: set where ticked, cleared where empty, and nothing where the dash is.
+fn asked(checks: &[(u32, gtk::CheckButton)]) -> Bits {
+    checks
+        .iter()
+        .filter(|(_, check)| !check.is_inconsistent())
+        .fold(Bits::default(), |bits, (bit, check)| {
+            if check.is_active() {
+                Bits { set: bits.set | bit, ..bits }
+            } else {
+                Bits { clear: bits.clear | bit, ..bits }
+            }
+        })
+}
+
 /// "To the contents…": new permissions for everything under a folder, folders and files
-/// apart, walked on a thread of its own.
+/// apart, walked on a thread of its own — as this process, never as the administrator.
 struct ContentsDialog {
-    window: adw::Window,
     folder: Target,
-    me: Me,
     app: glib::WeakRef<AppWindow>,
     folders: Vec<(u32, gtk::CheckButton)>,
     files: Vec<(u32, gtk::CheckButton)>,
     status: gtk::Label,
     apply: gtk::Button,
     close: gtk::Button,
-    retry: gtk::Button,
     cancellable: RefCell<gio::Cancellable>,
 }
 
 impl ContentsDialog {
-    fn open(parent: &adw::Window, folder: Target, me: Me, app: glib::WeakRef<AppWindow>) {
+    fn open(parent: &adw::Window, folder: Target, app: glib::WeakRef<AppWindow>) {
         let window = adw::Window::builder()
             .transient_for(parent)
             .modal(true)
@@ -563,20 +593,15 @@ impl ContentsDialog {
             .default_width(560)
             .build();
 
-        let start = ForContents::from_folder(folder.mode);
-        let page = adw::PreferencesPage::new();
+        let page = adw::PreferencesPage::builder()
+            .description(tr!("A box with a dash leaves each one as it was"))
+            .build();
         let (folder_rows, folders) = grid(&execute_label(true));
         let (file_rows, files) = grid(&execute_label(false));
-        for (title, rows, checks, mode) in [
-            (tr!("Folders inside"), folder_rows, &folders, start.folders),
-            (tr!("Files inside"), file_rows, &files, start.files),
-        ] {
+        for (title, rows) in [(tr!("Folders inside"), folder_rows), (tr!("Files inside"), file_rows)] {
             let group = adw::PreferencesGroup::builder().title(title).build();
             for row in rows {
                 group.add(&row);
-            }
-            for (bit, check) in checks {
-                check.set_active(mode & bit != 0);
             }
             page.add(&group);
         }
@@ -587,21 +612,15 @@ impl ContentsDialog {
             .selectable(true)
             .visible(false)
             .build();
-        let retry = gtk::Button::builder()
-            .label(tr!("Retry as the administrator"))
-            .halign(gtk::Align::Start)
-            .visible(false)
-            .build();
-        let status_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        status_box.append(&status);
-        status_box.append(&retry);
         let status_group = adw::PreferencesGroup::new();
-        status_group.add(&status_box);
+        status_group.add(&status);
         page.add(&status_group);
 
         let close = gtk::Button::with_label(&tr!("Cancel"));
         let apply = gtk::Button::with_label(&tr!("Apply"));
         apply.add_css_class("suggested-action");
+        // Every box has its dash: there is nothing to apply yet.
+        apply.set_sensitive(false);
         let header = adw::HeaderBar::builder()
             .show_start_title_buttons(false)
             .show_end_title_buttons(false)
@@ -614,29 +633,28 @@ impl ContentsDialog {
         window.set_content(Some(&toolbar));
 
         let dialog = Rc::new(ContentsDialog {
-            window: window.clone(),
             folder,
-            me,
             app,
             folders,
             files,
             status,
             apply: apply.clone(),
             close: close.clone(),
-            retry: retry.clone(),
             cancellable: RefCell::new(gio::Cancellable::new()),
         });
 
+        for (_, check) in dialog.folders.iter().chain(&dialog.files) {
+            let weak = Rc::downgrade(&dialog);
+            three_way(check, move || {
+                if let Some(dialog) = weak.upgrade() {
+                    dialog.apply.set_sensitive(!dialog.modes().is_empty());
+                }
+            });
+        }
         let weak = Rc::downgrade(&dialog);
         apply.connect_clicked(move |_| {
             if let Some(dialog) = weak.upgrade() {
-                dialog.start(None);
-            }
-        });
-        let weak = Rc::downgrade(&dialog);
-        retry.connect_clicked(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.start(Some(true));
+                dialog.start();
             }
         });
         close.connect_clicked(glib::clone!(
@@ -657,69 +675,42 @@ impl ContentsDialog {
 
     fn modes(&self) -> ForContents {
         ForContents {
-            folders: grid_mode(&self.folders),
-            files: grid_mode(&self.files),
+            folders: asked(&self.folders),
+            files: asked(&self.files),
         }
     }
 
-    /// Walks the folder. `as_admin` is `Some(true)` for the retry; `None` decides by who
-    /// owns the folder.
-    fn start(self: &Rc<Self>, as_admin: Option<bool>) {
-        let reachable = admin::available() && admin::can_reach(&self.folder.path);
-        let as_admin = as_admin.unwrap_or_else(|| {
-            modes::needs_admin(&self.me, self.folder.uid, self.folder.gid, Change::Mode(0))
-                && reachable
-        });
+    /// Walks the folder, as this process.
+    fn start(self: &Rc<Self>) {
         let modes = self.modes();
         for (_, check) in self.folders.iter().chain(&self.files) {
             check.set_sensitive(false);
         }
         self.apply.set_visible(false);
-        self.retry.set_visible(false);
         self.status.set_visible(true);
         self.status.set_text(&tr!("Changing…"));
         let cancellable = gio::Cancellable::new();
         self.cancellable.replace(cancellable.clone());
 
-        let dialog = Rc::clone(self);
-        glib::spawn_future_local(async move {
-            if as_admin {
-                if let Err(error) = admin::mount(&dialog.window).await {
-                    dialog.status.set_text(&tr!("Could not act as the administrator: {}", error.message()));
-                    dialog.close.set_label(&tr!("Close"));
-                    return;
-                }
+        let walk = Arc::new(modes::Walk::default());
+        let walker = Arc::clone(&walk);
+        let root = self.folder.path.clone();
+        std::thread::spawn(move || modes::apply_to_contents(&root, modes, &walker, &cancellable));
+
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(WALK_REFRESH, move || {
+            let Some(dialog) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let changed = walk.changed.load(Ordering::Relaxed);
+            if !walk.done.load(Ordering::Acquire) {
+                dialog.status.set_text(&tr!("Changed so far: {}", changed));
+                return glib::ControlFlow::Continue;
             }
-
-            let walk = Arc::new(modes::Walk::default());
-            let walker = Arc::clone(&walk);
-            let root = dialog.folder.path.clone();
-            std::thread::spawn(move || {
-                let file_of = |path: &std::path::Path| {
-                    if as_admin {
-                        admin::file(path)
-                    } else {
-                        crate::gfile::file(path)
-                    }
-                };
-                modes::apply_to_contents(&root, modes, &file_of, &walker, &cancellable);
-            });
-
-            let weak = Rc::downgrade(&dialog);
-            glib::timeout_add_local(WALK_REFRESH, move || {
-                let Some(dialog) = weak.upgrade() else { return glib::ControlFlow::Break };
-                let changed = walk.changed.load(Ordering::Relaxed);
-                if !walk.done.load(Ordering::Acquire) {
-                    dialog.status.set_text(&tr!("Changed so far: {}", changed));
-                    return glib::ControlFlow::Continue;
-                }
-                dialog.finish(&walk, as_admin, reachable);
-                glib::ControlFlow::Break
-            });
+            dialog.finish(&walk);
+            glib::ControlFlow::Break
         });
     }
 
-    fn finish(&self, walk: &modes::Walk, as_admin: bool, reachable: bool) {
+    fn finish(&self, walk: &modes::Walk) {
         let changed = walk.changed.load(Ordering::Relaxed);
         let failed = walk.failed.load(Ordering::Relaxed);
         let mut text = tr!("Changed: {}. Failed: {}.", changed, failed);
@@ -729,7 +720,6 @@ impl ContentsDialog {
             text.push_str(&format!("{} — {}", crate::utils::format_path_for_display(path), reason));
         }
         self.status.set_text(&text);
-        self.retry.set_visible(failed > 0 && !as_admin && reachable);
         self.close.set_label(&tr!("Close"));
         if let Some(app) = self.app.upgrade() {
             app.refresh_panels_under(&self.folder.path);
