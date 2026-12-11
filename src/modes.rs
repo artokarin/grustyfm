@@ -105,12 +105,21 @@ impl Me {
     }
 }
 
+/// Held for the whole of a walk over the users or the groups. `setpwent`, `getpwent` and
+/// `endpwent` keep their place in the database for the whole process, and `getpwent`
+/// hands back an entry in a buffer of its own that its next call may move: two walks at
+/// once — two properties windows opened together, each on a thread of Gio's — made each
+/// other skip entries and read memory freed under them. The same for the groups.
+static NSS_WALK: Mutex<()> = Mutex::new(());
+
 /// Every user the system knows, `(uid, name)` by name — whatever NSS serves, so a
-/// directory service's users too. Blocking, and not reentrant: one caller at a time.
+/// directory service's users too. Blocking: on a directory service, a round trip or more.
 pub fn all_users() -> Vec<(u32, String)> {
     let mut users = Vec::new();
-    // SAFETY: the passwd database's own iteration; each entry is copied out before the next
-    // call reuses its memory.
+    let _walking = NSS_WALK.lock().unwrap_or_else(|poison| poison.into_inner());
+    // SAFETY: the passwd database's own iteration, alone in the process as far as this
+    // program goes (`NSS_WALK`); each entry is copied out before the next call reuses its
+    // memory.
     unsafe {
         libc::setpwent();
         loop {
@@ -129,6 +138,7 @@ pub fn all_users() -> Vec<(u32, String)> {
 /// Every group the system knows, `(gid, name)` by name. As [`all_users`].
 pub fn all_groups() -> Vec<(u32, String)> {
     let mut groups = Vec::new();
+    let _walking = NSS_WALK.lock().unwrap_or_else(|poison| poison.into_inner());
     // SAFETY: as in `all_users`.
     unsafe {
         libc::setgrent();
@@ -467,6 +477,22 @@ mod tests {
         assert!(users.iter().any(|(uid, _)| *uid == Me::now().uid));
         assert!(all_groups().iter().any(|(gid, _)| *gid == 0));
         assert!(users.windows(2).all(|pair| pair[0].1 <= pair[1].1), "not by name");
+    }
+
+    /// Two properties windows read the users and the groups at once, each on a thread of
+    /// Gio's: each walk must see the whole database, not what the other left of it.
+    #[test]
+    fn walks_over_the_users_at_once_each_see_them_all() {
+        let (users, groups) = (all_users(), all_groups());
+        let walks: Vec<_> = (0..8)
+            .map(|_| std::thread::spawn(|| (0..20).map(|_| (all_users(), all_groups())).collect::<Vec<_>>()))
+            .collect();
+        for walk in walks {
+            for (seen_users, seen_groups) in walk.join().unwrap() {
+                assert_eq!(seen_users, users);
+                assert_eq!(seen_groups, groups);
+            }
+        }
     }
 
     #[test]

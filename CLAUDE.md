@@ -2015,7 +2015,11 @@ share that is already mounted there) does.
   alone keeps the read-only rows. "To the contents…" walks a folder on a thread of its
   own (`modes::apply_to_contents`) — folders get one set, files another, starting from the
   folder's without `x` — changing a folder before entering it when the new permissions let
-  its owner in, after when they do not.
+  its owner in, after when they do not. The lists of owners and groups are every user and
+  group NSS knows (`modes::all_users`, `all_groups`), read off the main thread — **under
+  one lock** (`NSS_WALK`): `getpwent` and `getgrent` keep their place in the database for
+  the whole process and hand back entries in a buffer their next call may move, and two
+  properties windows opened together read them on two of Gio's threads at once.
 
   **What this process may not do goes through `admin://`** ([admin.rs](src/admin.rs)),
   decided per file by `modes::needs_admin`: only the owner may change permissions or give a
