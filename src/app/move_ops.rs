@@ -276,9 +276,10 @@ fn files_under(path: &Path) -> usize {
 struct MoveTally {
     moved: usize,
     failed: usize,
-    /// Where each moved thing was and where it went: what the journal keeps, and what
-    /// undoing moves back.
-    items: Vec<(PathBuf, PathBuf)>,
+    /// Where each moved thing was and where it went, and whether it poured into a folder
+    /// that was there: what the journal keeps, and what undoing moves back — but what was
+    /// merged.
+    items: Vec<(PathBuf, PathBuf, bool)>,
     /// What went wrong first, for the journal; the user has been told each time.
     first_error: Option<String>,
     /// When the walk began.
@@ -337,8 +338,9 @@ struct Asking {
 /// move's.
 enum Step {
     Rename { replace_existing_dir: bool },
-    /// The plan settled for what a folder merged into holds already.
-    Copy { settled: crate::merge::Settled, replace_existing_dir: bool },
+    /// The plan settled for what a folder merged into holds already; `merging` when it
+    /// pours into one.
+    Copy { settled: crate::merge::Settled, replace_existing_dir: bool, merging: bool },
     Refused(String),
 }
 
@@ -717,7 +719,7 @@ impl AppWindow {
                 MoveMechanism::CopyThenDelete { replace_existing_dir } => {
                     let merging = !replace_existing_dir && situation.target_is_dir;
                     match plan_of(item, merging) {
-                        Ok(settled) => Step::Copy { settled, replace_existing_dir },
+                        Ok(settled) => Step::Copy { settled, replace_existing_dir, merging },
                         Err(error) if error.is_cancelled() => {
                             return MoveRun::stopped(tally, Vec::new(), true);
                         }
@@ -743,9 +745,10 @@ impl AppWindow {
                 run.cancelled = true;
                 return run;
             }
+            let merged = matches!(step, Step::Copy { merging: true, .. });
             let outcome = match step {
                 Step::Refused(message) => MoveOutcome::Failed(message),
-                Step::Copy { settled, replace_existing_dir } => {
+                Step::Copy { settled, replace_existing_dir, .. } => {
                     Self::move_by_copying(item, settled, replace_existing_dir, progress, write_mode, &mut run)
                 }
                 // Within one volume a move is atomic and instant. Replacing a folder needs
@@ -791,11 +794,11 @@ impl AppWindow {
             match outcome {
                 MoveOutcome::Moved => {
                     tally.moved += 1;
-                    tally.items.push((item.source.clone(), item.target.clone()));
+                    tally.items.push((item.source.clone(), item.target.clone(), merged));
                 }
                 MoveOutcome::MovedLeaving { source, left } => {
                     tally.moved += 1;
-                    tally.items.push((item.source.clone(), item.target.clone()));
+                    tally.items.push((item.source.clone(), item.target.clone(), merged));
                     run.left.push((source, left));
                 }
                 MoveOutcome::Cancelled => {
@@ -1005,7 +1008,7 @@ impl AppWindow {
             let items = tally
                 .items
                 .iter()
-                .map(|(from, to)| Item::new(Some(from), Some(to), false))
+                .map(|(from, to, merged)| Item { merged: *merged, ..Item::new(Some(from), Some(to), false) })
                 .collect();
             let outcome = match &tally.first_error {
                 _ if cancelled => Outcome::Cancelled,

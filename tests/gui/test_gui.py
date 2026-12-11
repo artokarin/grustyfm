@@ -1954,6 +1954,71 @@ def test_a_merging_move_leaves_in_the_source_what_it_kept(app_with_tree):
 
 
 @NEEDS_KEYBOARD
+def test_ctrl_z_does_not_take_back_a_folder_a_move_merged_into(app_with_tree):
+    """Undoing a move that merged "tree" into a folder that was there took that folder back
+    whole, with what it held before. It is not undone now, and says why."""
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "old.txt"), "w") as handle:
+        handle.write("there before")
+
+    _merge_tree_into_dest(app, "move")
+    app.wait_for_operations_done()
+    _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "tree was never merged into dest")
+
+    _undo(app)
+    assert app.find(
+        "label", "Это не отменить: перемещение слилось с тем, что там было", timeout=20, depth=POPOVER_DEPTH
+    )
+    time.sleep(1)
+    assert app.exists("dest", "tree", "old.txt"), "what was there before went with the undo"
+    assert app.exists("dest", "tree", "inner.txt")
+    assert not app.exists("tree")
+
+
+@NEEDS_KEYBOARD
+def test_ctrl_z_puts_back_what_a_move_did_not_merge(app_with_tree):
+    """Of a move that merged one item and not another, undoing puts back the other and says
+    the merged one stays."""
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    with open(app.path("dest", "tree", "old.txt"), "w") as handle:
+        handle.write("there before")
+
+    app.press("Tab")
+    app.focus_row("dest")
+    app.press("Return")
+    _wait_for_path(app, app.path("dest"), side=1)
+    app.press("Tab")
+    app.focus_row("tree")
+    app.mark_current_row()
+    app.focus_row("alpha.txt")
+    app.mark_current_row()
+    app.press("F6")
+    _confirm_move(app)
+    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    app.click("Слить", root=conflict)
+    app.wait_for_operations_done()
+    _wait_until(
+        lambda: app.exists("dest", "alpha.txt") and app.exists("dest", "tree", "inner.txt"),
+        "nothing was moved",
+    )
+
+    _undo(app)
+    _wait_until(lambda: app.exists("alpha.txt"), "alpha.txt was never put back")
+    assert app.find(
+        "label",
+        'Папка "tree" остаётся на месте: перемещение слило её с той, что там уже была',
+        timeout=20,
+        depth=POPOVER_DEPTH,
+    )
+    assert not app.exists("dest", "alpha.txt")
+    assert app.exists("dest", "tree", "old.txt")
+    assert app.exists("dest", "tree", "inner.txt")
+    assert not app.exists("tree")
+
+
+@NEEDS_KEYBOARD
 def test_calling_the_merge_question_off_copies_nothing(app_with_tree):
     app = app_with_tree
     os.makedirs(app.path("dest", "tree"))

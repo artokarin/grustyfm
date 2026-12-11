@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 13:28+0300\n"
+"POT-Creation-Date: 2026-12-11 16:40+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -112,7 +112,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:389
+#: src/app/app_window.blp:124 src/app/move_ops.rs:391
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -567,7 +567,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:157
-#: src/app/shortcuts.rs:108 src/app/undo.rs:216
+#: src/app/shortcuts.rs:108 src/app/undo.rs:232
 msgid "Delete"
 msgstr ""
 
@@ -698,7 +698,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:423 src/app/create_rename.rs:139 src/app/move_ops.rs:522
+#: src/app/copy_ops.rs:423 src/app/create_rename.rs:139 src/app/move_ops.rs:524
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -753,7 +753,7 @@ msgstr ""
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:185
 #: src/app/permissions.rs:602 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
-#: src/app/undo.rs:216 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
+#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
 #: src/file_panel/volumes.rs:1065
 msgid "Cancel"
 msgstr ""
@@ -1315,33 +1315,33 @@ msgstr ""
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:390
+#: src/app/move_ops.rs:392
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:391
+#: src/app/move_ops.rs:393
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:392
+#: src/app/move_ops.rs:394
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:612 src/app/move_ops.rs:929
+#: src/app/move_ops.rs:614 src/app/move_ops.rs:932
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:646
+#: src/app/move_ops.rs:648
 msgid "Moving \"{}\""
 msgstr ""
 
-#: src/app/move_ops.rs:649
+#: src/app/move_ops.rs:651
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:924
+#: src/app/move_ops.rs:927
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1350,38 +1350,38 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:940
+#: src/app/move_ops.rs:943
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:955
+#: src/app/move_ops.rs:958
 msgid "Not everything was moved"
 msgstr ""
 
-#: src/app/move_ops.rs:988
+#: src/app/move_ops.rs:991
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:990
+#: src/app/move_ops.rs:993
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1019
+#: src/app/move_ops.rs:1022
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1021
+#: src/app/move_ops.rs:1024
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1024
+#: src/app/move_ops.rs:1027
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -1403,11 +1403,11 @@ msgstr ""
 msgid "Stop and Close"
 msgstr ""
 
-#: src/app/operations_view.rs:300
+#: src/app/operations_view.rs:307
 msgid "Not everything has stopped yet"
 msgstr ""
 
-#: src/app/operations_view.rs:302
+#: src/app/operations_view.rs:309
 msgid ""
 "{n} operation has not stopped yet: it is waiting for the disk or the server. "
 "If the window is closed now, what it was writing may stay half-written, and "
@@ -1419,59 +1419,59 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/operations_view.rs:307
+#: src/app/operations_view.rs:314
 msgid "Close Anyway"
 msgstr ""
 
-#: src/app/operations_view.rs:307
+#: src/app/operations_view.rs:314
 msgid "Wait"
 msgstr ""
 
-#: src/app/operations_view.rs:329 src/app/operations_view.rs:392
+#: src/app/operations_view.rs:336 src/app/operations_view.rs:399
 msgid "Details"
 msgstr ""
 
-#: src/app/operations_view.rs:399 src/app/operations_view.rs:488
+#: src/app/operations_view.rs:406 src/app/operations_view.rs:495
 #: src/progress_dialog.rs:289 src/progress_dialog.rs:403
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:402 src/progress_dialog.rs:397
+#: src/app/operations_view.rs:409 src/progress_dialog.rs:397
 msgid "Start now"
 msgstr ""
 
-#: src/app/operations_view.rs:405
+#: src/app/operations_view.rs:412
 msgid "Cancel the operation"
 msgstr ""
 
-#: src/app/operations_view.rs:408
+#: src/app/operations_view.rs:415
 msgid "Remove from the list"
 msgstr ""
 
-#: src/app/operations_view.rs:456 src/app/operations_view.rs:491
+#: src/app/operations_view.rs:463 src/app/operations_view.rs:498
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:488 src/progress_dialog.rs:403
+#: src/app/operations_view.rs:495 src/progress_dialog.rs:403
 msgid "Resume"
 msgstr ""
 
-#: src/app/operations_view.rs:575
+#: src/app/operations_view.rs:582
 msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:576 src/operations.rs:328
+#: src/app/operations_view.rs:583 src/operations.rs:328
 #: src/progress_dialog.rs:246 src/progress_dialog.rs:408
 msgid "Preparing..."
 msgstr ""
 
-#: src/app/operations_view.rs:578
+#: src/app/operations_view.rs:585
 msgid "All operations are done"
 msgstr ""
 
-#: src/app/operations_view.rs:579
+#: src/app/operations_view.rs:586
 msgid "An operation failed"
 msgstr ""
 
@@ -2482,55 +2482,70 @@ msgstr[1] ""
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:212
+#: src/app/undo.rs:178
+msgid ""
+"The folder \"{}\" stays where it is: the move merged it into the one that "
+"was there"
+msgstr ""
+
+#: src/app/undo.rs:182
+msgid ""
+"{n} folder stays where it is: the move merged it into the one that was there"
+msgid_plural ""
+"{n} folders stay where they are: the move merged them into the ones that "
+"were there"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/undo.rs:228
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:214
+#: src/app/undo.rs:230
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:255 src/app/undo.rs:272 src/app/undo.rs:302
-#: src/app/undo.rs:318 src/app/undo.rs:336
+#: src/app/undo.rs:271 src/app/undo.rs:288 src/app/undo.rs:318
+#: src/app/undo.rs:334 src/app/undo.rs:352
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:258 src/app/undo.rs:279 src/app/undo.rs:289
-#: src/app/undo.rs:310 src/app/undo.rs:322 src/app/undo.rs:339
+#: src/app/undo.rs:274 src/app/undo.rs:295 src/app/undo.rs:305
+#: src/app/undo.rs:326 src/app/undo.rs:338 src/app/undo.rs:355
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:261 src/trash.rs:481
+#: src/app/undo.rs:277 src/trash.rs:481
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:277
+#: src/app/undo.rs:293
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:286
+#: src/app/undo.rs:302
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:296
+#: src/app/undo.rs:312
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:309
+#: src/app/undo.rs:325
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:326
+#: src/app/undo.rs:342
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:349
+#: src/app/undo.rs:365
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -3104,19 +3119,23 @@ msgstr[1] ""
 msgid "The folder \"{}\" is no longer there"
 msgstr ""
 
-#: src/journal.rs:195
+#: src/journal.rs:205
 msgid "It has been undone already"
 msgstr ""
 
-#: src/journal.rs:199
+#: src/journal.rs:209
 msgid "It cannot be undone: the files were deleted permanently"
 msgstr ""
 
-#: src/journal.rs:203
+#: src/journal.rs:213
 msgid "It cannot be undone: the copy replaced or merged into what was there"
 msgstr ""
 
-#: src/journal.rs:205
+#: src/journal.rs:216
+msgid "It cannot be undone: the move merged into what was there"
+msgstr ""
+
+#: src/journal.rs:218
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 

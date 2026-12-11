@@ -166,10 +166,26 @@ impl AppWindow {
     /// A selection is one folder's, but a search's results and the recent files hold many:
     /// everything used to go back into the first item's folder — only what had come from
     /// there, the rest staying where it was while the whole move counted as undone.
+    ///
+    /// Except what the move poured into a folder that was there ("Merge"): taken back
+    /// whole, that folder took what it held before with it — a folder merged from a stick
+    /// into Documents went back to the stick with all of Documents. It stays, and is said.
     fn undo_move(&self, op: Operation) {
-        let items: Vec<(PathBuf, Arrival)> = op
-            .items
-            .iter()
+        let (merged, moved): (Vec<&Item>, Vec<&Item>) = op.items.iter().partition(|item| item.merged);
+        match merged.as_slice() {
+            [] => {}
+            [one] => self.show_toast(&tr!(
+                "The folder \"{}\" stays where it is: the move merged it into the one that was there",
+                one.name()
+            )),
+            many => self.show_toast(&tr!(
+                "{n} folder stays where it is: the move merged it into the one that was there"
+                    | "{n} folders stay where they are: the move merged them into the ones that were there"
+                    % many.len()
+            )),
+        }
+        let items: Vec<(PathBuf, Arrival)> = moved
+            .into_iter()
             .filter_map(|item| {
                 let (from, to) = (item.from.as_deref()?, item.to.as_deref()?);
                 Some((to.to_path_buf(), arrival_back(from, to)?))

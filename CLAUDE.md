@@ -1269,7 +1269,11 @@ share that is already mounted there) does.
   showed them, how many were asked for against how many were done ("3 of 5"), how it ended
   and whether it was undone. A copy marks each item **`fresh`** when nothing stood at its
   destination before — asked on the worker before anything is displaced, since a folder
-  being replaced is moved aside first. The last 500 are kept, in
+  being replaced is moved aside first — and a move marks one it poured into a folder that
+  was there **`merged`**. The two share the item's one flag in the file, a copy's and a
+  move's, rather than making a new version of it: a build that cannot read the file starts
+  the journal afresh and loses every operation at its next write, and an installed build
+  older than the one being tried reads the same file. The last 500 are kept, in
   `$XDG_STATE_HOME/grustyfm/operations`, under the same `save-history`; the writing behind
   both files is [state_file.rs](src/state_file.rs). **This session's operations are kept
   for undoing whatever the setting says**: with it off, or after the history is cleared,
@@ -1285,8 +1289,12 @@ share that is already mounted there) does.
   search's results and the recent files hold many folders, and everything used to go
   into the first one's, only what had come from there; an F6 to a new name came back under
   that name. Not on Google Drive, whose paths end in ids (`remote::names_by_id`), which are
-  no name to give back. A copy loses only its `fresh` items — into the
-  wastebasket, or on a server for good after asking — since taking away a copy that
+  no name to give back. **What a move merged into a folder that was there stays**: taken
+  back whole, that folder took what it held before with it — a folder merged from a stick
+  into Documents went back to the stick with all of Documents. A toast says it stays, and a
+  move that only merged cannot be undone, as a copy that merged cannot. A copy loses only
+  its `fresh` items — into the wastebasket, or on a server for good after asking — since
+  taking away a copy that
   replaced or merged into something takes that too; a deletion into the wastebasket is put
   back by [trash.rs](src/trash.rs), which reads `info/*.trashinfo` in the home trash and the
   filesystem's own (`.Trash/$uid`, `.Trash-$uid`) and takes the latest entry of that path

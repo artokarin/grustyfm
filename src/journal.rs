@@ -10,7 +10,7 @@
 //! | Kind         | `from`    | `to`                                                  |
 //! |--------------|-----------|-------------------------------------------------------|
 //! | Copy         | the source| the copy — `fresh` when nothing was there before it   |
-//! | Move         | where it was | where it went                                      |
+//! | Move         | where it was | where it went — `merged` when into a folder there  |
 //! | Trash, Delete| the path  | —                                                     |
 //! | Rename       | the old path | the new one                                        |
 //! | CreateFolder | —         | the folder                                            |
@@ -44,7 +44,12 @@ const MAX_OPERATIONS: usize = 500;
 
 /// What the file holds: its format's version, then per operation `(id, kind, began, ended,
 /// items, asked, outcome, its message, undone at or 0, undone only in part)`, an item being
-/// `(from, to, from's title, to's title, fresh)`.
+/// `(from, to, from's title, to's title, flag)`.
+///
+/// The flag is a copy's `fresh` and a move's `merged` — one place for the two, rather than a
+/// new version of the file: a build that cannot read the file starts the journal afresh and
+/// loses every operation in it at its next write, and an installed build older than the
+/// one being tried reads this file too. An earlier build ignores the flag on a move.
 const FILE_TYPE: &str = "(ua(tsxxa(ayayssb)ussxb))";
 const FILE_VERSION: u32 = 1;
 
@@ -105,6 +110,10 @@ pub struct Item {
     pub to_title: String,
     /// A copy that was made where nothing stood: the one kind of copy undoing may take away.
     pub fresh: bool,
+    /// A move that poured it into a folder that was there ("Merge"): undoing leaves it
+    /// where it is, since the folder holds what was there before as well — taken back
+    /// whole, that went with it.
+    pub merged: bool,
 }
 
 impl Item {
@@ -133,6 +142,7 @@ impl Item {
             from: from.map(Path::to_path_buf),
             to: to.map(Path::to_path_buf),
             fresh,
+            merged: false,
         }
     }
 }
@@ -201,6 +211,9 @@ impl Operation {
             Kind::Copy if self.items.iter().any(|item| item.fresh) => None,
             Kind::Copy if !self.items.is_empty() => Some(tr!(
                 "It cannot be undone: the copy replaced or merged into what was there"
+            )),
+            Kind::Move if !self.items.is_empty() && self.items.iter().all(|item| item.merged) => Some(tr!(
+                "It cannot be undone: the move merged into what was there"
             )),
             _ if self.items.is_empty() => Some(tr!("Nothing of it was done, so there is nothing to undo")),
             _ => None,
@@ -346,7 +359,7 @@ impl Journal {
                                 bytes(&item.to),
                                 item.from_title.clone(),
                                 item.to_title.clone(),
-                                item.fresh,
+                                if op.kind == Kind::Move { item.merged } else { item.fresh },
                             )
                         })
                         .collect(),
@@ -383,19 +396,21 @@ impl Journal {
         let ops: Vec<Operation> = rows
             .into_iter()
             .filter_map(|(id, kind, began, at, items, asked, outcome, message, undone, partly)| {
+                let kind = Kind::from_name(&kind)?;
                 Some(Operation {
                     id,
-                    kind: Kind::from_name(&kind)?,
+                    kind,
                     began,
                     at,
                     items: items
                         .into_iter()
-                        .map(|(from, to, from_title, to_title, fresh)| Item {
+                        .map(|(from, to, from_title, to_title, flag)| Item {
                             from: path(from),
                             to: path(to),
                             from_title,
                             to_title,
-                            fresh,
+                            fresh: flag && kind != Kind::Move,
+                            merged: flag && kind == Kind::Move,
                         })
                         .collect(),
                     asked,
@@ -591,6 +606,7 @@ mod tests {
             from_title: from.to_owned(),
             to_title: to.to_owned(),
             fresh: false,
+            merged: false,
         }
     }
 
@@ -608,6 +624,7 @@ mod tests {
                     from_title: "/tmp/bad\u{FFFD}\"'name".to_owned(),
                     to_title: "/home/u/Проекты".to_owned(),
                     fresh: false,
+                    merged: true,
                 }],
                 3,
                 Outcome::Failed("Нет места".to_owned()),
@@ -698,6 +715,26 @@ mod tests {
         assert!(copy.undoable());
         copy.undone = Some(1);
         assert!(!copy.undoable());
+
+        // A move into a folder that was there takes that folder's contents with it, undone.
+        let merged = Item { merged: true, ..moved("/a/tree", "/b/tree") };
+        assert!(!op(Kind::Move, vec![merged.clone()]).undoable());
+        assert!(op(Kind::Move, vec![merged, moved("/a/x", "/b/x")]).undoable());
+    }
+
+    /// One flag in the file is a copy's `fresh` and a move's `merged`: each reads back as
+    /// its own, and a move an earlier build wrote merged nothing.
+    #[test]
+    fn the_flag_is_fresh_for_a_copy_and_merged_for_a_move() {
+        let text = "(1, [(7, 'move', 5, 6, [(b'/a/x', b'/b/x', '/a/x', '/b/x', false), \
+                                     (b'/a/t', b'/b/t', '/a/t', '/b/t', true)], 2, 'completed', '', 0, false), \
+                    (8, 'copy', 5, 6, [(b'/a/y', b'/b/y', '/a/y', '/b/y', true)], 1, 'completed', '', 0, false)])";
+        let journal = Journal::parse(text).unwrap();
+        let (moved, copied) = (&journal.ops[0].items, &journal.ops[1].items);
+        assert_eq!((moved[0].fresh, moved[0].merged), (false, false));
+        assert_eq!((moved[1].fresh, moved[1].merged), (false, true));
+        assert_eq!((copied[0].fresh, copied[0].merged), (true, false));
+        assert_eq!(Journal::parse(&journal.serialize()).unwrap().ops, journal.ops);
     }
 
     #[test]
