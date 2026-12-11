@@ -48,6 +48,8 @@ pub struct Info {
     pub symlink_target: Option<PathBuf>,
     /// The Unix mode, where the backend has one: sftp does, WebDAV and mtp do not.
     pub mode: Option<u32>,
+    /// The owner and the group, `(uid, gid)`, where the backend keeps them.
+    pub owner: Option<(u32, u32)>,
     /// Which filesystem the object lives on: `l<dev>` locally, the mount (`sftp:host=…`)
     /// on gvfs. Two objects with the same id can be renamed onto each other.
     pub fs_id: Option<String>,
@@ -59,8 +61,8 @@ pub struct Info {
 }
 
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
-                                standard::is-volatile,unix::mode,id::filesystem,id::file,\
-                                time::modified";
+                                standard::is-volatile,unix::mode,unix::uid,unix::gid,\
+                                id::filesystem,id::file,time::modified";
 
 /// The file a path names: an administrator's place as its `admin://` file (see
 /// [`crate::admin`] — it has no path of its own), anything else as GIO maps the path.
@@ -176,6 +178,8 @@ pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) 
         mode: info
             .has_attribute("unix::mode")
             .then(|| info.attribute_uint32("unix::mode")),
+        owner: (info.has_attribute("unix::uid") && info.has_attribute("unix::gid"))
+            .then(|| (info.attribute_uint32("unix::uid"), info.attribute_uint32("unix::gid"))),
         fs_id: string("id::filesystem"),
         file_id: string("id::file"),
         modified: info

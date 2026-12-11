@@ -1485,10 +1485,30 @@ share that is already mounted there) does.
   normally and complete the replacement with the partial content. `Drop` closes it with an
   already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
   `a_replacement_cancelled_halfway_keeps_the_old_content` is the test). The file is 0600
-  until complete; the source's mode is applied after `close`, not fatally. Directory modes
-  come last, deepest first: a `0555` directory applied on the way down would refuse its own
+  until complete; its permissions are set after `close`, not fatally. Directory modes come
+  last, deepest first: a `0555` directory applied on the way down would refuse its own
   contents. There used to be a temporary file of our own and a `rename` into place — the
   mtp failure above.
+
+  **The permissions are `cp`'s for a copy and `mv`'s for a move** (`modes::carried`, told
+  which by `Carry`). A copy — F5, Shift+F5, a drop — takes the source's reading, writing
+  and running less the umask, and never set-user-id, set-group-id or sticky: they were
+  carried over, so a program of the user's copied into an administrator's place ran as
+  root, and a user whose umask keeps their files to themselves got copies anyone could
+  read (`gio copy` keeps all of it — measured, 4755 stays 4755 — `cp` gives 755). A move
+  that copies (`execute_copy_part`) keeps the permissions as they were, the special bits
+  only while the copy has the source's owner and group — asked of the copy only where a
+  source has them; `mv` and `cp -p` drop them where they cannot keep the owner, and a copy
+  here is the owner's who makes it, root's in an administrator's place. A source whose
+  place keeps no permissions (a phone, WebDAV) gives a new file's and a new folder's,
+  `0666` and `0777` less the umask; such a copy used to stay at its 0600. **Only a folder
+  the copy made is given permissions** (`make_directory` says whether it made it): one
+  merged into keeps its own, as `cp` and Nautilus leave it — a folder of 0700 merged with
+  one of 0755 used to be opened to everyone. And a folder a copy makes keeps the
+  set-group-id bit the kernel gave it inside a folder that has one, so that a group's
+  shared folder stays one; a `chmod` to the source's permissions took it away. The umask is
+  read once from `/proc/self/status` (`modes::umask`): `umask(2)` tells it only by setting
+  it, under every other thread's feet.
 - **The window names the call the copy is stuck in** (`Wait` in
   [progress_dialog.rs](src/progress_dialog.rs)). `copy_file_buffered` announces each
   `read`, `write`, the `fsync` and the `close`, and the speed line shows "Writing cached

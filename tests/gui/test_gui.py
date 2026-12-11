@@ -1928,6 +1928,33 @@ def test_merging_replaces_only_the_older_files_when_asked_to():
             assert handle.read() == "there", "the newer file there was replaced"
 
 
+def _umask():
+    """The umask the application inherits from the tests, as the kernel gives it."""
+    with open("/proc/self/status") as status:
+        return next(int(line.split()[1], 8) for line in status if line.startswith("Umask:"))
+
+
+@NEEDS_KEYBOARD
+def test_a_copy_runs_as_no_one_else_and_leaves_the_folder_it_merges_into_private(app_with_tree):
+    """A copy is given what cp gives one: no set-user-id — a program of the user's copied
+    into an administrator's place ran as root — and the umask taken off. A folder merged
+    into keeps its own permissions: it took the source folder's, and a private one was
+    opened to everyone."""
+    app = app_with_tree
+    os.makedirs(app.path("dest", "tree"))
+    os.chmod(app.path("dest", "tree"), 0o700)
+    with open(app.path("tree", "run"), "w") as handle:
+        handle.write("#!/bin/sh\n")
+    os.chmod(app.path("tree", "run"), 0o4755)
+
+    _merge_tree_into_dest(app, "copy")
+    app.wait_for_operations_done()
+    _wait_until(lambda: app.exists("dest", "tree", "run"), "tree was never merged into dest")
+
+    assert _mode(app, "dest", "tree") == 0o700, oct(_mode(app, "dest", "tree"))
+    assert _mode(app, "dest", "tree", "run") == 0o755 & ~_umask(), oct(_mode(app, "dest", "tree", "run"))
+
+
 @NEEDS_KEYBOARD
 def test_a_merging_move_leaves_in_the_source_what_it_kept(app_with_tree):
     """F6 used to delete the whole source tree after the copy — what the merge had kept

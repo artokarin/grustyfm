@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Unix permissions, owners and groups: what a change asks of whoever makes it, and the
-//! walk that gives a folder's contents new permissions.
+//! Unix permissions, owners and groups: what a change asks of whoever makes it, the walk
+//! that gives a folder's contents new permissions, and the permissions a copy is given.
 //!
 //! Everything is a GIO attribute — `unix::mode`, `unix::uid`, `unix::gid` — set on a
 //! `gio::File`, which is either the path's own or its `admin://` twin
@@ -10,10 +10,63 @@
 use gio::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// The permission bits, set-id and sticky included; the rest of `st_mode` is the kind.
 pub const PERMISSION_BITS: u32 = 0o7777;
+/// Set-user-id, set-group-id and sticky: the bits beyond reading, writing and running.
+pub const SPECIAL_BITS: u32 = 0o7000;
+/// What a folder made inside a set-group-id folder is given by the kernel itself.
+pub const SET_GROUP_ID: u32 = 0o2000;
+
+/// How a copy's permissions come from its source's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carry {
+    /// A copy, as `cp` makes one without `-p`: the source's reading, writing and running,
+    /// less the umask, and never set-user-id, set-group-id or sticky. Carried over, they
+    /// made a program of the user's, copied into an administrator's place, one that runs as
+    /// root; and a user whose umask keeps their files to themselves got copies anyone could
+    /// read.
+    Copy,
+    /// A move that copies — across filesystems, or into a folder it merges with — as `mv`
+    /// makes one: the permissions as they were, the special bits only while the copy has
+    /// the source's owner and group. `mv` and `cp -p` drop them where the owner cannot be
+    /// kept, and a copy here is always the owner's who makes it: in an administrator's
+    /// place, root's.
+    Move,
+}
+
+/// The permissions a copy is given. `source` is the source's mode — `None` where its place
+/// keeps none, a phone's or WebDAV's — and `default` what a new file or folder is made with
+/// then, `0o666` or `0o777`, less the umask, as `open` and `mkdir` take it. `same_owner`:
+/// whether the copy has the source's owner and group.
+pub fn carried(source: Option<u32>, default: u32, carry: Carry, same_owner: bool, umask: u32) -> u32 {
+    match (source, carry) {
+        (None, _) => default & 0o777 & !umask,
+        (Some(mode), Carry::Copy) => mode & 0o777 & !umask,
+        (Some(mode), Carry::Move) if same_owner => mode & PERMISSION_BITS,
+        (Some(mode), Carry::Move) => mode & 0o777,
+    }
+}
+
+/// This process's file-creation mask, as `/proc/self/status` gives it: `umask(2)` tells it
+/// only by setting it, for a moment, under every other thread's feet — a copy making files
+/// on one of them. Read once, since nothing here changes it; 022 where the line is not
+/// there (Linux before 4.7).
+pub fn umask() -> u32 {
+    static UMASK: OnceLock<u32> = OnceLock::new();
+    *UMASK.get_or_init(|| {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| umask_in(&status))
+            .unwrap_or(0o022)
+    })
+}
+
+fn umask_in(status: &str) -> Option<u32> {
+    let value = status.lines().find_map(|line| line.strip_prefix("Umask:"))?;
+    u32::from_str_radix(value.trim(), 8).ok().filter(|mask| mask & !0o777 == 0)
+}
 
 /// "644", "0755", "4755": the permissions as `chmod` takes them, or `None` for anything
 /// else.
@@ -493,6 +546,38 @@ mod tests {
                 assert_eq!(seen_groups, groups);
             }
         }
+    }
+
+    /// A copy as `cp` makes one, a move as `mv` does, and from a place that keeps no
+    /// permissions what a new file or folder gets.
+    #[test]
+    fn a_copy_takes_the_permissions_cp_gives_and_a_move_those_mv_keeps() {
+        let copy = |source, umask| carried(Some(source), 0o666, Carry::Copy, true, umask);
+        assert_eq!(copy(0o644, 0o022), 0o644);
+        assert_eq!(copy(0o664, 0o022), 0o644, "the umask takes what it takes");
+        assert_eq!(copy(0o644, 0o077), 0o600, "a private umask makes a private copy");
+        assert_eq!(copy(0o4755, 0o002), 0o755, "no set-user-id on a copy");
+        assert_eq!(copy(0o2775, 0o002), 0o775, "nor set-group-id");
+        assert_eq!(copy(0o1777, 0o002), 0o775, "nor sticky");
+
+        let moved = |source, same_owner| carried(Some(source), 0o666, Carry::Move, same_owner, 0o077);
+        assert_eq!(moved(0o664, true), 0o664, "a move keeps the permissions whatever the umask");
+        assert_eq!(moved(0o4755, true), 0o4755);
+        assert_eq!(moved(0o4755, false), 0o755, "the special bits go with the owner");
+        assert_eq!(moved(0o1777, false), 0o777);
+
+        for carry in [Carry::Copy, Carry::Move] {
+            assert_eq!(carried(None, 0o666, carry, true, 0o002), 0o664);
+            assert_eq!(carried(None, 0o777, carry, true, 0o022), 0o755);
+        }
+    }
+
+    #[test]
+    fn the_umask_is_read_off_the_status_line() {
+        assert_eq!(umask_in("Name:\tgrustyfm\nUmask:\t0027\nState:\tR\n"), Some(0o027));
+        assert_eq!(umask_in("Name:\tgrustyfm\n"), None);
+        assert_eq!(umask_in("Umask:\t9\n"), None);
+        assert!(umask() & !0o777 == 0);
     }
 
     #[test]

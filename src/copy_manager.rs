@@ -15,6 +15,7 @@ use tracing::{debug, warn};
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::copy_plan::{CopyItem, CopyPlan};
 use crate::gfile;
+use crate::modes::{self, Carry};
 use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
@@ -359,6 +360,7 @@ impl Pace {
 /// `is_cancelled` reads the cancellation flag.
 /// `on_bytes_copied` is called after every block is written.
 /// `total_copied` is the running total of bytes copied so far (used for throttling).
+/// `carry` says what of the source's permissions the copy is given.
 /// `cancellable` goes to every GIO call, so a cancellation interrupts the call in flight.
 #[allow(clippy::too_many_arguments)]
 fn copy_file_buffered(
@@ -370,6 +372,7 @@ fn copy_file_buffered(
     total_copied: impl Fn() -> u64,
     on_wait: impl Fn(Option<Wait>),
     mode: WriteMode,
+    carry: Carry,
     cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<()> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
@@ -439,18 +442,29 @@ fn copy_file_buffered(
     // has no permissions to set is not a filesystem that failed. WebDAV answers `chmod`
     // with "operation not supported" (measured), which used to abort a copy that had in
     // fact succeeded. Applied after the content is complete, so the file is 0600 until
-    // then, never readable by others before it is whole.
-    if let Some(mode) = source_info.mode {
-        if let Err(error) = gfile::set_mode(target_path, mode, cancellable) {
-            warn!(
-                path = %target_path.display(),
-                %error,
-                "The permissions could not be applied to the copy"
-            );
-        }
+    // then, never readable by others before it is whole. A source with none of its own —
+    // on a phone — left the copy at that 0600 for good.
+    let same_owner = carry == Carry::Move
+        && source_info.mode.is_some_and(|mode| mode & modes::SPECIAL_BITS != 0)
+        && same_owner(&source_info, target_path, cancellable);
+    let permissions = modes::carried(source_info.mode, 0o666, carry, same_owner, modes::umask());
+    if let Err(error) = gfile::set_mode(target_path, permissions, cancellable) {
+        warn!(
+            path = %target_path.display(),
+            %error,
+            "The permissions could not be applied to the copy"
+        );
     }
 
     Ok(())
+}
+
+/// Whether the copy at `target` has the owner and the group of the source `source` was
+/// read from — asked only where the answer decides anything: a move of something
+/// set-user-id, set-group-id or sticky.
+fn same_owner(source: &gfile::Info, target: &Path, cancellable: Option<&gio::Cancellable>) -> bool {
+    gfile::query(target, false, cancellable)
+        .is_ok_and(|copy| copy.owner.is_some() && copy.owner == source.owner)
 }
 
 // === Executing a copy plan ===
@@ -461,19 +475,22 @@ fn copy_file_buffered(
 /// front to back. Directory permissions are the one thing that cannot be done in that
 /// pass: a directory copied as `0555` would refuse to accept its own contents, so the
 /// modes are applied afterwards, deepest first.
+///
+/// A copy, F5's: the permissions are given as `cp` gives them ([`Carry::Copy`]).
 pub fn execute_copy_plan(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
-    execute_copy_items(plan, reporter, mode)
+    execute_copy_items(plan, reporter, mode, Carry::Copy)
 }
 
 /// Carries out a plan that is one part of a larger operation — a move of several items,
 /// whose total the reporter already holds: replacing the folders `replace_dirs` names as
 /// [`copy_async`] does, and leaving the total alone. What replacing them could not put
-/// back or clear away is said in `left_aside`.
+/// back or clear away is said in `left_aside`. The permissions are kept as `mv` keeps
+/// them ([`Carry::Move`]).
 pub fn execute_copy_part(
     plan: &CopyPlan,
     replace_dirs: &[PathBuf],
@@ -482,7 +499,7 @@ pub fn execute_copy_part(
     left_aside: &mut Vec<String>,
 ) -> FmResult<()> {
     DisplacedDirs::displace(&displaceable(plan, replace_dirs), left_aside).and_then(|displaced| {
-        let result = execute_copy_items(plan, reporter, mode);
+        let result = execute_copy_items(plan, reporter, mode, Carry::Move);
         if result.is_ok() {
             displaced.commit();
         }
@@ -495,8 +512,12 @@ fn execute_copy_items(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
+    carry: Carry,
 ) -> FmResult<()> {
     let cancellable = Some(&reporter.cancellable);
+    // The folders this copy made, as against those it merged into: only these are given
+    // the source's permissions.
+    let mut made = std::collections::HashSet::new();
 
     // Aligned whatever the mode: it costs one extra page, and it keeps a single buffer
     // for both.
@@ -509,7 +530,11 @@ fn execute_copy_items(
         }
 
         match item {
-            CopyItem::Directory { target, .. } => make_directory(target, cancellable)?,
+            CopyItem::Directory { target, .. } => {
+                if make_directory(target, cancellable)? {
+                    made.insert(target.as_path());
+                }
+            }
             CopyItem::Symlink { target, link_target, .. } => {
                 create_symlink(link_target, target, cancellable)?;
             }
@@ -527,6 +552,7 @@ fn execute_copy_items(
                     || reporter.get_copied(),
                     |wait| reporter.set_waiting(wait),
                     mode,
+                    carry,
                     cancellable,
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
@@ -537,25 +563,25 @@ fn execute_copy_items(
         }
     }
 
-    apply_directory_modes(plan, cancellable)?;
+    apply_directory_modes(plan, &made, carry, cancellable)?;
     Ok(())
 }
 
-/// Makes a directory of the plan — or takes the one already there, a real one only. A
-/// link where a directory of the plan goes is never walked into: merged into, a link to a
-/// folder poured the copy into wherever it led, far outside the folder copied into. A merge
-/// leaves such a place out beforehand ([`crate::merge::settle`]); this holds for anything
-/// that turned up in between.
-fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
+/// Makes a directory of the plan — or takes the one already there, a real one only — and
+/// says whether it made it. A link where a directory of the plan goes is never walked
+/// into: merged into, a link to a folder poured the copy into wherever it led, far outside
+/// the folder copied into. A merge leaves such a place out beforehand
+/// ([`crate::merge::settle`]); this holds for anything that turned up in between.
+fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmResult<bool> {
     let context = || tr!("Creating the directory {}", target.display());
     match gfile::query(target, false, cancellable) {
-        Ok(info) if info.kind == gfile::Kind::Dir => Ok(()),
+        Ok(info) if info.kind == gfile::Kind::Dir => Ok(false),
         Ok(_) => Err(FmError::io(
             std::io::Error::new(std::io::ErrorKind::AlreadyExists, tr!("a file or a link is in its place")),
             context(),
         )),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            gfile::make_dir_all(target, cancellable).io_ctx(context)
+            gfile::make_dir_all(target, cancellable).io_ctx(context).map(|()| true)
         }
         Err(error) => Err(error).io_ctx(context),
     }
@@ -583,25 +609,58 @@ fn create_symlink(link_target: &Path, target: &Path, cancellable: Option<&gio::C
     Ok(())
 }
 
-/// Copies the directory modes over, deepest first.
+/// Gives the directories the copy made their permissions, deepest first — `made`, and only
+/// those: a folder merged into keeps its own, as `cp` and Nautilus leave it. It used to
+/// take the source folder's, so a folder of `0700` merged with one of `0755` was opened to
+/// everyone.
 ///
 /// Deepest first because a read-only directory cannot be written into: applying the
 /// modes on the way down would lock the copy out of the very directories it is filling.
 ///
+/// What a directory is given is [`modes::carried`], and for a copy the set-group-id bit it
+/// was made with, too: the kernel gives it to a folder made inside a folder that has it, and
+/// in a folder a group shares, that is what makes everything made in there later the
+/// group's. A `chmod` without it took it away. So each one is looked at first, and left
+/// alone where it already has what it should; where its place keeps no permissions at
+/// all, there is nothing to set.
+///
 /// A mode that cannot be applied is logged and not an error, for the same reason as for
 /// files in [`copy_file_buffered`]: the directories are there, and a destination that
 /// keeps no permissions of its own has not failed at anything.
-fn apply_directory_modes(plan: &CopyPlan, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
+fn apply_directory_modes(
+    plan: &CopyPlan,
+    made: &std::collections::HashSet<&Path>,
+    carry: Carry,
+    cancellable: Option<&gio::Cancellable>,
+) -> FmResult<()> {
     for item in plan.items.iter().rev() {
         let CopyItem::Directory { source, target } = item else {
             continue;
         };
+        if !made.contains(target.as_path()) {
+            continue;
+        }
         let info = gfile::query(source, true, cancellable)
             .io_ctx(|| tr!("Metadata of {}", source.display()))?;
-        let Some(mode) = info.mode else {
+        let made_as = match gfile::query(target, false, cancellable) {
+            Ok(made_as) => made_as,
+            Err(error) => {
+                warn!(path = %target.display(), %error, "The copied directory could not be looked at");
+                continue;
+            }
+        };
+        let Some(now) = made_as.mode else {
             continue;
         };
-        if let Err(error) = gfile::set_mode(target, mode, cancellable) {
+        let same_owner = made_as.owner.is_some() && made_as.owner == info.owner;
+        let mut permissions = modes::carried(info.mode, 0o777, carry, same_owner, modes::umask());
+        if carry == Carry::Copy {
+            permissions |= now & modes::SET_GROUP_ID;
+        }
+        if permissions == now & modes::PERMISSION_BITS {
+            continue;
+        }
+        if let Err(error) = gfile::set_mode(target, permissions, cancellable) {
             warn!(
                 path = %target.display(),
                 %error,
@@ -1022,7 +1081,7 @@ mod tests {
         let mut buf = vec![0u8; 1024];
         copy_file_buffered(
             src, dst, &mut buf, || false, |_| cancellable.cancel(), || 0, |_| {},
-            WriteMode::Cached, Some(&cancellable),
+            WriteMode::Cached, Carry::Copy, Some(&cancellable),
         )
         .unwrap_err()
     }
@@ -1049,7 +1108,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
@@ -1060,7 +1119,7 @@ mod tests {
         let src = make_temp_file(tmp.path(), "src.txt", b"important");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
+        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1074,7 +1133,7 @@ mod tests {
         make_symlink(&src, &link);
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
+        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1088,7 +1147,7 @@ mod tests {
         std::fs::hard_link(&src, &twin).unwrap();
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
+        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1100,7 +1159,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
         assert!(err.is_cancelled());
         assert!(!dst.exists(), "a cancelled copy left a half-written destination");
     }
@@ -1115,7 +1174,7 @@ mod tests {
         let dst = make_temp_file(tmp.path(), "dst.txt", b"precious old content");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
+        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
 
         assert!(err.is_cancelled());
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "precious old content");
@@ -1129,7 +1188,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap_err();
+        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
 
         assert_eq!(entries(tmp.path()), vec!["src.txt"]);
     }
@@ -1206,7 +1265,7 @@ mod tests {
         make_symlink(&outsider, &dst);
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
 
         assert_eq!(std::fs::read_to_string(&outsider).unwrap(), "do not touch me");
         assert!(!dst.is_symlink(), "the link survived instead of being replaced");
@@ -1228,7 +1287,7 @@ mod tests {
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
             let dst = tmp.path().join(format!("dst{mode:o}"));
 
-            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
+            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
 
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
@@ -1284,6 +1343,7 @@ mod tests {
             || 0,
             |_| {},
             WriteMode::Cached,
+            Carry::Copy,
             None,
         ).unwrap();
 
@@ -1303,7 +1363,7 @@ mod tests {
 
         copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |wait| {
             waits.borrow_mut().push(wait);
-        }, WriteMode::Cached, None).unwrap();
+        }, WriteMode::Cached, Carry::Copy, None).unwrap();
 
         let waits = waits.into_inner();
         assert!(waits.chunks(2).all(|pair| pair[0].is_some() && pair[1].is_none()));
@@ -1328,6 +1388,7 @@ mod tests {
             copy_file_buffered(
                 &src, &dst, buffer.as_mut_slice(), || false, |_| {}, || 0, |_| {},
                 WriteMode::Direct,
+                Carry::Copy,
                 None,
             ).unwrap();
 
@@ -1369,7 +1430,7 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, None).unwrap();
+        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, || 0, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
     }
 
@@ -1551,6 +1612,110 @@ mod tests {
         result.unwrap();
         assert_eq!(mode.unwrap(), 0o555);
         assert_eq!(std::fs::read_to_string(copied.join("a.txt")).unwrap(), "aaa");
+    }
+
+    #[cfg(unix)]
+    fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[cfg(unix)]
+    fn set_mode_of(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// A tree with a sticky folder, a set-user-id program and a file anyone may write to.
+    #[cfg(unix)]
+    fn special_tree(parent: &Path) -> PathBuf {
+        let tree = make_temp_dir(parent, "tree");
+        set_mode_of(&make_temp_file(&tree, "run", b"#!/bin/sh\n"), 0o4755);
+        set_mode_of(&make_temp_file(&tree, "open", b"anyone's"), 0o666);
+        set_mode_of(&tree, 0o1777);
+        tree
+    }
+
+    /// A copy is given what `cp` gives one: no set-user-id, set-group-id or sticky — a
+    /// program of the user's copied into an administrator's place ran as root — and the
+    /// umask taken off.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_takes_neither_the_special_bits_nor_what_the_umask_keeps_back() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = special_tree(tmp.path());
+        let dst = make_temp_dir(tmp.path(), "dst");
+
+        copy_through_plan(&[tree], &dst, SymlinkMode::Preserve).unwrap();
+
+        let umask = crate::modes::umask();
+        assert_eq!(mode_of(&dst.join("tree")), 0o777 & !umask);
+        assert_eq!(mode_of(&dst.join("tree/run")), 0o755 & !umask);
+        assert_eq!(mode_of(&dst.join("tree/open")), 0o666 & !umask);
+    }
+
+    /// A move that copies keeps the permissions as `mv` keeps them — the special bits too,
+    /// the copy being its owner's, as the source is.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_that_copies_keeps_the_permissions_as_they_were() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = special_tree(tmp.path());
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let plan = crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
+
+        execute_copy_part(&plan, &[], &MultiFileProgressReporter::detached(), WriteMode::Cached, &mut Vec::new())
+            .unwrap();
+
+        assert_eq!(mode_of(&dst.join("tree")), 0o1777);
+        assert_eq!(mode_of(&dst.join("tree/run")), 0o4755);
+        assert_eq!(mode_of(&dst.join("tree/open")), 0o666);
+    }
+
+    /// A folder merged into keeps its own permissions, a copy's as a move's: it used to take
+    /// the source folder's, and a private folder merged with an open one was opened to all.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_merged_into_keeps_its_own_permissions() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = make_temp_dir(tmp.path(), "tree");
+        make_temp_file(&tree, "a.txt", b"merged in");
+        set_mode_of(&make_temp_dir(&tree, "new"), 0o750);
+        set_mode_of(&tree, 0o755);
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let private = make_temp_dir(&dst, "tree");
+        set_mode_of(&private, 0o700);
+
+        copy_through_plan(std::slice::from_ref(&tree), &dst, SymlinkMode::Preserve).unwrap();
+        assert_eq!(mode_of(&private), 0o700, "merged by a copy");
+        assert!(private.join("a.txt").is_file());
+
+        let plan = crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
+        std::fs::remove_dir(private.join("new")).unwrap();
+        execute_copy_part(&plan, &[], &MultiFileProgressReporter::detached(), WriteMode::Cached, &mut Vec::new())
+            .unwrap();
+        assert_eq!(mode_of(&private), 0o700, "merged by a move");
+        assert_eq!(mode_of(&private.join("new")), 0o750, "what the move made is given the source's");
+    }
+
+    /// A folder made inside a set-group-id folder keeps the bit the kernel gave it: in a
+    /// folder a group shares, it is what makes what is made in there later the group's. A
+    /// `chmod` to the source's permissions took it away.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_made_in_a_shared_folder_keeps_its_set_group_id() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = make_temp_dir(tmp.path(), "tree");
+        set_mode_of(&make_temp_dir(&tree, "inner"), 0o755);
+        set_mode_of(&tree, 0o750);
+        let shared = make_temp_dir(tmp.path(), "shared");
+        set_mode_of(&shared, 0o2775);
+
+        copy_through_plan(&[tree], &shared, SymlinkMode::Preserve).unwrap();
+
+        let umask = crate::modes::umask();
+        assert_eq!(mode_of(&shared.join("tree")), 0o2000 | (0o750 & !umask));
+        assert_eq!(mode_of(&shared.join("tree/inner")), 0o2000 | (0o755 & !umask));
     }
 
     // === DisplacedDirs: replacing a folder without a window of loss ===
