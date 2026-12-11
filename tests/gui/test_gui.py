@@ -867,9 +867,14 @@ def test_stopping_stays_on_a_folder_it_could_not_put_back():
 def test_a_failed_copy_stays_in_the_list_until_removed(app):
     """A copy into a folder it may not write to fails: a toast says so, and the list keeps
     it, with the reason, until it is taken off."""
+    # Made read-only once the cursor has walked: the change is a change in the folder the
+    # panels show, whose watch reads subdir's row again a moment later — under the walking
+    # cursor, which then went past it (seen once, in a full Wayland run).
+    _gamma_bound_for_subdir(app)
     os.chmod(app.path("subdir"), 0o555)
     try:
-        dialog = _copy_gamma_into_subdir(app)
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
         app.find("label", root=app.main_window(), timeout=10)
         _wait_until(
