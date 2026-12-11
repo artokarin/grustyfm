@@ -28,13 +28,16 @@ const DIRECT_ALIGN: usize = 4096;
 /// How the copy's data reaches the disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WriteMode {
-    /// Through the page cache, as every program writes by default. Fast to start, but the
-    /// speed shown is the speed of memory, and the difference is paid in one long `fsync`
-    /// at the end of each file.
+    /// Through the page cache, as every program writes by default — `cp` and Nautilus
+    /// among them. The copy is done once the kernel holds its data, which it writes out
+    /// afterwards; ejecting a USB stick waits for that. A `write` waits only once the
+    /// kernel's share of unwritten pages is full, and from then on the copy goes at the
+    /// pace of the disk.
     #[default]
     Cached,
     /// Past the cache (`O_DIRECT`), so what the window shows is what the disk does, and
-    /// the copy leaves the cache as it found it. Set with `fcntl` on the descriptor under
+    /// the copy leaves the cache as it found it; each file ends with an `fsync`
+    /// ([`Destination::sync`]), so what the copy calls done is on the disk. Set with `fcntl` on the descriptor under
     /// the GIO stream, so it applies to local destinations only: a gvfs stream has no
     /// descriptor, and needs none (see `remote::writes_bypass_the_cache_anyway`). Where the
     /// filesystem refuses the flag (tmpfs before Linux 6.6) each block is followed by an
@@ -120,6 +123,9 @@ struct Destination {
     direct: bool,
     /// `O_DIRECT` was refused here: each block is followed by an `fdatasync` instead.
     sync_each_block: bool,
+    /// Written past the cache, as asked ([`WriteMode::Direct`]): the end of the file waits
+    /// for the disk too ([`Self::sync`]). Through the cache nothing is waited for.
+    waits_for_the_disk: bool,
     /// Closed successfully; nothing is left for `Drop` to undo.
     finished: bool,
 }
@@ -173,6 +179,7 @@ impl Destination {
             fd,
             direct: false,
             sync_each_block: false,
+            waits_for_the_disk: mode == WriteMode::Direct && fd.is_some(),
             finished: false,
         };
 
@@ -217,13 +224,16 @@ impl Destination {
         Ok(())
     }
 
-    /// Waits until everything written has reached the disk, where there is a disk of our
-    /// own to wait for.
+    /// Waits until everything written has reached the disk — for a copy written past the
+    /// cache only ([`Self::waits_for_the_disk`]): its last short block went through the
+    /// cache ([`Self::write_block`]), and the file's size and its place in the folder are
+    /// written by no `O_DIRECT`.
     ///
-    /// A step of its own, ahead of [`Self::close`], because locally it is the one that
-    /// takes time: `write` returns as soon as the kernel has the bytes in its cache, so a
-    /// file of a few gigabytes "finishes" long before it is on a USB stick, and this is
-    /// where the difference is paid. A gvfs stream has no descriptor; its backend decides
+    /// Through the cache a copy waits for no disk, as `cp` and Nautilus wait for none: an
+    /// `fsync` at the end of every file made a thousand small files onto a USB stick take
+    /// many times as long as theirs. A file replaced is safe all the same — `g_file_replace`
+    /// syncs the new content itself before its rename over the old (strace, GLib 2.88; a
+    /// file it creates it does not). A gvfs stream has no descriptor; its backend decides
     /// when data is written, and `close` is where it finishes.
     fn sync(&self) -> std::io::Result<()> {
         match self.fd {
@@ -420,12 +430,16 @@ fn copy_file_buffered(
         }
     }
 
-    on_wait(Some(Wait::Flushing));
-    let synced = destination.sync();
-    on_wait(None);
-    synced.io_ctx(|| tr!("Flushing the buffer of {}", target_path.display()))?;
+    // Only past the cache, which was asked for so that done means on the disk. Through the
+    // cache a copy is done once the kernel has its data, as `cp`'s and Nautilus's are.
+    if destination.waits_for_the_disk {
+        on_wait(Some(Wait::Flushing));
+        let synced = destination.sync();
+        on_wait(None);
+        synced.io_ctx(|| tr!("Flushing the buffer of {}", target_path.display()))?;
+    }
 
-    // A wait of the same kind: the camera's upload happens here.
+    // A wait of the kind the window calls flushing: the camera's upload happens here.
     on_wait(Some(Wait::Flushing));
     let closed = destination.close(cancellable);
     on_wait(None);
@@ -1360,6 +1374,28 @@ mod tests {
         assert!(waits.chunks(2).all(|pair| pair[0].is_some() && pair[1].is_none()));
         assert_eq!(waits[waits.len() - 2], Some(Wait::Flushing));
         assert!(waits.contains(&Some(Wait::Writing)));
+    }
+
+    /// Through the cache a copy waits for no disk — the `fsync` at the end of every file
+    /// made a thousand small files onto a stick take many times as long as `cp` — and past
+    /// it, asked for so that done means on the disk, each file still ends with one. Each
+    /// is announced as the flush; the other flush is the `close`.
+    #[test]
+    fn only_a_copy_past_the_cache_waits_for_the_disk_at_the_end_of_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src.bin");
+        std::fs::write(&src, vec![7u8; 3000]).unwrap();
+        let flushes = |mode, name: &str| {
+            let waits = std::cell::RefCell::new(Vec::new());
+            let mut buf = AlignedBuffer::new(BUFFER_SIZE);
+            copy_file_buffered(&src, &dir.path().join(name), buf.as_mut_slice(), || false, |_| {}, |wait| {
+                waits.borrow_mut().push(wait);
+            }, mode, Carry::Copy, None).unwrap();
+            waits.into_inner().iter().filter(|wait| **wait == Some(Wait::Flushing)).count()
+        };
+
+        assert_eq!(flushes(WriteMode::Cached, "cached.bin"), 1, "a copy through the cache waited for the disk");
+        assert_eq!(flushes(WriteMode::Direct, "direct.bin"), 2, "a copy past the cache did not wait for it");
     }
 
     /// Sizes that exercise every path of the direct write: nothing, less than one sector,

@@ -1516,13 +1516,22 @@ share that is already mounted there) does.
   it, under every other thread's feet.
 - **The window names the call the copy is stuck in** (`Wait` in
   [progress_dialog.rs](src/progress_dialog.rs)). `copy_file_buffered` announces each
-  `read`, `write`, the `fsync` and the `close`, and the speed line shows "Writing cached
-  data to the disk... 0:12" once one has blocked for over a second. The `fsync` is why:
-  `write` returns when the bytes are in the page cache, so a multi-gigabyte file on a USB
-  stick or an rclone mount reached 100% at memory speed and then sat there with nothing on
-  screen, which read as a hang. A `write` that blocks mid-copy is the kernel throttling
-  once its dirty-page limit is reached — the same wait, paid in instalments. `close` is
-  announced the same way because on gphoto2 it is the whole upload.
+  `read`, `write` and `close` — and, written past the cache, the `fsync` before the
+  `close` — and the speed line shows "Writing cached data to the disk... 0:12" once one has
+  blocked for over a second. A `write` that blocks mid-copy is the kernel throttling once
+  its dirty-page limit is reached; `close` is announced because on gphoto2 it is the whole
+  upload.
+
+  **Through the cache a copy waits for no disk**, as `cp` and Nautilus wait for none: it is
+  done once the kernel holds its data, and ejecting a stick waits for the rest. There used
+  to be an `fsync` at the end of every file, and a thousand small files onto a stick took
+  many times as long as `cp`'s (on this machine's NVMe, a thousand files of 4 KB: 0.01 s
+  without, 1.19 s with — on a stick each one writes the FAT besides). A file replaced is
+  safe all the same: `g_file_replace` syncs the new content itself before its rename over
+  the old (strace, GLib 2.88; a file it creates, it does not), and a move across disks
+  removes its source as `mv` does. **Done meaning on the disk is the copy dialog's "Write
+  directly to the disk"**, below, which keeps the `fsync` at the end of every file
+  (`Destination::waits_for_the_disk`).
 - **"Write directly to the disk" in the copy dialog is `O_DIRECT`** (`WriteMode` in
   [copy_manager.rs](src/copy_manager.rs)), not a periodic `fsync`: the cache is left alone
   rather than flushed on a timer. It is set with `fcntl` on the descriptor under the GIO
@@ -1539,9 +1548,9 @@ share that is already mounted there) does.
 
   **On FUSE tools other than gvfs the switch reaches only as far as the daemon**, measured
   on a local-backend `rclone mount` with the user's own flags
-  (`--vfs-cache-mode=full --write-back-cache`): cached writes pile up in the kernel (hence a
-  long "Writing cached data" at the end); direct writes skip that and run at the speed of
-  rclone's cache directory (2.6 GB/s on the test machine). Either way the copy ends with the
+  (`--vfs-cache-mode=full --write-back-cache`): cached writes pile up in the kernel, and the
+  copy is done before they have reached rclone; direct writes skip that and run at the speed
+  of rclone's cache directory (2.6 GB/s on the test machine). Either way the copy ends with the
   data in rclone's local VFS cache, and the upload starts only after close,
   `--vfs-write-back` (5 s) later. Nothing in a `write`/`fsync` can see it. For GIO an rclone
   mount is an ordinary local path.

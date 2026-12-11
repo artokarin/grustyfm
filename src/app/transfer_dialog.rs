@@ -549,7 +549,7 @@ impl Dialog {
             Verdict::Server => None,
         };
         let tooltip = nothing_written.clone().unwrap_or_else(|| {
-            tr!("Slower on a fast disk, but the speed shown is the real one, and there is no long wait at the end of each file")
+            tr!("Slower on a fast disk, but the speed shown is the real one, and by the end everything is written to the disk")
         });
         for widget in [switches.direct.upcast_ref::<gtk::Widget>(), switches.direct_label.upcast_ref()] {
             widget.set_sensitive(nothing_written.is_none());

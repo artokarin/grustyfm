@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 18:39+0300\n"
+"POT-Creation-Date: 2026-12-11 19:29+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -221,7 +221,7 @@ msgid "Target:"
 msgstr ""
 
 #: src/app/checksum.rs:431 src/app/permissions.rs:723
-#: src/progress_dialog.rs:389
+#: src/progress_dialog.rs:390
 msgid "Close"
 msgstr ""
 
@@ -267,7 +267,7 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:628 src/progress_dialog.rs:450
+#: src/app/checksum_window.rs:628 src/progress_dialog.rs:451
 msgid "File {} of {}"
 msgstr ""
 
@@ -753,7 +753,7 @@ msgstr ""
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:185
 #: src/app/permissions.rs:619 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
-#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:671
+#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:683
 #: src/file_panel/volumes.rs:1065
 msgid "Cancel"
 msgstr ""
@@ -1439,11 +1439,11 @@ msgid "Details"
 msgstr ""
 
 #: src/app/operations_view.rs:406 src/app/operations_view.rs:495
-#: src/progress_dialog.rs:289 src/progress_dialog.rs:403
+#: src/progress_dialog.rs:290 src/progress_dialog.rs:404
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:409 src/progress_dialog.rs:397
+#: src/app/operations_view.rs:409 src/progress_dialog.rs:398
 msgid "Start now"
 msgstr ""
 
@@ -1460,7 +1460,7 @@ msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:495 src/progress_dialog.rs:403
+#: src/app/operations_view.rs:495 src/progress_dialog.rs:404
 msgid "Resume"
 msgstr ""
 
@@ -1470,7 +1470,7 @@ msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
 #: src/app/operations_view.rs:583 src/operations.rs:328
-#: src/progress_dialog.rs:246 src/progress_dialog.rs:408
+#: src/progress_dialog.rs:247 src/progress_dialog.rs:409
 msgid "Preparing..."
 msgstr ""
 
@@ -1820,7 +1820,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:135 src/app/properties.rs:331
-#: src/file_panel/dnd.rs:716
+#: src/file_panel/dnd.rs:728
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -2434,8 +2434,8 @@ msgstr ""
 
 #: src/app/transfer_dialog.rs:552
 msgid ""
-"Slower on a fast disk, but the speed shown is the real one, and there is no "
-"long wait at the end of each file"
+"Slower on a fast disk, but the speed shown is the real one, and by the end "
+"everything is written to the disk"
 msgstr ""
 
 #: src/app/transfer_dialog.rs:609
@@ -2593,66 +2593,66 @@ msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
 #. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:148 src/copy_manager.rs:160 src/copy_manager.rs:187
+#: src/copy_manager.rs:154 src/copy_manager.rs:166 src/copy_manager.rs:194
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:387 src/copy_manager.rs:644 src/copy_plan.rs:277
+#: src/copy_manager.rs:395 src/copy_manager.rs:650 src/copy_plan.rs:277
 #: src/copy_plan.rs:303 src/copy_plan.rs:310 src/merge.rs:128
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:389
+#: src/copy_manager.rs:397
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:406
+#: src/copy_manager.rs:414
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:416 src/copy_manager.rs:439
+#: src/copy_manager.rs:424 src/copy_manager.rs:446
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:433
+#: src/copy_manager.rs:439
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:576
+#: src/copy_manager.rs:582
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:580
+#: src/copy_manager.rs:586
 msgid "a file or a link is in its place"
 msgstr ""
 
-#: src/copy_manager.rs:597
+#: src/copy_manager.rs:603
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:749
+#: src/copy_manager.rs:755
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:769
+#: src/copy_manager.rs:775
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:806
+#: src/copy_manager.rs:812
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:820
+#: src/copy_manager.rs:826
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:878
+#: src/copy_manager.rs:884
 msgid "Moving {} to {}"
 msgstr ""
 
@@ -2867,11 +2867,11 @@ msgstr ""
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:667
+#: src/file_panel/dnd.rs:679
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:668
+#: src/file_panel/dnd.rs:680
 msgid "Move here"
 msgstr ""
 
@@ -3076,7 +3076,7 @@ msgstr ""
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:384
+#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:385
 msgid "Error: {}"
 msgstr ""
 
@@ -3188,7 +3188,7 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/operations.rs:319 src/progress_dialog.rs:395
+#: src/operations.rs:319 src/progress_dialog.rs:396
 msgid "Waiting: the disk is busy"
 msgstr ""
 
@@ -3200,13 +3200,13 @@ msgstr ""
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:324 src/progress_dialog.rs:421
+#: src/operations.rs:324 src/progress_dialog.rs:422
 msgid "Paused"
 msgstr ""
 
 #. Verification reads every byte of both copies over again, so on a
 #. large operation it takes as long as the copy did.
-#: src/operations.rs:326 src/progress_dialog.rs:415
+#: src/operations.rs:326 src/progress_dialog.rs:416
 msgid "Verifying checksums..."
 msgstr ""
 
@@ -3230,82 +3230,82 @@ msgstr ""
 msgid "Files are being copied"
 msgstr ""
 
-#: src/progress_dialog.rs:112
+#: src/progress_dialog.rs:113
 msgid "Waiting for the source... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:113
+#: src/progress_dialog.rs:114
 msgid "Waiting for the disk... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:114
+#: src/progress_dialog.rs:115
 msgid "Writing cached data to the disk... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:180
+#: src/progress_dialog.rs:181
 msgid "{}/s"
 msgstr ""
 
-#: src/progress_dialog.rs:182
+#: src/progress_dialog.rs:183
 msgid "About {} left"
 msgstr ""
 
-#: src/progress_dialog.rs:262
+#: src/progress_dialog.rs:263
 msgid "Overall progress"
 msgstr ""
 
-#: src/progress_dialog.rs:285
+#: src/progress_dialog.rs:286
 msgid "Current file"
 msgstr ""
 
 #. A context of its own: this button interrupts an operation already under way, which
 #. many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:293
+#: src/progress_dialog.rs:294
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:298
+#: src/progress_dialog.rs:299
 msgid "Copy in the Background"
 msgstr ""
 
-#: src/progress_dialog.rs:299
+#: src/progress_dialog.rs:300
 msgid "Move in the Background"
 msgstr ""
 
-#: src/progress_dialog.rs:387
+#: src/progress_dialog.rs:388
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#: src/progress_dialog.rs:420
+#: src/progress_dialog.rs:421
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:465
+#: src/progress_dialog.rs:466
 msgid "Cancel the Copy"
 msgstr ""
 
-#: src/progress_dialog.rs:465
+#: src/progress_dialog.rs:466
 msgid "Cancel the copy?"
 msgstr ""
 
-#: src/progress_dialog.rs:466
+#: src/progress_dialog.rs:467
 msgid "Cancel the Move"
 msgstr ""
 
-#: src/progress_dialog.rs:466
+#: src/progress_dialog.rs:467
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:470
+#: src/progress_dialog.rs:471
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:473
+#: src/progress_dialog.rs:474
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:474
+#: src/progress_dialog.rs:475
 msgid "Go On in the Background"
 msgstr ""
 

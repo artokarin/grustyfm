@@ -476,8 +476,8 @@ def test_a_click_on_the_button_with_a_modifier_skips_the_dialog(app, kind, modif
 
 # What F6's dialog shows of the switch for writing past the cache: by its tooltip, which
 # says why it is greyed where it is.
-DIRECT_WRITE = ("На быстром диске медленнее, зато скорость показывается настоящая и в конце "
-                "каждого файла не приходится долго ждать")
+DIRECT_WRITE = ("На быстром диске медленнее, зато скорость показывается настоящая, а к концу "
+                "всё уже записано на диск")
 RENAMED_ONLY = "Здесь не нужно: на одном диске файлы только переименовываются"
 
 
@@ -1068,8 +1068,7 @@ def test_copying_past_the_cache_produces_the_same_file(app):
 
     dialog = _copy_gamma_into_subdir(app)
     _unfold_options(app, dialog, "Параметры копирования")
-    switch = app.find("check box", "На быстром диске медленнее, зато скорость показывается "
-                      "настоящая и в конце каждого файла не приходится долго ждать", root=dialog)
+    switch = app.find("check box", DIRECT_WRITE, root=dialog)
     switch.do_action(0)
     app.click("Копировать", root=dialog)
 

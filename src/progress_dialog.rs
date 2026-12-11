@@ -90,7 +90,8 @@ pub enum Wait {
     /// A `write` the kernel is holding back because its cache of unwritten pages is full
     /// — what "the disk cache ran out" looks like from here.
     Writing,
-    /// The `fsync` at the end of every file, paying for everything the cache accepted.
+    /// The end of a file: its `close` — on a camera the whole upload, gphoto2 keeping the
+    /// file until then — and, written past the cache, the `fsync` before it.
     Flushing,
 }
 
