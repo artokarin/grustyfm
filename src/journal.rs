@@ -453,7 +453,8 @@ thread_local! {
     static STORE: RefCell<Store> = RefCell::default();
 }
 
-/// Reads the journal in, and follows the setting from now on. Once, from the window.
+/// Reads the journal in, and follows the setting from now on. Once, at the
+/// application's startup: every window shares what this process holds.
 pub fn load(settings: &gio::Settings) {
     apply_setting(settings.boolean(SAVE_KEY), true);
     settings.connect_changed(Some(SAVE_KEY), |settings, _| {

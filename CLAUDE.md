@@ -1268,7 +1268,13 @@ share that is already mounted there) does.
   file is `$XDG_STATE_HOME/grustyfm/history`, GVariant's text form (`a(ssuax)` behind a
   version), written two seconds after a change and at exit (`app.connect_shutdown`); a full
   one reads in 6 ms. A broken one is a warning and an empty history. Held in a
-  `thread_local!` — everything that touches it runs on the main thread. **`save-history`
+  `thread_local!` — everything that touches it runs on the main thread — and **read once,
+  at the application's startup** (`connect_startup` in [main.rs](src/main.rs)), with the
+  journal and the searches: they are the process's, and every window shares them. Read
+  for each window, a second one put the files over what the process held — this session's
+  operations, which Ctrl+Z walks back, whatever had not been written yet — and numbered
+  operations afresh, so an old toast's "Undo" could undo another
+  (`test_another_window_keeps_what_ctrl_z_undoes`, `App.open_another_window`). **`save-history`
   off means no history anywhere**: turning it off erases the file and the memory, a file
   found at startup with it off is erased too, and nothing is recorded until it is on.
 

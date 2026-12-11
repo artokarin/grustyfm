@@ -198,10 +198,8 @@ impl AppWindow {
             .set(settings.clone())
             .expect("the window was just created");
 
-        // Before the panels go anywhere: their visits are recorded into it.
-        crate::places::load(settings);
-        crate::journal::load(settings);
-        crate::search_history::load(settings);
+        // The histories and the journal are in already: read at the application's startup,
+        // once for the process (main.rs), before the panels of any window go anywhere.
         window.install_actions(app, settings);
         window.install_context_actions(settings);
         window.install_operations_view();

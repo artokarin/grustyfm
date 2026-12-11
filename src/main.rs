@@ -81,6 +81,16 @@ fn main() -> glib::ExitCode {
         .application_id(APP_ID)
         .build();
 
+    // Once for the process, before its first window: the histories and the journal are the
+    // application's, not a window's. Read again for each window, a second one put the file
+    // over what this process held — this session's operations, which Ctrl+Z walks back,
+    // and whatever had not been written yet — and numbered operations afresh.
+    let at_startup = settings.clone();
+    app.connect_startup(move |_| {
+        places::load(&at_startup);
+        journal::load(&at_startup);
+        search_history::load(&at_startup);
+    });
     app.connect_activate(move |app| build_ui(app, &settings));
     // The history waits a moment before it is written; at exit there is no moment left.
     app.connect_shutdown(|_| {

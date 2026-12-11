@@ -437,6 +437,20 @@ class App:
             self.close()
             raise
 
+    def open_another_window(self, timeout=STARTUP_TIMEOUT):
+        """Starts the application again, as a launcher in the dock would: the second process
+        hands the activation to this one over D-Bus and exits, and this one opens another
+        window. Waits for it to be there."""
+        windows = self._accessible.get_child_count()
+        subprocess.run(
+            [BINARY], env=self._env, cwd=REPO_ROOT, timeout=timeout,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+        for _ in _deadline(timeout):
+            if self._accessible.get_child_count() > windows:
+                return
+        raise Timeout("no other window came up")
+
     def set_setting(self, key, value):
         """Changes a setting while the application runs, as the preferences window does.
 

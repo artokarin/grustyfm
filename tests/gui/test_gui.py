@@ -3414,6 +3414,21 @@ def test_ctrl_z_removes_a_new_folder_only_while_it_is_empty(app):
 
 
 @NEEDS_KEYBOARD
+def test_another_window_keeps_what_ctrl_z_undoes(app):
+    """A window opened while another is up shares its journal: Ctrl+Z undoes the folder
+    the first one made, whichever window the key goes to.
+
+    Each new window used to read the journal from the disk over what the process held:
+    this session's operations, which Ctrl+Z walks back, went with it — and so did whatever
+    had not been written yet, and the numbering of operations began afresh.
+    """
+    _create_folder(app, "made")
+    app.open_another_window()
+    _undo(app)
+    _wait_until(lambda: not app.exists("made"), "Ctrl+Z found nothing to undo in the other window")
+
+
+@NEEDS_KEYBOARD
 def test_ctrl_z_leaves_a_file_that_took_the_new_folders_place(app):
     """Undoing a new folder deletes a folder and nothing else: `g_file_delete` took a file
     that had come to stand under its name since, and for good."""
