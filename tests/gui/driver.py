@@ -977,12 +977,38 @@ class App:
         return None
 
     def focus_row(self, name, limit=12):
-        """Walks the cursor down to the row with the given name."""
+        """Walks the cursor to the row with the given name, in the list the keyboard is in —
+        down, or up where the row is above it.
+
+        Not only down: a row that the folder's watch reads again — a test has just changed
+        something in the folder shown — is a new row, and GTK hands the keyboard to it only
+        at the next layout. A look in between finds the cursor on a neighbour, a press then
+        takes it a row further, and a walk that only went down went past the row and never
+        came back (a full Wayland run failed so). A row not on screen yet is below.
+        """
         for _ in range(limit):
-            if self.focused_row() == name:
+            here, rows = self._cursor_and_rows()
+            if here == name:
                 return
-            self.press("Down")
+            above = here in rows and name in rows and rows.index(name) < rows.index(here)
+            self.press("Up" if above else "Down")
         raise Timeout(f"could not walk the cursor to {name!r}; it is at {self.focused_row()!r}")
+
+    def _cursor_and_rows(self):
+        """The name of the row under the cursor and the names of its list's rows on screen,
+        in order — `(None, [])` while no list has the keyboard."""
+        for table in self.find_all("tree table"):
+            names, here = [], None
+            for row in self.find_all("table row", root=table):
+                cells = _cells(row)
+                if not cells:
+                    continue
+                names.append(cells[0])
+                if row.get_state_set().contains(Atspi.StateType.FOCUSED):
+                    here = cells[0]
+            if here is not None:
+                return here, names
+        return None, []
 
     # --- the mouse, where AT-SPI gives no coordinates ---
 

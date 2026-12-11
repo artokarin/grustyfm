@@ -496,8 +496,12 @@ share that is already mounted there) does.
   `App.marked_rows(side)` — the name cell's **description**, which the
   application sets on the name's label (`помечен`) and GTK hands on to the `table cell`. Not
   the cell's own `accessible-description` nor the box around the label: GTK 4.14 carries
-  neither over to AT-SPI (measured). `focus_row` only walks down; press Home first to go
-  up. **`press(key, mods=…)` lets the modifiers go after every key**; `App.press_holding(
+  neither over to AT-SPI (measured). `focus_row` walks up or down, whichever way the row is
+  in the list the keyboard is in — a row not on screen yet counts as below. It used to walk
+  only down, and a test that had just changed something in the folder shown failed: the
+  watch read that row again under the walking cursor, GTK gave the keyboard to the new row
+  only at the next layout, and a press in between took the cursor past it for good.
+  **`press(key, mods=…)` lets the modifiers go after every key**; `App.press_holding(
   ["shift"], "Down", "Down", "Up")` holds them throughout, as a hand does — the marks'
   Shift is tested both ways.
 - **`App.selection_active()` is not "is anything marked".** It reads the `F3 Просмотр`
