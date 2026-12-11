@@ -553,8 +553,7 @@ impl AppWindow {
         };
         let paths = self.active_panel().target_paths();
         let files: Vec<gio::File> = paths.iter().map(|path| crate::gfile::file(path)).collect();
-        let context = WidgetExt::display(self).app_launch_context();
-        match application.launch(&files, Some(&context)) {
+        match application.launch(&files, Some(&crate::ui::launch_context(self))) {
             Ok(()) => paths.iter().for_each(|path| crate::open_with::remember(path)),
             Err(error) => {
                 debug!(id, %error, "The application would not start");
@@ -632,7 +631,8 @@ impl AppWindow {
         // An administrator's place has no path a shell could start in; the terminal is the
         // user's, in the folder it stands for.
         let local = crate::admin::local_of(dir);
-        if let Err(message) = crate::terminal::open_in(local.as_deref().unwrap_or(dir), &setting) {
+        let context = crate::ui::launch_context(self);
+        if let Err(message) = crate::terminal::open_in(local.as_deref().unwrap_or(dir), &setting, &context) {
             self.show_toast(&message);
         }
     }

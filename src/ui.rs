@@ -21,6 +21,13 @@ use gtk::{gio, AlertDialog, Orientation};
 use std::cell::Cell;
 use tr::tr;
 
+/// What a program started from `widget` is launched with: its display's launch context,
+/// which hands the program an activation token. On Wayland the compositor brings a new
+/// window up in front only with one, and without it may open it behind ours.
+pub fn launch_context(widget: &impl IsA<gtk::Widget>) -> gio::AppLaunchContext {
+    widget.display().app_launch_context().upcast()
+}
+
 /// The margin every dialog puts around its contents.
 const CONTENT_MARGIN: i32 = 20;
 

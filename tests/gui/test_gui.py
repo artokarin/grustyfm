@@ -16,7 +16,7 @@ import pytest
 
 from driver import (
     App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, has_action, keyboard_supported,
-    role_of, widget_points_supported,
+    role_of, tokens_without_a_desktop_file, widget_points_supported,
 )
 
 
@@ -4358,6 +4358,21 @@ def test_a_folder_gets_a_symbolic_link_beside_it_and_no_hard_one(app):
 
 
 @NEEDS_KEYBOARD
+def test_an_application_started_from_here_is_handed_an_activation_token():
+    """Enter and F4 start the application with the display's launch context, which hands
+    it an activation token: on Wayland a window that comes without one may open behind
+    ours. Both used to launch with no context, and no token came."""
+    with App(files=["a.txt"], apps=FAKE_VIEWER) as app:
+        app.focus_row("a.txt")
+        app.press("Return")
+        assert app.wait_for_opened("fake") == [app.path("a.txt")]
+        app.press("F4")
+        _wait_until(lambda: len(app.wait_for_opened("fake")) == 2, "F4 started nothing")
+        tokens = app.activation_tokens("fake")
+        assert len(tokens) == 2 and all(tokens), f"the application was handed {tokens}"
+
+
+@NEEDS_KEYBOARD
 def test_open_and_open_with_hand_the_file_to_an_application():
     with App(files=["a.txt"], apps=FAKE_VIEWER) as app:
         _open_menu_on(app, "a.txt")
@@ -4411,10 +4426,16 @@ def test_inside_an_archive_the_items_that_write_are_greyed_out(app_with_archive)
 
 
 def _fake_terminal(tmp_path):
-    """A terminal of the test's own: it writes down the folder it was started in."""
+    """A terminal of the test's own: it writes down the folder it was started in, and
+    beside it the activation token it was handed."""
     script = tmp_path / "fake-terminal"
     ran_in = tmp_path / "ran-in"
-    script.write_text(f'#!/bin/sh\npwd >> "{ran_in}"\n')
+    tokens = tmp_path / "tokens"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'pwd >> "{ran_in}"\n'
+        f'printf "%s\\n" "${{XDG_ACTIVATION_TOKEN:-$DESKTOP_STARTUP_ID}}" >> "{tokens}"\n'
+    )
     script.chmod(0o755)
     return script, ran_in
 
@@ -4434,6 +4455,11 @@ def test_f9_and_the_menu_open_a_terminal_in_the_folder(tmp_path):
             lambda: ran_in.read_text().splitlines() == [app.home, app.path("sub")],
             f"the terminal ran in {ran_in.read_text().splitlines()}",
         )
+        # With an activation token, so that on Wayland it comes up in front: started by its
+        # name, it used to be given the environment of this process and no token.
+        if tokens_without_a_desktop_file():
+            tokens = (tmp_path / "tokens").read_text().splitlines()
+            assert len(tokens) == 2 and all(tokens), f"the terminal was handed {tokens}"
 
 
 @NEEDS_KEYBOARD

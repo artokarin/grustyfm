@@ -2054,6 +2054,18 @@ share that is already mounted there) does.
   themselves, GNOME's first; the preferences say which. A folder on a server opens through
   its gvfs mount, the path the panel holds: a shell on this machine, not an ssh session.
   F9 is the folder the panel stands in; a folder's menu has its own item for that folder.
+- **What is started from here is handed an activation token**, or on Wayland its window may
+  open behind ours: Enter, F4, "Open with", F9 — every launch goes with the display's
+  launch context (`ui::launch_context`). Where GIO launches from a desktop file it asks for
+  the token itself, as for Nautilus's launches, and only for one that says
+  `StartupNotify=true`; a program started by its name through `GSubprocess` — an editor off
+  the list, the terminal — is given one by `open_with::InFront`, in `XDG_ACTIVATION_TOKEN`
+  and `DESKTOP_STARTUP_ID`, and never this process's own. That one is asked for with no
+  application named, as the previewer's is: Wayland gives a token, X11's GDK none (measured
+  — the test asks for it on Wayland only, `tokens_without_a_desktop_file`), which is as
+  well, since a startup sequence a program does not answer keeps a busy cursor for half a
+  minute. The launches used to go with no context at all; the test applications write down
+  the token they got (`App.activation_tokens`), the fake terminal too.
 - **The properties window asks the disk for almost nothing**
   ([properties.rs](src/app/properties.rs)). What it shows of a row is what the listing
   already read (`EntryData`, with the type learnt from the contents), so it comes up at

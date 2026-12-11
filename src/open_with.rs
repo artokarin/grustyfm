@@ -15,8 +15,13 @@
 //!
 //! The difference in behaviour between the two entry points is deliberate: a double click
 //! on a file asks the desktop what opens it, while F4 goes straight to a text editor.
+//!
+//! **Each is launched with the display's launch context** ([`crate::ui::launch_context`]),
+//! which hands the program an activation token: on Wayland a window that comes without one
+//! may open behind ours. GIO asks for it where it launches from a desktop file, as
+//! Nautilus's launches do; a program started by its name is given one by [`InFront`].
 
-use gtk::gio;
+use gtk::{gio, glib};
 use gtk::prelude::*;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -33,19 +38,64 @@ const EDITORS: [&str; 5] = ["gnome-text-editor", "kate", "gedit", "mousepad", "c
 /// The content type an editor is looked up by.
 const TEXT: &str = "text/plain";
 
+/// What a program started through a `GSubprocess` is given to come up in front, as GIO
+/// gives an application it launches from its desktop file: the launch context's
+/// environment, with an activation token in `XDG_ACTIVATION_TOKEN` — what Wayland's
+/// applications read — and in `DESKTOP_STARTUP_ID`, X11's.
+///
+/// Asked for with no application named, as the previewer asks: on Wayland that is a token,
+/// and on X11 GDK gives none, which is as well — there it would begin a startup sequence
+/// that a program not answering it leaves as a busy cursor for half a minute, and GIO
+/// begins one only for a desktop file that says `StartupNotify=true`. Asked for at once,
+/// while the key press or the click that led here is still the latest event: the compositor
+/// honours a token for a recent one only.
+pub(crate) struct InFront {
+    context: gio::AppLaunchContext,
+    environ: Vec<OsString>,
+    token: Option<glib::GString>,
+}
+
+impl InFront {
+    pub(crate) fn new(context: &gio::AppLaunchContext) -> Self {
+        Self {
+            context: context.clone(),
+            environ: context.environment(),
+            token: context.startup_notify_id(None::<&gio::AppInfo>, &[]),
+        }
+    }
+
+    /// A launcher whose child is given the environment and the token — and no one else's
+    /// token: this process may have been started with one.
+    pub(crate) fn launcher(&self) -> gio::SubprocessLauncher {
+        let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
+        launcher.set_environ(&self.environ);
+        for variable in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+            match &self.token {
+                Some(token) => launcher.setenv(variable, token.as_str(), true),
+                None => launcher.unsetenv(variable),
+            }
+        }
+        launcher
+    }
+
+    /// Nothing was started: the token is given back, and nothing waits for a window.
+    pub(crate) fn failed(&self) {
+        if let Some(token) = &self.token {
+            self.context.launch_failed(token);
+        }
+    }
+}
+
 /// Starts `program` on the file.
 ///
 /// The `GSubprocess` handle is dropped straight away and the child is still reaped:
 /// GLib's child watch holds a reference of its own until the process exits.
-fn spawn_detached(program: &str, file_path: &Path) -> bool {
+fn spawn_detached(program: &str, file_path: &Path, in_front: &InFront) -> bool {
     // An administrator's place has no path to hand on; its address is all there is, and
     // the editors on the list take one.
     let address = crate::admin::uri_of(file_path).map(OsString::from);
     let argument = address.as_deref().unwrap_or(file_path.as_os_str());
-    match gio::Subprocess::newv(
-        &[OsStr::new(program), argument],
-        gio::SubprocessFlags::NONE,
-    ) {
+    match in_front.launcher().spawn(&[OsStr::new(program), argument]) {
         Ok(_child) => {
             debug!(program, path = %file_path.display(), "Started an external program");
             remember(file_path);
@@ -73,9 +123,9 @@ pub fn remember(file_path: &Path) {
 
 /// Launches `app_info` on the file. Synchronous, but it only asks the desktop to start
 /// something — it does not wait for it.
-fn launch(app_info: &gio::AppInfo, file_path: &Path) -> bool {
+fn launch(app_info: &gio::AppInfo, file_path: &Path, context: &gio::AppLaunchContext) -> bool {
     let file = crate::gfile::file(file_path);
-    match app_info.launch(&[file], None::<&gio::AppLaunchContext>) {
+    match app_info.launch(&[file], Some(context)) {
         Ok(()) => {
             debug!(path = %file_path.display(), app = %app_info.name(), "Opened in an application");
             remember(file_path);
@@ -95,7 +145,7 @@ fn launch(app_info: &gio::AppInfo, file_path: &Path) -> bool {
 /// `g_app_info_launch_default_for_uri_async` rather than `xdg-open`: it is asynchronous,
 /// needs no external binary on `PATH`, and actually answers whether it worked instead of
 /// leaving that to a process nobody is watching.
-fn in_default_app<F>(file_path: &Path, on_done: F)
+fn in_default_app<F>(file_path: &Path, context: &gio::AppLaunchContext, on_done: F)
 where
     F: FnOnce(bool) + 'static,
 {
@@ -104,7 +154,7 @@ where
 
     gio::AppInfo::launch_default_for_uri_async(
         &uri,
-        None::<&gio::AppLaunchContext>,
+        Some(context),
         gio::Cancellable::NONE,
         move |result| match result {
             Ok(()) => {
@@ -126,21 +176,23 @@ where
 /// none.
 ///
 /// `on_error` runs on the main thread, and only when nothing could be started.
-pub fn in_editor<F>(file_path: &Path, on_error: F)
+pub fn in_editor<F>(file_path: &Path, context: &gio::AppLaunchContext, on_error: F)
 where
     F: FnOnce(String) + 'static,
 {
     if let Some(app_info) = gio::AppInfo::default_for_type(TEXT, false) {
-        if launch(&app_info, file_path) {
+        if launch(&app_info, file_path, context) {
             return;
         }
     }
 
+    let in_front = InFront::new(context);
     for editor in &EDITORS {
-        if spawn_detached(editor, file_path) {
+        if spawn_detached(editor, file_path, &in_front) {
             return;
         }
     }
+    in_front.failed();
 
     warn!(
         path = %file_path.display(),
@@ -155,14 +207,15 @@ where
 /// The fallback lives in the callback because the answer arrives asynchronously. That is
 /// better than asking first: the question costs a round trip on every double click, and
 /// the answer would still not say whether the application actually starts.
-pub fn open_file<F>(file_path: &Path, on_error: F)
+pub fn open_file<F>(file_path: &Path, context: &gio::AppLaunchContext, on_error: F)
 where
     F: FnOnce(String) + 'static,
 {
     let fallback = file_path.to_path_buf();
-    in_default_app(file_path, move |opened| {
+    let for_editor = context.clone();
+    in_default_app(file_path, context, move |opened| {
         if !opened {
-            in_editor(&fallback, on_error);
+            in_editor(&fallback, &for_editor, on_error);
         }
     });
 }

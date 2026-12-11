@@ -118,6 +118,7 @@ impl AppWindow {
     pub(crate) fn edit_file(&self, file_path: &Path) {
         crate::open_with::in_editor(
             file_path,
+            &crate::ui::launch_context(self),
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,

@@ -68,6 +68,7 @@ impl FilePanel {
                         panel.report_error(&error.message());
                         crate::open_with::open_file(
                             &fallback,
+                            &crate::ui::launch_context(&panel),
                             glib::clone!(
                                 #[weak]
                                 panel,
@@ -100,6 +101,7 @@ impl FilePanel {
             // more.
             crate::open_with::open_file(
                 &entry.path(),
+                &crate::ui::launch_context(self),
                 glib::clone!(
                     #[weak(rename_to = panel)]
                     self,

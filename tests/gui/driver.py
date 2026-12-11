@@ -256,6 +256,14 @@ def widget_points_supported():
     return display.DISPLAYS[display.kind()].window_coordinates
 
 
+def tokens_without_a_desktop_file():
+    """Whether a program started by its name, with no desktop file, is handed an activation
+    token: on Wayland, through xdg-activation. X11's GDK gives none without an application
+    to name — and the application asks for none there, since a startup sequence nobody
+    answers keeps a busy cursor for half a minute."""
+    return display.kind() == "wayland"
+
+
 def keyboard_supported():
     """Whether keys can be sent to the application — the display's answer, see
     :mod:`display`."""
@@ -477,12 +485,16 @@ class App:
             os.makedirs(applications, exist_ok=True)
             script = os.path.join(self.state, f"{app_id}.sh")
             with open(script, "w") as fh:
-                fh.write(f'#!/bin/sh\nfor f; do printf "%s\\n" "$f" >> "{self.opened(app_id)}"; done\n')
+                fh.write(
+                    "#!/bin/sh\n"
+                    f'printf "%s\\n" "${{XDG_ACTIVATION_TOKEN:-$DESKTOP_STARTUP_ID}}" >> "{self._tokens(app_id)}"\n'
+                    f'for f; do printf "%s\\n" "$f" >> "{self.opened(app_id)}"; done\n'
+                )
             os.chmod(script, 0o755)
             with open(os.path.join(applications, f"{app_id}.desktop"), "w") as fh:
                 fh.write(
                     "[Desktop Entry]\nType=Application\n"
-                    f"Name={spec['name']}\nExec={script} %F\n"
+                    f"Name={spec['name']}\nExec={script} %F\nStartupNotify=true\n"
                     f"MimeType={';'.join(spec['types'])};\n"
                 )
             if spec.get("default"):
@@ -495,6 +507,18 @@ class App:
     def opened(self, app_id):
         """The file an application from ``apps`` writes the paths it was handed to."""
         return os.path.join(self.state, f"{app_id}.opened")
+
+    def _tokens(self, app_id):
+        return os.path.join(self.state, f"{app_id}.tokens")
+
+    def activation_tokens(self, app_id):
+        """The activation token an application from ``apps`` was started with, one line a
+        start — empty where it was handed none. Its desktop file says
+        ``StartupNotify=true``, as GNOME's applications' do: GIO asks for a token only then."""
+        if not os.path.exists(self._tokens(app_id)):
+            return []
+        with open(self._tokens(app_id)) as fh:
+            return fh.read().splitlines()
 
     def wait_for_opened(self, app_id, timeout=ACTION_TIMEOUT):
         """The paths an application from ``apps`` was handed, once it has been."""

@@ -73,15 +73,17 @@ fn on_path(name: &str) -> bool {
 /// Starts a terminal in `dir`. `Err` holds what to tell the user.
 ///
 /// Through `GSubprocess`, like the editor in [`crate::open_with`]: GLib reaps the child,
-/// and no thread waits for it.
-pub fn open_in(dir: &Path, setting: &str) -> Result<(), String> {
+/// and no thread waits for it. With an activation token from `context`
+/// ([`crate::open_with::InFront`]), so that on Wayland the terminal comes up in front.
+pub fn open_in(dir: &Path, setting: &str, context: &gio::AppLaunchContext) -> Result<(), String> {
     let argv = match command(setting, on_path) {
         Ok(Some(argv)) => argv,
         Ok(None) => return Err(tr!("No terminal was found; name one in the preferences")),
         Err(reason) => return Err(tr!("The terminal command cannot be read: {}", reason)),
     };
 
-    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
+    let in_front = crate::open_with::InFront::new(context);
+    let launcher = in_front.launcher();
     launcher.set_cwd(dir);
     let args: Vec<&OsStr> = argv.iter().map(OsString::as_os_str).collect();
     match launcher.spawn(&args) {
@@ -90,6 +92,7 @@ pub fn open_in(dir: &Path, setting: &str) -> Result<(), String> {
             Ok(())
         }
         Err(error) => {
+            in_front.failed();
             debug!(command = ?argv, %error, "The terminal would not start");
             Err(tr!("Could not start the terminal: {}", error.message()))
         }
@@ -99,6 +102,7 @@ pub fn open_in(dir: &Path, setting: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gio::prelude::AppLaunchContextExt;
 
     fn names(argv: Vec<OsString>) -> Vec<String> {
         argv.into_iter().map(|arg| arg.to_string_lossy().into_owned()).collect()
@@ -148,7 +152,7 @@ mod tests {
         let folder = tmp.path().join("a folder");
         std::fs::create_dir(&folder).unwrap();
 
-        open_in(&folder, &format!("'{}'", script.display())).unwrap();
+        open_in(&folder, &format!("'{}'", script.display()), &gio::AppLaunchContext::new()).unwrap();
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() {
@@ -163,6 +167,35 @@ mod tests {
     #[test]
     fn a_command_that_is_not_there_is_reported() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(open_in(tmp.path(), "no-such-terminal-for-sure").is_err());
+        assert!(open_in(tmp.path(), "no-such-terminal-for-sure", &gio::AppLaunchContext::new()).is_err());
+    }
+
+    /// A token is the launch's own or none: one this process was started with, or one left
+    /// in the environment it hands on, would be spent by whoever showed it first.
+    #[test]
+    fn a_terminal_is_handed_no_token_it_was_not_given() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let marker = tmp.path().join("token");
+        let script = tmp.path().join("fake-terminal");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho \"${{XDG_ACTIVATION_TOKEN:-none}} ${{DESKTOP_STARTUP_ID:-none}}\" > '{}'\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        // No display: the plain context gives no token of its own.
+        let context = gio::AppLaunchContext::new();
+        context.setenv("XDG_ACTIVATION_TOKEN", "stale");
+        context.setenv("DESKTOP_STARTUP_ID", "stale");
+
+        open_in(tmp.path(), &format!("'{}'", script.display()), &context).unwrap();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::fs::read_to_string(&marker).map_or(true, |text| !text.ends_with('\n')) {
+            assert!(std::time::Instant::now() < deadline, "the terminal never ran");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "none none\n");
     }
 }
