@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 18:08+0300\n"
+"POT-Creation-Date: 2026-12-11 18:39+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -753,7 +753,7 @@ msgstr ""
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:185
 #: src/app/permissions.rs:619 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
-#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
+#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:671
 #: src/file_panel/volumes.rs:1065
 msgid "Cancel"
 msgstr ""
@@ -975,7 +975,7 @@ msgstr ""
 
 #. Through the same formatter the panel uses, so a file inside an archive is
 #. named by the archive rather than by its gvfs mount point.
-#: src/app/dialogs.rs:80
+#: src/app/dialogs.rs:85
 msgid "View - {}"
 msgstr ""
 
@@ -993,17 +993,24 @@ msgid ""
 "it in the system's default application."
 msgstr ""
 
+#. Everything else is tried as text, read off the main thread: on a server every
+#. block is a round trip, and the window stood still until the last. The viewer comes
+#. up at once and says it is reading; closing it calls the reading off.
 #: src/app/file_view_edit.rs:97
+msgid "Reading…"
+msgstr ""
+
+#: src/app/file_view_edit.rs:134
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:102
+#: src/app/file_view_edit.rs:139
 msgid "The file is empty"
 msgstr ""
 
-#: src/app/file_view_edit.rs:109
+#: src/app/file_view_edit.rs:146
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -1015,7 +1022,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/file_view_edit.rs:118
+#: src/app/file_view_edit.rs:155
 msgid "Error reading the file: {}"
 msgstr ""
 
@@ -1813,7 +1820,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:135 src/app/properties.rs:331
-#: src/file_panel/dnd.rs:622
+#: src/file_panel/dnd.rs:716
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -2860,11 +2867,11 @@ msgstr ""
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:573
+#: src/file_panel/dnd.rs:667
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:574
+#: src/file_panel/dnd.rs:668
 msgid "Move here"
 msgstr ""
 

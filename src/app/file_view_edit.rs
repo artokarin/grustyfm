@@ -2,7 +2,7 @@
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{glib, ApplicationWindow};
+use gtk::{gio, glib, ApplicationWindow};
 use std::path::Path;
 use tr::tr;
 
@@ -91,34 +91,24 @@ impl AppWindow {
             return;
         }
 
-        // Everything else is tried as text
-        let content = match read_capped(file_path) {
-            Ok(Capped::TooLarge { size }) => {
-                tr!("The file is too large to view (size: {n} byte)"
-                    | "The file is too large to view (size: {n} bytes)" % size)
+        // Everything else is tried as text, read off the main thread: on a server every
+        // block is a round trip, and the window stood still until the last. The viewer comes
+        // up at once and says it is reading; closing it calls the reading off.
+        let (viewer, text) = Self::show_content_viewer(parent_window, file_path, &tr!("Reading…"));
+        let cancellable = gio::Cancellable::new();
+        viewer.connect_destroy(glib::clone!(
+            #[strong]
+            cancellable,
+            move |_| cancellable.cancel()
+        ));
+        let path = file_path.to_path_buf();
+        let text = text.downgrade();
+        glib::spawn_future_local(async move {
+            let read = gio::spawn_blocking(move || read_capped(&path, Some(&cancellable))).await;
+            if let (Some(text), Ok(read)) = (text.upgrade(), read) {
+                text.set_text(&shown(read));
             }
-            Ok(Capped::Content(bytes)) => {
-                if bytes.is_empty() {
-                    tr!("The file is empty")
-                } else {
-                    // Null bytes in the first 1024 give a binary file away
-                    let sample_size = std::cmp::min(1024, bytes.len());
-                    let sample = &bytes[..sample_size];
-
-                    if sample.contains(&0) {
-                        tr!("A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
-                            | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
-                            % bytes.len())
-                    } else {
-                        // Try to make UTF-8 of it
-                        String::from_utf8_lossy(&bytes).to_string()
-                    }
-                }
-            }
-            Err(err) => tr!("Error reading the file: {}", err),
-        };
-
-        Self::show_content_viewer(parent_window, file_path, &content);
+        });
     }
 
     /// Opens the file for editing, and says so when nothing could be started.
@@ -134,6 +124,35 @@ impl AppWindow {
                 move |message: String| window.show_toast(&message)
             ),
         );
+    }
+}
+
+/// What the viewer shows of a file read for it.
+fn shown(read: std::io::Result<Capped>) -> String {
+    match read {
+        Ok(Capped::TooLarge { size }) => {
+            tr!("The file is too large to view (size: {n} byte)"
+                | "The file is too large to view (size: {n} bytes)" % size)
+        }
+        Ok(Capped::Content(bytes)) => {
+            if bytes.is_empty() {
+                tr!("The file is empty")
+            } else {
+                // Null bytes in the first 1024 give a binary file away
+                let sample_size = std::cmp::min(1024, bytes.len());
+                let sample = &bytes[..sample_size];
+
+                if sample.contains(&0) {
+                    tr!("A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
+                        | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
+                        % bytes.len())
+                } else {
+                    // Try to make UTF-8 of it
+                    String::from_utf8_lossy(&bytes).to_string()
+                }
+            }
+        }
+        Err(err) => tr!("Error reading the file: {}", err),
     }
 }
 
@@ -158,12 +177,15 @@ enum Capped {
 ///
 /// Only regular files are opened. A fifo or a device node reports no useful size and
 /// would block the read for as long as nothing writes to it.
-fn read_capped(file_path: &Path) -> std::io::Result<Capped> {
+///
+/// Blocking, and on a server for as long as it takes: run off the main thread, with a
+/// `cancellable` the viewer's closing cancels.
+fn read_capped(file_path: &Path, cancellable: Option<&gio::Cancellable>) -> std::io::Result<Capped> {
     use std::io::Read;
 
     // Through GIO like every other file operation, so a file on a server or a phone is
     // read by its backend. Followed, as opening the file follows a link.
-    let info = crate::gfile::query(file_path, true, None)?;
+    let info = crate::gfile::query(file_path, true, cancellable)?;
     if info.kind != crate::gfile::Kind::File {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -175,7 +197,7 @@ fn read_capped(file_path: &Path) -> std::io::Result<Capped> {
     }
 
     let mut buffer = Vec::new();
-    crate::gfile::read(file_path, None)?
+    crate::gfile::read(file_path, cancellable)?
         .take(VIEW_LIMIT + 1)
         .read_to_end(&mut buffer)?;
 
@@ -197,7 +219,7 @@ mod tests {
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, b"hello").unwrap();
 
-        match read_capped(&file).unwrap() {
+        match read_capped(&file, None).unwrap() {
             Capped::Content(bytes) => assert_eq!(bytes, b"hello"),
             Capped::TooLarge { .. } => panic!("a five-byte file was called too large"),
         }
@@ -209,7 +231,7 @@ mod tests {
         let file = tmp.path().join("empty.txt");
         std::fs::write(&file, b"").unwrap();
 
-        match read_capped(&file).unwrap() {
+        match read_capped(&file, None).unwrap() {
             Capped::Content(bytes) => assert!(bytes.is_empty()),
             Capped::TooLarge { .. } => panic!("an empty file was called too large"),
         }
@@ -221,7 +243,7 @@ mod tests {
         let file = tmp.path().join("exact.bin");
         std::fs::write(&file, vec![b'x'; VIEW_LIMIT as usize]).unwrap();
 
-        match read_capped(&file).unwrap() {
+        match read_capped(&file, None).unwrap() {
             Capped::Content(bytes) => assert_eq!(bytes.len() as u64, VIEW_LIMIT),
             Capped::TooLarge { .. } => panic!("a file exactly at the limit was refused"),
         }
@@ -235,7 +257,7 @@ mod tests {
         let file = tmp.path().join("big.bin");
         std::fs::write(&file, vec![b'x'; VIEW_LIMIT as usize + 1]).unwrap();
 
-        match read_capped(&file).unwrap() {
+        match read_capped(&file, None).unwrap() {
             Capped::TooLarge { size } => assert_eq!(size, VIEW_LIMIT + 1),
             Capped::Content(_) => panic!("an oversized file was read whole"),
         }
@@ -244,6 +266,28 @@ mod tests {
     #[test]
     fn a_directory_is_not_read() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(read_capped(tmp.path()).is_err());
+        assert!(read_capped(tmp.path(), None).is_err());
+    }
+
+    /// The viewer closed while the file is still being read calls the reading off: on a
+    /// server it would hold a thread for as long as the backend took.
+    #[test]
+    fn a_reading_called_off_reads_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.txt");
+        std::fs::write(&file, b"hello").unwrap();
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+
+        let error = read_capped(&file, Some(&cancellable)).err().expect("read all the same");
+        assert!(shown(Err(error)).starts_with("Error reading the file"));
+    }
+
+    #[test]
+    fn what_is_read_is_shown_as_text_or_said_to_be_something_else() {
+        assert_eq!(shown(Ok(Capped::Content(b"hello".to_vec()))), "hello");
+        assert_eq!(shown(Ok(Capped::Content(Vec::new()))), "The file is empty");
+        assert!(shown(Ok(Capped::Content(b"a\0b".to_vec()))).starts_with("A binary file (size: 3 bytes)"));
+        assert!(shown(Ok(Capped::TooLarge { size: 2 << 20 })).starts_with("The file is too large to view"));
     }
 }

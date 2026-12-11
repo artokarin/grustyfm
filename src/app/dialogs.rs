@@ -72,7 +72,12 @@ impl AppWindow {
         crate::ui::error_dialog(parent_window, title, message);
     }
 
-    pub(crate) fn show_content_viewer(parent_window: &ApplicationWindow, file_path: &std::path::Path, content: &str) {
+    /// The viewer's window, showing `content` — and its text, for what is read afterwards.
+    pub(crate) fn show_content_viewer(
+        parent_window: &ApplicationWindow,
+        file_path: &std::path::Path,
+        content: &str,
+    ) -> (Window, gtk::TextBuffer) {
         // The viewer window
         let viewer_window = Window::builder()
             // Through the same formatter the panel uses, so a file inside an archive is
@@ -98,6 +103,7 @@ impl AppWindow {
 
         viewer_window.set_child(Some(&scrolled));
         viewer_window.present();
+        (viewer_window, text_buffer)
     }
 }
 

@@ -916,6 +916,11 @@ share that is already mounted there) does.
     preferences dialog asks on every opening. Failure at F3 time is different and needs
     no pre-check: the call is simply tried, and its error callback raises a toast and
     falls back to the built-in viewer.
+
+  The built-in viewer ([file_view_edit.rs](src/app/file_view_edit.rs)) reads a megabyte
+  at most (`read_capped`), off the main thread: its window comes up at once saying it is
+  reading, and closing it cancels the read — on a server the window used to stand still
+  until the last block.
 - **An archive is opened as a folder by mounting it with gvfs** ([archive.rs](src/archive.rs)).
   Enter on a `.zip` mounts it through the `archive://` backend and the panel walks into
   the FUSE path that comes back. That path is what the panel holds, which is the whole
@@ -1976,7 +1981,16 @@ share that is already mounted there) does.
     the same mark; checked on screen, as a breadcrumb's place cannot be measured as a
     row's). The target preloads the list, so a place it may not go — into itself, where the
     files already are, into an archive (`transfer_block_reason`s) — is refused while the
-    drag hovers, with the no-drop cursor and no mark.
+    drag hovers, with the no-drop cursor and no mark. **What the disk has to say of a place
+    is asked once a drag, not at every move of the pointer** (`hover_facts`, kept for the
+    drag by its `gdk::Drop`): whether it is where the files are or inside one of them asks
+    three calls and more a file — on a server each a round trip, and the drag stood still —
+    so it is asked off the main thread, the place taken for open until it answers; whether
+    the place is on the files' disk is two `lstat`s whatever their number, and asked at
+    once. Not later: the action a hover shows is the drop's — on Wayland the compositor
+    settles it while the pointer moves — and a hover that showed a copy while the disk
+    answered made a quick `by-location` drop copy what it should have moved. A drop let go
+    before the answer asks the disk then, once, as F5 does.
   - **The marks are classes of our own** (`install_drop_css`): libadwaita draws nothing for
     `:drop(active)` on a list or a row, and GTK sets that flag on the column view itself.
     The list is outlined in its scrolled window, so the mark stays on screen; a folder's row
@@ -2344,7 +2358,9 @@ share that is already mounted there) does.
   the item was, making the folders that have gone since, as Nautilus does, and refuses a
   place taken — on the pool, journalled as `restore`, undone by trashing again. **Emptying**
   deletes every trash's items, after the same question with the count, and the infos no
-  item answers any more. A panel standing in the wastebasket is read again when anything
+  item answers any more — what is there and the names they had gathered off the main
+  thread first, a `.trashinfo` read and a look apiece, which in a wastebasket long
+  unemptied stood the window still before the question came up. A panel standing in the wastebasket is read again when anything
   goes in, comes out or is deleted there (`refresh_wastebasket`), and one in a folder of it
   that went goes up to the top: only the home trash is watched.
 - **The recent files are a list, as a search's results are** (`Run::recent` in

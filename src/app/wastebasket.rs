@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 use tr::tr;
 
 use crate::file_entry::FileEntry;
@@ -133,28 +133,41 @@ impl AppWindow {
 
     /// Deletes everything in the wastebasket for good, every trash's, after asking — with
     /// the number typed, where the preferences ask for typing.
+    ///
+    /// What is there, and the name each had, are gathered off the main thread: a `.trashinfo`
+    /// read and a look apiece, thousands in a wastebasket long unemptied, used to stand the
+    /// window still before the question came up. So are the infos no item answers any more.
     pub(super) fn empty_wastebasket(&self, panel: &FilePanel) {
-        let trashes = crate::trash::all();
-        let items = crate::trash::items(&trashes);
-        if items.is_empty() {
-            self.refresh_wastebasket();
-            return;
-        }
-        let doomed: Vec<Doomed> = items.iter().map(|item| named_as_it_was(item)).collect();
         let window = self.clone();
         let panel = panel.clone();
-        Self::confirm_permanent(self.upcast_ref(), &doomed, Why::Emptying, move |yes| {
-            if !yes {
+        glib::spawn_future_local(async move {
+            let gathered = gio::spawn_blocking(|| {
+                let trashes = crate::trash::all();
+                let items = crate::trash::items(&trashes);
+                let doomed: Vec<Doomed> = items.iter().map(|item| named_as_it_was(item)).collect();
+                (trashes, items, doomed)
+            })
+            .await;
+            let Ok((trashes, items, doomed)) = gathered else { return };
+            if items.is_empty() {
+                window.refresh_wastebasket();
                 return;
             }
-            Self::delete_permanently(
-                items,
-                &panel,
-                window.upcast_ref(),
-                &window.imp().toast_overlay,
-                journal::Journalled::New,
-            );
-            crate::trash::forget_strays(&trashes);
+            let asked_over = window.clone();
+            Self::confirm_permanent(asked_over.upcast_ref(), &doomed, Why::Emptying, move |yes| {
+                if !yes {
+                    return;
+                }
+                Self::delete_permanently(
+                    items,
+                    &panel,
+                    window.upcast_ref(),
+                    &window.imp().toast_overlay,
+                    journal::Journalled::New,
+                );
+                // Not waited for: it takes only what no item answers any more.
+                drop(gio::spawn_blocking(move || crate::trash::forget_strays(&trashes)));
+            });
         });
     }
 }

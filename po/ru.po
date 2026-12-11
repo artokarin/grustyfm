@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 18:08+0300\n"
+"POT-Creation-Date: 2026-12-11 18:39+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -787,7 +787,7 @@ msgstr "Новая папка"
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:185
 #: src/app/permissions.rs:619 src/app/replace_dialog.rs:167
 #: src/app/search_dialog.rs:329 src/app/transfer_dialog.rs:270
-#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:577
+#: src/app/undo.rs:232 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:671
 #: src/file_panel/volumes.rs:1065
 msgid "Cancel"
 msgstr "Отмена"
@@ -1034,7 +1034,7 @@ msgstr "Двухпанельный файловый менеджер в стил
 
 #. Through the same formatter the panel uses, so a file inside an archive is
 #. named by the archive rather than by its gvfs mount point.
-#: src/app/dialogs.rs:80
+#: src/app/dialogs.rs:85
 msgid "View - {}"
 msgstr "Просмотр - {}"
 
@@ -1058,18 +1058,25 @@ msgstr ""
 "Используйте F4 для открытия во внешнем приложении или дважды щелкните по "
 "файлу для открытия в системном приложении по умолчанию."
 
+#. Everything else is tried as text, read off the main thread: on a server every
+#. block is a round trip, and the window stood still until the last. The viewer comes
+#. up at once and says it is reading; closing it calls the reading off.
 #: src/app/file_view_edit.rs:97
+msgid "Reading…"
+msgstr "Чтение…"
+
+#: src/app/file_view_edit.rs:134
 msgid "The file is too large to view (size: {n} byte)"
 msgid_plural "The file is too large to view (size: {n} bytes)"
 msgstr[0] "Файл слишком большой для просмотра (размер: {n} байт)"
 msgstr[1] "Файл слишком большой для просмотра (размер: {n} байта)"
 msgstr[2] "Файл слишком большой для просмотра (размер: {n} байт)"
 
-#: src/app/file_view_edit.rs:102
+#: src/app/file_view_edit.rs:139
 msgid "The file is empty"
 msgstr "Файл пуст"
 
-#: src/app/file_view_edit.rs:109
+#: src/app/file_view_edit.rs:146
 msgid ""
 "A binary file (size: {n} byte)\n"
 "\n"
@@ -1091,7 +1098,7 @@ msgstr[2] ""
 "\n"
 "Используйте F4 для открытия во внешнем приложении."
 
-#: src/app/file_view_edit.rs:118
+#: src/app/file_view_edit.rs:155
 msgid "Error reading the file: {}"
 msgstr "Ошибка чтения файла: {}"
 
@@ -1935,7 +1942,7 @@ msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
 #: src/app/properties.rs:135 src/app/properties.rs:331
-#: src/file_panel/dnd.rs:622
+#: src/file_panel/dnd.rs:716
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
@@ -3031,11 +3038,11 @@ msgstr "Подключиться"
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
-#: src/file_panel/dnd.rs:573
+#: src/file_panel/dnd.rs:667
 msgid "Copy here"
 msgstr "Копировать сюда"
 
-#: src/file_panel/dnd.rs:574
+#: src/file_panel/dnd.rs:668
 msgid "Move here"
 msgstr "Переместить сюда"
 

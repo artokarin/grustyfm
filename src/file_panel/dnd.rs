@@ -23,6 +23,7 @@ use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use tr::tr;
@@ -114,6 +115,101 @@ thread_local! {
     static DRAGGED: RefCell<Vec<(PathBuf, String, bool)>> = const { RefCell::new(Vec::new()) };
     /// A drag of ours under way with the right button, which asks: whether it may move.
     static ASKING: Cell<Option<bool>> = const { Cell::new(None) };
+    /// What the disk said of the places the drag under way went over.
+    static HOVERED: RefCell<Hovered> = RefCell::new(Hovered::default());
+}
+
+/// What a place comes to for the files a drag carries, as far as the disk has to be asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PlaceFacts {
+    /// Refused whatever the action: where the files already are, or into one of them —
+    /// three calls and more a file, each a round trip on a server. A hover asks it off the
+    /// main thread, once a place for as long as the drag lasts ([`hover_facts`]); it used to
+    /// be asked again at every move of the pointer, and the drag stood still.
+    blocked: bool,
+    /// On the first file's disk: what `by-location` moves within. Two `lstat`s whatever the
+    /// number of files, asked at once, once a place: the action a hover shows is what the
+    /// drop takes — on Wayland the compositor settles it while the pointer moves — and a
+    /// hover that showed a copy while the disk was asked made a quick drop copy what it
+    /// should have moved.
+    same: bool,
+}
+
+impl PlaceFacts {
+    /// Blocking: on a server, a round trip or more a file.
+    fn look(sources: &[PathBuf], place: &Path) -> Self {
+        PlaceFacts {
+            blocked: utils::transfer_block_reason(sources, place).is_some(),
+            same: same_as_the_first(sources, place),
+        }
+    }
+}
+
+fn same_as_the_first(sources: &[PathBuf], place: &Path) -> bool {
+    sources.first().is_some_and(|first| same_place(first, place))
+}
+
+/// What a place a drag has been over came to: `blocked` is `None` while it is looked at.
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    blocked: Option<bool>,
+    same: bool,
+}
+
+/// The places a drag has been over, and what each came to.
+#[derive(Default)]
+struct Hovered {
+    /// The drag they are for, by its `gdk::Drop`, held weakly: once it is gone, a new one
+    /// at the same address is still another drag.
+    drop: glib::WeakRef<gdk::Drop>,
+    places: HashMap<PathBuf, Seen>,
+}
+
+/// What `place` comes to for `drop`, the drag carrying `sources`. Asked of a place for the
+/// first time, `same` is found out at once and `blocked` off the main thread; until that
+/// answers, the place is taken for open, as a drag is while what it carries is still being
+/// read, and the move of the pointer after the answer shows it.
+fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFacts {
+    let seen = HOVERED.with_borrow_mut(|hovered| {
+        if hovered.drop.upgrade().as_ref() != Some(drop) {
+            hovered.drop.set(Some(drop));
+            hovered.places.clear();
+        }
+        hovered.places.get(place).copied()
+    });
+    let seen = seen.unwrap_or_else(|| {
+        let seen = Seen { blocked: None, same: same_as_the_first(sources, place) };
+        HOVERED.with_borrow_mut(|hovered| hovered.places.insert(place.to_path_buf(), seen));
+        let (sources, looked_at) = (sources.to_vec(), place.to_path_buf());
+        let place = place.to_path_buf();
+        let asked_for = drop.downgrade();
+        glib::spawn_future_local(async move {
+            let looked =
+                gio::spawn_blocking(move || utils::transfer_block_reason(&sources, &looked_at).is_some());
+            let Ok(blocked) = looked.await else { return };
+            HOVERED.with_borrow_mut(|hovered| {
+                // Not if another drag has begun meanwhile.
+                if asked_for.upgrade().is_some_and(|drop| hovered.drop.upgrade() == Some(drop)) {
+                    if let Some(seen) = hovered.places.get_mut(&place) {
+                        seen.blocked = Some(blocked);
+                    }
+                }
+            });
+        });
+        seen
+    });
+    PlaceFacts { blocked: seen.blocked.unwrap_or(false), same: seen.same }
+}
+
+/// What `place` came to for `drop`, if the disk has answered.
+fn known_facts(drop: &gdk::Drop, place: &Path) -> Option<PlaceFacts> {
+    HOVERED.with_borrow(|hovered| {
+        if hovered.drop.upgrade().as_ref() != Some(drop) {
+            return None;
+        }
+        let seen = hovered.places.get(place)?;
+        Some(PlaceFacts { blocked: seen.blocked?, same: seen.same })
+    })
 }
 
 /// Whether a drop asks what to do, and then whether moving is on offer. A drag of ours with
@@ -345,17 +441,19 @@ impl FilePanel {
     }
 
     /// What a drop of `sources` at `place` comes to, or nothing where it may not go: into
-    /// itself, where the files already are, into an archive.
+    /// itself, where the files already are, into an archive. `facts` is what the disk says
+    /// of the place; the rest is told by the paths alone.
     fn drop_decision(
         &self,
         target: &gtk::DropTarget,
         sources: &[PathBuf],
         place: &Path,
+        facts: PlaceFacts,
     ) -> Option<Decision> {
         let offered = target.current_drop()?.actions();
         let allowed = |action: DropAction| {
-            crate::trash::transfer_block(sources, place).is_none()
-                && utils::transfer_block_reason(sources, place).is_none()
+            !facts.blocked
+                && crate::trash::transfer_block(sources, place).is_none()
                 && crate::archive::transfer_block_reason(sources, place, action == DropAction::Move)
                     .is_none()
         };
@@ -371,10 +469,7 @@ impl FilePanel {
             .map_or(DropMode::Copy, |settings| {
                 DropMode::from_setting(&settings.string(DROP_ACTION_KEY))
             });
-        let same = sources
-            .first()
-            .is_some_and(|first| same_place(first, place));
-        let action = drop_action(offered, mode, same)?;
+        let action = drop_action(offered, mode, facts.same)?;
         allowed(action).then_some(Decision::Act(action))
     }
 
@@ -390,11 +485,17 @@ impl FilePanel {
 
     /// The action a drag over `target` would take at `place`, to show while it hovers: a
     /// copy, for now, while what it carries is still being read; none where it may not go.
+    /// Nothing here waits on the disk ([`hover_facts`]).
     fn hover_action(&self, target: &gtk::DropTarget, place: &Path) -> gdk::DragAction {
         let Some(value) = target.value() else {
             return gdk::DragAction::COPY;
         };
-        match self.drop_decision(target, &paths_of(&value), place) {
+        let sources = paths_of(&value);
+        let facts = match target.current_drop() {
+            Some(drop) => hover_facts(&drop, &sources, place),
+            None => PlaceFacts { blocked: false, same: same_as_the_first(&sources, place) },
+        };
+        match self.drop_decision(target, &sources, place, facts) {
             Some(Decision::Act(action)) => action.as_gdk(),
             Some(Decision::Ask { .. }) => gdk::DragAction::ASK,
             None => gdk::DragAction::empty(),
@@ -485,7 +586,12 @@ impl FilePanel {
         if sources.is_empty() {
             return false;
         }
-        let Some(decision) = self.drop_decision(target, &sources, &place) else {
+        // What the hover found out, or, let go before the disk answered, asked now: once.
+        let facts = target
+            .current_drop()
+            .and_then(|drop| known_facts(&drop, &place))
+            .unwrap_or_else(|| PlaceFacts::look(&sources, &place));
+        let Some(decision) = self.drop_decision(target, &sources, &place, facts) else {
             return false;
         };
         let names = DRAGGED.with_borrow(|dragged| {
@@ -759,5 +865,26 @@ mod tests {
         let dir = std::env::temp_dir();
         assert!(same_place(&dir, &dir));
         assert!(!same_place(&dir, Path::new("/no/such/place")));
+    }
+
+    /// What the disk has to be asked about a place: where the files already are and into
+    /// one of them is refused, a folder beside them is not; and whether it is on their disk.
+    #[test]
+    fn a_place_is_refused_where_the_files_are_and_inside_them() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = tmp.path().join("folder");
+        std::fs::create_dir_all(folder.join("inside")).unwrap();
+        let beside = tmp.path().join("beside");
+        std::fs::create_dir(&beside).unwrap();
+        let sources = [folder.clone()];
+
+        assert_eq!(
+            PlaceFacts::look(&sources, tmp.path()),
+            PlaceFacts { blocked: true, same: true },
+            "where it already is"
+        );
+        assert!(PlaceFacts::look(&sources, &folder.join("inside")).blocked, "into itself");
+        assert_eq!(PlaceFacts::look(&sources, &beside), PlaceFacts { blocked: false, same: true });
+        assert!(!PlaceFacts::look(&sources, Path::new("/no/such/place")).same);
     }
 }

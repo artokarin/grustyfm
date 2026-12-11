@@ -1409,6 +1409,25 @@ def test_built_in_viewer_is_used_when_the_external_previewer_is_off():
 
 
 @NEEDS_KEYBOARD
+def test_the_built_in_viewer_shows_what_the_file_holds():
+    """The viewer comes up at once and reads the file off the main thread — on a server the
+    window stood still until the last block — and then shows what it holds."""
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    with App(files={"beta.txt": "what the file holds\n"}) as app:
+        _view_the_only_file(app)
+        viewer = app.wait_for_dialog(f"Просмотр - {app.path('beta.txt')}")
+        text = app.find("text", root=viewer)
+        _wait_until(
+            lambda: Atspi.Text.get_text(text, 0, -1) == "what the file holds\n",
+            f"the viewer shows {Atspi.Text.get_text(text, 0, -1)!r}",
+        )
+
+
+@NEEDS_KEYBOARD
 @NEEDS_PREVIEWER
 def test_external_previewer_replaces_the_built_in_viewer():
     """With the previewer on, F3 hands the file over instead of opening the viewer.
