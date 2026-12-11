@@ -1118,6 +1118,28 @@ mod tests {
         assert_eq!(found(&query(tmp.path(), exact)), ["src/lib.rs"]);
     }
 
+    /// A FIFO among the files is passed over, not opened: `open` waited for a writer for
+    /// ever, and the search with it. On a thread of its own, so that a wait fails the test.
+    #[test]
+    fn a_text_search_passes_a_fifo_over() {
+        let tmp = tree();
+        let fifo = tmp.path().join("src/pipe.txt");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid, NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o644) }, 0);
+        let fields = Fields {
+            text: "needle".to_string(),
+            ..Fields::default()
+        };
+        let asked = query(tmp.path(), fields);
+        let (done, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(found(&asked)).ok());
+        let names = answer
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the search waited on the FIFO");
+        assert_eq!(names, ["src/deep/notes.txt", "src/lib.rs"]);
+    }
+
     #[test]
     fn a_link_to_a_folder_is_found_but_not_walked_into() {
         let tmp = tree();

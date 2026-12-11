@@ -2398,7 +2398,12 @@ share that is already mounted there) does.
     mounted there — are not, unless the search begins inside. A thread of its own, not the
     pool: over a server it can take minutes. Text is read in 64 KB blocks with an overlap
     the needle's length, case folded by `regex`; a NUL in the first 8 KB makes a file
-    binary, skipped as `grep -I` does; UTF-8 only.
+    binary, skipped as `grep -I` does; UTF-8 only. **A text or a size takes regular files
+    only** (`EntryData::is_file`): a FIFO was opened, and `open` waited for a writer for
+    ever — Stop could not end it, and the thread stayed. What the walk found may have
+    changed by the time it is read, so a file of this machine's is opened without waiting
+    (`O_NONBLOCK`, `O_NOCTTY`), looked at, and read only if it is still a regular file
+    (`open_regular`).
   - **The results stand where the listing stood, and `current_path` stays the folder the
     search began in** — the path entry, the breadcrumbs and F9 are about it — so what tells
     them apart is `showing_results()`. **The path is not shown over them**: a line of the

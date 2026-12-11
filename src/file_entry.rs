@@ -59,6 +59,18 @@ pub struct Details {
 }
 
 impl EntryData {
+    /// Whether this is a regular file, as far as is known: not a folder, not a link that
+    /// leads nowhere, and — where the place keeps modes — not a FIFO, a socket or a device.
+    /// Where it keeps none (WebDAV, a phone) there are none of those either.
+    pub fn is_file(&self) -> bool {
+        !self.is_dir
+            && !self.is_broken
+            && self
+                .details
+                .mode
+                .is_none_or(|mode| mode & libc::S_IFMT == libc::S_IFREG)
+    }
+
     /// Whether the type is to be found out from the contents: a regular file with
     /// something in it, whose name says nothing. Not a FIFO or a device — opening one
     /// blocks or does worse — and not an empty file, which has nothing to tell by.

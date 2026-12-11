@@ -254,10 +254,12 @@ impl Query {
     }
 
     /// Whether what is known of an entry without reading it fits: its kind, its size, its
-    /// date. A size or a text asked for leaves folders out — a folder has neither.
+    /// date. A size or a text asked for leaves out all but regular files: a folder has
+    /// neither, and a FIFO or a device has no size and is not to be read — `open` on a
+    /// FIFO waited for a writer for ever, and Stop could not end it.
     pub fn accepts(&self, entry: &EntryData) -> bool {
         let wants_files = self.text.is_some() || self.min_size.is_some() || self.max_size.is_some();
-        if wants_files && (entry.is_dir || entry.is_broken) {
+        if wants_files && !entry.is_file() {
             return false;
         }
         let size = entry.details.size;
@@ -494,14 +496,12 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize
     Ok(filled)
 }
 
-/// Whether the file at `path` holds the text. One that cannot be read does not.
+/// Whether the file at `path` holds the text. One that cannot be read does not, nor does one
+/// that is no regular file by the time it is opened.
 ///
 /// A file on a server is read through GIO, from its backend, as every operation on one is;
-/// one on this machine — an archive's too, over its FUSE mount — with `O_NOATIME` where the
-/// file is ours, so that looking does not change the "Accessed" column.
+/// one on this machine — an archive's too, over its FUSE mount — by [`open_regular`].
 pub fn file_contains(path: &Path, matcher: &TextMatcher, cancellable: &gio::Cancellable) -> bool {
-    use std::os::unix::fs::OpenOptionsExt;
-
     let found = if crate::remote::is_remote(path) {
         crate::gfile::file(path)
             .read(Some(cancellable))
@@ -516,14 +516,46 @@ pub fn file_contains(path: &Path, matcher: &TextMatcher, cancellable: &gio::Canc
                 )
             })
     } else {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOATIME)
-            .open(path)
-            .or_else(|_| std::fs::File::open(path))
-            .and_then(|file| matcher.find_in(file, cancellable))
+        open_regular(path).and_then(|file| matcher.find_in(file, cancellable))
     };
     found.unwrap_or(false)
+}
+
+/// Opens a file of this machine's for reading — if it is still a regular file. The walk
+/// asked what it was (`Query::accepts`), but what is there may have changed since, and a
+/// FIFO's `open` waits for a writer for ever: so it is opened without waiting, looked at,
+/// and only a regular file read, as usual, waiting. `O_NOCTTY`, or a terminal opened would
+/// become this process's own; `O_NOATIME` where the file is ours, so that looking does not
+/// change the "Accessed" column.
+fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+
+    let open = |flags| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags | libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path)
+    };
+    let file = open(libc::O_NOATIME).or_else(|_| open(0))?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    // A regular file never keeps a read waiting, but a FUSE daemon is told the flags and may
+    // take them at their word.
+    let fd = file.as_raw_fd();
+    // SAFETY: plain fcntl calls on a descriptor the file owns and keeps open.
+    let waiting = unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) == 0
+    };
+    if !waiting {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(file)
 }
 
 /// A GIO stream as a `Read`, with a cancellable that reaches the backend.
@@ -685,6 +717,38 @@ mod tests {
             ..file(None, None)
         };
         assert!(!text.accepts(&broken));
+    }
+
+    /// A FIFO, a socket or a device is no file to read or to measure: `open` on a FIFO
+    /// waited for a writer for ever. A place that keeps no modes has none of them.
+    #[test]
+    fn a_size_or_a_text_takes_regular_files_only() {
+        let of_kind = |kind| EntryData {
+            details: Details {
+                mode: Some(kind | 0o644),
+                ..Details::default()
+            },
+            ..EntryData::default()
+        };
+        let text = query(Fields {
+            text: "needle".into(),
+            ..Fields::default()
+        });
+        let sized = query(Fields {
+            max_size: Some((1, SizeUnit::Kilobytes)),
+            ..Fields::default()
+        });
+        for kind in [libc::S_IFIFO, libc::S_IFCHR, libc::S_IFBLK, libc::S_IFSOCK] {
+            assert!(!text.accepts(&of_kind(kind)), "{kind:o} taken for the text");
+            assert!(!sized.accepts(&of_kind(kind)), "{kind:o} taken for the size");
+        }
+        assert!(text.accepts(&of_kind(libc::S_IFREG)));
+        assert!(text.accepts(&file(Some(3), None)), "no mode known");
+        let named = query(Fields {
+            names: "*".into(),
+            ..Fields::default()
+        });
+        assert!(named.accepts(&of_kind(libc::S_IFIFO)), "a name alone finds anything");
     }
 
     #[test]
@@ -877,5 +941,29 @@ mod tests {
             &matcher,
             &cancellable
         ));
+    }
+
+    /// Whatever stands where a file was by the time it is opened: a FIFO is opened without
+    /// waiting for a writer, and not read. Run on a thread of its own, so that a wait for
+    /// ever fails the test rather than hangs it.
+    #[test]
+    fn a_fifo_is_not_waited_on() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let fifo = tmp.path().join("pipe.txt");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid, NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o644) }, 0);
+        let (done, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let matcher = TextMatcher::new(&TextQuery {
+                needle: "needle".into(),
+                case_sensitive: false,
+            });
+            done.send(file_contains(&fifo, &matcher, &gio::Cancellable::new())).ok();
+        });
+        let found = answer
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the FIFO was waited on");
+        assert!(!found);
     }
 }
