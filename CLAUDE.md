@@ -98,9 +98,10 @@ src/
   copy_plan.rs       — one walk of the source tree: what a copy will do
   merge.rs           — what a merge finds already in the folder it pours into, and does with it
   copy_manager.rs    — carrying a copy plan out, with progress
+  deletion.rs        — deleting past the wastebasket: one walk, then each entry, counted
   operations.rs      — the operations in the background: the queue by disks, sleep held off, the dock
   progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
-  thread_pool.rs     — the shared pool short tasks run in (an operation has a thread of its own)
+  thread_pool.rs     — the shared pool short tasks run in, and threads of their own for the rest
   ui.rs              — dialog helpers both `app/` and `file_panel/` can reach
   utils.rs           — helper functions (incl. format_file_size, path_exists)
   i18n.rs            — locale setup, finding the message catalogue
@@ -713,7 +714,10 @@ share that is already mounted there) does.
   commit before as much as after. Only the pace differs (`Pace` in
   [copy_manager.rs](src/copy_manager.rs), a sleep between blocks in slices of 5 ms, each
   followed by the checkpoint that parks a pause and takes a cancellation); a file under a
-  megabyte waits nanoseconds, and the tests of small copies are not held. `App.request_close()` asks the window to close
+  megabyte waits nanoseconds, and the tests of small copies are not held. A permanent
+  deletion is held the same way, by the entry (`App(delete_pace=…)`, through
+  `GRUSTYFM_TEST_DELETES_PER_SECOND`): three hundred files here go in a few hundredths of
+  a second. `App.request_close()` asks the window to close
   without waiting for the process, for the question it puts up first.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
@@ -772,8 +776,8 @@ share that is already mounted there) does.
   `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
   body, navigation included, so the share mounted and the panel never went there.
 - **Nothing blocking goes in the thread pool.** It is sized to `available_parallelism()`
-  and shared by directory reads, copies, moves, deletes and MD5 — so one task that waits
-  without bound starves all of them, silently: no error, just operations that never
+  and shared by directory reads and the other short tasks — so one task that waits
+  without bound starves all of them, silently: no error, just listings that never
   start. Two used to. Launching a file parked a worker on `child.wait()` for the whole
   life of the editor ([open_with.rs](src/open_with.rs) now uses
   `gio::AppInfo::launch_default_for_uri_async` and `gio::Subprocess`, both reaped by
@@ -783,8 +787,13 @@ share that is already mounted there) does.
   synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
   `gio::spawn_blocking`, which is Gio's own pool and not ours.
 
-  **So a copy, a move and the MD5 pass are not in it at all**: each operation has a
-  thread of its own (`copy_manager::spawn_operation_thread`). A paused one parks its thread
+  **So no operation is in it at all**: a copy, a move, the MD5 pass and a deletion past the
+  wastebasket each have a thread of their own (`thread_pool::spawn_own`), and so do the walks
+  of unknown size outside the queue — a folder counted for its properties, what is put back
+  from the wastebasket, an undo item by item: each is a call to its backend, and a server
+  that stops answering held a thread of the pool for as long as it liked. A permanent
+  deletion used to be a walk on the pool, with nothing on screen and no way to stop it. A
+  paused operation parks its thread
   on a `Condvar` (`PauseGate` in [progress_dialog.rs](src/progress_dialog.rs)) for as long
   as the user likes, and several can be paused at once — on the pool that was safe only
   while the progress window was modal and one operation ran at a time. The worker parks
@@ -1034,9 +1043,9 @@ share that is already mounted there) does.
     data was written** — it is a warning now, and locally a `chmod` of a file we have just
     created does not fail anyway. And F8 cannot use the wastebasket, so `delete_ops.rs`
     decides **by location** and says "deleted permanently" in the confirmation *before* the
-    user agrees. That deletion is recursive on the thread pool (`gfile::delete_tree`),
-    because `g_file_delete` refuses a directory that is not empty — the one case a file
-    manager has to handle.
+    user agrees. That deletion is recursive ([deletion.rs](src/deletion.rs)), because
+    `g_file_delete` refuses a directory that is not empty — the one case a file manager has
+    to handle — and an operation in the list, as a copy is.
   - **The menu remembers servers, not devices, and not folders.** A phone (`mtp`,
     `gphoto2`, `afc`) is mounted by gvfs exactly as a share is and stays "remote" for
     everything decided by location — listed through GIO, deleted from without a wastebasket
@@ -1411,7 +1420,7 @@ share that is already mounted there) does.
   wide enough to hit.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
-- **File operations**: a copy, a move and the MD5 pass on a thread of their own; the short ones — F2, F7, F8, a listing — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
+- **File operations**: a copy, a move, the MD5 pass and a deletion past the wastebasket on a thread of their own (`thread_pool::spawn_own`); the short ones — a listing, the links from the menu — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
 - **Panel refresh**: happens in those completion callbacks, when the folder's watch
   reports a change (see below), and by hand — never on a timer. By hand is each panel's
   button between the history's and the path, and Ctrl+R (Total Commander's, Double
@@ -1658,8 +1667,9 @@ share that is already mounted there) does.
   thread. The tree walk is still off the main thread, because `copy_async` builds the plan
   on the operation's thread.
 - **File operations run in the background** ([operations.rs](src/operations.rs),
-  [operations_view.rs](src/app/operations_view.rs)): a copy, a move and the MD5 pass after
-  a copy — F5, F6, a drop, an undo's move back — go into a queue, one for the application
+  [operations_view.rs](src/app/operations_view.rs)): a copy, a move, the MD5 pass after
+  a copy and a deletion past the wastebasket — F5, F6, a drop, an undo's move back,
+  Shift+F8, the wastebasket emptied — go into a queue, one for the application
   (a `thread_local!`: `activate` may build a second window), and a button in the header
   bar shows them: a ring of how far they are together, opening a list with a row per
   operation — its bar, what it is doing, Pause, Cancel, "Details" (which brings it back in
@@ -1678,6 +1688,15 @@ share that is already mounted there) does.
     same window, modal, with the button and the question on its X. It used to open a view
     instead — not modal, with neither — and the one operation's window behaved two ways
     (reported, with the two side by side).
+  - **A deletion past the wastebasket is a row and nothing more**
+    ([deletion.rs](src/deletion.rs)): always in the background, with no window and so no
+    "Details" — no file is in flight worth one. It walks first ("Preparing..."), then
+    counts by the entry, not the byte — "Deleted 1200 of 3401 · About 0:12 left" — since a
+    file of gigabytes goes as fast as one of a few bytes (`Operation::units`); the ring and
+    the dock go by bytes while anything is copied or moved, and by entries while only
+    deletions run (`combined`). It writes no data and takes no turn (`Footprint::Delete`).
+    An item whose walk fails is left whole and named, rather than deleted as far as it
+    could be read; stopped, it says in a toast how far it got — what went is gone.
   - **The queue goes by disks.** Two copies onto one stick or one spinning disk take
     longer side by side than one after the other. An operation names the disks it reads
     and writes (`Footprint`), worked out off the main thread, and starts once none is
@@ -2039,7 +2058,7 @@ share that is already mounted there) does.
   server one exchange, not an `lstat` per file over FUSE), links not followed — a link to
   `/` would count the disk — a file with several hard links counted once (`id::file`, kept
   only for those with `unix::nlink` > 1, so memory does not grow with the tree), folders
-  that cannot be read reported. It runs in the shared pool with a `Cancellable` the
+  that cannot be read reported. It runs on a thread of its own with a `Cancellable` the
   window's close request cancels, and the window reads its atomics every 100 ms, as the
   progress window does. Hidden files count: they take space. Not modal, as in Nautilus;
   Escape closes it. The rows carry libadwaita's `property` class (the value in front, its
@@ -2220,8 +2239,9 @@ share that is already mounted there) does.
   matches: one file's or folder's name to the letter, or the number of several — it
   changes from one deletion to the next, so no habit types it unseen, and it is what tells
   marks scrolled out of sight from the row the user had in mind. The name is shown
-  selectable, since a name not in UTF-8 shows a character no keyboard has. Measured, not
-  assumed:
+  selectable, since a name not in UTF-8 shows a character no keyboard has. The deletion
+  itself is an operation in the list, with its count, Pause and Cancel (see "File
+  operations run in the background"). Measured, not assumed:
   - **Shift swaps the menu's item, and the menu has to be told.** "Delete" and "Delete
     permanently" are both in the menu, each `hidden-when` its action is disabled, and
     Shift decides which action is enabled (`sync_delete_items`): `GtkPopoverMenu` takes the
@@ -2365,8 +2385,9 @@ share that is already mounted there) does.
   `AdwBanner` takes one button, and this has two) says how much it holds, counted afresh,
   and offers "Restore" at the top and "Empty the Wastebasket…". **Putting back** goes where
   the item was, making the folders that have gone since, as Nautilus does, and refuses a
-  place taken — on the pool, journalled as `restore`, undone by trashing again. **Emptying**
-  deletes every trash's items, after the same question with the count, and the infos no
+  place taken — on a thread of its own, journalled as `restore`, undone by trashing again.
+  **Emptying** deletes every trash's items — an operation in the list, "Emptying the
+  wastebasket" — after the same question with the count, and the infos no
   item answers any more — what is there and the names they had gathered off the main
   thread first, a `.trashinfo` read and a look apiece, which in a wastebasket long
   unemptied stood the window still before the question came up. A panel standing in the wastebasket is read again when anything

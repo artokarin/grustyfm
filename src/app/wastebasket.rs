@@ -56,8 +56,8 @@ impl AppWindow {
     }
 
     /// Puts the targets of `panel` back where they were — the items of the wastebasket
-    /// among them; what is inside one goes back with it. On the pool, then journalled:
-    /// Ctrl+Z puts them in again.
+    /// among them; what is inside one goes back with it. On a thread of its own, then
+    /// journalled: Ctrl+Z puts them in again.
     pub(super) fn restore_from_wastebasket(&self, panel: &FilePanel) {
         let items: Vec<(PathBuf, String)> = panel
             .targets()
@@ -70,7 +70,7 @@ impl AppWindow {
         }
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
         let began = crate::utils::now();
-        crate::thread_pool::spawn(move || {
+        crate::thread_pool::spawn_own("restore", move || {
             let mut restored = Vec::new();
             let mut failures = Vec::new();
             for (item, name) in &items {
@@ -143,26 +143,27 @@ impl AppWindow {
         glib::spawn_future_local(async move {
             let gathered = gio::spawn_blocking(|| {
                 let trashes = crate::trash::all();
-                let items = crate::trash::items(&trashes);
-                let doomed: Vec<Doomed> = items.iter().map(|item| named_as_it_was(item)).collect();
-                (trashes, items, doomed)
+                let doomed: Vec<Doomed> =
+                    crate::trash::items(&trashes).iter().map(|item| named_as_it_was(item)).collect();
+                (trashes, doomed)
             })
             .await;
-            let Ok((trashes, items, doomed)) = gathered else { return };
-            if items.is_empty() {
+            let Ok((trashes, doomed)) = gathered else { return };
+            if doomed.is_empty() {
                 window.refresh_wastebasket();
                 return;
             }
             let asked_over = window.clone();
+            let to_delete = doomed.clone();
             Self::confirm_permanent(asked_over.upcast_ref(), &doomed, Why::Emptying, move |yes| {
                 if !yes {
                     return;
                 }
                 Self::delete_permanently(
-                    items,
+                    to_delete,
+                    Why::Emptying,
                     &panel,
                     window.upcast_ref(),
-                    &window.imp().toast_overlay,
                     journal::Journalled::New,
                 );
                 // Not waited for: it takes only what no item answers any more.

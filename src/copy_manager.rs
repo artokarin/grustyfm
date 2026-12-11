@@ -332,8 +332,9 @@ fn test_pace() -> Option<u64> {
 
 /// Holds a copy to so many bytes a second: each block is due after the one before it by
 /// its share of a second. A copy that fell behind — paused, or slowed by its disk — goes on
-/// from where it is, not in a burst to catch up.
-struct Pace {
+/// from where it is, not in a burst to catch up. A deletion is held so too, an entry
+/// counting as a byte ([`crate::deletion`]).
+pub(crate) struct Pace {
     bytes_per_second: u64,
     due: std::time::Instant,
 }
@@ -342,14 +343,14 @@ impl Pace {
     /// The longest sleep between two looks at the pause and the cancellation.
     const SLICE: std::time::Duration = std::time::Duration::from_millis(5);
 
-    fn new(bytes_per_second: u64) -> Self {
+    pub(crate) fn new(bytes_per_second: u64) -> Self {
         Self { bytes_per_second, due: std::time::Instant::now() }
     }
 
     /// Waits for the next block's turn, `bytes` having just been written. In slices, each
     /// followed by `checkpoint` — which parks a paused copy — so a pause or a cancellation
     /// is taken as soon as without it. `false` if cancelled.
-    fn wait(&mut self, bytes: u64, checkpoint: &impl Fn() -> bool) -> bool {
+    pub(crate) fn wait(&mut self, bytes: u64, checkpoint: &impl Fn() -> bool) -> bool {
         let now = std::time::Instant::now();
         self.due = self.due.max(now)
             + std::time::Duration::from_secs_f64(bytes as f64 / self.bytes_per_second as f64);
@@ -960,7 +961,7 @@ pub fn copy_async<C>(
 
     // A thread of its own, not one of the shared pool: a copy may be paused for as long as
     // the user likes, and several may run — see `crate::operations`.
-    spawn_operation_thread(move || {
+    crate::thread_pool::spawn_own("operation", move || {
         let plan = match crate::copy_plan::build_copy_plan_named(
             &sources,
             &target_dir,
@@ -1036,26 +1037,6 @@ pub fn copy_async<C>(
             });
         });
     });
-}
-
-/// Runs an operation's work on a thread of its own. Should the system refuse a thread,
-/// the work runs on the pool rather than not at all.
-pub fn spawn_operation_thread(work: impl FnOnce() + Send + 'static) {
-    let work = std::sync::Arc::new(std::sync::Mutex::new(Some(work)));
-    let fallback = work.clone();
-    let spawned = std::thread::Builder::new().name("operation".into()).spawn(move || {
-        if let Some(work) = work.lock().ok().and_then(|mut slot| slot.take()) {
-            work();
-        }
-    });
-    if let Err(error) = spawned {
-        warn!(%error, "No thread for an operation; running it on the pool");
-        crate::thread_pool::spawn(move || {
-            if let Some(work) = fallback.lock().ok().and_then(|mut slot| slot.take()) {
-                work();
-            }
-        });
-    }
 }
 
 #[cfg(test)]

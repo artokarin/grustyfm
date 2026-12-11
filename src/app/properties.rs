@@ -6,8 +6,8 @@
 //! Almost all of it is already in the rows ([`EntryData`]), read with the listing, so the
 //! window comes up at once and asks nothing of the disk. Three things are asked for after
 //! it is up: where a link points, how much space the disk has left, and how much there is
-//! under a folder — the last one walked by [`crate::folder_size`] in the shared pool and
-//! shown growing, and stopped when the window closes. Only the folder the panel stands in
+//! under a folder — the last one walked by [`crate::folder_size`] on a thread of its own
+//! and shown growing, and stopped when the window closes. Only the folder the panel stands in
 //! has no row, and its entry is read off the main thread before the window opens.
 //!
 //! Not modal, as in Nautilus: several can be open, and the panels stay usable meanwhile.
@@ -297,7 +297,9 @@ fn counting_row(roots: Vec<PathBuf>, count_roots: bool, cancellable: &gio::Cance
 
     let walker = Arc::clone(&tally);
     let walk_cancellable = cancellable.clone();
-    crate::thread_pool::spawn(move || {
+    // A thread of its own: a tree on a server takes minutes, and several windows may count
+    // at once — on the shared pool they would leave no thread to read a folder with.
+    crate::thread_pool::spawn_own("count", move || {
         folder_size::count(&roots, count_roots, &walker, &walk_cancellable);
     });
 

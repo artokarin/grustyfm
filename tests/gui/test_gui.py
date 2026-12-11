@@ -3756,6 +3756,51 @@ def test_several_deleted_past_the_wastebasket_are_listed(app):
     assert app.exists("gamma.log"), "a file that was not marked went too"
 
 
+def _labels_in_the_list(app):
+    """The texts of the labels the operations' list and the toasts show."""
+    return [label.get_name() or "" for label in app.find_all("label", root=app.app_root(), depth=POPOVER_DEPTH)]
+
+
+def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
+    """Shift+F8 deletes in the operations' list, as a copy copies: counted by the entry
+    while it goes, held by "Пауза", stopped by "Отменить" — and what it did not reach
+    stays, a toast saying how far it got. A deletion has no window, so no "Подробнее".
+
+    It used to run on the shared pool with nothing on screen and no way to stop it: a tree
+    on a server took minutes, and a few such left no thread to read a folder with.
+    """
+    files = {f"heap/f{number:03}": "x" for number in range(300)}
+    with App(files=files, delete_pace=30) as app:
+        heap = app.path("heap")
+        app.focus_row("heap")
+        app.press("F8", mods=["shift"])
+        dialog = app.wait_for_dialog('Удалить папку "heap" безвозвратно?')
+        app.click("Удалить безвозвратно", root=dialog)
+
+        buttons = app.open_operations()
+        assert 'Отменить: Удаление "heap"' in buttons, buttons
+        assert not any(name.startswith("Подробнее:") for name in buttons), buttons
+        _wait_until(
+            lambda: any(text.startswith("Удалено ") and " из 301" in text for text in _labels_in_the_list(app)),
+            "the list does not count what is deleted",
+        )
+
+        app.click_operation("Пауза", 'Удаление "heap"')
+        time.sleep(0.5)
+        held = len(os.listdir(heap))
+        time.sleep(1.5)
+        assert len(os.listdir(heap)) == held, "the deletion went on through the pause"
+
+        app.click_operation("Отменить", 'Удаление "heap"')
+        app.wait_for_operations_done()
+        left = len(os.listdir(heap))
+        assert 0 < left < 300, f"{left} of the 300 files are left"
+        _wait_until(
+            lambda: any(text.startswith("Удаление остановлено: удалено ") for text in _labels_in_the_list(app)),
+            "no toast said how far the deletion got",
+        )
+
+
 @NEEDS_KEYBOARD
 def test_delete_in_the_path_entry_is_the_entrys(app):
     """Delete and Shift+Delete belong to a text field while one has the keyboard."""

@@ -655,7 +655,7 @@ impl AppWindow {
 
         let operation = crate::operations::begin(crate::operations::Kind::Move, title, footprint, move |id, progress| {
             let ui = glib::thread_guard::ThreadGuard::new(window);
-            crate::copy_manager::spawn_operation_thread(move || {
+            crate::thread_pool::spawn_own("operation", move || {
                 let run = Self::carry_out_moves(&planned, tally, &progress, write_mode, existing_files);
                 glib::idle_add_once(move || {
                     let window = ui.into_inner();

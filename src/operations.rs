@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! File operations that run in the background — a copy, a move, the MD5 pass after a
-//! copy — and the queue they take turns in.
+//! copy, a deletion past the wastebasket — and the queue they take turns in.
 //!
 //! An operation is started where it always was (the F5 and F6 dialogs, a drop, an undo)
 //! and handed here instead of to a modal window: [`begin`] puts it in the queue, the queue
@@ -36,7 +36,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tr::tr;
 
-use crate::progress_dialog::{format_rate_line, wait_line, MultiFileProgressReporter, OperationOutcome, RateMeter};
+use crate::progress_dialog::{
+    format_rate_line, format_time_left, wait_line, MultiFileProgressReporter, OperationOutcome, RateMeter,
+};
 
 pub type Id = u64;
 
@@ -54,6 +56,10 @@ const LAUNCHER_ENTRY_PATH: &str = "/com/github/grustyfm/LauncherEntry";
 pub enum Kind {
     Copy,
     Move,
+    /// Past the wastebasket: Shift+F8, the wastebasket emptied, a copy on a server undone.
+    /// Counted by the entry, not the byte, and with no window of its own — its row in the
+    /// list is all of it.
+    Delete,
 }
 
 /// A disk operations take turns on.
@@ -76,6 +82,8 @@ pub enum Footprint {
     /// source is on its folder's filesystem and no folder is merged into one there: then
     /// it only renames, and takes no turn.
     Move { moves: Vec<(PathBuf, PathBuf)>, merges: bool },
+    /// A deletion: it writes no data, and takes no turn — as a move that only renames.
+    Delete,
 }
 
 impl Footprint {
@@ -95,6 +103,7 @@ impl Footprint {
                     .flat_map(|(source, folder)| [source.as_path(), folder.as_path()])
                     .collect()
             }
+            Footprint::Delete => return Vec::new(),
         };
         let mut disks = Vec::new();
         for path in paths {
@@ -274,21 +283,31 @@ impl Operation {
         schedule();
     }
 
-    /// How much is done, once the size is known.
-    pub fn fraction(&self) -> Option<f64> {
+    /// How much is done and how much there is, in the operation's own measure: bytes for a
+    /// copy or a move, entries for a deletion — whose time goes by the entry, not the byte:
+    /// a file of gigabytes goes as fast as one of a few bytes.
+    fn units(&self) -> (u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
         let progress = &self.progress;
-        if !progress.total_known.load(std::sync::atomic::Ordering::Relaxed) {
-            return None;
+        match self.kind {
+            Kind::Copy | Kind::Move => (progress.get_copied(), progress.total_bytes.load(Relaxed)),
+            Kind::Delete => (progress.files_done.load(Relaxed), progress.file_count.load(Relaxed)),
         }
-        let total = progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed);
-        let copied = progress.get_copied();
-        Some(if total > 0 { (copied as f64 / total as f64).min(1.0) } else { 1.0 })
     }
 
-    /// The bytes still to come, for the speed line and the dock.
+    /// How much is done, once the size is known.
+    pub fn fraction(&self) -> Option<f64> {
+        if !self.progress.total_known.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let (done, total) = self.units();
+        Some(if total > 0 { (done as f64 / total as f64).min(1.0) } else { 1.0 })
+    }
+
+    /// What is still to come, for the speed line.
     fn remaining(&self) -> u64 {
-        let total = self.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed);
-        total.saturating_sub(self.progress.get_copied())
+        let (done, total) = self.units();
+        total.saturating_sub(done)
     }
 
     /// The speed line as it stands: a call the copy has been sitting in, or the speed and
@@ -304,11 +323,12 @@ impl Operation {
         let remaining = self.remaining();
         waiting
             .or_else(|| {
-                self.meter
-                    .borrow()
-                    .bytes_per_second()
-                    .filter(|_| remaining > 0)
-                    .map(|rate| format_rate_line(rate, remaining))
+                let rate = self.meter.borrow().bytes_per_second().filter(|_| remaining > 0)?;
+                match self.kind {
+                    Kind::Copy | Kind::Move => Some(format_rate_line(rate, remaining)),
+                    // Entries a second say nothing worth reading; the time left does.
+                    Kind::Delete => format_time_left(rate, remaining),
+                }
             })
             .unwrap_or_default()
     }
@@ -327,11 +347,15 @@ impl Operation {
             }
             State::Running { .. } if self.fraction().is_none() => (tr!("Preparing..."), false),
             State::Running { .. } => {
-                let copied = crate::utils::format_file_size(self.progress.get_copied());
-                let total = crate::utils::format_file_size(
-                    self.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed),
-                );
-                let amount = tr!("{} of {}", copied, total);
+                let (done, total) = self.units();
+                let amount = match self.kind {
+                    Kind::Copy | Kind::Move => tr!(
+                        "{} of {}",
+                        crate::utils::format_file_size(done),
+                        crate::utils::format_file_size(total)
+                    ),
+                    Kind::Delete => tr!("Deleted {} of {}", done, total),
+                };
                 let rate = self.rate_line();
                 if rate.is_empty() {
                     (amount, false)
@@ -350,7 +374,7 @@ impl Operation {
             // falls for three seconds after the copy is back at pace.
             *meter = RateMeter::default();
         } else {
-            meter.record(now.duration_since(since), self.progress.get_copied());
+            meter.record(now.duration_since(since), self.units().0);
         }
     }
 }
@@ -463,8 +487,10 @@ fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
         (_, OperationOutcome::Cancelled) => return,
         (Kind::Copy, OperationOutcome::Completed) => (tr!("Copying is done"), operation.title.clone()),
         (Kind::Move, OperationOutcome::Completed) => (tr!("Moving is done"), operation.title.clone()),
+        (Kind::Delete, OperationOutcome::Completed) => (tr!("Deleting is done"), operation.title.clone()),
         (Kind::Copy, OperationOutcome::Failed(message)) => (tr!("Copying failed"), message.clone()),
         (Kind::Move, OperationOutcome::Failed(message)) => (tr!("Moving failed"), message.clone()),
+        (Kind::Delete, OperationOutcome::Failed(message)) => (tr!("Deleting failed"), message.clone()),
     };
     let notification = gio::Notification::new(&title);
     notification.set_body(Some(&body));
@@ -616,21 +642,33 @@ fn tick() -> glib::ControlFlow {
     glib::ControlFlow::Continue
 }
 
-/// How far the unfinished operations are, together: bytes done of bytes to do, of those
-/// whose size is known. `None` while there is nothing to show.
+/// How far the unfinished operations are, together. `None` while there is nothing to show.
 pub fn overall_fraction() -> Option<f64> {
+    let parts: Vec<(Kind, Option<(u64, u64)>)> = all()
+        .iter()
+        .filter(|operation| operation.is_unfinished())
+        .map(|operation| (operation.kind, operation.fraction().map(|_| operation.units())))
+        .collect();
+    combined(&parts)
+}
+
+/// [`overall_fraction`] of the unfinished operations' kinds and, where their size is known,
+/// what is done of it: bytes done of bytes to do while anything is copied or moved — a
+/// deletion's entries are no measure beside them — and entries done of entries to do while
+/// only deletions are.
+fn combined(parts: &[(Kind, Option<(u64, u64)>)]) -> Option<f64> {
+    if parts.is_empty() {
+        return None;
+    }
+    let carrying = parts.iter().any(|(kind, _)| *kind != Kind::Delete);
     let (mut done, mut total) = (0u64, 0u64);
-    let mut any = false;
-    for operation in all().iter().filter(|operation| operation.is_unfinished()) {
-        any = true;
-        if operation.fraction().is_some() {
-            total += operation.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed);
-            done += operation.progress.get_copied().min(
-                operation.progress.total_bytes.load(std::sync::atomic::Ordering::Relaxed),
-            );
+    for (kind, units) in parts {
+        if let (true, Some((part_done, part_total))) = ((*kind != Kind::Delete) == carrying, units) {
+            total += part_total;
+            done += (*part_done).min(*part_total);
         }
     }
-    any.then(|| if total > 0 { done as f64 / total as f64 } else { 0.0 })
+    Some(if total > 0 { done as f64 / total as f64 } else { 0.0 })
 }
 
 /// The progress on the application's icon in the dock: Unity's LauncherEntry signal,
@@ -749,6 +787,61 @@ mod tests {
     fn a_move_that_only_renames_takes_no_turn() {
         let a = [device("a")];
         assert_eq!(startable(&[Place::Running(Some(&a)), waiting(&[])]), vec![1]);
+    }
+
+    /// A deletion writes no data: it waits for no disk, whatever is busy.
+    #[test]
+    fn a_deletion_takes_no_turn() {
+        assert!(Footprint::Delete.disks().is_empty());
+    }
+
+    /// An operation running, of `kind`, as the queue holds it.
+    fn running(kind: Kind) -> Operation {
+        Operation {
+            id: 1,
+            kind,
+            title: String::new(),
+            progress: MultiFileProgressReporter::new(),
+            disks: RefCell::new(Some(Vec::new())),
+            state: RefCell::new(State::Running { since: Instant::now() }),
+            start_now: Cell::new(false),
+            starter: RefCell::new(None),
+            meter: RefCell::new(RateMeter::default()),
+            window: RefCell::new(None),
+        }
+    }
+
+    /// A deletion's time goes by the entry: three of four deleted is three quarters, however
+    /// many bytes they held.
+    #[test]
+    fn a_deletion_is_counted_by_its_entries() {
+        let deletion = running(Kind::Delete);
+        deletion.progress.set_total(0, 4);
+        for _ in 0..3 {
+            deletion.progress.complete_current_file();
+        }
+        assert_eq!(deletion.fraction(), Some(0.75));
+        assert_eq!(deletion.status_line(), ("Deleted 3 of 4".to_string(), false));
+
+        let copy = running(Kind::Copy);
+        copy.progress.set_total(1000, 4);
+        copy.progress.add_copied(250);
+        for _ in 0..3 {
+            copy.progress.complete_current_file();
+        }
+        assert_eq!(copy.fraction(), Some(0.25));
+    }
+
+    /// The ring and the dock go by bytes while anything is copied or moved, and by entries
+    /// while only deletions run.
+    #[test]
+    fn the_whole_goes_by_bytes_while_anything_is_carried() {
+        let copy = (Kind::Copy, Some((250, 1000)));
+        let deletion = (Kind::Delete, Some((3, 4)));
+        assert_eq!(combined(&[copy, deletion]), Some(0.25));
+        assert_eq!(combined(&[deletion]), Some(0.75));
+        assert_eq!(combined(&[(Kind::Delete, None)]), Some(0.0));
+        assert_eq!(combined(&[]), None);
     }
 
     /// A move into several folders — the undoing of a move out of a search's results —

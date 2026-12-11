@@ -179,10 +179,16 @@ fn format_duration(seconds: u64) -> String {
 /// The speed line: "45.2 MB/s · About 1:23 left", or the speed alone while it is zero.
 pub(crate) fn format_rate_line(rate: f64, remaining: u64) -> String {
     let speed = tr!("{}/s", crate::utils::format_file_size(rate as u64));
-    match eta_seconds(remaining, rate) {
-        Some(eta) => format!("{} · {}", speed, tr!("About {} left", format_duration(eta))),
+    match format_time_left(rate, remaining) {
+        Some(left) => format!("{speed} · {left}"),
         None => speed,
     }
+}
+
+/// "About 1:23 left", for `remaining` of whatever `rate` counts a second — bytes, or a
+/// deletion's entries; `None` while nothing moves.
+pub(crate) fn format_time_left(rate: f64, remaining: u64) -> Option<String> {
+    eta_seconds(remaining, rate).map(|eta| tr!("About {} left", format_duration(eta)))
 }
 
 /// An operation not in the background shows its window once it has been going this long:
@@ -220,6 +226,15 @@ pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operatio
 /// touched all of them ten times a second. The engine copies one file at a time, so one
 /// file is what the window shows.
 pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>) {
+    // The operation goes on, without the window. A deletion has no window at all — its row
+    // in the list is all of it, there being no file in flight worth one — and its row
+    // offers no "Details". Asked before anything is built: a window made and never shown
+    // would be a hidden one, which GTK 4.14 crashes over under AT-SPI.
+    let background_label = match operation.kind {
+        Kind::Copy => tr!("Copy in the Background"),
+        Kind::Move => tr!("Move in the Background"),
+        Kind::Delete => return,
+    };
     if let Some(window) = operation.window.borrow().as_ref().and_then(|window| window.upgrade()) {
         window.present();
         return;
@@ -294,11 +309,7 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
     let cancel_button = Button::with_label(&tr!("interrupts a running operation" => "Cancel"));
     cancel_button.add_css_class("destructive-action");
     cancel_button.set_size_request(120, -1);
-    // The operation goes on, without the window.
-    let background_button = Button::with_label(&match operation.kind {
-        Kind::Copy => tr!("Copy in the Background"),
-        Kind::Move => tr!("Move in the Background"),
-    });
+    let background_button = Button::with_label(&background_label);
     background_button.set_visible(operation.is_unfinished());
     button_box.append(&background_button);
     button_box.append(&pause_button);
@@ -465,6 +476,8 @@ fn ask_before_closing(window: &Window, operation: &Rc<Operation>, sent_back: &Rc
     let (heading, stop) = match operation.kind {
         Kind::Copy => (tr!("Cancel the copy?"), tr!("Cancel the Copy")),
         Kind::Move => (tr!("Cancel the move?"), tr!("Cancel the Move")),
+        // Never: a deletion has no window to close (`present_operation_window`).
+        Kind::Delete => return,
     };
     let dialog = adw::AlertDialog::new(
         Some(&heading),

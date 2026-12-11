@@ -99,13 +99,13 @@ impl AppWindow {
             return;
         }
         match op.kind {
-            Kind::Rename => self.undo_on_the_pool(op, rename_back, |_| tr!("Rename undone")),
+            Kind::Rename => self.undo_each_item(op, rename_back, |_| tr!("Rename undone")),
             Kind::CreateFolder => {
-                self.undo_on_the_pool(op, remove_new_folder, |_| tr!("The new folder is removed"))
+                self.undo_each_item(op, remove_new_folder, |_| tr!("The new folder is removed"))
             }
             Kind::Trash => {
                 let (began, ended) = (op.began, op.at);
-                self.undo_on_the_pool(
+                self.undo_each_item(
                     op,
                     move |item| put_back(item, began, ended),
                     |count| {
@@ -116,9 +116,9 @@ impl AppWindow {
                     },
                 )
             }
-            Kind::Symlink => self.undo_on_the_pool(op, remove_symlink, links_removed),
-            Kind::HardLink => self.undo_on_the_pool(op, remove_hard_link, links_removed),
-            Kind::Restore => self.undo_on_the_pool(op, trash_again, |count| {
+            Kind::Symlink => self.undo_each_item(op, remove_symlink, links_removed),
+            Kind::HardLink => self.undo_each_item(op, remove_hard_link, links_removed),
+            Kind::Restore => self.undo_each_item(op, trash_again, |count| {
                 tr!(
                     "{n} item put back into the wastebasket"
                     | "{n} items put back into the wastebasket" % count
@@ -131,16 +131,19 @@ impl AppWindow {
         }
     }
 
-    /// Undoes each item on the pool with `work`, then marks the operation undone as far as
-    /// that went and says how it went.
-    fn undo_on_the_pool(
+    /// Undoes each item with `work`, on a thread of its own, then marks the operation undone
+    /// as far as that went and says how it went.
+    ///
+    /// Not on the shared pool: each item is a call to its backend, and a server that stops
+    /// answering would hold a thread that reading a folder needs.
+    fn undo_each_item(
         &self,
         op: Operation,
         work: impl Fn(&Item) -> Result<(), String> + Send + 'static,
         done: fn(usize) -> String,
     ) {
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
-        crate::thread_pool::spawn(move || {
+        crate::thread_pool::spawn_own("undo", move || {
             let failures: Vec<String> = op.items.iter().filter_map(|item| work(item).err()).collect();
             glib::idle_add_once(move || {
                 let window = window.into_inner();
@@ -238,7 +241,14 @@ impl AppWindow {
                 journal::end_undo(id, None);
                 return;
             }
-            Self::delete_permanently(copies, &panel, &window, &overlay, Journalled::UndoOf(id));
+            let copies = copies.into_iter().map(super::delete_ops::Doomed::at).collect();
+            Self::delete_permanently(
+                copies,
+                super::delete_ops::Why::NoWastebasket,
+                &panel,
+                &window,
+                Journalled::UndoOf(id),
+            );
         });
     }
 

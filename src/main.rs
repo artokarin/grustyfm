@@ -22,6 +22,7 @@ mod utils;
 mod progress_dialog;
 mod copy_manager;
 mod copy_plan;
+mod deletion;
 mod destination;
 mod open_with;
 mod places;

@@ -95,7 +95,7 @@ impl AppWindow {
         let expected = pairs.len();
         let ui = glib::thread_guard::ThreadGuard::new(parent_window.clone());
 
-        crate::copy_manager::spawn_operation_thread(move || {
+        crate::thread_pool::spawn_own("operation", move || {
             progress.start_checksum_phase();
 
             let mut checksum_results = Vec::new();

@@ -395,13 +395,16 @@ impl View {
         let waiting = matches!(state, State::Waiting);
         let failed = matches!(state, State::Ended(OperationOutcome::Failed(_)));
 
-        let window = self.window.clone();
-        let details = self.action_button(operation, "view-more-horizontal-symbolic", &tr!("Details"), move |operation| {
-            if let Some(window) = window.upgrade() {
-                // Back in front: the window it had before it was sent to the background.
-                window.imp().operations_button.popdown();
-                crate::progress_dialog::present_operation_window(&window, operation);
-            }
+        // A deletion has no window to bring back: this row is all of it.
+        let details = (operation.kind != operations::Kind::Delete).then(|| {
+            let window = self.window.clone();
+            self.action_button(operation, "view-more-horizontal-symbolic", &tr!("Details"), move |operation| {
+                if let Some(window) = window.upgrade() {
+                    // Back in front: the window it had before it was sent to the background.
+                    window.imp().operations_button.popdown();
+                    crate::progress_dialog::present_operation_window(&window, operation);
+                }
+            })
         });
         let pause = self.action_button(operation, "media-playback-pause-symbolic", &tr!("Pause"), |operation| {
             operation.set_paused(!operation.is_paused());
@@ -416,13 +419,17 @@ impl View {
             operations::dismiss(operation.id);
         });
         if failed {
-            top.append(&details);
+            if let Some(details) = &details {
+                top.append(details);
+            }
             top.append(&dismiss);
         } else if waiting {
             top.append(&start_now);
             top.append(&cancel);
         } else {
-            top.append(&details);
+            if let Some(details) = &details {
+                top.append(details);
+            }
             top.append(&pause);
             top.append(&cancel);
         }
