@@ -211,8 +211,8 @@ impl AppWindow {
                 tr!("Where to make symbolic links to {n} item:"
                     | "Where to make symbolic links to {n} items:" % count)
             }
-            // Never of a folder: the menu does not offer it.
             (Purpose::Link(LinkKind::Hard), 1) => {
+                // Never of a folder: the menu does not offer it.
                 tr!("Where to make a hard link to the file \"{}\":", name)
             }
             (Purpose::Link(LinkKind::Hard), _) => {

@@ -239,10 +239,11 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
         ],
     ));
 
+    let title = tr!("Keyboard Shortcuts");
     // GTK builds the header itself and puts its own translation of the title in it,
     // but it never sets the window's title — which leaves the entry in the window
     // list, in alt-tab and in the accessibility tree nameless. So we set one.
-    let overlay = ShortcutsWindow::builder().title(tr!("Keyboard Shortcuts")).build();
+    let overlay = ShortcutsWindow::builder().title(title).build();
     // add_section, not set_child: the window keeps its children in a stack of its
     // own and set_child would replace the whole thing.
     overlay.add_section(&section);

@@ -785,9 +785,9 @@ impl FilePanel {
             tr!("Recent files: {}", imp.results_taken.get())
         } else {
             let at = below_root(run.root(), &run.progress.at.lock().unwrap());
+            let root = utils::format_path_for_display(run.root());
             // Where it began, the path being no longer in sight.
-            let asked =
-                tr!("{} in {}", run.fields.describe(), utils::format_path_for_display(run.root()));
+            let asked = tr!("{} in {}", run.fields.describe(), root);
             status_text(
                 &asked,
                 imp.results_taken.get(),
