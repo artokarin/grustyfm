@@ -24,7 +24,6 @@ glib = "0.20"
 # pure-Rust catalogue would be invisible to the markup.
 gettext-rs = { version = "0.9", features = ["gettext-system"] }
 thiserror = "2"
-threadpool = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # The macro only, without its gettext backend: that one is gettext-rs 0.7, whose

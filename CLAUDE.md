@@ -12,7 +12,7 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
   feature, so **GTK 4.14 is the minimum**, checked at build time — see
   [shortcuts.rs](src/app/shortcuts.rs) for what needs it.
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
-- **Dependencies**: gio, glib, thiserror, threadpool,
+- **Dependencies**: gio, glib, thiserror,
   tracing + tracing-subscriber, gettext-rs + tr (translation)
 
 ## Project Structure
@@ -777,8 +777,10 @@ share that is already mounted there) does.
   connect dialog captures its panel **strongly**: with
   `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
   body, navigation included, so the share mounted and the panel never went there.
-- **Nothing blocking goes in the thread pool.** It is sized to `available_parallelism()`
-  and shared by directory reads and the other short tasks — so one task that waits
+- **Nothing blocking goes in the thread pool.** It is GLib's `GThreadPool`
+  ([thread_pool.rs](src/thread_pool.rs); the `threadpool` crate before it had not changed
+  since 2020), one of ours, sized to `available_parallelism()` and shared by directory
+  reads and the other short tasks — so one task that waits
   without bound starves all of them, silently: no error, just listings that never
   start. Two used to. Launching a file parked a worker on `child.wait()` for the whole
   life of the editor ([open_with.rs](src/open_with.rs) now uses
