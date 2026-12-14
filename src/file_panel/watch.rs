@@ -76,7 +76,7 @@ impl FilePanel {
             return;
         }
         self.stop_watching();
-        if crate::remote::gvfs_root().is_some_and(|root| path.starts_with(root)) {
+        if path.starts_with(crate::remote::gvfs_root()) {
             return;
         }
         let monitor = gio::File::for_path(path)

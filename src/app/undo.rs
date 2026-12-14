@@ -407,7 +407,7 @@ mod tests {
         );
         assert_eq!(arrival_back(Path::new("/"), Path::new("/b/x")), None);
 
-        let Some(gvfs) = crate::remote::gvfs_root() else { return };
+        let gvfs = crate::remote::gvfs_root();
         let drive = gvfs.join("google-drive:host=example.com,user=someone/0AbC");
         assert_eq!(
             arrival_back(&drive.join("1AbC"), Path::new("/b/Report.pdf")),

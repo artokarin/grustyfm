@@ -222,7 +222,7 @@ impl FilePanel {
     /// this panel stands. See [`location::interpret`].
     pub(crate) fn interpret_typed(&self, text: &str) -> Option<Target> {
         let current = self.current_path();
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let home = glib::home_dir();
         let gvfs_root = remote::gvfs_root();
         let schemes: Vec<String> =
             gio::Vfs::default().supported_uri_schemes().into_iter().map(String::from).collect();
@@ -234,7 +234,7 @@ impl FilePanel {
             &location::Context {
                 current: &current,
                 home: &home,
-                gvfs_root: gvfs_root.as_deref(),
+                gvfs_root: &gvfs_root,
                 schemes: &schemes,
                 known: &known,
                 trash: &trash,

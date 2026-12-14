@@ -869,7 +869,7 @@ impl FilePanel {
     pub fn navigate_home_if_in_unmounted_path(&self, unmounted_path: &Path) {
         let current = self.current_path();
         if current.starts_with(unmounted_path) {
-            let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
+            let home_path = glib::home_dir();
             self.navigate_to_path_no_history(&home_path);
             info!("Navigated to home directory after volume unmount");
         }

@@ -58,7 +58,7 @@ pub fn available() -> bool {
 /// Whether `path` is a file of this machine's, which the backend can reach — not a gvfs
 /// mount of a server, a phone or an archive.
 pub fn can_reach(path: &Path) -> bool {
-    crate::remote::gvfs_root().is_none_or(|root| !path.starts_with(root))
+    !path.starts_with(crate::remote::gvfs_root())
 }
 
 /// `admin:///…` for a local path, escaped exactly as its `file://` URI is: a space, a
@@ -80,7 +80,7 @@ pub fn file(path: &Path) -> gio::File {
 /// The administrator's place for a path on this machine; `None` for one that is not —
 /// a server's, a phone's, an archive's, or an administrator's place already.
 pub fn path_of(local: &Path) -> Option<PathBuf> {
-    path_under(local, &crate::remote::gvfs_root()?)
+    path_under(local, &crate::remote::gvfs_root())
 }
 
 pub(crate) fn path_under(local: &Path, gvfs_root: &Path) -> Option<PathBuf> {
@@ -95,7 +95,7 @@ pub(crate) fn path_under(local: &Path, gvfs_root: &Path) -> Option<PathBuf> {
 
 /// The path on this machine an administrator's place stands for; `None` for any other.
 pub fn local_of(path: &Path) -> Option<PathBuf> {
-    local_under(path, &crate::remote::gvfs_root()?)
+    local_under(path, &crate::remote::gvfs_root())
 }
 
 pub(crate) fn local_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
@@ -238,8 +238,6 @@ mod tests {
     #[test]
     fn only_this_machines_files_are_reached() {
         assert!(can_reach(Path::new("/etc/hostname")));
-        if let Some(root) = crate::remote::gvfs_root() {
-            assert!(!can_reach(&root.join("sftp:host=example/etc")));
-        }
+        assert!(!can_reach(&crate::remote::gvfs_root().join("sftp:host=example/etc")));
     }
 }

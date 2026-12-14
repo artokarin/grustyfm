@@ -56,10 +56,11 @@ pub(crate) const RECENT_KEY: &str = "recent-servers";
 /// How many servers the network menu remembers.
 const RECENT_LIMIT: usize = 10;
 
-/// The directory `gvfsd-fuse` mounts under, or `None` when there is no runtime directory
-/// to look in — in which case nothing is mounted through gvfs at all.
-pub(crate) fn gvfs_root() -> Option<PathBuf> {
-    dirs::runtime_dir().map(|dir| dir.join(GVFS_DIR))
+/// The directory `gvfsd-fuse` mounts under: in the user's runtime directory as GLib names
+/// it, which is how gvfsd finds it (`g_get_user_runtime_dir`, with `XDG_RUNTIME_DIR`
+/// unset the cache directory).
+pub(crate) fn gvfs_root() -> PathBuf {
+    glib::user_runtime_dir().join(GVFS_DIR)
 }
 
 /// The name of the gvfs mount directory a path lies in: `sftp:host=example-server`.
@@ -88,7 +89,7 @@ pub(crate) fn scheme_under<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a s
 /// An archive is mounted through gvfs too and is deliberately not one: it is a local file,
 /// and its own module decides what may be done inside it.
 pub fn is_remote(path: &Path) -> bool {
-    gvfs_root().is_some_and(|root| is_remote_under(path, &root))
+    is_remote_under(path, &gvfs_root())
 }
 
 fn is_remote_under(path: &Path, gvfs_root: &Path) -> bool {
@@ -102,7 +103,7 @@ const GOOGLE_DRIVE_SCHEME: &str = "google-drive";
 /// it is (`standard::name` is the id, the title being the display name), on every other
 /// backend the name. Where it is, a name can be neither read off the path nor given by one.
 pub fn names_by_id(path: &Path) -> bool {
-    gvfs_root().is_some_and(|root| names_by_id_under(path, &root))
+    names_by_id_under(path, &gvfs_root())
 }
 
 fn names_by_id_under(path: &Path, gvfs_root: &Path) -> bool {
@@ -120,7 +121,7 @@ pub(crate) fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf>
 /// administrator's place, which gvfs serves as well. Mounts of the kernel's or of another
 /// FUSE tool are paths like any other, and not this.
 pub fn is_server(path: &Path) -> bool {
-    gvfs_root().is_some_and(|root| is_server_under(path, &root))
+    is_server_under(path, &gvfs_root())
 }
 
 fn is_server_under(path: &Path, gvfs_root: &Path) -> bool {
@@ -137,7 +138,7 @@ fn is_server_under(path: &Path, gvfs_root: &Path) -> bool {
 /// This is what the network menu remembers: one entry per server, so walking around inside
 /// a share does not fill the list with a dozen near-identical addresses.
 pub fn server_of(path: &Path) -> Option<String> {
-    let root = gvfs_root()?;
+    let root = gvfs_root();
     if !is_server_under(path, &root) {
         return None;
     }
@@ -154,10 +155,7 @@ pub fn parent_of(path: &Path) -> Option<PathBuf> {
     if let Some(parent) = crate::trash::parent_of(path) {
         return parent;
     }
-    match gvfs_root() {
-        Some(root) => parent_of_under(path, &root),
-        None => path.parent().map(Path::to_path_buf),
-    }
+    parent_of_under(path, &gvfs_root())
 }
 
 pub(crate) fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
@@ -188,10 +186,7 @@ pub fn display(path: &Path) -> String {
     if let Some(shown) = crate::trash::display(path) {
         return shown;
     }
-    match gvfs_root() {
-        Some(root) => display_under(path, &root),
-        None => path.to_string_lossy().into_owned(),
-    }
+    display_under(path, &gvfs_root())
 }
 
 fn display_under(path: &Path, gvfs_root: &Path) -> String {
@@ -250,8 +245,7 @@ fn title_book() -> std::sync::MutexGuard<'static, TitleBook> {
 /// Notes the titles a listing brought back: `(path, title)` for every entry whose title
 /// is not its name. Called on the worker thread that did the listing.
 pub fn learn_titles(entries: Vec<(PathBuf, String)>) {
-    let Some(gvfs_root) = gvfs_root() else { return };
-    title_book().learn(entries, &gvfs_root);
+    title_book().learn(entries, &gvfs_root());
 }
 
 /// Asks for the titles of `path` and the folders above it, as far as the mount's top, that
@@ -262,7 +256,7 @@ pub fn learn_titles(entries: Vec<(PathBuf, String)>) {
 /// thread that reads the directory, so the path entry has the titles by the time it is
 /// filled in.
 pub fn complete_titles(path: &Path, cancellable: Option<&gio::Cancellable>) {
-    let Some(gvfs_root) = gvfs_root() else { return };
+    let gvfs_root = gvfs_root();
     let Some(mount) = mount_root_under(path, &gvfs_root) else { return };
 
     let missing: Vec<PathBuf> = {
@@ -364,10 +358,7 @@ pub fn crumbs(path: &Path) -> Vec<Crumb> {
     if let Some(crumbs) = crate::trash::crumbs(path) {
         return crumbs;
     }
-    match gvfs_root() {
-        Some(root) => crumbs_under(path, &root, &title_book(), &|mount| uri_of(mount)),
-        None => local_crumbs(path),
-    }
+    crumbs_under(path, &gvfs_root(), &title_book(), &|mount| uri_of(mount))
 }
 
 /// [`crumbs`], with the title book and the address of a mount handed in: the address is
@@ -487,7 +478,7 @@ pub(crate) fn uri_of(path: &Path) -> Option<String> {
 /// Decided by the gvfs directory and nothing else. Other FUSE tools — rclone and the like
 /// — may or may not keep a cache of their own, and there is no telling which from here.
 pub fn writes_bypass_the_cache_anyway(path: &Path) -> bool {
-    gvfs_root().is_some_and(|root| mount_dir_under(path, &root).is_some())
+    mount_dir_under(path, &gvfs_root()).is_some()
 }
 
 /// Whether F8 has to delete outright: there is no wastebasket on a server.

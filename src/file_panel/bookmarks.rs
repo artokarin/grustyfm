@@ -23,11 +23,31 @@ impl FilePanel {
         // than taken from the directory itself, because the path may well be in
         // English on a system whose interface is not.
         let standard_places = vec![
-            (dirs::document_dir(), tr!("user folder" => "Documents"), "folder-documents-symbolic"),
-            (dirs::download_dir(), tr!("user folder" => "Downloads"), "folder-download-symbolic"),
-            (dirs::audio_dir(), tr!("user folder" => "Music"), "folder-music-symbolic"),
-            (dirs::picture_dir(), tr!("user folder" => "Pictures"), "folder-pictures-symbolic"),
-            (dirs::video_dir(), tr!("user folder" => "Videos"), "folder-videos-symbolic"),
+            (
+                glib::user_special_dir(glib::UserDirectory::Documents),
+                tr!("user folder" => "Documents"),
+                "folder-documents-symbolic",
+            ),
+            (
+                glib::user_special_dir(glib::UserDirectory::Downloads),
+                tr!("user folder" => "Downloads"),
+                "folder-download-symbolic",
+            ),
+            (
+                glib::user_special_dir(glib::UserDirectory::Music),
+                tr!("user folder" => "Music"),
+                "folder-music-symbolic",
+            ),
+            (
+                glib::user_special_dir(glib::UserDirectory::Pictures),
+                tr!("user folder" => "Pictures"),
+                "folder-pictures-symbolic",
+            ),
+            (
+                glib::user_special_dir(glib::UserDirectory::Videos),
+                tr!("user folder" => "Videos"),
+                "folder-videos-symbolic",
+            ),
         ];
 
         // Put the standard places at the top
@@ -61,7 +81,7 @@ impl FilePanel {
         }
 
         // Where GTK keeps its bookmarks file
-        let config_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("~/.config"));
+        let config_dir = glib::user_config_dir();
         let bookmarks_file = config_dir.join("gtk-3.0/bookmarks");
 
         // Read that file and append the user's own bookmarks

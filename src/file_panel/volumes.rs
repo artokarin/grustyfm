@@ -803,7 +803,7 @@ impl FilePanel {
         let mut volumes = Vec::new();
 
         // The standard places
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
+        let home = glib::home_dir();
         let desktop =
             glib::user_special_dir(glib::UserDirectory::Desktop).filter(|desktop| desktop.is_dir());
         for (place, path) in standard_places(&home, desktop.as_deref(), &crate::trash::root()) {
@@ -901,7 +901,7 @@ impl FilePanel {
         }
 
         // The home directory is already there as an entry of its own
-        path_str == dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home")).to_string_lossy()
+        path_str == glib::home_dir().to_string_lossy()
     }
 
     /// Whether an unmounted volume is worth showing.

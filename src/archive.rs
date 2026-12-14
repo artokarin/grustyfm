@@ -81,7 +81,7 @@ pub struct ArchiveLocation {
 
 /// The archive `path` lies inside, if it lies inside one.
 pub fn enclosing_archive(path: &Path) -> Option<ArchiveLocation> {
-    enclosing_archive_under(path, &crate::remote::gvfs_root()?)
+    enclosing_archive_under(path, &crate::remote::gvfs_root())
 }
 
 /// Whether the path lies inside a mounted archive.
@@ -129,10 +129,7 @@ pub(crate) fn enclosing_archive_under(path: &Path, gvfs_root: &Path) -> Option<A
 /// read against the places the panel stands in ([`crate::location`]), and one typed afresh
 /// mounts the archive it runs into.
 pub fn display_path(path: &Path) -> Cow<'_, Path> {
-    match crate::remote::gvfs_root() {
-        Some(root) => display_path_under(path, &root),
-        None => Cow::Borrowed(path),
-    }
+    display_path_under(path, &crate::remote::gvfs_root())
 }
 
 pub(crate) fn display_path_under<'a>(path: &'a Path, gvfs_root: &Path) -> Cow<'a, Path> {
@@ -208,10 +205,7 @@ pub fn transfer_block_reason(
     target_dir: &Path,
     is_move: bool,
 ) -> Option<WriteBlock> {
-    match crate::remote::gvfs_root() {
-        Some(root) => transfer_block_reason_under(sources, target_dir, is_move, &root),
-        None => None,
-    }
+    transfer_block_reason_under(sources, target_dir, is_move, &crate::remote::gvfs_root())
 }
 
 fn transfer_block_reason_under(

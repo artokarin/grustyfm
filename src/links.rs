@@ -52,10 +52,7 @@ pub enum Place {
 
 impl Place {
     pub fn of(path: &Path) -> Place {
-        match crate::remote::gvfs_root() {
-            Some(root) => Self::of_under(path, &root),
-            None => Place::Here,
-        }
+        Self::of_under(path, &crate::remote::gvfs_root())
     }
 
     fn of_under(path: &Path, gvfs_root: &Path) -> Place {
@@ -202,10 +199,7 @@ pub fn judge(
 /// What a symbolic link made in `folder` to `target` holds. Asks the disk, for the real
 /// folders a relative path is counted between.
 pub fn link_text(folder: &Path, target: &Path, relative: bool) -> PathBuf {
-    match crate::remote::gvfs_root() {
-        Some(root) => link_text_under(folder, target, relative, &root),
-        None => link_text_here(folder, target, relative),
-    }
+    link_text_under(folder, target, relative, &crate::remote::gvfs_root())
 }
 
 fn link_text_under(folder: &Path, target: &Path, relative: bool, gvfs_root: &Path) -> PathBuf {

@@ -12,7 +12,7 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
   feature, so **GTK 4.14 is the minimum**, checked at build time — see
   [shortcuts.rs](src/app/shortcuts.rs) for what needs it.
 - **Async**: `std::thread` for I/O operations, `glib::idle_add_once()` for callbacks to the UI thread
-- **Dependencies**: gio, glib, thiserror, dirs, threadpool,
+- **Dependencies**: gio, glib, thiserror, threadpool,
   tracing + tracing-subscriber, gettext-rs + tr (translation)
 
 ## Project Structure

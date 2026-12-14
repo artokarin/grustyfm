@@ -251,9 +251,9 @@ enum Place<'a> {
     Local,
 }
 
-fn place_of<'a>(path: &'a Path, gvfs_root: Option<&Path>) -> Place<'a> {
-    gvfs_root
-        .and_then(|root| path.strip_prefix(root).ok())
+fn place_of<'a>(path: &'a Path, gvfs_root: &Path) -> Place<'a> {
+    path.strip_prefix(gvfs_root)
+        .ok()
         .and_then(|rest| rest.iter().next())
         .map_or(Place::Local, Place::Mount)
 }
@@ -262,7 +262,7 @@ fn place_of<'a>(path: &'a Path, gvfs_root: Option<&Path>) -> Place<'a> {
 /// mount is told by its directory, and a local path by `lstat`, which is quick.
 fn same_place(from: &Path, to: &Path) -> bool {
     let root = crate::remote::gvfs_root();
-    match (place_of(from, root.as_deref()), place_of(to, root.as_deref())) {
+    match (place_of(from, &root), place_of(to, &root)) {
         (Place::Mount(a), Place::Mount(b)) => a == b,
         (Place::Local, Place::Local) => {
             let device = |path: &Path| std::fs::symlink_metadata(path).map(|meta| meta.dev());
@@ -785,10 +785,9 @@ mod tests {
         let sftp = Path::new("/run/user/1000/gvfs/sftp:host=a/home/u/f");
         let same_host = Path::new("/run/user/1000/gvfs/sftp:host=a/tmp");
         let other = Path::new("/run/user/1000/gvfs/sftp:host=b/tmp");
-        assert_eq!(place_of(sftp, Some(root)), place_of(same_host, Some(root)));
-        assert_ne!(place_of(sftp, Some(root)), place_of(other, Some(root)));
-        assert_eq!(place_of(Path::new("/home/u"), Some(root)), Place::Local);
-        assert_eq!(place_of(sftp, None), Place::Local);
+        assert_eq!(place_of(sftp, root), place_of(same_host, root));
+        assert_ne!(place_of(sftp, root), place_of(other, root));
+        assert_eq!(place_of(Path::new("/home/u"), root), Place::Local);
     }
 
     #[test]

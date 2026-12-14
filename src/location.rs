@@ -35,7 +35,7 @@ pub struct Context<'a> {
     pub home: &'a Path,
     /// Where gvfs mounts, so that `..` at the top of a share or an archive does what the
     /// ".." row does there.
-    pub gvfs_root: Option<&'a Path>,
+    pub gvfs_root: &'a Path,
     /// The URI schemes gvfs serves on this machine — `gio::Vfs::supported_uri_schemes`.
     pub schemes: &'a [String],
     /// Places whose text in the entry is not their path: `(as shown, real path)`.
@@ -236,14 +236,14 @@ fn scp_location(text: &str) -> Option<Target> {
 }
 
 /// `path` walked from `base` one component at a time.
-fn walk(base: &Path, path: &str, gvfs_root: Option<&Path>) -> PathBuf {
+fn walk(base: &Path, path: &str, gvfs_root: &Path) -> PathBuf {
     let mut current = base.to_path_buf();
     for component in Path::new(path).components() {
         match component {
             Component::RootDir => current = PathBuf::from("/"),
             Component::CurDir | Component::Prefix(_) => {}
             Component::ParentDir => {
-                if let Some(parent) = parent_of(&current, gvfs_root) {
+                if let Some(parent) = crate::remote::parent_of_under(&current, gvfs_root) {
                     current = parent;
                 }
             }
@@ -251,13 +251,6 @@ fn walk(base: &Path, path: &str, gvfs_root: Option<&Path>) -> PathBuf {
         }
     }
     current
-}
-
-fn parent_of(path: &Path, gvfs_root: Option<&Path>) -> Option<PathBuf> {
-    match gvfs_root {
-        Some(root) => crate::remote::parent_of_under(path, root),
-        None => path.parent().map(Path::to_path_buf),
-    }
 }
 
 #[cfg(test)]
@@ -282,7 +275,7 @@ mod tests {
         let cx = Context {
             current,
             home: Path::new("/home/u"),
-            gvfs_root: Some(Path::new(GVFS)),
+            gvfs_root: Path::new(GVFS),
             schemes: &schemes,
             known,
             trash: Path::new(TRASH),

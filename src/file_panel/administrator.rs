@@ -27,7 +27,7 @@ impl FilePanel {
     /// Wires the lock button: from `setup`. It is not there at all without the backend.
     pub(super) fn connect_admin(&self) {
         let imp = self.imp();
-        imp.admin_button.set_visible(admin::available() && crate::remote::gvfs_root().is_some());
+        imp.admin_button.set_visible(admin::available());
         imp.admin_button.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
