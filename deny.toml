@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cargo deny check: what the dependencies are licensed under, what RustSec knows of them,
+# and where they come from. CI runs it as a job of its own (.github/workflows/rust.yml).
+
+[graph]
+# A GTK application for Linux: other targets would only bring in crates it never builds.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[advisories]
+# A vulnerability fails the check whatever is said here; so do these. An advisory that is
+# not ours to fix goes into `ignore` with its id and the reason, never silenced wholesale.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils, unmaintained: futures-util's, which glib uses; ours to drop only when futures-util drops it" },
+]
+
+[licenses]
+# Every licence here goes into a GPL-3.0-or-later program; GPL-3.0-or-later itself is
+# this crate's own.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "GPL-3.0-or-later",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+]
+confidence-threshold = 0.93
+
+[bans]
+# gtk-rs and its neighbours do not always agree on a version of what they share; two
+# copies cost build time, not correctness, so they are reported and let through.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

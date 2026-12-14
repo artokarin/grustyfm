@@ -134,6 +134,8 @@ are printed above the `proc macro panicked` line — read those, not the panic.
 cargo build          # build
 cargo run            # run (debug picks the schema and catalogues up from the build dir)
 cargo test           # unit tests
+cargo fmt            # format (rustfmt.toml); CI runs `cargo fmt --check`
+cargo clippy --all-targets -- -D warnings   # lints, as CI runs them: none may be left
 make pot             # refresh po/grustyfm.pot, merge it into po/*.po (needs xtr)
 make && sudo make install  # required before running a release build; also puts the
                      # desktop file and the icon in place, which the dock's progress and
@@ -2651,11 +2653,28 @@ README, `license` in `Cargo.toml`, `gtk::License::Gpl30` in the About dialog. Ev
 file opens with `SPDX-License-Identifier: GPL-3.0-or-later` in its own comment syntax
 (after the shebang or the XML declaration where there is one), and a new file does too.
 The dependencies' licences — MIT, Apache-2.0, MPL-2.0 and their combinations — all go
-into a GPLv3 program.
+into a GPLv3 program; [deny.toml](deny.toml) lists the ones allowed, and `cargo deny check`
+refuses any other.
+
+**The code is rustfmt's** ([rustfmt.toml](rustfmt.toml): a width of 100, the `Max`
+heuristics, which keep a short call on one line), and CI refuses code it would change:
+run `cargo fmt` before a commit. The commit that formatted everything is in
+[.git-blame-ignore-revs](.git-blame-ignore-revs), which GitHub's blame reads by itself;
+locally, `git config blame.ignoreRevsFile .git-blame-ignore-revs`. **A comment just above
+a `tr!` goes to the translators**: xtr takes the comment on the line right before the line
+the macro is on. rustfmt moves lines, so after a large reformat compare the `#.` notes in
+`po/grustyfm.pot` before and after — it once took a translator's note away and put a code
+comment in.
 
 - Main branch is `master`
-- CI: GitHub Actions (`.github/workflows/rust.yml`) — build, unit tests and a
-  `msgfmt --check` of every catalogue, on Ubuntu. The GUI tests do not run there:
+- CI: GitHub Actions (`.github/workflows/rust.yml`) — `cargo fmt --check` as a job of
+  its own; the build, `cargo clippy --all-targets -- -D warnings`, unit tests and a
+  `msgfmt --check` of every catalogue, on Ubuntu, cached by `Swatinem/rust-cache`; and
+  `cargo deny check` ([deny.toml](deny.toml): licences, RustSec advisories, duplicates,
+  sources — an advisory that is not ours to fix goes into its `ignore` with the reason).
+  **The toolchain is pinned to 1.94** in the workflow, so that a new release's lints turn
+  nothing red; raise it by hand, with the local one. The workflow reads the repository
+  and nothing more (`permissions: contents: read`). The GUI tests do not run there:
   they need a display.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, Shift+F5=copy without the dialog (or,
   with `copy-at-once`, through it), F6=Move, Shift+F6=move without the dialog (or, with

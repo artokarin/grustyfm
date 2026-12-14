@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Commits that only reformatted the code: `git blame` looks past them (GitHub reads this
+# file by itself; locally, `git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
+# rustfmt over the whole crate, at a width of 100 with the Max heuristics
+d0df2bc6242b0a3f529ef18f9d89ab8dc4625430

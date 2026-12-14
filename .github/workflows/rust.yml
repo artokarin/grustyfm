@@ -6,20 +6,43 @@ on:
   pull_request:
     branches: [ "master" ]
 
+# Reading the repository is all any job here needs.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-
+  # Apart from the build, so that a formatting slip fails in seconds and says only that.
+  fmt:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+    # The toolchain is pinned, so that CI turns red for our code and not for a new
+    # release's lints; raised by hand, with the developer's own.
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: "1.94"
+        components: rustfmt
+    - name: Check the formatting
+      run: cargo fmt --check
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
     - name: Install deps
       run: sudo apt update && sudo apt-get install libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext -y
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: "1.94"
+        components: clippy
+    - uses: Swatinem/rust-cache@v2
     - name: Build
       run: cargo build --verbose
+    - name: Clippy
+      run: cargo clippy --all-targets -- -D warnings
     - name: Run tests
       run: cargo test --verbose
     # The catalogue is only checked for being well-formed here. Whether it actually
@@ -29,3 +52,11 @@ jobs:
         for lang in $(sed 's/#.*//' po/LINGUAS); do
           msgfmt --check --statistics -o /dev/null "po/$lang.po"
         done
+
+  # The dependencies' licences, RustSec's advisories, duplicates and sources: deny.toml.
+  # It reads Cargo.lock and builds nothing, so it needs none of the libraries above.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: EmbarkStudios/cargo-deny-action@v2
