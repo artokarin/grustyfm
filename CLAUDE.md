@@ -104,7 +104,7 @@ src/
   thread_pool.rs     — the shared pool short tasks run in, and threads of their own for the rest
   ui.rs              — dialog helpers both `app/` and `file_panel/` can reach
   utils.rs           — helper functions (incl. format_file_size, path_exists)
-  i18n.rs            — locale setup, finding the message catalogue
+  i18n.rs            — finding and binding the message catalogue, tr!'s translator
 data/                — GSettings schema, the desktop file (its Name and Comment through po/)
 po/                  — translations: grustyfm.pot, ru.po, LINGUAS, update.sh
 tests/gui/           — GUI tests via AT-SPI (Python)
@@ -2547,16 +2547,28 @@ wrapping it in `tr!` (or `_()` in `.blp`), running `make pot`, and filling in th
 **Why the C library and not a Rust catalogue.** The `.blp` templates mark their labels
 `translatable`, and the substitution is done by GtkBuilder — C code calling C
 `gettext()`. A catalogue living in Rust memory (the `gettext` crate, Fluent) would be
-invisible to every string in the markup. `gettext-rs` is pinned to **0.7** because `tr`
-depends on that major version: two copies would mean two libintls with separate global
-state.
+invisible to every string in the markup.
 
 **One domain, reached two ways.** Markup goes through the process-wide *default* domain
 — GTK offers no way to give a class template one of its own, `gtk_widget_class_set_template()`
 takes no domain and there is no setter — which is why `i18n::init` calls `textdomain`.
-Rust strings go through `tr!`, which calls `dgettext` with a domain it derives from
-`module_path!()`: **the crate name**. So `grustyfm` the crate and `grustyfm` the domain
-have to stay in step; `i18n::tests::domain_is_the_crate_name` fails if they drift.
+Rust strings go through `tr!`, which hands them to the translator `i18n::init` registers
+(`tr::set_translator!`), `i18n::Catalogue`, and that names `DOMAIN` in every lookup.
+
+**`tr` is the macro alone** (`default-features = false`), **and the translator is ours.**
+`tr`'s own backend is gettext-rs 0.7, whose `setlocale` is unsound — callable from safe
+code on any thread while it changes the locale under all of them (RUSTSEC-2026-0244,
+found by `cargo deny`) — and no release of `tr` is on a later gettext-rs. **The locale
+is GTK's to set**: `gtk_init` calls `setlocale(LC_ALL, "")` unless `gtk_disable_setlocale`
+came first, so `i18n::init` makes no such call — from gettext-rs 0.8 an `unsafe` one —
+and binds the domain only, which needs no locale: gettext reads it at each lookup.
+`adw::init` follows it in `main`, and GTK sets the locale before it opens the display:
+run with no display, the message that libadwaita would not start comes out in Russian
+(checked). `Catalogue` does what `tr`'s backend did,
+`dgettext` and `dngettext` with a context joined to its msgid by EOT as GNU's `pgettext`
+joins them; a key that finds nothing comes back whole, and only its msgid is shown
+(`without_context` — a unit test, since the tests' C locale finds nothing). The crate's
+name no longer has to be the domain's: `tr`'s backend derived the domain from it.
 
 **Extraction** (`po/update.sh`, invoked by `make pot`) needs `xtr` on top of gettext:
 
@@ -2581,8 +2593,8 @@ have to stay in step; `i18n::tests::domain_is_the_crate_name` fails if they drif
   and then ignores `LANGUAGE` entirely. A real generated locale is required, which is why
   the GUI driver pins `LC_ALL=ru_RU.UTF-8` and fails early with `locale-gen` in the
   message when it is missing.
-- Unit tests see the msgids. A process starts in the `C` locale and only `i18n::init()`
-  leaves it — and that runs from `main()`, never under `cargo test`. So
+- Unit tests see the msgids. A process starts in the `C` locale and only GTK's
+  initialisation leaves it — and that runs from `main()`, never under `cargo test`. So
   `format_file_size` asserts `"1.0 kB"`, deterministically, even on a machine with the
   Russian catalogue installed system-wide.
 

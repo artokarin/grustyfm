@@ -58,7 +58,7 @@ fn main() -> glib::ExitCode {
     // while it is being parsed, which happens on first instantiation.
     i18n::init();
 
-    // libadwaita
+    // libadwaita, and GTK under it: which sets the locale (see i18n.rs).
     if let Err(error) = adw::init() {
         eprintln!("{}", tr!("Failed to initialise libadwaita: {}", error));
         return glib::ExitCode::FAILURE;

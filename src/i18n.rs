@@ -26,22 +26,40 @@
 //!
 //! The two halves of the interface reach the catalogue by different routes, and they
 //! have to agree on the domain. Markup goes through the default domain, as above.
-//! Rust strings go through `tr!`, which calls `dgettext` with a domain it derives from
-//! `module_path!()` — the first segment, i.e. the **crate name**. That the crate is
-//! called `grustyfm` and [`DOMAIN`] is `"grustyfm"` is therefore load-bearing rather
-//! than cosmetic: renaming the crate would silently send `tr!` to a catalogue that
-//! does not exist, leaving the markup translated and the code not. `domain_is_the_crate_name`
-//! below fails if the two ever drift apart.
+//! Rust strings go through `tr!`, which hands each to the translator [`init`] registers
+//! for this crate, [`Catalogue`], and that names [`DOMAIN`] in every lookup.
+//!
+//! # Why a translator of our own
+//!
+//! `tr` comes with one, on gettext-rs 0.7, whose `setlocale` is unsound — safe to call
+//! from any thread while it changes the locale under all of them (RUSTSEC-2026-0244) —
+//! and there is no release of `tr` on a later gettext-rs. So `tr` is the macro alone
+//! (`default-features = false`), and [`Catalogue`] does what its backend did: `dgettext`
+//! and `dngettext`, a context joined to its msgid as GNU gettext joins them. A `tr!`
+//! before [`init`] comes back as it was written.
+//!
+//! # Who sets the locale
+//!
+//! GTK: `gtk_init` calls `setlocale(LC_ALL, "")` itself — the locale the environment
+//! asks for — unless `gtk_disable_setlocale` was called first, and nothing here calls
+//! it. So [`init`] makes no such call of its own: it would be the same call a moment
+//! earlier, and in gettext-rs an `unsafe` one, as `setlocale` races every other thread
+//! that reads the locale or the environment. Nothing needs the locale before GTK's
+//! initialisation either: binding the domain does not, and gettext reads the locale at
+//! each lookup, not at the binding. `adw::init` comes right after [`init`] in `main`,
+//! and GTK sets the locale before it even opens the display, so the one message that
+//! can come before it — that libadwaita would not start — is translated too.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use gettextrs::LocaleCategory;
 use tracing::{debug, warn};
 
 /// The gettext domain, and the base name of the `.mo` files.
 pub const DOMAIN: &str = "grustyfm";
 
-/// Prepares the process for translated output.
+/// Prepares the process for translated output: the catalogue bound, `tr!` led to it. The
+/// locale is GTK's to set (see the module's notes).
 ///
 /// Call before anything builds a widget: templates are translated while they are
 /// parsed, which happens the first time a class is instantiated.
@@ -51,12 +69,7 @@ pub const DOMAIN: &str = "grustyfm";
 /// English — degraded, but perfectly usable. Refusing to start would be a far worse
 /// outcome than an untranslated window.
 pub fn init() {
-    // An empty locale name means "take it from the environment" (LC_ALL, LC_MESSAGES,
-    // LANG). Without this call the C library stays in the "C" locale and translates
-    // nothing, whatever the environment says.
-    if gettextrs::setlocale(LocaleCategory::LcAll, "").is_none() {
-        warn!("setlocale failed; the interface will not be translated");
-    }
+    tr::set_translator!(Catalogue);
 
     let Some(dir) = locale_dir() else {
         warn!(domain = DOMAIN, "no message catalogue found; falling back to untranslated text");
@@ -81,6 +94,57 @@ pub fn init() {
     }
 
     debug!(dir = %dir.display(), domain = DOMAIN, "message catalogue bound");
+}
+
+/// What `tr!` looks its strings up through: the catalogue of [`DOMAIN`], in the locale
+/// [`init`] set.
+struct Catalogue;
+
+impl tr::Translator for Catalogue {
+    fn translate<'a>(&'a self, msgid: &'a str, context: Option<&'a str>) -> Cow<'a, str> {
+        Cow::Owned(match context {
+            Some(context) => {
+                without_context(gettextrs::dgettext(DOMAIN, with_context(context, msgid)))
+            }
+            None => gettextrs::dgettext(DOMAIN, msgid),
+        })
+    }
+
+    fn ntranslate<'a>(
+        &'a self,
+        n: u64,
+        singular: &'a str,
+        plural: &'a str,
+        context: Option<&'a str>,
+    ) -> Cow<'a, str> {
+        // gettext-rs takes a u32. Past it, the last digits are what a language's plural
+        // rule looks at, and they stay; a million more keeps it off "one".
+        let n = u32::try_from(n).unwrap_or((n % 1_000_000) as u32 + 1_000_000);
+        Cow::Owned(match context {
+            Some(context) => without_context(gettextrs::dngettext(
+                DOMAIN,
+                with_context(context, singular),
+                with_context(context, plural),
+                n,
+            )),
+            None => gettextrs::dngettext(DOMAIN, singular, plural, n),
+        })
+    }
+}
+
+/// A msgid with its context, as GNU gettext's `pgettext` builds the key: the context,
+/// EOT, the msgid.
+fn with_context(context: &str, msgid: &str) -> String {
+    format!("{context}\u{4}{msgid}")
+}
+
+/// What a lookup by [`with_context`] gave back, shown: a translation as it is, and a key
+/// that found none — gettext then hands back the key — as its msgid alone.
+fn without_context(found: String) -> String {
+    match found.split_once('\u{4}') {
+        Some((_, msgid)) => msgid.to_owned(),
+        None => found,
+    }
 }
 
 /// Finds the directory holding the compiled catalogues.
@@ -145,18 +209,24 @@ mod tests {
         assert!(!holds_catalogue(Path::new("/nonexistent/locale")));
     }
 
-    /// `tr!` looks its strings up with `dgettext(<crate name>, …)`, while GtkBuilder
-    /// uses the default domain that `init` binds to [`DOMAIN`]. If the crate is ever
-    /// renamed without renaming the domain, the two part ways: the markup keeps its
-    /// translations and every string in the code silently reverts to English. Nothing
-    /// else in the build would notice, so it is checked here.
+    /// With no catalogue to find it in — the tests' C locale — a string comes back as it
+    /// was written: without its context, which a key that finds nothing still carries.
     #[test]
-    fn domain_is_the_crate_name() {
-        let crate_name = module_path!().split("::").next().expect("a module path");
-        assert_eq!(
-            crate_name, DOMAIN,
-            "tr! derives its gettext domain from the crate name; keep DOMAIN in step with it"
-        );
+    fn an_untranslated_string_comes_back_without_its_context() {
+        use tr::Translator;
+        assert_eq!(Catalogue.translate("Folder", None), "Folder");
+        assert_eq!(Catalogue.translate("Folder", Some("shown in place of a size")), "Folder");
+        let items = |n| Catalogue.ntranslate(n, "{n} item", "{n} items", Some("a count"));
+        assert_eq!(items(1), "{n} item");
+        assert_eq!(items(2), "{n} items");
+        assert_eq!(items(0), "{n} items");
+        assert_eq!(items(u64::from(u32::MAX) + 2), "{n} items", "past u32, still not one");
+    }
+
+    #[test]
+    fn a_translation_is_shown_as_it_is_and_a_key_as_its_msgid() {
+        assert_eq!(without_context("Папка".to_owned()), "Папка");
+        assert_eq!(without_context(with_context("a size", "Folder")), "Folder");
     }
 
     /// Another domain's catalogue must not be mistaken for ours — this is what stops

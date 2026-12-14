@@ -22,18 +22,16 @@ glib = "0.20"
 # pointless here. The C library is what matters: GtkBuilder translates the strings
 # marked translatable in the .blp templates by calling C gettext() itself, so a
 # pure-Rust catalogue would be invisible to the markup.
-#
-# Pinned to 0.7 on purpose: `tr` depends on that major version, and two copies of
-# gettext-rs in one binary would mean two libintls with separate global state — the
-# domain set through one would be invisible to the other. Cargo unifies them only
-# while both requirements match, and the feature is unioned onto the shared copy.
-gettext-rs = { version = "0.7", features = ["gettext-system"] }
+gettext-rs = { version = "0.9", features = ["gettext-system"] }
 thiserror = "2"
 dirs = "5.0"
 threadpool = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tr = "0.1"
+# The macro only, without its gettext backend: that one is gettext-rs 0.7, whose
+# setlocale is unsound (RUSTSEC-2026-0244), and tr has no release on a later one. The
+# translator it hands the strings to is ours, on the gettext-rs above (src/i18n.rs).
+tr = { version = "0.1", default-features = false }
 # O_DIRECT, O_DSYNC and fcntl for the copy that bypasses the page cache. Their values
 # differ between architectures (O_DIRECT is 0o40000 on x86_64 and 0o200000 on aarch64),
 # so they cannot be written down by hand. Already in the tree through glib; this only
