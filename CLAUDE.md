@@ -2654,7 +2654,7 @@ Two exceptions a grep for Cyrillic will turn up, both deliberate:
 README, `license` in `Cargo.toml`, `gtk::License::Gpl30` in the About dialog. Every source
 file opens with `SPDX-License-Identifier: GPL-3.0-or-later` in its own comment syntax
 (after the shebang or the XML declaration where there is one), and a new file does too.
-The dependencies' licences — MIT, Apache-2.0, MPL-2.0 and their combinations — all go
+The dependencies' licences — MIT, Apache-2.0 and their combinations, Unicode-3.0 — all go
 into a GPLv3 program; [deny.toml](deny.toml) lists the ones allowed, and `cargo deny check`
 refuses any other.
 

@@ -24,7 +24,6 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "GPL-3.0-or-later",
     "MIT",
-    "MPL-2.0",
     "Unicode-3.0",
     "Unlicense",
 ]
