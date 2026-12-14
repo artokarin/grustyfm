@@ -439,7 +439,7 @@ fn local_details(
 
     let file = !is_dir && !is_broken;
     Details {
-        size: file.then(|| metadata.len()),
+        size: file.then_some(metadata.len()),
         modified: Some(metadata.mtime()),
         accessed: Some(metadata.atime()),
         // The birth time, through statx; not every filesystem keeps one.

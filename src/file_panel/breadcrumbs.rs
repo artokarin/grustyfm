@@ -252,10 +252,11 @@ impl FilePanel {
             container.remove(&child);
         }
 
+        // A place written out with its own slash at the end — `localtest://` — needs no
+        // second one; every other is followed by a separator, the root's icon included.
+        let writes_its_own_slash = |crumb: &remote::Crumb| crumb.label.ends_with('/') && !is_root(crumb);
         for (index, crumb) in row.iter().enumerate() {
-            // A place written out with its own slash at the end — `localtest://` — needs no
-            // second one; every other is followed by a separator, the root's icon included.
-            if index > 0 && !(row[index - 1].label.ends_with('/') && !is_root(&row[index - 1])) {
+            if index > 0 && !writes_its_own_slash(&row[index - 1]) {
                 let separator = gtk::Label::new(Some("/"));
                 separator.add_css_class("dim-label");
                 container.append(&separator);

@@ -85,6 +85,13 @@ mod imp {
     /// Asks for the context menu, pointing where it says, and whether Shift was held as it
     /// was asked for; what it is about is pinned.
     type ContextMenuCallback = std::boxed::Box<dyn Fn(gtk::gdk::Rectangle, bool)>;
+    /// Opens a place in the other panel: a breadcrumb's middle click or its menu.
+    type OpenElsewhereCallback = std::boxed::Box<dyn Fn(&std::path::Path)>;
+    /// Shift pressed (true) or let go while the context menu has the keyboard.
+    type MenuShiftCallback = std::boxed::Box<dyn Fn(bool)>;
+    /// Puts back or empties, for the wastebasket's bar: the window's, which asks first.
+    type WastebasketCallback =
+        std::boxed::Box<dyn Fn(&super::FilePanel, super::wastebasket::Ask)>;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
@@ -242,10 +249,9 @@ mod imp {
         pub crumb_scroll_queued: Cell<bool>,
         /// A breadcrumb's menu, while it is up: parented to its button by hand.
         pub crumb_popover: RefCell<Option<gtk::Popover>>,
-        pub on_open_in_other_panel_callback: RefCell<Option<std::boxed::Box<dyn Fn(&Path)>>>,
+        pub on_open_in_other_panel_callback: RefCell<Option<OpenElsewhereCallback>>,
         pub on_context_menu_callback: RefCell<Option<ContextMenuCallback>>,
-        /// Shift pressed (true) or let go while the context menu has the keyboard.
-        pub on_menu_shift_callback: RefCell<Option<std::boxed::Box<dyn Fn(bool)>>>,
+        pub on_menu_shift_callback: RefCell<Option<MenuShiftCallback>>,
         /// The context menu, made the first time it is wanted and kept: parented to the
         /// panel by hand, so unparented by hand in `dispose`.
         pub context_popover: RefCell<Option<gtk::PopoverMenu>>,
@@ -304,9 +310,7 @@ mod imp {
         pub(in crate::file_panel) panel_order: Cell<Option<super::sorting::SortOrder>>,
         /// Opens the search dialog: the window's.
         pub on_search_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
-        /// Puts back or empties, for the wastebasket's bar: the window's, which asks first.
-        pub(in crate::file_panel) on_wastebasket_callback:
-            RefCell<Option<std::boxed::Box<dyn Fn(&super::FilePanel, super::wastebasket::Ask)>>>,
+        pub(in crate::file_panel) on_wastebasket_callback: RefCell<Option<WastebasketCallback>>,
     }
 
     impl FilePanel {

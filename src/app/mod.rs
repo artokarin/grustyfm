@@ -793,7 +793,7 @@ impl AppWindow {
     /// Turns away what would put something into `panel` while it shows the results of a
     /// search: they are no folder, and what landed in the one the search began in would
     /// not be among them.
-    fn into_a_folder(&self, panel: &FilePanel) -> bool {
+    fn panel_is_a_folder(&self, panel: &FilePanel) -> bool {
         if panel.showing_recent() {
             self.show_toast(&tr!("These are the recent files, not a folder"));
             return false;
@@ -850,7 +850,7 @@ impl AppWindow {
         }
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
-        if !self.into_a_folder(&target) || !self.wastebasket_lets_through(&selected_files, &target_path) {
+        if !self.panel_is_a_folder(&target) || !self.wastebasket_lets_through(&selected_files, &target_path) {
             return;
         }
         let window = self.upcast_ref::<ApplicationWindow>();
@@ -895,7 +895,7 @@ impl AppWindow {
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
         // Out of an archive nothing moves, wherever to: said before any dialog.
-        if !self.into_a_folder(&target)
+        if !self.panel_is_a_folder(&target)
             || !self.moving_out_allowed(&selected_files)
             || !self.wastebasket_lets_through(&selected_files, &target_path)
         {
@@ -949,7 +949,7 @@ impl AppWindow {
     fn handle_create_dir(&self) {
         let panel = self.active_panel();
         let current_dir = panel.current_path();
-        if !self.into_a_folder(&panel)
+        if !self.panel_is_a_folder(&panel)
             || !self.write_allowed(&current_dir, crate::archive::WriteBlock::CreateFolder)
             || !self.wastebasket_allows(&current_dir, crate::trash::Block::CreateFolder)
         {

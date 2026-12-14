@@ -38,7 +38,7 @@ impl AppWindow {
             return;
         }
         let sources: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
-        if !self.into_a_folder(&target)
+        if !self.panel_is_a_folder(&target)
             || sources.iter().any(|source| !self.wastebasket_allows(source, crate::trash::Block::Change))
         {
             return;
