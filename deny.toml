@@ -12,9 +12,7 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
-ignore = [
-    { id = "RUSTSEC-2026-0441", reason = "pin-utils, unmaintained: futures-util's, which glib uses; ours to drop only when futures-util drops it" },
-]
+ignore = []
 
 [licenses]
 # Every licence here goes into a GPL-3.0-or-later program; GPL-3.0-or-later itself is
