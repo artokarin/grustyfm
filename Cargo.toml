@@ -29,7 +29,6 @@ glib = "0.20"
 # while both requirements match, and the feature is unioned onto the shared copy.
 gettext-rs = { version = "0.7", features = ["gettext-system"] }
 thiserror = "2"
-chrono = { version = "0.4", features = ["serde"] }
 dirs = "5.0"
 threadpool = "1"
 tracing = "0.1"

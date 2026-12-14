@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-14 21:04+0300\n"
+"POT-Creation-Date: 2026-12-14 21:05+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1044,20 +1044,21 @@ msgstr[1] ""
 msgid "Error reading the file: {}"
 msgstr ""
 
-#: src/app/helpers.rs:41 src/app/helpers.rs:48
+#: src/app/helpers.rs:40 src/app/helpers.rs:47
 msgctxt "shown when a file's details cannot be read"
 msgid "Unavailable"
 msgstr ""
 
-#: src/app/helpers.rs:44
+#: src/app/helpers.rs:43
 msgctxt "shown in place of a file size"
 msgid "Folder"
 msgstr ""
 
-#. Translatable because the order of the fields is not universal, and
-#. the context names it for what it is: a strftime pattern, where only
-#. the arrangement and the separators may be changed.
-#: src/app/helpers.rs:61
+#. Translatable because the order of the fields is not universal, and the context
+#. names it for what it is: a strftime pattern (`g_date_time_format` takes
+#. strftime's conversions), where only the arrangement and the separators may be
+#. changed.
+#: src/app/helpers.rs:58
 msgctxt "strftime date and time pattern"
 msgid "%d.%m.%Y %H:%M"
 msgstr ""

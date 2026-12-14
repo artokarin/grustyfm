@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::file_panel::FilePanel;
-use chrono::{DateTime, Local};
 use glib::subclass::prelude::*;
 use gtk::gio;
 use gtk::prelude::*;
@@ -51,16 +50,14 @@ impl AppWindow {
         let modified = info
             .has_attribute("time::modified")
             .then(|| info.attribute_uint64("time::modified"))
-            .and_then(|seconds| DateTime::from_timestamp(i64::try_from(seconds).ok()?, 0));
-        match modified {
-            Some(modified) => {
-                let datetime: DateTime<Local> = modified.with_timezone(&Local);
-                // Translatable because the order of the fields is not universal, and
-                // the context names it for what it is: a strftime pattern, where only
-                // the arrangement and the separators may be changed.
-                let pattern = tr!("strftime date and time pattern" => "%d.%m.%Y %H:%M");
-                format!("{}, {}", size, datetime.format(&pattern))
-            }
+            .and_then(|seconds| glib::DateTime::from_unix_local(i64::try_from(seconds).ok()?).ok());
+        // Translatable because the order of the fields is not universal, and the context
+        // names it for what it is: a strftime pattern (`g_date_time_format` takes
+        // strftime's conversions), where only the arrangement and the separators may be
+        // changed.
+        let pattern = tr!("strftime date and time pattern" => "%d.%m.%Y %H:%M");
+        match modified.and_then(|modified| modified.format(&pattern).ok()) {
+            Some(date) => format!("{size}, {date}"),
             None => size,
         }
     }
