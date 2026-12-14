@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::file_panel::FilePanel;
+use crate::ui;
 use gtk::prelude::*;
 use gtk::{gio, glib, ApplicationWindow};
 use std::path::Path;
 use tr::tr;
-use tracing::{info, warn, error};
-use crate::file_panel::FilePanel;
-use crate::ui;
+use tracing::{error, info, warn};
 
 use super::AppWindow;
 
 impl AppWindow {
-    pub(crate) fn create_directory(parent_window: &ApplicationWindow, current_dir: &std::path::Path, active_panel: &FilePanel) {
+    pub(crate) fn create_directory(
+        parent_window: &ApplicationWindow,
+        current_dir: &std::path::Path,
+        active_panel: &FilePanel,
+    ) {
         // The window that asks for the directory name
         let dialog_window = ui::dialog_window(parent_window, &tr!("Create a new folder"), 400, 150);
         let main_box = ui::content_box();
@@ -216,7 +220,10 @@ impl AppWindow {
                 ui::error_dialog(
                     &dialog_window_for_rename,
                     &tr!("Error"),
-                    &tr!("Invalid characters in the name: {}\n\nA name cannot contain / or \\0", new_name),
+                    &tr!(
+                        "Invalid characters in the name: {}\n\nA name cannot contain / or \\0",
+                        new_name
+                    ),
                 );
                 return;
             }
@@ -273,7 +280,10 @@ impl AppWindow {
                         ui::error_dialog(
                             &dialog,
                             &tr!("Error"),
-                            &tr!("A file or folder named \"{}\" already exists in this directory", new_name),
+                            &tr!(
+                                "A file or folder named \"{}\" already exists in this directory",
+                                new_name
+                            ),
                         );
                     }
                     Err(err) => {

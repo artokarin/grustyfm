@@ -95,9 +95,13 @@ impl Algorithm {
 
 /// The digest of everything `reader` gives, in lower-case hex, adding to `done` as the
 /// bytes go by. A cancelled read is an error like any other; the caller tells it apart.
-pub(crate) fn digest(reader: &mut impl Read, algorithm: Algorithm, done: &AtomicU64) -> io::Result<String> {
-    let mut checksum = glib::Checksum::new(algorithm.checksum_type())
-        .expect("GLib knows every algorithm offered");
+pub(crate) fn digest(
+    reader: &mut impl Read,
+    algorithm: Algorithm,
+    done: &AtomicU64,
+) -> io::Result<String> {
+    let mut checksum =
+        glib::Checksum::new(algorithm.checksum_type()).expect("GLib knows every algorithm offered");
     let mut block = vec![0u8; BLOCK];
     loop {
         let read = match reader.read(&mut block) {
@@ -176,7 +180,8 @@ pub(crate) struct List {
 /// skipped: Fedora's `CHECKSUM` files are clearsigned.
 pub(crate) fn parse_list(text: &[u8]) -> List {
     let mut list = List::default();
-    let mut lines = text.split(|byte| *byte == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    let mut lines =
+        text.split(|byte| *byte == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
     while let Some(line) = lines.next() {
         if line.starts_with(b"-----BEGIN PGP SIGNED MESSAGE-----") {
             // The armour's headers ("Hash: SHA256") run to the first blank line.
@@ -341,7 +346,8 @@ pub(crate) fn is_list_name(name: &str) -> bool {
     let tagged = |word: &str| {
         Algorithm::ALL.into_iter().any(|algorithm| {
             let id = algorithm.id();
-            word == id || word.strip_prefix(id).is_some_and(|suffix| matches!(suffix, "sum" | "sums"))
+            word == id
+                || word.strip_prefix(id).is_some_and(|suffix| matches!(suffix, "sum" | "sums"))
         })
     };
     tagged(stem)
@@ -400,7 +406,8 @@ mod tests {
         std::fs::write(&path, b"content").unwrap();
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-        let error = of_file(&path, Algorithm::Md5, &AtomicU64::new(0), Some(&cancellable)).unwrap_err();
+        let error =
+            of_file(&path, Algorithm::Md5, &AtomicU64::new(0), Some(&cancellable)).unwrap_err();
         assert!(crate::gfile::is_cancelled(&error), "{error:?}");
     }
 
@@ -470,7 +477,10 @@ mod tests {
             ["ubuntu.iso", "sub/binary.bin", "Fedora.iso", "with ) = in it"].map(PathBuf::from)
         );
         let algorithms: Vec<_> = list.entries.iter().map(|entry| entry.algorithm).collect();
-        assert_eq!(algorithms, [Algorithm::Sha256, Algorithm::Md5, Algorithm::Sha256, Algorithm::Md5]);
+        assert_eq!(
+            algorithms,
+            [Algorithm::Sha256, Algorithm::Md5, Algorithm::Sha256, Algorithm::Md5]
+        );
         assert_eq!(list.not_understood, 1);
     }
 
@@ -548,7 +558,8 @@ mod tests {
             return;
         };
         let empty = of(b"", Algorithm::Sha256);
-        let digests: Vec<_> = names.iter().map(|name| (PathBuf::from(name), empty.clone())).collect();
+        let digests: Vec<_> =
+            names.iter().map(|name| (PathBuf::from(name), empty.clone())).collect();
         let ours = format_list(&digests, Path::new(""));
         assert_eq!(String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&ours));
     }
@@ -556,7 +567,10 @@ mod tests {
     #[test]
     fn a_list_is_named_after_its_file_or_its_folder() {
         let folder = Path::new("/home/u/Downloads");
-        assert_eq!(list_file_name(Some("ubuntu.iso"), folder, Algorithm::Sha256), "ubuntu.iso.sha256");
+        assert_eq!(
+            list_file_name(Some("ubuntu.iso"), folder, Algorithm::Sha256),
+            "ubuntu.iso.sha256"
+        );
         assert_eq!(list_file_name(None, folder, Algorithm::Md5), "Downloads.md5");
         assert_eq!(list_file_name(None, Path::new("/"), Algorithm::Sha512), "checksums.sha512");
     }

@@ -159,11 +159,7 @@ fn srgb([lightness, a, b]: [f64; 3]) -> Rgb {
     ]
     .map(|linear| {
         let c = linear.clamp(0.0, 1.0);
-        let c = if c <= 0.003_130_8 {
-            12.92 * c
-        } else {
-            1.055 * c.powf(1.0 / 2.4) - 0.055
-        };
+        let c = if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
         (c * 255.0).round() as u8
     })
 }
@@ -268,7 +264,9 @@ mod tests {
 
     #[test]
     fn anything_else_is_the_accent() {
-        for value in ["accent", "", "whatever", "#12345", "#1234567", "#+12345", "#ggghhh", "3584e4"] {
+        for value in
+            ["accent", "", "whatever", "#12345", "#1234567", "#+12345", "#ggghhh", "3584e4"]
+        {
             assert_eq!(MarkColor::from_setting(value), MarkColor::Accent, "{value:?}");
         }
     }
@@ -329,10 +327,16 @@ mod tests {
     fn every_swatch_is_drawn_and_another_colour_too() {
         let css = marks_css(MarkColor::Rgb([0x12, 0x34, 0x56]), false);
         for rgb in PALETTE {
-            assert!(css.contains(&format!(".{} {{ background-color: {};", swatch_class(rgb), hex(rgb))));
+            assert!(css.contains(&format!(
+                ".{} {{ background-color: {};",
+                swatch_class(rgb),
+                hex(rgb)
+            )));
         }
         assert!(css.contains(".swatch-123456 { background-color: #123456; color: white; }"));
         let css = marks_css(MarkColor::Rgb([0xf0, 0xf0, 0xd0]), false);
-        assert!(css.contains(".swatch-f0f0d0 { background-color: #f0f0d0; color: rgba(0, 0, 0, .8); }"));
+        assert!(
+            css.contains(".swatch-f0f0d0 { background-color: #f0f0d0; color: rgba(0, 0, 0, .8); }")
+        );
     }
 }

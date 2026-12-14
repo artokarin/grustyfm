@@ -52,10 +52,7 @@ pub const ICON: &str = "changes-allow-symbolic";
 
 /// Whether the backend is installed: GIO lists the schemes its daemon can serve.
 pub fn available() -> bool {
-    gio::Vfs::default()
-        .supported_uri_schemes()
-        .iter()
-        .any(|scheme| scheme == SCHEME)
+    gio::Vfs::default().supported_uri_schemes().iter().any(|scheme| scheme == SCHEME)
 }
 
 /// Whether `path` is a file of this machine's, which the backend can reach — not a gvfs
@@ -194,7 +191,10 @@ mod tests {
             assert!(admin.starts_with("/run/user/1000/gvfs/admin:"), "{}", admin.display());
             assert_eq!(local_under(&admin, gvfs).as_deref(), Some(Path::new(local)));
         }
-        assert_eq!(path_under(Path::new("/"), gvfs).unwrap(), Path::new("/run/user/1000/gvfs/admin:"));
+        assert_eq!(
+            path_under(Path::new("/"), gvfs).unwrap(),
+            Path::new("/run/user/1000/gvfs/admin:")
+        );
         assert_eq!(
             path_under(Path::new("/etc/ssh"), gvfs).unwrap(),
             Path::new("/run/user/1000/gvfs/admin:/etc/ssh")
@@ -216,13 +216,19 @@ mod tests {
 
     #[test]
     fn an_address_names_the_path_it_stands_for() {
-        assert_eq!(local_from_uri("admin:///etc/hostname").as_deref(), Some(Path::new("/etc/hostname")));
+        assert_eq!(
+            local_from_uri("admin:///etc/hostname").as_deref(),
+            Some(Path::new("/etc/hostname"))
+        );
         assert_eq!(local_from_uri("admin:///").as_deref(), Some(Path::new("/")));
         assert_eq!(
             local_from_uri("admin:///home/u/a%20b/%D1%84%D0%B0%D0%B9%D0%BB").as_deref(),
             Some(Path::new("/home/u/a b/файл"))
         );
-        assert_eq!(local_from_uri("admin:///home/u/a b/файл").as_deref(), Some(Path::new("/home/u/a b/файл")));
+        assert_eq!(
+            local_from_uri("admin:///home/u/a b/файл").as_deref(),
+            Some(Path::new("/home/u/a b/файл"))
+        );
         assert_eq!(local_from_uri("sftp://host/etc"), None);
         assert_eq!(local_from_uri("/etc"), None);
         let local = Path::new("/home/u/a b#c/файл");

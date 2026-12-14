@@ -19,9 +19,9 @@ use tr::tr;
 
 use super::sorting::SortBy;
 use super::FilePanel;
+use crate::file_entry::{FileEntry, Row};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use crate::file_entry::{FileEntry, Row};
 
 pub const ORDER_KEY: &str = "column-order";
 pub const VISIBLE_KEY: &str = "visible-columns";
@@ -103,15 +103,10 @@ impl Column {
         let data = row.data();
         let details = &data.details;
         let date = |at: Option<i64>| {
-            at.map(|at| format_date(at, &formats.now, formats.full_dates))
-                .unwrap_or_default()
+            at.map(|at| format_date(at, &formats.now, formats.full_dates)).unwrap_or_default()
         };
         match self {
-            Column::Type => row
-                .content_type()
-                .map(short_type)
-                .unwrap_or_default()
-                .to_string(),
+            Column::Type => row.content_type().map(short_type).unwrap_or_default().to_string(),
             Column::Size => details.size.map(crate::utils::format_file_size).unwrap_or_default(),
             Column::Modified => date(details.modified),
             Column::Permissions => details
@@ -246,13 +241,14 @@ pub fn permissions(mode: u32, is_dir: bool) -> String {
     };
     let bit = |mask: u32, set: char| if mode & mask != 0 { set } else { '-' };
     // The execute place shows the special bit too: lower case with x, upper case without.
-    let special = |execute: u32, special: u32, with: char, without: char| {
-        match (mode & execute != 0, mode & special != 0) {
-            (true, true) => with,
-            (false, true) => without,
-            (true, false) => 'x',
-            (false, false) => '-',
-        }
+    let special = |execute: u32, special: u32, with: char, without: char| match (
+        mode & execute != 0,
+        mode & special != 0,
+    ) {
+        (true, true) => with,
+        (false, true) => without,
+        (true, false) => 'x',
+        (false, false) => '-',
     };
     [
         kind,
@@ -430,7 +426,8 @@ impl FilePanel {
         let Some(settings) = imp.settings.get() else {
             return;
         };
-        let read = |key| -> Vec<String> { settings.strv(key).iter().map(|id| id.to_string()).collect() };
+        let read =
+            |key| -> Vec<String> { settings.strv(key).iter().map(|id| id.to_string()).collect() };
         let wanted: Vec<(gtk::ColumnViewColumn, bool)> = {
             let columns = imp.columns.borrow();
             layout(&read(ORDER_KEY), &read(VISIBLE_KEY))
@@ -526,18 +523,17 @@ impl FilePanel {
             .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
             // A row the folder's watch kept has learnt its type already.
             .filter(|entry| {
-                !entry.is_parent() && entry.data().wants_sniffing() && entry.content_type().is_none()
+                !entry.is_parent()
+                    && entry.data().wants_sniffing()
+                    && entry.content_type().is_none()
             })
             .map(|entry| (entry.path(), entry.name()))
             .collect();
         if files.is_empty() {
             return;
         }
-        let cancellable = imp
-            .listing_cancellable
-            .borrow_mut()
-            .get_or_insert_with(gio::Cancellable::new)
-            .clone();
+        let cancellable =
+            imp.listing_cancellable.borrow_mut().get_or_insert_with(gio::Cancellable::new).clone();
         let panel = glib::thread_guard::ThreadGuard::new(self.clone());
         super::directory::sniff_types_async(files, cancellable, move |found| {
             panel.get_ref().take_learnt_types(found);
@@ -548,7 +544,8 @@ impl FilePanel {
         let imp = self.imp();
         let mut found: HashMap<PathBuf, String> = found.into_iter().collect();
         let store = imp.store();
-        for entry in (0..store.n_items()).filter_map(|i| store.item(i).and_downcast::<FileEntry>()) {
+        for entry in (0..store.n_items()).filter_map(|i| store.item(i).and_downcast::<FileEntry>())
+        {
             if let Some(content_type) = found.remove(&entry.path()) {
                 entry.learn_type(content_type);
             }
@@ -654,7 +651,17 @@ mod tests {
         // The named ones first, once each; the rest in their default order.
         assert_eq!(
             ids,
-            ["size", "type", "modified", "permissions", "owner", "group", "accessed", "created", "mime-type"]
+            [
+                "size",
+                "type",
+                "modified",
+                "permissions",
+                "owner",
+                "group",
+                "accessed",
+                "created",
+                "mime-type"
+            ]
         );
         let shown: Vec<&str> =
             columns.iter().filter(|(_, shown)| *shown).map(|(column, _)| column.id()).collect();
@@ -677,10 +684,7 @@ mod tests {
         };
         let folder = EntryData {
             is_dir: true,
-            details: Details {
-                mode: Some(libc::S_IFDIR | 0o755),
-                ..Details::default()
-            },
+            details: Details { mode: Some(libc::S_IFDIR | 0o755), ..Details::default() },
             ..EntryData::default()
         };
         assert_eq!(Column::Size.text(&folder, &formats(false)), "");

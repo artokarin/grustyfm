@@ -14,8 +14,8 @@
 //! ([`FilePanel::use_list_order`]).
 
 use glib::subclass::prelude::*;
-use gtk::prelude::*;
 use gtk::glib;
+use gtk::prelude::*;
 use tr::tr;
 
 use crate::file_entry::FileEntry;
@@ -95,7 +95,9 @@ impl FilePanel {
                         return;
                     };
                     let text = match (when.of(&entry), panel.formats()) {
-                        (Some(at), Some(formats)) => format_date(at, &formats.now, formats.full_dates),
+                        (Some(at), Some(formats)) => {
+                            format_date(at, &formats.now, formats.full_dates)
+                        }
                         _ => String::new(),
                     };
                     label.set_text(&text);
@@ -160,7 +162,9 @@ impl FilePanel {
             column.set_visible(now == Listing::Recent);
         }
         match now {
-            Listing::Recent => self.use_list_order(SortOrder { by: SortBy::Used, descending: true }),
+            Listing::Recent => {
+                self.use_list_order(SortOrder { by: SortBy::Used, descending: true })
+            }
             Listing::Wastebasket => {
                 self.use_list_order(SortOrder { by: SortBy::Deleted, descending: true })
             }

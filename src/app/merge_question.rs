@@ -131,7 +131,11 @@ impl AppWindow {
 }
 
 /// What every pour meets, in the order the copy would come to it. Blocking.
-fn look_all(pours: &[Pour], symlink_mode: SymlinkMode, cancellable: &gio::Cancellable) -> FmResult<Vec<Found>> {
+fn look_all(
+    pours: &[Pour],
+    symlink_mode: SymlinkMode,
+    cancellable: &gio::Cancellable,
+) -> FmResult<Vec<Found>> {
     let mut found = Vec::new();
     let single = pours.len() == 1;
     for pour in pours {
@@ -145,16 +149,19 @@ fn look_all(pours: &[Pour], symlink_mode: SymlinkMode, cancellable: &gio::Cancel
             symlink_mode,
             Some(cancellable),
         )?;
-        let findings = crate::merge::look(&plan, std::slice::from_ref(&pour.target), Some(cancellable))?;
+        let findings =
+            crate::merge::look(&plan, std::slice::from_ref(&pour.target), Some(cancellable))?;
         let below = if single { pour.target.as_path() } else { folder };
-        found.extend(findings.meetings.into_iter().map(|meeting| Found {
-            shown: meeting
-                .target
-                .strip_prefix(below)
-                .unwrap_or(&meeting.target)
-                .to_string_lossy()
-                .into_owned(),
-            newer: meeting.newer,
+        found.extend(findings.meetings.into_iter().map(|meeting| {
+            Found {
+                shown: meeting
+                    .target
+                    .strip_prefix(below)
+                    .unwrap_or(&meeting.target)
+                    .to_string_lossy()
+                    .into_owned(),
+                newer: meeting.newer,
+            }
         }));
     }
     Ok(found)
@@ -171,10 +178,8 @@ fn ask(
         [one] => tr!("Some of these files are in \"{}\" already", one),
         _ => tr!("Some of these files are in the target folders already"),
     };
-    let body = tr!(
-        "{n} file is there already. Keep it, or replace it?"
-            | "{n} files are there already. Keep them, or replace them?" % found.len()
-    );
+    let body = tr!("{n} file is there already. Keep it, or replace it?"
+        | "{n} files are there already. Keep them, or replace them?" % found.len());
     let dialog = adw::AlertDialog::builder()
         .heading(heading)
         .body(body)

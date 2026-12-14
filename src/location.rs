@@ -119,9 +119,7 @@ pub fn interpret(text: &str, cx: &Context) -> Option<Target> {
 /// Whether a line typed into the path entry asks for the recent files, which are a list
 /// and no place: `recent:///`, as GNOME writes it.
 pub fn is_recent(text: &str) -> bool {
-    unquoted(text.trim())
-        .strip_prefix("recent:")
-        .is_some_and(|rest| rest.chars().all(|c| c == '/'))
+    unquoted(text.trim()).strip_prefix("recent:").is_some_and(|rest| rest.chars().all(|c| c == '/'))
 }
 
 fn remote(uri: String, landing: Landing) -> Target {
@@ -221,9 +219,7 @@ fn scp_location(text: &str) -> Option<Target> {
         None => login,
     };
     let host_like = !host.is_empty()
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
     if !host_like {
         return None;
     }
@@ -481,10 +477,7 @@ mod tests {
             Some(Target::Local(under(SFTP_MOUNT, "mntx")))
         );
         // An address elsewhere is mounted as before.
-        assert_eq!(
-            read_in(&current, &places, "sftp://other/x"),
-            exactly("sftp://other/x")
-        );
+        assert_eq!(read_in(&current, &places, "sftp://other/x"), exactly("sftp://other/x"));
     }
 
     /// The text the entry shows inside an archive is not a path, and used to be refused.
@@ -561,10 +554,22 @@ mod tests {
     fn the_administrators_places_are_read_as_theirs() {
         let current = under(ADMIN_ROOT, "etc");
         let places = admin_places();
-        assert_eq!(read_in(&current, &places, "admin:///etc/ssh"), Some(Target::Local(under(ADMIN_ROOT, "etc/ssh"))));
-        assert_eq!(read_in(&current, &places, "admin:///root"), Some(Target::Local(under(ADMIN_ROOT, "root"))));
-        assert_eq!(read_in(&current, &places, "admin:///"), Some(Target::Local(under(ADMIN_ROOT, ""))));
-        assert_eq!(read_in(&current, &places, "ssh"), Some(Target::Local(under(ADMIN_ROOT, "etc/ssh"))));
+        assert_eq!(
+            read_in(&current, &places, "admin:///etc/ssh"),
+            Some(Target::Local(under(ADMIN_ROOT, "etc/ssh")))
+        );
+        assert_eq!(
+            read_in(&current, &places, "admin:///root"),
+            Some(Target::Local(under(ADMIN_ROOT, "root")))
+        );
+        assert_eq!(
+            read_in(&current, &places, "admin:///"),
+            Some(Target::Local(under(ADMIN_ROOT, "")))
+        );
+        assert_eq!(
+            read_in(&current, &places, "ssh"),
+            Some(Target::Local(under(ADMIN_ROOT, "etc/ssh")))
+        );
         assert_eq!(read_in(&current, &places, ".."), Some(Target::Local(under(ADMIN_ROOT, ""))));
         assert_eq!(read_in(&current, &places, "../.."), Some(Target::Local(under(ADMIN_ROOT, ""))));
         assert_eq!(read_in(&current, &places, "/etc"), local("/etc"));
@@ -574,10 +579,8 @@ mod tests {
     /// The longest place wins, so a deeper one is not read against its parent.
     #[test]
     fn the_longest_known_place_wins() {
-        let places = known(&[
-            ("/", PathBuf::from("/")),
-            ("/home/u/backup.zip", under(ARCHIVE_MOUNT, "")),
-        ]);
+        let places =
+            known(&[("/", PathBuf::from("/")), ("/home/u/backup.zip", under(ARCHIVE_MOUNT, ""))]);
         assert_eq!(
             read_in(Path::new("/"), &places, "/home/u/backup.zip/a"),
             Some(Target::Local(under(ARCHIVE_MOUNT, "a")))

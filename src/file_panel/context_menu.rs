@@ -254,17 +254,17 @@ impl FilePanel {
 
         // Under the row, a little in from its start, as a click on the name would be; at
         // the top of the list when there is no row to point at.
-        let point = self
-            .focused_row()
-            .and_then(|row| row.compute_bounds(&column_view))
-            .map_or(gdk::Rectangle::new(24, 0, 1, 1), |bounds| {
+        let point = self.focused_row().and_then(|row| row.compute_bounds(&column_view)).map_or(
+            gdk::Rectangle::new(24, 0, 1, 1),
+            |bounds| {
                 gdk::Rectangle::new(
                     bounds.x() as i32 + 24,
                     bounds.y() as i32,
                     1,
                     bounds.height() as i32,
                 )
-            });
+            },
+        );
         self.announce_activation();
         // Not shifted, Shift+F10 though it is: the Shift is the key's, and taken for the
         // deletion's it would offer "Delete permanently" until it was let go.

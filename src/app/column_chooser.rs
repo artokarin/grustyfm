@@ -53,7 +53,10 @@ fn target(from: usize, len: usize, step: Move) -> Option<usize> {
 
 /// The page, ready to be added to the preferences window. Its handlers on `settings` go
 /// when `window` does.
-pub(super) fn page(settings: &gio::Settings, window: &adw::PreferencesWindow) -> adw::PreferencesPage {
+pub(super) fn page(
+    settings: &gio::Settings,
+    window: &adw::PreferencesWindow,
+) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
         .title(tr!("preferences page" => "File List"))
         .icon_name("view-list-symbolic")
@@ -63,13 +66,10 @@ pub(super) fn page(settings: &gio::Settings, window: &adw::PreferencesWindow) ->
 
     // No description of how to reorder: the handles and the "⋮" say it, and a sentence
     // beside the reset button wrapped into the header.
-    let group = adw::PreferencesGroup::builder()
-        .title(tr!("preferences group" => "Columns"))
-        .build();
-    let reset = gtk::Button::builder()
-        .label(tr!("Restore Defaults"))
-        .valign(gtk::Align::Center)
-        .build();
+    let group =
+        adw::PreferencesGroup::builder().title(tr!("preferences group" => "Columns")).build();
+    let reset =
+        gtk::Button::builder().label(tr!("Restore Defaults")).valign(gtk::Align::Center).build();
     reset.add_css_class("flat");
     reset.connect_clicked(glib::clone!(
         #[weak]
@@ -156,9 +156,8 @@ fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 /// marks alone, and greyed in Nautilus's way — on the rows themselves, which is where a
 /// screen reader looks.
 fn marks_group(settings: &gio::Settings, window: &adw::PreferencesWindow) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder()
-        .title(tr!("preferences group" => "Selection"))
-        .build();
+    let group =
+        adw::PreferencesGroup::builder().title(tr!("preferences group" => "Selection")).build();
 
     let style = choice_row(
         settings,
@@ -203,7 +202,10 @@ fn marks_group(settings: &gio::Settings, window: &adw::PreferencesWindow) -> adw
 /// GTK's colour chooser — a button with its name, a swatch a colour, and "+" for another.
 /// The one the setting holds is pressed; a colour from the chooser has a swatch of its own
 /// while it is the one.
-fn mark_color_row(settings: &gio::Settings, window: &adw::PreferencesWindow) -> adw::PreferencesRow {
+fn mark_color_row(
+    settings: &gio::Settings,
+    window: &adw::PreferencesWindow,
+) -> adw::PreferencesRow {
     // In the accent's own colour, as each swatch is in its; ticked as they are.
     let face = gtk::Box::builder().spacing(6).build();
     face.append(&gtk::Label::new(Some(&tr!("Accent"))));
@@ -229,7 +231,9 @@ fn mark_color_row(settings: &gio::Settings, window: &adw::PreferencesWindow) -> 
             #[weak]
             settings,
             move |button| {
-                if !button.is_active() || MarkColor::from_setting(&settings.string(MARK_COLOR_KEY)) == color {
+                if !button.is_active()
+                    || MarkColor::from_setting(&settings.string(MARK_COLOR_KEY)) == color
+                {
                     return;
                 }
                 if let Err(error) = settings.set_string(MARK_COLOR_KEY, &color.setting()) {
@@ -313,7 +317,11 @@ fn swatch(name: &str, group: &gtk::ToggleButton) -> gtk::ToggleButton {
 }
 
 /// Presses the button of `color`, or shows it on `custom` when it is none of theirs.
-fn show_mark_color(choices: &[(gtk::ToggleButton, MarkColor)], custom: &gtk::ToggleButton, color: MarkColor) {
+fn show_mark_color(
+    choices: &[(gtk::ToggleButton, MarkColor)],
+    custom: &gtk::ToggleButton,
+    color: MarkColor,
+) {
     if let Some((button, _)) = choices.iter().find(|(_, each)| *each == color) {
         button.set_active(true);
         custom.set_visible(false);
@@ -334,11 +342,8 @@ fn show_mark_color(choices: &[(gtk::ToggleButton, MarkColor)], custom: &gtk::Tog
 
 /// GTK's colour chooser, opened on the colour the marks have; what is picked becomes it.
 fn pick_mark_color(settings: &gio::Settings, window: &adw::PreferencesWindow) {
-    let dialog = gtk::ColorDialog::builder()
-        .title(tr!("Mark colour"))
-        .with_alpha(false)
-        .modal(true)
-        .build();
+    let dialog =
+        gtk::ColorDialog::builder().title(tr!("Mark colour")).with_alpha(false).modal(true).build();
     let initial = match MarkColor::from_setting(&settings.string(MARK_COLOR_KEY)) {
         MarkColor::Rgb(rgb) => Some(rgba_of(rgb)),
         MarkColor::Accent => None,
@@ -350,7 +355,9 @@ fn pick_mark_color(settings: &gio::Settings, window: &adw::PreferencesWindow) {
         let Ok(rgba) = dialog.choose_rgba_future(Some(&window), initial.as_ref()).await else {
             return;
         };
-        if let Err(error) = settings.set_string(MARK_COLOR_KEY, &MarkColor::Rgb(rgb_of(&rgba)).setting()) {
+        if let Err(error) =
+            settings.set_string(MARK_COLOR_KEY, &MarkColor::Rgb(rgb_of(&rgba)).setting())
+        {
             tracing::warn!(%error, "The mark colour could not be saved");
         }
     });
@@ -436,11 +443,14 @@ impl Chooser {
         self.rows.replace(rows);
     }
 
-    fn row(self: &Rc<Self>, column: Column, shown: bool, index: usize, order: &[Column]) -> adw::SwitchRow {
-        let row = adw::SwitchRow::builder()
-            .title(column.title())
-            .active(shown)
-            .build();
+    fn row(
+        self: &Rc<Self>,
+        column: Column,
+        shown: bool,
+        index: usize,
+        order: &[Column],
+    ) -> adw::SwitchRow {
+        let row = adw::SwitchRow::builder().title(column.title()).active(shown).build();
         row.add_prefix(&gtk::Image::from_icon_name("list-drag-handle-symbolic"));
         row.connect_active_notify(glib::clone!(
             #[weak(rename_to = chooser)]

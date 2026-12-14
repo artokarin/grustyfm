@@ -1,33 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub(crate) mod administrator;
-pub(crate) mod helpers;
-pub(crate) mod dialogs;
-pub(crate) mod file_view_edit;
-pub(crate) mod replace_dialog;
 pub(crate) mod checksum;
 pub(crate) mod checksum_window;
+pub(crate) mod column_chooser;
+pub(crate) mod context_menu;
+pub(crate) mod copy_ops;
 pub(crate) mod create_rename;
 pub(crate) mod delete_ops;
-pub(crate) mod move_ops;
-pub(crate) mod copy_ops;
-pub(crate) mod merge_question;
-pub(crate) mod transfer_dialog;
-pub(crate) mod link_ops;
-pub(crate) mod window_state;
-pub(crate) mod mark_group;
-pub(crate) mod operations_view;
+pub(crate) mod dialogs;
+pub(crate) mod dnd;
+pub(crate) mod file_view_edit;
+pub(crate) mod helpers;
 pub(crate) mod history_window;
+pub(crate) mod link_ops;
+pub(crate) mod mark_group;
+pub(crate) mod merge_question;
+pub(crate) mod move_ops;
+pub(crate) mod operations_view;
 pub(crate) mod permissions;
 pub(crate) mod preferences;
 pub(crate) mod properties;
-pub(crate) mod column_chooser;
-pub(crate) mod context_menu;
-pub(crate) mod dnd;
+pub(crate) mod replace_dialog;
 pub(crate) mod search_dialog;
 pub(crate) mod shortcuts;
+pub(crate) mod transfer_dialog;
 pub(crate) mod undo;
 pub(crate) mod wastebasket;
+pub(crate) mod window_state;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -188,15 +188,9 @@ glib::wrapper! {
 #[gtk::template_callbacks]
 impl AppWindow {
     pub fn new(app: &Application, settings: &gio::Settings) -> Self {
-        let window: Self = glib::Object::builder()
-            .property("application", app)
-            .build();
+        let window: Self = glib::Object::builder().property("application", app).build();
 
-        window
-            .imp()
-            .settings
-            .set(settings.clone())
-            .expect("the window was just created");
+        window.imp().settings.set(settings.clone()).expect("the window was just created");
 
         // The histories and the journal are in already: read at the application's startup,
         // once for the process (main.rs), before the panels of any window go anywhere.
@@ -274,7 +268,9 @@ impl AppWindow {
                 match key {
                     // Not while typing: in a text field Ctrl+Z takes back the typing.
                     _ if chord(gdk::Key::z, ctrl) && !window.typing() => window.undo_latest(),
-                    _ if chord(gdk::Key::c, ctrl | gdk::ModifierType::SHIFT_MASK) && !window.typing() => {
+                    _ if chord(gdk::Key::c, ctrl | gdk::ModifierType::SHIFT_MASK)
+                        && !window.typing() =>
+                    {
                         window.copy_path()
                     }
                     // Total Commander's and Windows', and Nautilus's.
@@ -333,8 +329,12 @@ impl AppWindow {
                     // Total Commander's group marks, on the keypad: the same keys elsewhere
                     // start a quick search. Not while typing: in a text field they type.
                     _ if chord(gdk::Key::KP_Add, none) && !window.typing() => window.mark_group(),
-                    _ if chord(gdk::Key::KP_Subtract, none) && !window.typing() => window.unmark_group(),
-                    _ if chord(gdk::Key::KP_Multiply, none) && !window.typing() => window.invert_marks(),
+                    _ if chord(gdk::Key::KP_Subtract, none) && !window.typing() => {
+                        window.unmark_group()
+                    }
+                    _ if chord(gdk::Key::KP_Multiply, none) && !window.typing() => {
+                        window.invert_marks()
+                    }
                     // While a path is being typed, Tab completes it: the entry has it.
                     gdk::Key::Tab
                         if window.imp().left_panel.address_has_focus()
@@ -554,14 +554,22 @@ impl AppWindow {
 
         // "Keyboard Shortcuts" is not here: it is a window action, win.show-help-overlay,
         // installed with the window it opens (see shortcuts.rs).
-        app.add_action_entries([about, preferences, history, undo, undo_operation, show_operations]);
+        app.add_action_entries([
+            about,
+            preferences,
+            history,
+            undo,
+            undo_operation,
+            show_operations,
+        ]);
 
         // "Undo" is offered while this session has something to undo.
         let undo_state = glib::clone!(
             #[weak]
             app,
             move || {
-                let something = crate::journal::with(|journal| journal.latest_in_session().is_some());
+                let something =
+                    crate::journal::with(|journal| journal.latest_in_session().is_some());
                 if let Some(undo) = app.lookup_action("undo").and_downcast::<gio::SimpleAction>() {
                     undo.set_enabled(something);
                 }
@@ -658,7 +666,12 @@ impl AppWindow {
     }
 
     /// Shows a toast with a button labelled `button` that runs `then`.
-    pub(crate) fn show_toast_with_button(&self, message: &str, button: &str, then: impl Fn() + 'static) {
+    pub(crate) fn show_toast_with_button(
+        &self,
+        message: &str,
+        button: &str,
+        then: impl Fn() + 'static,
+    ) {
         let toast = Toast::builder().title(message).button_label(button).build();
         toast.connect_button_clicked(move |_| then());
         self.imp().toast_overlay.add_toast(toast);
@@ -677,9 +690,7 @@ impl AppWindow {
 
     /// Shows a toast with a button that undoes operation `id`.
     fn show_toast_with_undo(&self, message: &str, id: u64) {
-        self.imp()
-            .toast_overlay
-            .add_toast(undo::undo_toast(message, id));
+        self.imp().toast_overlay.add_toast(undo::undo_toast(message, id));
     }
 
     #[template_callback]
@@ -850,7 +861,9 @@ impl AppWindow {
         }
         let selected_files: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         let target_path = target.current_path();
-        if !self.panel_is_a_folder(&target) || !self.wastebasket_lets_through(&selected_files, &target_path) {
+        if !self.panel_is_a_folder(&target)
+            || !self.wastebasket_lets_through(&selected_files, &target_path)
+        {
             return;
         }
         let window = self.upcast_ref::<ApplicationWindow>();
@@ -869,7 +882,13 @@ impl AppWindow {
             );
         } else {
             let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
-            Self::show_copy_dialog_multiple(window, &selected_files, &selected_names, &target_path, &target);
+            Self::show_copy_dialog_multiple(
+                window,
+                &selected_files,
+                &selected_names,
+                &target_path,
+                &target,
+            );
         }
     }
 
@@ -955,11 +974,7 @@ impl AppWindow {
         {
             return;
         }
-        Self::create_directory(
-            self.upcast_ref::<ApplicationWindow>(),
-            &current_dir,
-            &panel,
-        );
+        Self::create_directory(self.upcast_ref::<ApplicationWindow>(), &current_dir, &panel);
     }
 
     /// The F8 button: past the wastebasket if Shift was held as it was pressed.

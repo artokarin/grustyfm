@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use adw::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib, ApplicationWindow};
 use libadwaita as adw;
-use adw::prelude::*;
 use tr::tr;
 
 use super::AppWindow;
@@ -23,9 +23,8 @@ impl AppWindow {
             .build();
 
         // The "Display" group
-        let group = adw::PreferencesGroup::builder()
-            .title(tr!("preferences group" => "Display"))
-            .build();
+        let group =
+            adw::PreferencesGroup::builder().title(tr!("preferences group" => "Display")).build();
 
         // The hidden-files switch
         let hidden_row = adw::SwitchRow::builder()
@@ -34,9 +33,7 @@ impl AppWindow {
             .build();
 
         // A two-way binding to GSettings
-        settings
-            .bind("show-hidden-files", &hidden_row, "active")
-            .build();
+        settings.bind("show-hidden-files", &hidden_row, "active").build();
 
         group.add(&hidden_row);
 
@@ -44,52 +41,42 @@ impl AppWindow {
             .title(tr!("Show the path as buttons"))
             .subtitle(tr!("One button per folder; Ctrl+L switches to typing a path"))
             .build();
-        settings
-            .bind(crate::file_panel::BREADCRUMBS_KEY, &breadcrumbs_row, "active")
-            .build();
+        settings.bind(crate::file_panel::BREADCRUMBS_KEY, &breadcrumbs_row, "active").build();
         group.add(&breadcrumbs_row);
 
         let split_row = adw::SwitchRow::builder()
             .title(tr!("Remember where the panels are divided"))
             .subtitle(tr!("If off, the panels are of equal width at every start"))
             .build();
-        settings
-            .bind(super::window_state::REMEMBER_SPLIT_KEY, &split_row, "active")
-            .build();
+        settings.bind(super::window_state::REMEMBER_SPLIT_KEY, &split_row, "active").build();
         group.add(&split_row);
 
         page.add(&group);
 
         // The "Viewing" group
-        let viewing_group = adw::PreferencesGroup::builder()
-            .title(tr!("preferences group" => "Viewing"))
-            .build();
+        let viewing_group =
+            adw::PreferencesGroup::builder().title(tr!("preferences group" => "Viewing")).build();
 
         let previewer_row = adw::SwitchRow::builder()
             .title(tr!("External previewer"))
             .subtitle(tr!("Use GNOME Sushi to preview images, PDFs, video and fonts"))
             .build();
 
-        settings
-            .bind("use-external-previewer", &previewer_row, "active")
-            .build();
+        settings.bind("use-external-previewer", &previewer_row, "active").build();
 
         viewing_group.add(&previewer_row);
         page.add(&viewing_group);
 
         // The "History" group
-        let history_group = adw::PreferencesGroup::builder()
-            .title(tr!("preferences group" => "History"))
-            .build();
+        let history_group =
+            adw::PreferencesGroup::builder().title(tr!("preferences group" => "History")).build();
         let history_row = adw::SwitchRow::builder()
             .title(tr!("Keep a history"))
             .subtitle(tr!(
                 "The path entry suggests the folders visited; turning it off erases the history"
             ))
             .build();
-        settings
-            .bind(crate::places::SAVE_KEY, &history_row, "active")
-            .build();
+        settings.bind(crate::places::SAVE_KEY, &history_row, "active").build();
         history_group.add(&history_row);
         page.add(&history_group);
 
@@ -133,59 +120,44 @@ fn copying_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .build();
     let copy_row = adw::SwitchRow::builder()
         .title(tr!("Copy with F5 at once, without the dialog"))
-        .subtitle(tr!(
-            "With the dialog's defaults. Shift+F5, and a click on the F5 button with \
-             Shift or Ctrl, open the dialog"
-        ))
+        .subtitle(tr!("With the dialog's defaults. Shift+F5, and a click on the F5 button with \
+             Shift or Ctrl, open the dialog"))
         .build();
     settings.bind(super::copy_ops::COPY_AT_ONCE_KEY, &copy_row, "active").build();
     group.add(&copy_row);
     let move_row = adw::SwitchRow::builder()
         .title(tr!("Move with F6 at once, without the dialog"))
-        .subtitle(tr!(
-            "With the dialog's defaults. Shift+F6, and a click on the F6 button with \
-             Shift or Ctrl, open the dialog"
-        ))
+        .subtitle(tr!("With the dialog's defaults. Shift+F6, and a click on the F6 button with \
+             Shift or Ctrl, open the dialog"))
         .build();
     settings.bind(super::move_ops::MOVE_AT_ONCE_KEY, &move_row, "active").build();
     group.add(&move_row);
     let copy_background_row = adw::SwitchRow::builder()
         .title(tr!("Copy in the background"))
-        .subtitle(tr!(
-            "Start copying in the background right away. The progress window can be \
-             opened from the background operations menu"
-        ))
+        .subtitle(tr!("Start copying in the background right away. The progress window can be \
+             opened from the background operations menu"))
         .build();
-    settings
-        .bind(super::copy_ops::COPY_IN_BACKGROUND_KEY, &copy_background_row, "active")
-        .build();
+    settings.bind(super::copy_ops::COPY_IN_BACKGROUND_KEY, &copy_background_row, "active").build();
     group.add(&copy_background_row);
     let move_background_row = adw::SwitchRow::builder()
         .title(tr!("Move in the background"))
-        .subtitle(tr!(
-            "Start moving in the background right away. The progress window can be \
-             opened from the background operations menu"
-        ))
+        .subtitle(tr!("Start moving in the background right away. The progress window can be \
+             opened from the background operations menu"))
         .build();
-    settings
-        .bind(super::move_ops::MOVE_IN_BACKGROUND_KEY, &move_background_row, "active")
-        .build();
+    settings.bind(super::move_ops::MOVE_IN_BACKGROUND_KEY, &move_background_row, "active").build();
     group.add(&move_background_row);
     group
 }
 
 /// Whether deleting past the wastebasket waits for a name, or a number, to be typed.
 fn deletion_group(settings: &gio::Settings) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder()
-        .title(tr!("preferences group" => "Deletion"))
-        .build();
+    let group =
+        adw::PreferencesGroup::builder().title(tr!("preferences group" => "Deletion")).build();
     let row = adw::SwitchRow::builder()
         .title(tr!("Ask for confirmation before deleting permanently"))
         .subtitle(tr!("For one file or folder its name is typed, for several how many there are"))
         .build();
-    settings
-        .bind(super::delete_ops::CONFIRM_PERMANENT_KEY, &row, "active")
-        .build();
+    settings.bind(super::delete_ops::CONFIRM_PERMANENT_KEY, &row, "active").build();
     group.add(&row);
     group
 }
@@ -201,10 +173,8 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .build();
 
     // In the order of DropMode::ALL.
-    let choices = gtk::StringList::new(&[
-        &tr!("Copy"),
-        &tr!("Move within a disk, copy onto another"),
-    ]);
+    let choices =
+        gtk::StringList::new(&[&tr!("Copy"), &tr!("Move within a disk, copy onto another")]);
     // The choice as the subtitle, under the title: beside it the second one was cut short.
     let action_row = adw::ComboRow::builder()
         .title(tr!("Dropping files"))
@@ -227,14 +197,18 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 
     let asks_row = adw::SwitchRow::builder()
         .title(tr!("Ask before copying"))
-        .subtitle(tr!("When copying by dragging, first show the dialog to set the options and confirm"))
+        .subtitle(tr!(
+            "When copying by dragging, first show the dialog to set the options and confirm"
+        ))
         .build();
     settings.bind(DROP_ASKS_KEY, &asks_row, "active").build();
     group.add(&asks_row);
 
     let move_asks_row = adw::SwitchRow::builder()
         .title(tr!("Ask before moving"))
-        .subtitle(tr!("When moving by dragging, first show the dialog to set the options and confirm"))
+        .subtitle(tr!(
+            "When moving by dragging, first show the dialog to set the options and confirm"
+        ))
         .build();
     settings.bind(DROP_MOVE_ASKS_KEY, &move_asks_row, "active").build();
     group.add(&move_asks_row);
@@ -248,19 +222,17 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 /// and the group says which terminal an empty line stands for.
 fn terminal_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     let found = match crate::terminal::detected() {
-        Some(name) => tr!("Started in the panel's folder. Leave it empty for the one found: {}", name),
+        Some(name) => {
+            tr!("Started in the panel's folder. Leave it empty for the one found: {}", name)
+        }
         None => tr!("Started in the panel's folder. No terminal was found, so name one here."),
     };
     let group = adw::PreferencesGroup::builder()
         .title(tr!("preferences group" => "Terminal"))
         .description(found)
         .build();
-    let row = adw::EntryRow::builder()
-        .title(tr!("Terminal command"))
-        .build();
-    settings
-        .bind(crate::terminal::TERMINAL_KEY, &row, "text")
-        .build();
+    let row = adw::EntryRow::builder().title(tr!("Terminal command")).build();
+    settings.bind(crate::terminal::TERMINAL_KEY, &row, "text").build();
     group.add(&row);
     group
 }

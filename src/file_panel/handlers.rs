@@ -29,18 +29,13 @@ use super::FilePanel;
 /// Data used to be looked up in a parallel vector by position or by name; now the
 /// model is typed and the item sits right there in the `ListItem`.
 fn bound_item<T: glib::object::IsA<glib::Object>>(list_item: &glib::Object) -> Option<T> {
-    list_item
-        .downcast_ref::<ListItem>()
-        .and_then(|li| li.item())
-        .and_downcast::<T>()
+    list_item.downcast_ref::<ListItem>().and_then(|li| li.item()).and_downcast::<T>()
 }
 
 /// The widgets of a volume row, as created in `connect_setup`.
 fn row_widgets(list_item: &glib::Object) -> Option<VolumeRowWidgets> {
-    let main_box = list_item
-        .downcast_ref::<ListItem>()
-        .and_then(|li| li.child())
-        .and_downcast::<Box>()?;
+    let main_box =
+        list_item.downcast_ref::<ListItem>().and_then(|li| li.child()).and_downcast::<Box>()?;
     VolumeRowWidgets::from_box(&main_box)
 }
 
@@ -94,7 +89,9 @@ impl FilePanel {
         // process of its own, password and all. The application has it instead.
         if entry.is_dir() {
             self.navigate_to(&entry.path());
-        } else if crate::archive::is_archive(&entry.path()) && !crate::admin::is_admin(&entry.path()) {
+        } else if crate::archive::is_archive(&entry.path())
+            && !crate::admin::is_admin(&entry.path())
+        {
             self.open_archive(&entry.path());
         } else {
             // Nothing opened it and nothing was said: that used to be an `error!` and no
@@ -115,10 +112,8 @@ impl FilePanel {
     /// in a browser and in Nautilus.
     fn connect_history_menus(&self) {
         let imp = self.imp();
-        for (button, forward) in [
-            (imp.back_button.get(), false),
-            (imp.forward_button.get(), true),
-        ] {
+        for (button, forward) in [(imp.back_button.get(), false), (imp.forward_button.get(), true)]
+        {
             let click = GestureClick::new();
             click.set_button(gtk::gdk::BUTTON_SECONDARY);
             click.connect_pressed(glib::clone!(

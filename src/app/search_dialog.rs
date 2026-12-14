@@ -47,11 +47,8 @@ impl AppWindow {
     /// Opens the dialog for `panel`, made the active one: with the search its results answer,
     /// or a new one from where it stands, as the last one was asked for.
     pub(super) fn find_files(&self, panel: &FilePanel) {
-        let side = if *panel == self.imp().left_panel.get() {
-            PanelSide::Left
-        } else {
-            PanelSide::Right
-        };
+        let side =
+            if *panel == self.imp().left_panel.get() { PanelSide::Left } else { PanelSide::Right };
         self.activate_panel(side);
         if panel.in_wastebasket() {
             self.show_toast(&crate::trash::Block::Search.message());
@@ -114,11 +111,7 @@ impl DateRow {
             popover,
             move |calendar| {
                 let date = calendar.date();
-                let day = Day {
-                    year: date.year(),
-                    month: date.month(),
-                    day: date.day_of_month(),
-                };
+                let day = Day { year: date.year(), month: date.month(), day: date.day_of_month() };
                 picked.set(Some(day));
                 button.set_label(&day_label(Some(day)));
                 clear.set_sensitive(true);
@@ -157,13 +150,7 @@ impl DateRow {
                 clear.set_sensitive(false);
             }
         ));
-        DateRow {
-            row,
-            day: picked,
-            calendar,
-            button,
-            clear,
-        }
+        DateRow { row, day: picked, calendar, button, clear }
     }
 
     fn set(&self, day: Option<Day>) {
@@ -275,12 +262,8 @@ impl SearchDialog {
         let past_button = past_searches_button(past);
         names.add_suffix(&past_button);
         let text = adw::EntryRow::builder().title(tr!("Text inside")).build();
-        let case_sensitive = adw::SwitchRow::builder()
-            .title(tr!("Match case in the text"))
-            .build();
-        let hidden = adw::SwitchRow::builder()
-            .title(tr!("Hidden files and folders"))
-            .build();
+        let case_sensitive = adw::SwitchRow::builder().title(tr!("Match case in the text")).build();
+        let hidden = adw::SwitchRow::builder().title(tr!("Hidden files and folders")).build();
         place.add(&root_row);
         page.append(&place);
         what.add(&names);
@@ -290,25 +273,17 @@ impl SearchDialog {
 
         let more = adw::PreferencesGroup::new();
         more.add(&hidden);
-        let size = adw::ExpanderRow::builder()
-            .title(tr!("Size"))
-            .show_enable_switch(true)
-            .build();
+        let size = adw::ExpanderRow::builder().title(tr!("Size")).show_enable_switch(true).build();
         let min_size = SizeRow::new(&tr!("At least"));
         let max_size = SizeRow::new(&tr!("At most"));
         size.add_row(&min_size.row);
         size.add_row(&max_size.row);
         more.add(&size);
 
-        let date = adw::ExpanderRow::builder()
-            .title(tr!("Modified"))
-            .show_enable_switch(true)
-            .build();
+        let date =
+            adw::ExpanderRow::builder().title(tr!("Modified")).show_enable_switch(true).build();
         let kinds = gtk::StringList::new(&[&tr!("Recently"), &tr!("Between dates")]);
-        let date_kind = adw::ComboRow::builder()
-            .title(tr!("When"))
-            .model(&kinds)
-            .build();
+        let date_kind = adw::ComboRow::builder().title(tr!("When")).model(&kinds).build();
         let age = adw::SpinRow::with_range(1.0, 10_000.0, 1.0);
         age.set_title(&tr!("Not older than"));
         let age_unit = gtk::DropDown::from_strings(&[]);
@@ -411,10 +386,8 @@ impl SearchDialog {
 
     /// The past searches' menu: picking one puts it into the fields.
     fn connect_past(self: &Rc<Self>, button: &gtk::MenuButton, past: &[Fields]) {
-        let Some(list) = button
-            .popover()
-            .and_then(|popover| popover.child())
-            .and_downcast::<gtk::Box>()
+        let Some(list) =
+            button.popover().and_then(|popover| popover.child()).and_downcast::<gtk::Box>()
         else {
             return;
         };
@@ -456,8 +429,7 @@ impl SearchDialog {
                 }
             });
         }
-        self.root
-            .connect_changed(|row| row.remove_css_class("error"));
+        self.root.connect_changed(|row| row.remove_css_class("error"));
         let weak = Rc::downgrade(self);
         self.date_kind.connect_selected_notify(move |_| {
             if let Some(dialog) = weak.upgrade() {
@@ -491,10 +463,7 @@ impl SearchDialog {
         let date = if !self.date.enables_expansion() {
             DateFields::Any
         } else if self.date_kind.selected() == 1 {
-            DateFields::Between {
-                from: self.from.day.get(),
-                to: self.to.day.get(),
-            }
+            DateFields::Between { from: self.from.day.get(), to: self.to.day.get() }
         } else {
             DateFields::NotOlder {
                 amount: self.age.value().max(1.0) as u32,

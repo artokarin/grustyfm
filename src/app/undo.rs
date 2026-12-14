@@ -109,20 +109,16 @@ impl AppWindow {
                     op,
                     move |item| put_back(item, began, ended),
                     |count| {
-                        tr!(
-                            "{n} item put back from the wastebasket"
-                            | "{n} items put back from the wastebasket" % count
-                        )
+                        tr!("{n} item put back from the wastebasket"
+                            | "{n} items put back from the wastebasket" % count)
                     },
                 )
             }
             Kind::Symlink => self.undo_each_item(op, remove_symlink, links_removed),
             Kind::HardLink => self.undo_each_item(op, remove_hard_link, links_removed),
             Kind::Restore => self.undo_each_item(op, trash_again, |count| {
-                tr!(
-                    "{n} item put back into the wastebasket"
-                    | "{n} items put back into the wastebasket" % count
-                )
+                tr!("{n} item put back into the wastebasket"
+                    | "{n} items put back into the wastebasket" % count)
             }),
             Kind::Move => self.undo_move(op),
             Kind::Copy => self.undo_copy(op),
@@ -144,7 +140,8 @@ impl AppWindow {
     ) {
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
         crate::thread_pool::spawn_own("undo", move || {
-            let failures: Vec<String> = op.items.iter().filter_map(|item| work(item).err()).collect();
+            let failures: Vec<String> =
+                op.items.iter().filter_map(|item| work(item).err()).collect();
             glib::idle_add_once(move || {
                 let window = window.into_inner();
                 let undone = op.items.len() - failures.len();
@@ -174,7 +171,8 @@ impl AppWindow {
     /// whole, that folder took what it held before with it — a folder merged from a stick
     /// into Documents went back to the stick with all of Documents. It stays, and is said.
     fn undo_move(&self, op: Operation) {
-        let (merged, moved): (Vec<&Item>, Vec<&Item>) = op.items.iter().partition(|item| item.merged);
+        let (merged, moved): (Vec<&Item>, Vec<&Item>) =
+            op.items.iter().partition(|item| item.merged);
         match merged.as_slice() {
             [] => {}
             [one] => self.show_toast(&tr!(
@@ -208,12 +206,8 @@ impl AppWindow {
 
     /// Takes away the copies that were made where nothing stood.
     fn undo_copy(&self, op: Operation) {
-        let copies: Vec<PathBuf> = op
-            .items
-            .iter()
-            .filter(|item| item.fresh)
-            .filter_map(|item| item.to.clone())
-            .collect();
+        let copies: Vec<PathBuf> =
+            op.items.iter().filter(|item| item.fresh).filter_map(|item| item.to.clone()).collect();
         let panel = self.panel_showing(copies.first().and_then(|copy| copy.parent()));
         let window = self.clone().upcast::<gtk::ApplicationWindow>();
         let overlay = self.imp().toast_overlay.get();
@@ -364,9 +358,7 @@ fn trash_again(item: &Item) -> Result<(), String> {
     if !crate::gfile::exists(restored) {
         return Err(tr!("\"{}\" is not there any more", name_in(&item.to_title)));
     }
-    crate::gfile::file(restored)
-        .trash(gio::Cancellable::NONE)
-        .map_err(|error| error.to_string())
+    crate::gfile::file(restored).trash(gio::Cancellable::NONE).map_err(|error| error.to_string())
 }
 
 /// Puts back what went into the wastebasket between `began` and `ended`. Blocking.
@@ -417,7 +409,10 @@ mod tests {
 
         let Some(gvfs) = crate::remote::gvfs_root() else { return };
         let drive = gvfs.join("google-drive:host=example.com,user=someone/0AbC");
-        assert_eq!(arrival_back(&drive.join("1AbC"), Path::new("/b/Report.pdf")), Some(Arrival::into(drive)));
+        assert_eq!(
+            arrival_back(&drive.join("1AbC"), Path::new("/b/Report.pdf")),
+            Some(Arrival::into(drive))
+        );
     }
 
     /// What stands under a new folder's name when its making is undone: only the folder

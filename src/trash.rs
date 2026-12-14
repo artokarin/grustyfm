@@ -179,11 +179,8 @@ fn usable(trash: &Trash, uid: u32) -> bool {
     let Some(top) = &trash.topdir else {
         return true;
     };
-    let directory = |path: &Path| {
-        std::fs::symlink_metadata(path)
-            .ok()
-            .filter(|meta| meta.file_type().is_dir())
-    };
+    let directory =
+        |path: &Path| std::fs::symlink_metadata(path).ok().filter(|meta| meta.file_type().is_dir());
     let shared = top.join(".Trash");
     if trash.dir.parent() == Some(shared.as_path())
         && directory(&shared).is_none_or(|meta| meta.mode() & libc::S_ISVTX == 0)
@@ -193,13 +190,11 @@ fn usable(trash: &Trash, uid: u32) -> bool {
     if directory(&trash.dir).is_none_or(|meta| meta.uid() != uid) {
         return false;
     }
-    ["files", "info"]
-        .iter()
-        .all(|part| match std::fs::symlink_metadata(trash.dir.join(part)) {
-            Ok(meta) => meta.file_type().is_dir(),
-            // Not made yet: nothing has gone in.
-            Err(_) => true,
-        })
+    ["files", "info"].iter().all(|part| match std::fs::symlink_metadata(trash.dir.join(part)) {
+        Ok(meta) => meta.file_type().is_dir(),
+        // Not made yet: nothing has gone in.
+        Err(_) => true,
+    })
 }
 
 /// Says in the log, once a run, that the trash at `dir` failed its checks — what the
@@ -237,7 +232,9 @@ impl Located {
     fn name_of(&self, top: &OsStr) -> String {
         self.trash
             .origin_of(top)
-            .and_then(|(original, _)| original.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .and_then(|(original, _)| {
+                original.file_name().map(|name| name.to_string_lossy().into_owned())
+            })
             .unwrap_or_else(|| top.to_string_lossy().into_owned())
     }
 }
@@ -505,9 +502,7 @@ pub fn parse_info(text: &str, topdir: Option<&Path>) -> Option<(PathBuf, i64)> {
             path = Some(PathBuf::from(std::ffi::OsStr::from_bytes(&bytes)));
         } else if let Some(value) = line.strip_prefix("DeletionDate=") {
             let local = glib::TimeZone::local();
-            deleted = glib::DateTime::from_iso8601(value, Some(&local))
-                .ok()
-                .map(|at| at.to_unix());
+            deleted = glib::DateTime::from_iso8601(value, Some(&local)).ok().map(|at| at.to_unix());
         }
     }
     let path = path?;
@@ -524,7 +519,12 @@ pub fn parse_info(text: &str, topdir: Option<&Path>) -> Option<(PathBuf, i64)> {
 /// The entry `original` became when it was deleted between `began` and `ended`: the latest,
 /// if it went in more than once. A second either side, because the trash keeps whole
 /// seconds and the journal reads the clock on its own.
-pub fn choose<'a>(entries: &'a [Entry], original: &Path, began: i64, ended: i64) -> Option<&'a Entry> {
+pub fn choose<'a>(
+    entries: &'a [Entry],
+    original: &Path,
+    began: i64,
+    ended: i64,
+) -> Option<&'a Entry> {
     entries
         .iter()
         .filter(|entry| entry.original == original)
@@ -573,11 +573,7 @@ fn entries_in(trash: &Path, topdir: Option<&Path>) -> Vec<Entry> {
             let name = file_name.to_str()?.strip_suffix(".trashinfo")?.to_owned();
             let text = std::fs::read_to_string(info.path()).ok()?;
             let (original, deleted) = parse_info(&text, topdir)?;
-            Some(Entry {
-                name,
-                original,
-                deleted,
-            })
+            Some(Entry { name, original, deleted })
         })
         .collect()
 }
@@ -610,9 +606,7 @@ mod tests {
     use super::*;
 
     fn at(text: &str) -> i64 {
-        glib::DateTime::from_iso8601(text, Some(&glib::TimeZone::local()))
-            .unwrap()
-            .to_unix()
+        glib::DateTime::from_iso8601(text, Some(&glib::TimeZone::local())).unwrap().to_unix()
     }
 
     #[test]
@@ -712,11 +706,15 @@ mod tests {
 
     #[test]
     fn an_item_is_shown_by_the_name_it_had() {
-        let (_tmp, trash) = top_with(&[("report.2.odt", "docs/report.odt", false), ("docs", "docs", true)]);
+        let (_tmp, trash) =
+            top_with(&[("report.2.odt", "docs/report.odt", false), ("docs", "docs", true)]);
         let item = trash.files().join("report.2.odt");
         assert_eq!(display(&item).as_deref(), Some("trash:///report.odt"));
         assert_eq!(display(&trash.files()).as_deref(), Some("trash:///"));
-        assert_eq!(display(&trash.files().join("docs/inner")).as_deref(), Some("trash:///docs/inner"));
+        assert_eq!(
+            display(&trash.files().join("docs/inner")).as_deref(),
+            Some("trash:///docs/inner")
+        );
         let labels: Vec<String> = crumbs(&trash.files().join("docs/inner"))
             .unwrap()
             .into_iter()
@@ -729,7 +727,10 @@ mod tests {
     fn up_from_an_item_is_the_top_where_every_trash_is_and_up_from_the_top_nothing() {
         let (_tmp, trash) = top_with(&[("docs", "docs", true)]);
         assert_eq!(parent_of(&trash.files().join("docs")), Some(Some(root())));
-        assert_eq!(parent_of(&trash.files().join("docs/inner")), Some(Some(trash.files().join("docs"))));
+        assert_eq!(
+            parent_of(&trash.files().join("docs/inner")),
+            Some(Some(trash.files().join("docs")))
+        );
         assert_eq!(parent_of(&trash.files()), Some(None));
         assert_eq!(parent_of(Path::new("/etc")), None);
     }
@@ -738,7 +739,8 @@ mod tests {
     fn every_trash_is_found_once_and_the_homes_even_when_empty() {
         let (tmp, own) = top_with(&[]);
         let home = Trash { dir: tmp.path().join("no-home-trash-yet"), topdir: None };
-        let tops = [tmp.path().to_path_buf(), tmp.path().to_path_buf(), PathBuf::from("/nonexistent")];
+        let tops =
+            [tmp.path().to_path_buf(), tmp.path().to_path_buf(), PathBuf::from("/nonexistent")];
         let found = all_from(home.clone(), &tops, uid());
         assert_eq!(found, [home, own]);
     }
@@ -836,7 +838,10 @@ mod tests {
         assert!(matches!(restore_item(&item), Err(RestoreError::Occupied)));
         assert!(item.exists());
         // Something inside an item cannot be put back on its own.
-        assert!(matches!(restore_item(&trash.files().join("a.txt/x")), Err(RestoreError::NotThere)));
+        assert!(matches!(
+            restore_item(&trash.files().join("a.txt/x")),
+            Err(RestoreError::NotThere)
+        ));
     }
 
     #[test]

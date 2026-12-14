@@ -8,8 +8,8 @@
 
 use std::path::PathBuf;
 
-use gtk::prelude::*;
 use gtk::glib;
+use gtk::prelude::*;
 use tr::tr;
 
 use crate::file_entry::FileEntry;
@@ -34,12 +34,15 @@ impl AppWindow {
     fn make_links(&self, kind: LinkKind) {
         let (active, target) = self.panels();
         let selected = active.targets();
-        if selected.is_empty() || (kind == LinkKind::Hard && selected.iter().any(FileEntry::is_dir)) {
+        if selected.is_empty() || (kind == LinkKind::Hard && selected.iter().any(FileEntry::is_dir))
+        {
             return;
         }
         let sources: Vec<PathBuf> = selected.iter().map(FileEntry::path).collect();
         if !self.panel_is_a_folder(&target)
-            || sources.iter().any(|source| !self.wastebasket_allows(source, crate::trash::Block::Change))
+            || sources
+                .iter()
+                .any(|source| !self.wastebasket_allows(source, crate::trash::Block::Change))
         {
             return;
         }
@@ -58,7 +61,13 @@ impl AppWindow {
     }
 
     /// Makes the links on the pool, then journals what was made and says what was not.
-    fn create_links(&self, kind: LinkKind, sources: Vec<PathBuf>, arrival: crate::destination::Arrival, relative: bool) {
+    fn create_links(
+        &self,
+        kind: LinkKind,
+        sources: Vec<PathBuf>,
+        arrival: crate::destination::Arrival,
+        relative: bool,
+    ) {
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
         let began = crate::utils::now();
         crate::thread_pool::spawn(move || {
@@ -66,7 +75,9 @@ impl AppWindow {
             let mut failures = Vec::new();
             for source in &sources {
                 // The name a copy would take; failing that, its own.
-                let Some(name) = arrival.name_of(source).or_else(|| source.file_name().map(|name| name.to_os_string()))
+                let Some(name) = arrival
+                    .name_of(source)
+                    .or_else(|| source.file_name().map(|name| name.to_os_string()))
                 else {
                     continue;
                 };
@@ -75,13 +86,20 @@ impl AppWindow {
                     Ok(()) => made.push((source.clone(), link)),
                     Err(error) => {
                         tracing::warn!(link = %link.display(), %error, "The link was not made");
-                        failures.push(tr!("Could not make the link \"{}\": {}", name.to_string_lossy(), error));
+                        failures.push(tr!(
+                            "Could not make the link \"{}\": {}",
+                            name.to_string_lossy(),
+                            error
+                        ));
                     }
                 }
             }
             glib::idle_add_once(move || {
                 let window = window.into_inner();
-                let items = made.iter().map(|(source, link)| Item::new(Some(source), Some(link), false)).collect();
+                let items = made
+                    .iter()
+                    .map(|(source, link)| Item::new(Some(source), Some(link), false))
+                    .collect();
                 let outcome = if failures.is_empty() {
                     Outcome::Completed
                 } else {

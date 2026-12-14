@@ -58,7 +58,13 @@ fn what_is_wrong(error: &regex::Error) -> String {
 
 /// Whether a row belongs to the group `pattern` makes: never "..", which stands for no
 /// file; a folder only when folders are not left out.
-pub fn in_group(name: &str, is_dir: bool, is_parent: bool, files_only: bool, pattern: &Pattern) -> bool {
+pub fn in_group(
+    name: &str,
+    is_dir: bool,
+    is_parent: bool,
+    files_only: bool,
+    pattern: &Pattern,
+) -> bool {
     turned_by_inverting(is_dir, is_parent, files_only) && pattern.matches(name)
 }
 

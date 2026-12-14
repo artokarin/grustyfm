@@ -55,10 +55,7 @@ pub fn command(
             .map(Some)
             .map_err(|error| error.message().to_string());
     }
-    Ok(KNOWN
-        .iter()
-        .find(|name| installed(name))
-        .map(|name| vec![OsString::from(name)]))
+    Ok(KNOWN.iter().find(|name| installed(name)).map(|name| vec![OsString::from(name)]))
 }
 
 /// The terminal that is used when the setting names none, for the preferences to say.
@@ -128,9 +125,8 @@ mod tests {
     /// The user's own choices, where there are any, come before the terminals themselves.
     #[test]
     fn the_desktops_choice_comes_before_any_terminal() {
-        let argv = command("  ", |name| name == "kgx" || name == "x-terminal-emulator")
-            .unwrap()
-            .unwrap();
+        let argv =
+            command("  ", |name| name == "kgx" || name == "x-terminal-emulator").unwrap().unwrap();
         assert_eq!(names(argv), ["x-terminal-emulator"]);
         let argv = command("", |_| true).unwrap().unwrap();
         assert_eq!(names(argv), ["xdg-terminal-exec"]);
@@ -152,7 +148,8 @@ mod tests {
         let folder = tmp.path().join("a folder");
         std::fs::create_dir(&folder).unwrap();
 
-        open_in(&folder, &format!("'{}'", script.display()), &gio::AppLaunchContext::new()).unwrap();
+        open_in(&folder, &format!("'{}'", script.display()), &gio::AppLaunchContext::new())
+            .unwrap();
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() {
@@ -167,7 +164,8 @@ mod tests {
     #[test]
     fn a_command_that_is_not_there_is_reported() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(open_in(tmp.path(), "no-such-terminal-for-sure", &gio::AppLaunchContext::new()).is_err());
+        assert!(open_in(tmp.path(), "no-such-terminal-for-sure", &gio::AppLaunchContext::new())
+            .is_err());
     }
 
     /// A token is the launch's own or none: one this process was started with, or one left

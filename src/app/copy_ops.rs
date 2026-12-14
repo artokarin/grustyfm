@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use gtk::prelude::*;
-use gtk::ApplicationWindow;
-use gtk::glib;
-use gtk::glib::subclass::prelude::*;
-use std::path::{Path, PathBuf};
-use tr::tr;
-use tracing::{info, debug, error, warn};
-use crate::file_panel::FilePanel;
-use crate::progress_dialog::OperationOutcome;
 use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
+use crate::file_panel::FilePanel;
+use crate::progress_dialog::OperationOutcome;
+use gtk::glib;
+use gtk::glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::ApplicationWindow;
+use std::path::{Path, PathBuf};
+use tr::tr;
+use tracing::{debug, error, info, warn};
 
 /// What the copy dialog asked for, carried through the conflict questions to the copy.
 ///
@@ -35,9 +35,9 @@ pub(crate) struct CopyOptions {
 
 use crate::destination::Arrival;
 
+use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
 use super::AppWindow;
-use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// Whether F5 copies at once, and Shift+F5 asks through the dialog — or the other way.
 pub(crate) const COPY_AT_ONCE_KEY: &str = "copy-at-once";
@@ -86,7 +86,12 @@ impl KindClash {
     /// frame and a noun cannot be translated into a language that inflects. A link in the
     /// way is called one — called a file, it read wrong next to the folder's icon the panel
     /// shows it with.
-    pub(crate) fn message(self, name: &str, target_is_link: bool, operation: ConflictOperation) -> String {
+    pub(crate) fn message(
+        self,
+        name: &str,
+        target_is_link: bool,
+        operation: ConflictOperation,
+    ) -> String {
         match (self, target_is_link, operation) {
             (Self::FolderOntoFile, false, ConflictOperation::Copy) => tr!(
                 "\"{}\" in the target folder is a file, and a folder cannot take its place. Remove the file first, or copy the folder under another name.",
@@ -140,7 +145,8 @@ pub(crate) fn mismatch_messages(
         .iter()
         .take(MISMATCHES_NAMED)
         .map(|mismatch| {
-            let name = mismatch.target.strip_prefix(folder).unwrap_or(&mismatch.target).to_string_lossy();
+            let name =
+                mismatch.target.strip_prefix(folder).unwrap_or(&mismatch.target).to_string_lossy();
             let (clash, link) = match mismatch.clash {
                 Clash::FolderOntoFile => (KindClash::FolderOntoFile, false),
                 Clash::FolderOntoLink => (KindClash::FolderOntoFile, true),
@@ -168,7 +174,11 @@ pub(crate) struct ReplaceAll {
 impl ReplaceAll {
     /// Whether a conflict over a folder (`folder`) or over a file is answered already.
     pub(crate) fn covers(self, folder: bool) -> bool {
-        if folder { self.folders } else { self.files }
+        if folder {
+            self.folders
+        } else {
+            self.files
+        }
     }
 
     /// "Replace all" pressed on a conflict over a folder (`folder`) or over a file.
@@ -225,16 +235,12 @@ impl ConflictResolution {
                 self.merges.push(path.clone());
                 self.approved.push(ApprovedSource { path, existing_dir: ExistingDir::Merge });
             }
-            ReplaceDecision::Replace => self.approved.push(ApprovedSource {
-                path,
-                existing_dir: ExistingDir::Replace,
-            }),
+            ReplaceDecision::Replace => {
+                self.approved.push(ApprovedSource { path, existing_dir: ExistingDir::Replace })
+            }
             ReplaceDecision::ReplaceAll => {
                 self.replace_all.set(folder);
-                self.approved.push(ApprovedSource {
-                    path,
-                    existing_dir: ExistingDir::Replace,
-                });
+                self.approved.push(ApprovedSource { path, existing_dir: ExistingDir::Replace });
             }
             ReplaceDecision::Skip => {}
             ReplaceDecision::Cancel => {
@@ -251,7 +257,10 @@ impl ConflictResolution {
             .iter()
             .filter_map(|source| {
                 let name = arrival.name_of(source)?;
-                Some(super::merge_question::Pour { source: source.clone(), target: arrival.folder.join(name) })
+                Some(super::merge_question::Pour {
+                    source: source.clone(),
+                    target: arrival.folder.join(name),
+                })
             })
             .collect()
     }
@@ -318,10 +327,7 @@ impl AppWindow {
 
     /// Whether F5 copies at once, without the dialog (`copy-at-once`).
     pub(super) fn copies_at_once(&self) -> bool {
-        self.imp()
-            .settings
-            .get()
-            .is_some_and(|settings| settings.boolean(COPY_AT_ONCE_KEY))
+        self.imp().settings.get().is_some_and(|settings| settings.boolean(COPY_AT_ONCE_KEY))
     }
 
     /// The F5 button's tooltip, which says what a click does: Shift turns the setting's way
@@ -420,7 +426,10 @@ impl AppWindow {
             let source_path = source_paths[index].clone();
 
             if !crate::utils::path_exists(&source_path) {
-                resolution.refuse(tr!("The file or directory does not exist:\n{}", source_path.display()));
+                resolution.refuse(tr!(
+                    "The file or directory does not exist:\n{}",
+                    source_path.display()
+                ));
                 continue;
             }
 
@@ -496,7 +505,11 @@ impl AppWindow {
         // The whole list is settled. What was left out without a question is said once,
         // together — then the approved set is copied.
         if !resolution.messages().is_empty() {
-            Self::show_error_dialog(&parent_window, &tr!("Copy error"), &resolution.messages().join("\n\n"));
+            Self::show_error_dialog(
+                &parent_window,
+                &tr!("Copy error"),
+                &resolution.messages().join("\n\n"),
+            );
         }
         if resolution.is_empty() {
             debug!("Copy abandoned: no files left");
@@ -507,19 +520,24 @@ impl AppWindow {
         // where they hold none of these files.
         let pours = resolution.pours(&arrival);
         let window = parent_window.clone();
-        Self::ask_about_existing_files(&parent_window, pours, options.symlink_mode, move |answer| {
-            let Some(existing_files) = answer else {
-                debug!("Copy called off at the question about the files already there");
-                return;
-            };
-            Self::start_actual_copy_operation(
-                &resolution,
-                &arrival,
-                &target_panel,
-                CopyOptions { existing_files, ..options },
-                &window,
-            );
-        });
+        Self::ask_about_existing_files(
+            &parent_window,
+            pours,
+            options.symlink_mode,
+            move |answer| {
+                let Some(existing_files) = answer else {
+                    debug!("Copy called off at the question about the files already there");
+                    return;
+                };
+                Self::start_actual_copy_operation(
+                    &resolution,
+                    &arrival,
+                    &target_panel,
+                    CopyOptions { existing_files, ..options },
+                    &window,
+                );
+            },
+        );
     }
 
     /// Notes the copy in the journal — cancelled or failed too, since what it made by then
@@ -573,115 +591,143 @@ impl AppWindow {
         let parent_window = parent_window.clone();
 
         // Queued, and started on its turn: copies onto a disk that is busy wait for it.
-        let operation = crate::operations::begin(crate::operations::Kind::Copy, title, footprint, move |id, progress| {
-            // The completion callback runs on the main thread but must be Send to get
-            // there. ThreadGuard is what makes that legal: it is Send for any T and grants
-            // access only from the creating thread, which is exactly where idle_add_once
-            // delivers. The reporter needs none of that — it is plain `Arc`s.
-            let window_guard = glib::thread_guard::ThreadGuard::new(parent_window);
-            let journal_target = arrival.folder.clone();
-            let asked = sources.len();
-            // What is copied comes off the marks, as in Total Commander; what is not stays on.
-            let copied = sources.clone();
-            let began = crate::utils::now();
+        let operation = crate::operations::begin(
+            crate::operations::Kind::Copy,
+            title,
+            footprint,
+            move |id, progress| {
+                // The completion callback runs on the main thread but must be Send to get
+                // there. ThreadGuard is what makes that legal: it is Send for any T and grants
+                // access only from the creating thread, which is exactly where idle_add_once
+                // delivers. The reporter needs none of that — it is plain `Arc`s.
+                let window_guard = glib::thread_guard::ThreadGuard::new(parent_window);
+                let journal_target = arrival.folder.clone();
+                let asked = sources.len();
+                // What is copied comes off the marks, as in Total Commander; what is not stays on.
+                let copied = sources.clone();
+                let began = crate::utils::now();
 
-            crate::copy_manager::copy_async(
-                sources,
-                arrival.folder.clone(),
-                arrival.rename.clone(),
-                options.symlink_mode,
-                replace_dirs,
-                options.write_mode,
-                options.existing_files,
-                progress.clone(),
-                move |outcome| {
-                    let parent_window = window_guard.into_inner();
-                    let reporting = AppWindow::reporting_window(&parent_window);
-                    let window = reporting.as_ref();
+                crate::copy_manager::copy_async(
+                    sources,
+                    arrival.folder.clone(),
+                    arrival.rename.clone(),
+                    options.symlink_mode,
+                    replace_dirs,
+                    options.write_mode,
+                    options.existing_files,
+                    progress.clone(),
+                    move |outcome| {
+                        let parent_window = window_guard.into_inner();
+                        let reporting = AppWindow::reporting_window(&parent_window);
+                        let window = reporting.as_ref();
 
-                    // Whatever the outcome: after a cancellation or an error some of the
-                    // files may already be on disk.
-                    if let Some(window) = window {
-                        window.refresh_showing(&journal_target);
-                    }
-
-                    Self::journal_copy(&outcome, &journal_target, asked, began);
-
-                    // Said whatever the outcome: a copy that failed later on had still left
-                    // these out, and what reports the failure does not list them.
-                    if let Some(message) = outcome.plan.skipped_message() {
-                        info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
+                        // Whatever the outcome: after a cancellation or an error some of the
+                        // files may already be on disk.
                         if let Some(window) = window {
-                            window.show_toast(&message);
+                            window.refresh_showing(&journal_target);
                         }
-                    }
-                    // What a merge left as it was, by the answer given, and what it could not
-                    // do at all.
-                    if let Some(window) = window {
-                        if !outcome.kept.is_empty() {
-                            window.show_toast(&tr!(
+
+                        Self::journal_copy(&outcome, &journal_target, asked, began);
+
+                        // Said whatever the outcome: a copy that failed later on had still left
+                        // these out, and what reports the failure does not list them.
+                        if let Some(message) = outcome.plan.skipped_message() {
+                            info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
+                            if let Some(window) = window {
+                                window.show_toast(&message);
+                            }
+                        }
+                        // What a merge left as it was, by the answer given, and what it could not
+                        // do at all.
+                        if let Some(window) = window {
+                            if !outcome.kept.is_empty() {
+                                window.show_toast(&tr!(
                                 "{n} file was not replaced: it was in the target folder already"
                                     | "{n} files were not replaced: they were in the target folder already"
                                     % outcome.kept.len()
                             ));
+                            }
+                            if !outcome.mismatches.is_empty() {
+                                Self::show_error_dialog(
+                                    window.upcast_ref::<ApplicationWindow>(),
+                                    &tr!("Not everything was copied"),
+                                    &mismatch_messages(
+                                        &outcome.mismatches,
+                                        &journal_target,
+                                        ConflictOperation::Copy,
+                                    ),
+                                );
+                            }
                         }
-                        if !outcome.mismatches.is_empty() {
-                            Self::show_error_dialog(
-                                window.upcast_ref::<ApplicationWindow>(),
-                                &tr!("Not everything was copied"),
-                                &mismatch_messages(&outcome.mismatches, &journal_target, ConflictOperation::Copy),
-                            );
-                        }
-                    }
 
-                    match outcome.result {
-                        Ok(()) => {
-                            info!(items = outcome.plan.items.len(), "All files copied successfully");
-                            if let Some(window) = window {
-                                window.unmark(&copied);
-                                // The old folder a replacement could not delete, beside the new.
-                                for message in &outcome.left_aside {
-                                    window.show_toast(message);
+                        match outcome.result {
+                            Ok(()) => {
+                                info!(
+                                    items = outcome.plan.items.len(),
+                                    "All files copied successfully"
+                                );
+                                if let Some(window) = window {
+                                    window.unmark(&copied);
+                                    // The old folder a replacement could not delete, beside the new.
+                                    for message in &outcome.left_aside {
+                                        window.show_toast(message);
+                                    }
+                                }
+                                if options.verify_checksums {
+                                    Self::verify_copied_files(
+                                        &outcome.plan,
+                                        progress,
+                                        &parent_window,
+                                        id,
+                                    );
+                                } else {
+                                    crate::operations::end(id, OperationOutcome::Completed);
                                 }
                             }
-                            if options.verify_checksums {
-                                Self::verify_copied_files(&outcome.plan, progress, &parent_window, id);
-                            } else {
-                                crate::operations::end(id, OperationOutcome::Completed);
+                            Err(ref error)
+                                if error.is_cancelled() && outcome.left_aside.is_empty() =>
+                            {
+                                debug!("Copy cancelled by user");
+                                crate::operations::end(id, OperationOutcome::Cancelled);
+                            }
+                            // A folder left beside its place makes a stopped copy a failure, with
+                            // where the folder is for its reason: the list keeps it, and "Stop
+                            // and Close" stays to show it rather than closing over it.
+                            Err(ref error) if error.is_cancelled() => {
+                                warn!(left = ?outcome.left_aside, "A cancelled copy left a folder aside");
+                                let reason = outcome.left_aside.join("\n\n");
+                                crate::operations::end(
+                                    id,
+                                    OperationOutcome::Failed(reason.clone()),
+                                );
+                                if let Some(window) = window {
+                                    window.report_failed_operation(&reason);
+                                }
+                            }
+                            Err(error) => {
+                                // Said, and kept in the list: the copy used to just stop,
+                                // leaving a half-filled target directory and no explanation.
+                                error!(error = %error, "File copy failed");
+                                let reason = std::iter::once(error.to_string())
+                                    .chain(outcome.left_aside.iter().cloned())
+                                    .collect::<Vec<_>>()
+                                    .join("\n\n");
+                                crate::operations::end(
+                                    id,
+                                    OperationOutcome::Failed(reason.clone()),
+                                );
+                                if let Some(window) = window {
+                                    window.report_failed_operation(&tr!(
+                                        "Copying failed: {}",
+                                        reason
+                                    ));
+                                }
                             }
                         }
-                        Err(ref error) if error.is_cancelled() && outcome.left_aside.is_empty() => {
-                            debug!("Copy cancelled by user");
-                            crate::operations::end(id, OperationOutcome::Cancelled);
-                        }
-                        // A folder left beside its place makes a stopped copy a failure, with
-                        // where the folder is for its reason: the list keeps it, and "Stop
-                        // and Close" stays to show it rather than closing over it.
-                        Err(ref error) if error.is_cancelled() => {
-                            warn!(left = ?outcome.left_aside, "A cancelled copy left a folder aside");
-                            let reason = outcome.left_aside.join("\n\n");
-                            crate::operations::end(id, OperationOutcome::Failed(reason.clone()));
-                            if let Some(window) = window {
-                                window.report_failed_operation(&reason);
-                            }
-                        }
-                        Err(error) => {
-                            // Said, and kept in the list: the copy used to just stop,
-                            // leaving a half-filled target directory and no explanation.
-                            error!(error = %error, "File copy failed");
-                            let reason = std::iter::once(error.to_string())
-                                .chain(outcome.left_aside.iter().cloned())
-                                .collect::<Vec<_>>()
-                                .join("\n\n");
-                            crate::operations::end(id, OperationOutcome::Failed(reason.clone()));
-                            if let Some(window) = window {
-                                window.report_failed_operation(&tr!("Copying failed: {}", reason));
-                            }
-                        }
-                    }
-                },
-            );
-        });
+                    },
+                );
+            },
+        );
         if !options.background {
             crate::progress_dialog::present_in_front(&parent, &operation);
         }
@@ -733,10 +779,7 @@ mod tests {
     fn accept_without_a_conflict_does_not_replace_a_directory() {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("a.txt"));
-        assert_eq!(
-            resolution.into_approved()[0].existing_dir,
-            ExistingDir::Merge
-        );
+        assert_eq!(resolution.into_approved()[0].existing_dir, ExistingDir::Merge);
     }
 
     #[test]
@@ -815,10 +858,7 @@ mod tests {
         assert!(!resolution.needs_prompt(false));
         resolution.accept_replacing(path("b.txt"));
         resolution.accept_replacing(path("c.txt"));
-        assert_eq!(
-            paths_of(resolution),
-            vec![path("a.txt"), path("b.txt"), path("c.txt")]
-        );
+        assert_eq!(paths_of(resolution), vec![path("a.txt"), path("b.txt"), path("c.txt")]);
     }
 
     #[test]
@@ -836,20 +876,14 @@ mod tests {
     fn merge_keeps_the_existing_directory() {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("dir"), ReplaceDecision::Merge, true);
-        assert_eq!(
-            resolution.into_approved()[0].existing_dir,
-            ExistingDir::Merge
-        );
+        assert_eq!(resolution.into_approved()[0].existing_dir, ExistingDir::Merge);
     }
 
     #[test]
     fn replace_takes_the_existing_directory_away() {
         let mut resolution = ConflictResolution::default();
         resolution.apply(path("dir"), ReplaceDecision::Replace, true);
-        assert_eq!(
-            resolution.into_approved()[0].existing_dir,
-            ExistingDir::Replace
-        );
+        assert_eq!(resolution.into_approved()[0].existing_dir, ExistingDir::Replace);
     }
 
     /// "Replace all" is the destructive answer applied to everything that follows, so

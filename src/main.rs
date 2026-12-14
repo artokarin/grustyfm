@@ -4,9 +4,13 @@ mod admin;
 mod app;
 mod archive;
 mod checksum;
+mod copy_manager;
+mod copy_plan;
+mod deletion;
+mod destination;
 mod errors;
-mod file_panel;
 mod file_entry;
+mod file_panel;
 mod folder_size;
 mod gfile;
 mod i18n;
@@ -17,16 +21,11 @@ mod merge;
 mod modes;
 mod mounts;
 mod name_pattern;
-mod operations;
-mod utils;
-mod progress_dialog;
-mod copy_manager;
-mod copy_plan;
-mod deletion;
-mod destination;
 mod open_with;
+mod operations;
 mod places;
 mod previewer;
+mod progress_dialog;
 mod remote;
 mod search;
 mod search_history;
@@ -36,6 +35,7 @@ mod terminal;
 mod thread_pool;
 mod trash;
 mod ui;
+mod utils;
 
 use gtk::prelude::*;
 use gtk::{gio, glib, Application};
@@ -49,8 +49,7 @@ fn main() -> glib::ExitCode {
     // Logging
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("grustyfm=info")),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("grustyfm=info")),
         )
         .init();
 
@@ -77,9 +76,7 @@ fn main() -> glib::ExitCode {
     };
 
     // The application
-    let app = Application::builder()
-        .application_id(APP_ID)
-        .build();
+    let app = Application::builder().application_id(APP_ID).build();
 
     // Once for the process, before its first window: the histories and the journal are the
     // application's, not a window's. Read again for each window, a second one put the file

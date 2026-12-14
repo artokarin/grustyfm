@@ -65,11 +65,8 @@ impl AppWindow {
         if settings.boolean(MAXIMIZED_KEY) {
             self.maximize();
         }
-        let share = if settings.boolean(REMEMBER_SPLIT_KEY) {
-            settings.double(SPLIT_KEY)
-        } else {
-            EVEN
-        };
+        let share =
+            if settings.boolean(REMEMBER_SPLIT_KEY) { settings.double(SPLIT_KEY) } else { EVEN };
         self.divide_once_allocated(share);
 
         // Turned off, the setting shows what it does at once.
@@ -92,9 +89,7 @@ impl AppWindow {
         let Some(settings) = self.imp().settings.get() else { return };
         let (width, height) = self.default_size();
         let panes = self.imp().panes.get();
-        let mut written = vec![
-            settings.set_boolean(MAXIMIZED_KEY, self.is_maximized()),
-        ];
+        let mut written = vec![settings.set_boolean(MAXIMIZED_KEY, self.is_maximized())];
         // Never set, a side is 0 or less: GTK took the window's natural size, and there is
         // nothing to keep.
         if width > 0 && height > 0 {

@@ -29,9 +29,9 @@
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cell::RefCell;
-use tr::tr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use tr::tr;
 use tracing::warn;
 
 use crate::places::SAVE_KEY;
@@ -86,17 +86,11 @@ impl Kind {
     ];
 
     fn name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(kind, _)| *kind == self)
-            .map_or("", |(_, name)| name)
+        Self::NAMES.iter().find(|(kind, _)| *kind == self).map_or("", |(_, name)| name)
     }
 
     fn from_name(name: &str) -> Option<Self> {
-        Self::NAMES
-            .iter()
-            .find(|(_, known)| *known == name)
-            .map(|(kind, _)| *kind)
+        Self::NAMES.iter().find(|(_, known)| *known == name).map(|(kind, _)| *kind)
     }
 }
 
@@ -119,22 +113,14 @@ pub struct Item {
 impl Item {
     /// What it is called on its own — as it was before the operation where that is known.
     pub fn name(&self) -> String {
-        let title = if self.from_title.is_empty() {
-            &self.to_title
-        } else {
-            &self.from_title
-        };
+        let title = if self.from_title.is_empty() { &self.to_title } else { &self.from_title };
         let trimmed = title.trim_end_matches('/');
-        trimmed
-            .rsplit_once('/')
-            .map_or(trimmed, |(_, name)| name)
-            .to_owned()
+        trimmed.rsplit_once('/').map_or(trimmed, |(_, name)| name).to_owned()
     }
 
     pub fn new(from: Option<&Path>, to: Option<&Path>, fresh: bool) -> Self {
         let title = |path: Option<&Path>| {
-            path.map(crate::utils::format_path_for_display)
-                .unwrap_or_default()
+            path.map(crate::utils::format_path_for_display).unwrap_or_default()
         };
         Self {
             from_title: title(from),
@@ -205,17 +191,17 @@ impl Operation {
             return Some(tr!("It has been undone already"));
         }
         match self.kind {
-            Kind::Delete => Some(tr!(
-                "It cannot be undone: the files were deleted permanently"
-            )),
+            Kind::Delete => Some(tr!("It cannot be undone: the files were deleted permanently")),
             Kind::Copy if self.items.iter().any(|item| item.fresh) => None,
-            Kind::Copy if !self.items.is_empty() => Some(tr!(
-                "It cannot be undone: the copy replaced or merged into what was there"
-            )),
-            Kind::Move if !self.items.is_empty() && self.items.iter().all(|item| item.merged) => Some(tr!(
-                "It cannot be undone: the move merged into what was there"
-            )),
-            _ if self.items.is_empty() => Some(tr!("Nothing of it was done, so there is nothing to undo")),
+            Kind::Copy if !self.items.is_empty() => {
+                Some(tr!("It cannot be undone: the copy replaced or merged into what was there"))
+            }
+            Kind::Move if !self.items.is_empty() && self.items.iter().all(|item| item.merged) => {
+                Some(tr!("It cannot be undone: the move merged into what was there"))
+            }
+            _ if self.items.is_empty() => {
+                Some(tr!("Nothing of it was done, so there is nothing to undo"))
+            }
             _ => None,
         }
     }
@@ -288,11 +274,7 @@ impl Journal {
     /// What Ctrl+Z is about: the latest operation of this session not yet undone — whether
     /// or not it can be, which is for the caller to say.
     pub fn latest_in_session(&self) -> Option<&Operation> {
-        self.session
-            .iter()
-            .rev()
-            .filter_map(|id| self.get(*id))
-            .find(|op| op.undone.is_none())
+        self.session.iter().rev().filter_map(|id| self.get(*id)).find(|op| op.undone.is_none())
     }
 
     /// The operations to show, oldest first.
@@ -426,11 +408,7 @@ impl Journal {
             })
             .collect();
         let next_id = ops.iter().map(|op| op.id).max().unwrap_or(0) + 1;
-        Ok(Self {
-            ops,
-            session: Vec::new(),
-            next_id,
-        })
+        Ok(Self { ops, session: Vec::new(), next_id })
     }
 }
 
@@ -578,12 +556,7 @@ fn save_now() {
 
 fn save() {
     let (enabled, text) = STORE.with_borrow(|store| {
-        let text = store
-            .journal
-            .shown()
-            .next()
-            .is_some()
-            .then(|| store.journal.serialize());
+        let text = store.journal.shown().next().is_some().then(|| store.journal.serialize());
         (store.enabled, text)
     });
     if enabled {

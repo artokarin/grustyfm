@@ -110,7 +110,11 @@ fn newer(copied: Option<u64>, there: Option<u64>) -> Option<Ordering> {
 /// lies under a mismatched folder is not looked at — it is left out with it.
 ///
 /// One query per item: a round trip on a server. Blocking.
-pub fn look(plan: &CopyPlan, roots: &[PathBuf], cancellable: Option<&gio::Cancellable>) -> FmResult<Findings> {
+pub fn look(
+    plan: &CopyPlan,
+    roots: &[PathBuf],
+    cancellable: Option<&gio::Cancellable>,
+) -> FmResult<Findings> {
     let mut findings = Findings::default();
     if roots.is_empty() {
         return Ok(findings);
@@ -132,7 +136,11 @@ pub fn look(plan: &CopyPlan, roots: &[PathBuf], cancellable: Option<&gio::Cancel
         match (item, there.kind) {
             (CopyItem::Directory { .. }, Kind::Dir) => {}
             (CopyItem::Directory { .. }, kind) => {
-                let clash = if kind == Kind::Symlink { Clash::FolderOntoLink } else { Clash::FolderOntoFile };
+                let clash = if kind == Kind::Symlink {
+                    Clash::FolderOntoLink
+                } else {
+                    Clash::FolderOntoFile
+                };
                 findings.mismatches.push(mismatch(clash));
                 cut.push(target);
             }
@@ -180,7 +188,8 @@ pub fn settle(
     let mut settled = plan;
     settled.items.retain(|item| {
         let target = item.target();
-        !left.contains(target) && !findings.mismatches.iter().any(|mismatch| target.starts_with(&mismatch.target))
+        !left.contains(target)
+            && !findings.mismatches.iter().any(|mismatch| target.starts_with(&mismatch.target))
     });
     settled.total_bytes = settled
         .items

@@ -12,10 +12,10 @@
 //!
 //! Not modal, as in Nautilus: several can be open, and the panels stay usable meanwhile.
 
+use adw::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use libadwaita as adw;
-use adw::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -59,7 +59,9 @@ impl AppWindow {
                 let read = gio::spawn_blocking(move || crate::file_panel::entry_of(&folder)).await;
                 match read {
                     Ok(Ok(data)) => window.present_properties(vec![data]),
-                    Ok(Err(error)) => window.show_toast(&tr!("Could not read the folder: {}", error)),
+                    Ok(Err(error)) => {
+                        window.show_toast(&tr!("Could not read the folder: {}", error))
+                    }
                     Err(_) => {}
                 }
             }
@@ -125,11 +127,7 @@ impl AppWindow {
 /// The top of the window: an icon, the name, and what kind of thing it is.
 fn header(items: &[EntryData]) -> adw::PreferencesGroup {
     let (icon, name, kind) = match items {
-        [one] => (
-            icon_of(one),
-            one.name.clone(),
-            describe_kind(one),
-        ),
+        [one] => (icon_of(one), one.name.clone(), describe_kind(one)),
         several => (
             gio::ThemedIcon::new("edit-select-all-symbolic").upcast(),
             tr!("{n} item" | "{n} items" % several.len()),
@@ -187,10 +185,7 @@ fn content_type_of(item: &EntryData) -> String {
     if item.is_dir {
         "inode/directory".to_string()
     } else {
-        item.details
-            .content_type
-            .clone()
-            .unwrap_or_else(|| "application/octet-stream".to_string())
+        item.details.content_type.clone().unwrap_or_else(|| "application/octet-stream".to_string())
     }
 }
 
@@ -283,15 +278,15 @@ fn fill_several(rows: &adw::PreferencesGroup, items: &[EntryData], cancellable: 
 
 /// "5.6 MB (5 871 234 bytes)": the size as the list shows it, and to the byte.
 fn size_with_bytes(size: u64) -> String {
-    format!(
-        "{} ({})",
-        utils::format_file_size(size),
-        tr!("{n} byte" | "{n} bytes" % size)
-    )
+    format!("{} ({})", utils::format_file_size(size), tr!("{n} byte" | "{n} bytes" % size))
 }
 
 /// What is under `roots`, counted as the window watches. See [`folder_size::count`].
-fn counting_row(roots: Vec<PathBuf>, count_roots: bool, cancellable: &gio::Cancellable) -> adw::ActionRow {
+fn counting_row(
+    roots: Vec<PathBuf>,
+    count_roots: bool,
+    cancellable: &gio::Cancellable,
+) -> adw::ActionRow {
     let row = property(&tr!("Contents"), &tr!("Counting…"));
     let tally = Arc::new(Tally::default());
 
@@ -362,9 +357,9 @@ fn link_target_row(path: &Path, cancellable: &gio::Cancellable) -> adw::ActionRo
                 return;
             }
             match info.ok().and_then(|info| info.symlink_target()) {
-                Some(target) => row.set_subtitle(&utils::sanitize_string_for_gtk(
-                    &target.to_string_lossy(),
-                )),
+                Some(target) => {
+                    row.set_subtitle(&utils::sanitize_string_for_gtk(&target.to_string_lossy()))
+                }
                 None => row.set_visible(false),
             }
         }
@@ -383,7 +378,10 @@ fn free_space_row(path: &Path, cancellable: &gio::Cancellable) -> adw::ActionRow
         row,
         async move {
             let info = file
-                .query_filesystem_info_future("filesystem::free,filesystem::size", glib::Priority::DEFAULT)
+                .query_filesystem_info_future(
+                    "filesystem::free,filesystem::size",
+                    glib::Priority::DEFAULT,
+                )
                 .await;
             if cancellable.is_cancelled() {
                 return;

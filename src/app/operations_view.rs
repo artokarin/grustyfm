@@ -125,7 +125,9 @@ impl AppWindow {
         ring.set_content_width(16);
         ring.set_content_height(16);
         let shown = fraction.clone();
-        ring.set_draw_func(move |area, cairo, width, height| draw_ring(area, cairo, width, height, shown.get()));
+        ring.set_draw_func(move |area, cairo, width, height| {
+            draw_ring(area, cairo, width, height, shown.get())
+        });
         let icon = gtk::Image::new();
         let stack = gtk::Stack::new();
         stack.add_child(&ring);
@@ -155,8 +157,10 @@ impl AppWindow {
                     window,
                     move || {
                         let button = window.imp().operations_button.get();
-                        let lost = GtkWindowExt::focus(&window)
-                            .is_none_or(|focus| focus == *button.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&button));
+                        let lost = GtkWindowExt::focus(&window).is_none_or(|focus| {
+                            focus == *button.upcast_ref::<gtk::Widget>()
+                                || focus.is_ancestor(&button)
+                        });
                         if lost {
                             window.active_panel().focus_cursor();
                         }
@@ -218,16 +222,16 @@ impl AppWindow {
     /// The last window closing while operations are unfinished asks first: closed, it
     /// takes them with it. Another window keeps them going, and asks nothing.
     pub(super) fn close_requested(&self) -> glib::Propagation {
-        let others = self
-            .application()
-            .map(|application| application.windows().len() > 1)
-            .unwrap_or(false);
+        let others =
+            self.application().map(|application| application.windows().len() > 1).unwrap_or(false);
         if self.imp().closing_anyway.get() || others || operations::unfinished() == 0 {
             return glib::Propagation::Proceed;
         }
         let dialog = adw::AlertDialog::new(
             Some(&tr!("File operations are still going on")),
-            Some(&tr!("If the window is closed, they are stopped, and what is half written is removed.")),
+            Some(&tr!(
+                "If the window is closed, they are stopped, and what is half written is removed."
+            )),
         );
         dialog.add_responses(&[("keep", &tr!("Do Not Close")), ("stop", &tr!("Stop and Close"))]);
         dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
@@ -352,12 +356,8 @@ impl View {
             .iter()
             .map(|operation| (operation.id, row_kind(&operation.state())))
             .collect();
-        let built: Vec<(operations::Id, u8)> = self
-            .rows
-            .borrow()
-            .iter()
-            .map(|row| (row.operation.id, row.kind))
-            .collect();
+        let built: Vec<(operations::Id, u8)> =
+            self.rows.borrow().iter().map(|row| (row.operation.id, row.kind)).collect();
         if shape == built && !shape.is_empty() {
             self.refresh();
             return;
@@ -398,26 +398,51 @@ impl View {
         // A deletion has no window to bring back: this row is all of it.
         let details = (operation.kind != operations::Kind::Delete).then(|| {
             let window = self.window.clone();
-            self.action_button(operation, "view-more-horizontal-symbolic", &tr!("Details"), move |operation| {
-                if let Some(window) = window.upgrade() {
-                    // Back in front: the window it had before it was sent to the background.
-                    window.imp().operations_button.popdown();
-                    crate::progress_dialog::present_operation_window(&window, operation);
-                }
-            })
+            self.action_button(
+                operation,
+                "view-more-horizontal-symbolic",
+                &tr!("Details"),
+                move |operation| {
+                    if let Some(window) = window.upgrade() {
+                        // Back in front: the window it had before it was sent to the background.
+                        window.imp().operations_button.popdown();
+                        crate::progress_dialog::present_operation_window(&window, operation);
+                    }
+                },
+            )
         });
-        let pause = self.action_button(operation, "media-playback-pause-symbolic", &tr!("Pause"), |operation| {
-            operation.set_paused(!operation.is_paused());
-        });
-        let start_now = self.action_button(operation, "media-skip-forward-symbolic", &tr!("Start now"), |operation| {
-            operation.start_now();
-        });
-        let cancel = self.action_button(operation, "process-stop-symbolic", &tr!("Cancel the operation"), |operation| {
-            operation.cancel();
-        });
-        let dismiss = self.action_button(operation, "window-close-symbolic", &tr!("Remove from the list"), |operation| {
-            operations::dismiss(operation.id);
-        });
+        let pause = self.action_button(
+            operation,
+            "media-playback-pause-symbolic",
+            &tr!("Pause"),
+            |operation| {
+                operation.set_paused(!operation.is_paused());
+            },
+        );
+        let start_now = self.action_button(
+            operation,
+            "media-skip-forward-symbolic",
+            &tr!("Start now"),
+            |operation| {
+                operation.start_now();
+            },
+        );
+        let cancel = self.action_button(
+            operation,
+            "process-stop-symbolic",
+            &tr!("Cancel the operation"),
+            |operation| {
+                operation.cancel();
+            },
+        );
+        let dismiss = self.action_button(
+            operation,
+            "window-close-symbolic",
+            &tr!("Remove from the list"),
+            |operation| {
+                operations::dismiss(operation.id);
+            },
+        );
         if failed {
             if let Some(details) = &details {
                 top.append(details);
@@ -485,7 +510,9 @@ impl View {
         for row in self.rows.borrow().iter() {
             let operation = &row.operation;
             match operation.fraction() {
-                Some(fraction) if !matches!(operation.state(), State::Waiting) => row.bar.set_fraction(fraction),
+                Some(fraction) if !matches!(operation.state(), State::Waiting) => {
+                    row.bar.set_fraction(fraction)
+                }
                 _ => row.bar.set_fraction(0.0),
             }
             let (text, wrong) = operation.status_line();
@@ -498,7 +525,11 @@ impl View {
                 row.status.add_css_class("dim-label");
             }
             let paused = operation.is_paused();
-            row.pause.set_icon_name(if paused { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" });
+            row.pause.set_icon_name(if paused {
+                "media-playback-start-symbolic"
+            } else {
+                "media-playback-pause-symbolic"
+            });
             let what = if paused { tr!("Resume") } else { tr!("Pause") };
             row.pause.set_tooltip_text(Some(&what));
             row.pause.update_property(&[gtk::accessible::Property::Label(&tr!(
@@ -524,9 +555,9 @@ impl View {
             State::Ended(_) => false,
         });
         let unfinished = all.iter().any(|operation| operation.is_unfinished());
-        let failed = all
-            .iter()
-            .any(|operation| matches!(operation.state(), State::Ended(OperationOutcome::Failed(_))));
+        let failed = all.iter().any(|operation| {
+            matches!(operation.state(), State::Ended(OperationOutcome::Failed(_)))
+        });
 
         let look = if going || (unfinished && self.look.get() == Look::Ring) {
             Look::Ring
@@ -594,15 +625,24 @@ impl View {
             Look::Hidden => String::new(),
         };
         button.update_property(&[gtk::accessible::Property::Description(&said)]);
-        button.set_tooltip_text(Some(&said).filter(|said| !said.is_empty()).map(|said| said.as_str()));
+        button.set_tooltip_text(
+            Some(&said).filter(|said| !said.is_empty()).map(|said| said.as_str()),
+        );
     }
 }
 
 /// The ring: a faint circle, and over it the part done as a slice from the top, clockwise —
 /// in the colour of the text, so it reads on a light header bar and a dark one alike.
-fn draw_ring(area: &gtk::DrawingArea, cairo: &gtk::cairo::Context, width: i32, height: i32, fraction: Option<f64>) {
+fn draw_ring(
+    area: &gtk::DrawingArea,
+    cairo: &gtk::cairo::Context,
+    width: i32,
+    height: i32,
+    fraction: Option<f64>,
+) {
     let color = area.color();
-    let (red, green, blue) = (f64::from(color.red()), f64::from(color.green()), f64::from(color.blue()));
+    let (red, green, blue) =
+        (f64::from(color.red()), f64::from(color.green()), f64::from(color.blue()));
     let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
     let radius = x.min(y) - 1.0;
     cairo.set_source_rgba(red, green, blue, 0.25 * f64::from(color.alpha()));

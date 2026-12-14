@@ -27,8 +27,7 @@ impl FilePanel {
     /// Wires the lock button: from `setup`. It is not there at all without the backend.
     pub(super) fn connect_admin(&self) {
         let imp = self.imp();
-        imp.admin_button
-            .set_visible(admin::available() && crate::remote::gvfs_root().is_some());
+        imp.admin_button.set_visible(admin::available() && crate::remote::gvfs_root().is_some());
         imp.admin_button.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -106,7 +105,8 @@ impl FilePanel {
                 }
                 panel.navigate_to(&open);
                 if open != local {
-                    let on_the_way = local.ancestors().find(|place| place.parent() == Some(open.as_path()));
+                    let on_the_way =
+                        local.ancestors().find(|place| place.parent() == Some(open.as_path()));
                     // After the navigation, which clears it; the read picks it up.
                     *panel.imp().pending_focus.borrow_mut() = on_the_way.map(Path::to_path_buf);
                 }

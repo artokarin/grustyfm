@@ -23,7 +23,9 @@ impl AppWindow {
     /// Each panel's bar: its buttons act on that panel, made the active one.
     pub(super) fn connect_wastebasket(&self) {
         let imp = self.imp();
-        for (side, panel) in [(PanelSide::Left, imp.left_panel.get()), (PanelSide::Right, imp.right_panel.get())] {
+        for (side, panel) in
+            [(PanelSide::Left, imp.left_panel.get()), (PanelSide::Right, imp.right_panel.get())]
+        {
             panel.set_on_wastebasket_callback(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -106,7 +108,8 @@ impl AppWindow {
             None => Outcome::Completed,
             Some(error) => Outcome::Failed(error.clone()),
         };
-        let id = journal::record(Operation::new(journal::Kind::Restore, began, records, asked, outcome));
+        let id =
+            journal::record(Operation::new(journal::Kind::Restore, began, records, asked, outcome));
 
         self.refresh_wastebasket();
         for (_, _, original) in &restored {
@@ -116,10 +119,8 @@ impl AppWindow {
         }
         match failures.as_slice() {
             [] => self.show_toast_with_undo(
-                &tr!(
-                    "{n} item restored from the wastebasket"
-                    | "{n} items restored from the wastebasket" % restored.len()
-                ),
+                &tr!("{n} item restored from the wastebasket"
+                    | "{n} items restored from the wastebasket" % restored.len()),
                 id,
             ),
             [one] => self.show_toast(one),
@@ -143,8 +144,10 @@ impl AppWindow {
         glib::spawn_future_local(async move {
             let gathered = gio::spawn_blocking(|| {
                 let trashes = crate::trash::all();
-                let doomed: Vec<Doomed> =
-                    crate::trash::items(&trashes).iter().map(|item| named_as_it_was(item)).collect();
+                let doomed: Vec<Doomed> = crate::trash::items(&trashes)
+                    .iter()
+                    .map(|item| named_as_it_was(item))
+                    .collect();
                 (trashes, doomed)
             })
             .await;

@@ -129,7 +129,8 @@ impl Situation {
     pub fn look(kind: LinkKind, folder: &Path, sources: &[PathBuf]) -> Situation {
         let folder_place = Place::of(folder);
         let source_places: Vec<Place> = sources.iter().map(|source| Place::of(source)).collect();
-        let all_here = folder_place == Place::Here && source_places.iter().all(|place| *place == Place::Here);
+        let all_here =
+            folder_place == Place::Here && source_places.iter().all(|place| *place == Place::Here);
         let one_disk = kind == LinkKind::Hard && all_here && {
             // A folder still to be made will be on the disk of the nearest one above it.
             let there = folder.ancestors().find(|above| gfile::exists(above)).unwrap_or(folder);
@@ -154,7 +155,9 @@ pub fn block(kind: LinkKind, situation: &Situation) -> Option<LinkBlock> {
             }
         }
         LinkKind::Symbolic => match folder {
-            Place::Mount(_) => sources.iter().any(|source| source != folder).then_some(LinkBlock::OffTheMount),
+            Place::Mount(_) => {
+                sources.iter().any(|source| source != folder).then_some(LinkBlock::OffTheMount)
+            }
             _ => sources
                 .iter()
                 .any(|source| matches!(source, Place::Mount(_)))
@@ -178,7 +181,12 @@ pub fn taken(arrival: &Arrival, sources: &[PathBuf]) -> Option<LinkBlock> {
 /// The dialog's verdict on a path for links of `kind` to `sources`: where the F5 dialog
 /// would put a copy ([`destination::resolve`]), held to the links' rules, then to the
 /// refusals of every transfer, then to the names taken. Asks the disk.
-pub fn judge(kind: LinkKind, path: &Path, folder_meant: bool, sources: &[PathBuf]) -> Result<Destination, Refusal> {
+pub fn judge(
+    kind: LinkKind,
+    path: &Path,
+    folder_meant: bool,
+    sources: &[PathBuf],
+) -> Result<Destination, Refusal> {
     let destination = destination::resolve(&Facts::look(path, folder_meant, sources))?;
     let arrival = destination.arrival();
     if let Some(block) = block(kind, &Situation::look(kind, &arrival.folder, sources)) {
@@ -201,7 +209,9 @@ pub fn link_text(folder: &Path, target: &Path, relative: bool) -> PathBuf {
 }
 
 fn link_text_under(folder: &Path, target: &Path, relative: bool, gvfs_root: &Path) -> PathBuf {
-    let local = |path: &Path| crate::admin::local_under(path, gvfs_root).unwrap_or_else(|| path.to_path_buf());
+    let local = |path: &Path| {
+        crate::admin::local_under(path, gvfs_root).unwrap_or_else(|| path.to_path_buf())
+    };
     match Place::of_under(folder, gvfs_root) {
         // A path of ours means nothing to the server: the way there, as the mount shows it.
         Place::Mount(_) => relative_path(folder, target),
@@ -282,12 +292,18 @@ mod tests {
     #[test]
     fn a_place_is_told_by_its_mount() {
         assert_eq!(place("/home/u/a.txt"), Place::Here);
-        assert_eq!(place("/run/user/1000/gvfs/admin:/etc/hosts"), Place::Admin(PathBuf::from("/etc/hosts")));
+        assert_eq!(
+            place("/run/user/1000/gvfs/admin:/etc/hosts"),
+            Place::Admin(PathBuf::from("/etc/hosts"))
+        );
         assert_eq!(
             place("/run/user/1000/gvfs/sftp:host=example-server/home/u/a.txt"),
             Place::Mount(PathBuf::from("/run/user/1000/gvfs/sftp:host=example-server"))
         );
-        assert_eq!(place("/run/user/1000/gvfs/archive:host=file%253A%252F%252F%252Fa.zip/x"), Place::Archive);
+        assert_eq!(
+            place("/run/user/1000/gvfs/archive:host=file%253A%252F%252F%252Fa.zip/x"),
+            Place::Archive
+        );
     }
 
     #[test]
@@ -295,7 +311,10 @@ mod tests {
         let way = |from: &str, to: &str| relative_path(Path::new(from), Path::new(to));
         assert_eq!(way("/home/u/docs", "/home/u/docs/a.txt"), PathBuf::from("a.txt"));
         assert_eq!(way("/home/u/links", "/home/u/docs/a.txt"), PathBuf::from("../docs/a.txt"));
-        assert_eq!(way("/home/u/a/b/c", "/home/u/docs/a.txt"), PathBuf::from("../../../docs/a.txt"));
+        assert_eq!(
+            way("/home/u/a/b/c", "/home/u/docs/a.txt"),
+            PathBuf::from("../../../docs/a.txt")
+        );
         assert_eq!(way("/home/u", "/home/u/docs/deep/a.txt"), PathBuf::from("docs/deep/a.txt"));
         assert_eq!(way("/home/u", "/etc/hosts"), PathBuf::from("../../etc/hosts"));
         assert_eq!(way("/home/u/docs/inner", "/home/u/docs"), PathBuf::from(".."));
@@ -310,8 +329,14 @@ mod tests {
     #[test]
     fn an_archive_refuses_a_link_either_way() {
         for kind in [LinkKind::Symbolic, LinkKind::Hard] {
-            assert_eq!(block(kind, &situation(Place::Archive, vec![Place::Here], true)), Some(LinkBlock::Archive));
-            assert_eq!(block(kind, &situation(Place::Here, vec![Place::Archive], true)), Some(LinkBlock::Archive));
+            assert_eq!(
+                block(kind, &situation(Place::Archive, vec![Place::Here], true)),
+                Some(LinkBlock::Archive)
+            );
+            assert_eq!(
+                block(kind, &situation(Place::Here, vec![Place::Archive], true)),
+                Some(LinkBlock::Archive)
+            );
         }
     }
 
@@ -319,11 +344,20 @@ mod tests {
     fn a_hard_link_is_made_on_this_computer_within_one_disk() {
         let hard = |s: Situation| block(LinkKind::Hard, &s);
         assert_eq!(hard(situation(Place::Here, vec![Place::Here, Place::Here], true)), None);
-        assert_eq!(hard(situation(Place::Here, vec![Place::Here], false)), Some(LinkBlock::HardAcrossDisks));
+        assert_eq!(
+            hard(situation(Place::Here, vec![Place::Here], false)),
+            Some(LinkBlock::HardAcrossDisks)
+        );
         let mount = Place::Mount(PathBuf::from("/run/user/1000/gvfs/sftp:host=h"));
-        assert_eq!(hard(situation(mount.clone(), vec![mount], false)), Some(LinkBlock::HardNotHere));
+        assert_eq!(
+            hard(situation(mount.clone(), vec![mount], false)),
+            Some(LinkBlock::HardNotHere)
+        );
         let admin = Place::Admin(PathBuf::from("/etc"));
-        assert_eq!(hard(situation(admin.clone(), vec![Place::Here], false)), Some(LinkBlock::HardNotHere));
+        assert_eq!(
+            hard(situation(admin.clone(), vec![Place::Here], false)),
+            Some(LinkBlock::HardNotHere)
+        );
         assert_eq!(hard(situation(Place::Here, vec![admin], false)), Some(LinkBlock::HardNotHere));
     }
 
@@ -333,9 +367,18 @@ mod tests {
         let one = Place::Mount(PathBuf::from("/run/user/1000/gvfs/sftp:host=one"));
         let two = Place::Mount(PathBuf::from("/run/user/1000/gvfs/sftp:host=two"));
         assert_eq!(symbolic(situation(one.clone(), vec![one.clone()], false)), None);
-        assert_eq!(symbolic(situation(one.clone(), vec![two.clone()], false)), Some(LinkBlock::OffTheMount));
-        assert_eq!(symbolic(situation(one.clone(), vec![Place::Here], false)), Some(LinkBlock::OffTheMount));
-        assert_eq!(symbolic(situation(Place::Here, vec![Place::Here, two], false)), Some(LinkBlock::OntoAMount));
+        assert_eq!(
+            symbolic(situation(one.clone(), vec![two.clone()], false)),
+            Some(LinkBlock::OffTheMount)
+        );
+        assert_eq!(
+            symbolic(situation(one.clone(), vec![Place::Here], false)),
+            Some(LinkBlock::OffTheMount)
+        );
+        assert_eq!(
+            symbolic(situation(Place::Here, vec![Place::Here, two], false)),
+            Some(LinkBlock::OntoAMount)
+        );
         // The administrator's places are this computer's: one way or the other is fine.
         let admin = Place::Admin(PathBuf::from("/etc"));
         assert_eq!(symbolic(situation(admin.clone(), vec![Place::Here], false)), None);
@@ -349,7 +392,10 @@ mod tests {
         let folder = Path::new("/run/user/1000/gvfs/sftp:host=h/home/u/links");
         let target = Path::new("/run/user/1000/gvfs/sftp:host=h/home/u/docs/a.txt");
         for relative in [false, true] {
-            assert_eq!(link_text_under(folder, target, relative, Path::new(GVFS)), PathBuf::from("../docs/a.txt"));
+            assert_eq!(
+                link_text_under(folder, target, relative, Path::new(GVFS)),
+                PathBuf::from("../docs/a.txt")
+            );
         }
     }
 
@@ -361,7 +407,10 @@ mod tests {
             link_text_under(folder, target, false, Path::new(GVFS)),
             PathBuf::from("/nonexistent-grustyfm-test/docs/a.txt")
         );
-        assert_eq!(link_text_under(folder, target, true, Path::new(GVFS)), PathBuf::from("../docs/a.txt"));
+        assert_eq!(
+            link_text_under(folder, target, true, Path::new(GVFS)),
+            PathBuf::from("../docs/a.txt")
+        );
     }
 
     /// Counted by the paths alone, `../docs/a.txt` from a folder reached through a link
@@ -374,10 +423,16 @@ mod tests {
         std::fs::create_dir_all(base.join("deep/inner")).unwrap();
         std::os::unix::fs::symlink(base.join("deep/inner"), base.join("shortcut")).unwrap();
         let target = base.join("docs/a.txt");
-        assert_eq!(link_text_here(&base.join("shortcut"), &target, true), PathBuf::from("../../docs/a.txt"));
+        assert_eq!(
+            link_text_here(&base.join("shortcut"), &target, true),
+            PathBuf::from("../../docs/a.txt")
+        );
         assert_eq!(link_text_here(&base.join("shortcut"), &target, false), target);
         // A folder still to be made counts from the one above it that is there.
-        assert_eq!(link_text_here(&base.join("shortcut/new"), &target, true), PathBuf::from("../../../docs/a.txt"));
+        assert_eq!(
+            link_text_here(&base.join("shortcut/new"), &target, true),
+            PathBuf::from("../../../docs/a.txt")
+        );
     }
 
     #[test]
@@ -392,7 +447,10 @@ mod tests {
         let symbolic = judge(LinkKind::Symbolic, &base.join("links"), false, &sources).unwrap();
         assert_eq!(symbolic, Destination::Into(base.join("links")));
         make(LinkKind::Symbolic, &source, &base.join("links/a.txt"), true).unwrap();
-        assert_eq!(std::fs::read_link(base.join("links/a.txt")).unwrap(), PathBuf::from("../a.txt"));
+        assert_eq!(
+            std::fs::read_link(base.join("links/a.txt")).unwrap(),
+            PathBuf::from("../a.txt")
+        );
 
         assert_eq!(
             judge(LinkKind::Hard, &base.join("links"), false, &sources),
@@ -401,7 +459,10 @@ mod tests {
         let named = judge(LinkKind::Hard, &base.join("links/b.txt"), false, &sources).unwrap();
         let link = named.arrival().folder.join(named.arrival().rename.unwrap());
         make(LinkKind::Hard, &source, &link, false).unwrap();
-        assert_eq!(std::fs::metadata(&link).unwrap().ino(), std::fs::metadata(&source).unwrap().ino());
+        assert_eq!(
+            std::fs::metadata(&link).unwrap().ino(),
+            std::fs::metadata(&source).unwrap().ino()
+        );
 
         // Beside itself under its own name is no link at all.
         assert_eq!(judge(LinkKind::Symbolic, &source, false, &sources), Err(Refusal::Itself));

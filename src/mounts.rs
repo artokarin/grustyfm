@@ -22,7 +22,16 @@ fn is_far(kind: &str) -> bool {
         || kind.starts_with("fuse.")
         || matches!(
             kind,
-            "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "autofs" | "9p" | "ceph" | "glusterfs" | "afs"
+            "nfs"
+                | "nfs4"
+                | "cifs"
+                | "smb3"
+                | "smbfs"
+                | "autofs"
+                | "9p"
+                | "ceph"
+                | "glusterfs"
+                | "afs"
         )
 }
 
@@ -52,9 +61,7 @@ fn unescape_field(field: &str) -> String {
     let mut rest = field;
     while let Some(at) = rest.find('\\') {
         out.push_str(&rest[..at]);
-        let code = rest
-            .get(at + 1..at + 4)
-            .and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        let code = rest.get(at + 1..at + 4).and_then(|digits| u8::from_str_radix(digits, 8).ok());
         match code {
             Some(byte) => {
                 out.push(char::from(byte));

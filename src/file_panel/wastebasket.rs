@@ -53,7 +53,9 @@ impl FilePanel {
     pub(super) fn connect_wastebasket(&self) {
         install_bar_css();
         let imp = self.imp();
-        for (button, ask) in [(imp.trash_restore.get(), Ask::Restore), (imp.trash_empty.get(), Ask::Empty)] {
+        for (button, ask) in
+            [(imp.trash_restore.get(), Ask::Restore), (imp.trash_empty.get(), Ask::Empty)]
+        {
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = panel)]
                 self,

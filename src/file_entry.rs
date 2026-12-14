@@ -65,20 +65,14 @@ impl EntryData {
     pub fn is_file(&self) -> bool {
         !self.is_dir
             && !self.is_broken
-            && self
-                .details
-                .mode
-                .is_none_or(|mode| mode & libc::S_IFMT == libc::S_IFREG)
+            && self.details.mode.is_none_or(|mode| mode & libc::S_IFMT == libc::S_IFREG)
     }
 
     /// Whether the type is to be found out from the contents: a regular file with
     /// something in it, whose name says nothing. Not a FIFO or a device — opening one
     /// blocks or does worse — and not an empty file, which has nothing to tell by.
     pub fn wants_sniffing(&self) -> bool {
-        let regular = self
-            .details
-            .mode
-            .is_some_and(|mode| mode & libc::S_IFMT == libc::S_IFREG);
+        let regular = self.details.mode.is_some_and(|mode| mode & libc::S_IFMT == libc::S_IFREG);
         self.details.content_type.is_none()
             && !self.is_dir
             && !self.is_broken
@@ -247,10 +241,7 @@ mod tests {
             path: PathBuf::from("/tmp/a.txt"),
             is_symlink: true,
             is_broken: true,
-            details: Details {
-                size: Some(3),
-                ..Details::default()
-            },
+            details: Details { size: Some(3), ..Details::default() },
             ..EntryData::default()
         };
         let entry = FileEntry::from_data(data.clone());

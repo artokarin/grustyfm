@@ -2,8 +2,8 @@
 
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Box, Orientation};
-use std::rc::Rc;
 use std::path::Path;
+use std::rc::Rc;
 use tr::tr;
 
 use crate::ui;
@@ -108,17 +108,20 @@ impl AppWindow {
         main_box.append(&desc_label);
 
         // Details of the files or folders
-        let info_frame_title = if is_directory { tr!("Folder details") } else { tr!("File details") };
+        let info_frame_title =
+            if is_directory { tr!("Folder details") } else { tr!("File details") };
         let files_box = Box::new(Orientation::Vertical, 12);
 
         // The source object
         let source_box = Box::new(Orientation::Vertical, 4);
-        let source_title_text = if is_directory { tr!("Source folder:") } else { tr!("Source file:") };
+        let source_title_text =
+            if is_directory { tr!("Source folder:") } else { tr!("Source file:") };
         let source_title = gtk::Label::new(Some(&source_title_text));
         source_title.add_css_class("heading");
         source_title.set_halign(gtk::Align::Start);
 
-        let source_path_label = gtk::Label::new(Some(&crate::utils::format_path_for_display(source_path)));
+        let source_path_label =
+            gtk::Label::new(Some(&crate::utils::format_path_for_display(source_path)));
         source_path_label.add_css_class("monospace");
         source_path_label.set_halign(gtk::Align::Start);
         source_path_label.set_wrap(true);
@@ -137,12 +140,14 @@ impl AppWindow {
 
         // The object already there
         let target_box = Box::new(Orientation::Vertical, 4);
-        let target_title_text = if is_directory { tr!("Existing folder:") } else { tr!("Existing file:") };
+        let target_title_text =
+            if is_directory { tr!("Existing folder:") } else { tr!("Existing file:") };
         let target_title = gtk::Label::new(Some(&target_title_text));
         target_title.add_css_class("heading");
         target_title.set_halign(gtk::Align::Start);
 
-        let target_path_label = gtk::Label::new(Some(&crate::utils::format_path_for_display(target_path)));
+        let target_path_label =
+            gtk::Label::new(Some(&crate::utils::format_path_for_display(target_path)));
         target_path_label.add_css_class("monospace");
         target_path_label.set_halign(gtk::Align::Start);
         target_path_label.set_wrap(true);
@@ -191,7 +196,8 @@ impl AppWindow {
         // nothing on the button told it would. The kinds here are the same on both sides —
         // a folder meeting a file is refused before any question.
         let replace_all_button = if show_replace_all {
-            let label = if is_directory { tr!("Replace all folders") } else { tr!("Replace all files") };
+            let label =
+                if is_directory { tr!("Replace all folders") } else { tr!("Replace all files") };
             let button = gtk::Button::with_label(&label);
             button.add_css_class("destructive-action");
             button_box.append(&button);

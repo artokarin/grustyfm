@@ -53,11 +53,8 @@ impl Changes {
 /// folder leaves as it is. A row stays only while the listing has its path with every
 /// detail equal; a changed one goes and comes back as a new entry.
 pub(super) fn changes(old: &[Option<&EntryData>], new: &[EntryData]) -> Changes {
-    let by_path: HashMap<&Path, usize> = new
-        .iter()
-        .enumerate()
-        .map(|(i, entry)| (entry.path.as_path(), i))
-        .collect();
+    let by_path: HashMap<&Path, usize> =
+        new.iter().enumerate().map(|(i, entry)| (entry.path.as_path(), i)).collect();
     let mut kept = vec![false; new.len()];
     let mut gone = Vec::new();
     for (position, row) in old.iter().enumerate() {
@@ -67,10 +64,7 @@ pub(super) fn changes(old: &[Option<&EntryData>], new: &[EntryData]) -> Changes 
             _ => gone.push(position as u32),
         }
     }
-    Changes {
-        gone,
-        new: (0..new.len()).filter(|&i| !kept[i]).collect(),
-    }
+    Changes { gone, new: (0..new.len()).filter(|&i| !kept[i]).collect() }
 }
 
 impl FilePanel {
@@ -78,12 +72,7 @@ impl FilePanel {
     /// that is not this machine's. Nothing to do for the folder already watched.
     pub(super) fn watch_folder(&self, path: &Path) {
         let imp = self.imp();
-        if imp
-            .watch
-            .borrow()
-            .as_ref()
-            .is_some_and(|(watched, _)| watched == path)
-        {
+        if imp.watch.borrow().as_ref().is_some_and(|(watched, _)| watched == path) {
             return;
         }
         self.stop_watching();
@@ -123,10 +112,7 @@ impl FilePanel {
         if imp.watch_timer.borrow().is_some() {
             return;
         }
-        let since = imp
-            .watch_read_at
-            .get()
-            .map_or(AT_MOST_EVERY, |at| at.elapsed());
+        let since = imp.watch_read_at.get().map_or(AT_MOST_EVERY, |at| at.elapsed());
         let delay = SETTLE.max(AT_MOST_EVERY.saturating_sub(since));
         let timer = glib::timeout_add_local_once(
             delay,
@@ -196,10 +182,9 @@ impl FilePanel {
             }
             return;
         }
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+        let name = path
+            .file_name()
+            .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
         self.report_error(&tr!("The folder \"{}\" is no longer there", name));
         if let Some(still_there) = path.ancestors().skip(1).find(|place| place.is_dir()) {
             self.navigate_to(still_there);
@@ -211,16 +196,18 @@ impl FilePanel {
     /// the folders read again for the results of a search, whose other rows may have come
     /// in since. A row replaced because it changed stays marked if it was, and keeps the
     /// cursor if it had it — GTK would move that to a neighbour.
-    pub(super) fn merge_entries(&self, entries: Vec<EntryData>, fresh: impl Fn(&FileEntry) -> bool) {
+    pub(super) fn merge_entries(
+        &self,
+        entries: Vec<EntryData>,
+        fresh: impl Fn(&FileEntry) -> bool,
+    ) {
         let imp = self.imp();
         let store = imp.store();
         let rows: Vec<FileEntry> = (0..store.n_items())
             .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
             .collect();
-        let old: Vec<Option<&EntryData>> = rows
-            .iter()
-            .map(|row| (!row.is_parent() && fresh(row)).then(|| row.data()))
-            .collect();
+        let old: Vec<Option<&EntryData>> =
+            rows.iter().map(|row| (!row.is_parent() && fresh(row)).then(|| row.data())).collect();
         let change = changes(&old, &entries);
         if change.is_empty() {
             return;
@@ -267,18 +254,13 @@ mod tests {
         EntryData {
             name: name.to_string(),
             path: PathBuf::from("/d").join(name),
-            details: Details {
-                size: Some(size),
-                ..Details::default()
-            },
+            details: Details { size: Some(size), ..Details::default() },
             ..EntryData::default()
         }
     }
 
     fn rows(entries: &[EntryData]) -> Vec<Option<&EntryData>> {
-        std::iter::once(None)
-            .chain(entries.iter().map(Some))
-            .collect()
+        std::iter::once(None).chain(entries.iter().map(Some)).collect()
     }
 
     #[test]
@@ -293,38 +275,20 @@ mod tests {
         let before = [entry("a", 1), entry("b", 2)];
         let after = [entry("b", 2), entry("c", 3)];
         // Position 0 is "..", which stays.
-        assert_eq!(
-            changes(&rows(&before), &after),
-            Changes {
-                gone: vec![1],
-                new: vec![1]
-            }
-        );
+        assert_eq!(changes(&rows(&before), &after), Changes { gone: vec![1], new: vec![1] });
     }
 
     #[test]
     fn a_changed_file_goes_and_comes_back() {
         let before = [entry("a", 1), entry("growing", 10)];
         let after = [entry("a", 1), entry("growing", 20)];
-        assert_eq!(
-            changes(&rows(&before), &after),
-            Changes {
-                gone: vec![2],
-                new: vec![1]
-            }
-        );
+        assert_eq!(changes(&rows(&before), &after), Changes { gone: vec![2], new: vec![1] });
     }
 
     #[test]
     fn an_emptied_folder_loses_everything_but_the_parent() {
         let before = [entry("a", 1), entry("b", 2)];
-        assert_eq!(
-            changes(&rows(&before), &[]),
-            Changes {
-                gone: vec![1, 2],
-                new: vec![]
-            }
-        );
+        assert_eq!(changes(&rows(&before), &[]), Changes { gone: vec![1, 2], new: vec![] });
     }
 
     #[test]
@@ -332,10 +296,7 @@ mod tests {
         let before = [entry("a", 1), entry("a", 1)];
         assert_eq!(
             changes(&rows(&before), &[entry("a", 1)]),
-            Changes {
-                gone: vec![2],
-                new: vec![]
-            }
+            Changes { gone: vec![2], new: vec![] }
         );
     }
 }

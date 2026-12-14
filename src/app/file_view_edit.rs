@@ -53,10 +53,7 @@ impl AppWindow {
                 self,
                 move |_error| {
                     window.show_toast(&tr!("Could not open the external previewer"));
-                    Self::view_file(
-                        window.upcast_ref::<ApplicationWindow>(),
-                        &fallback_path,
-                    );
+                    Self::view_file(window.upcast_ref::<ApplicationWindow>(), &fallback_path);
                 }
             ),
         );
@@ -64,19 +61,15 @@ impl AppWindow {
 
     pub(crate) fn view_file(parent_window: &ApplicationWindow, file_path: &Path) {
         // The extension is what tells us the type
-        let extension = file_path.extension()
-            .and_then(|ext| ext.to_str())
-            .unwrap_or("")
-            .to_lowercase();
+        let extension =
+            file_path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_lowercase();
 
         // Binary extensions that cannot be shown as text
         let binary_extensions = [
-            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-            "zip", "rar", "7z", "tar", "gz", "bz2",
-            "jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp",
-            "mp3", "wav", "flac", "ogg", "mp4", "avi", "mkv", "mov",
-            "exe", "dll", "so", "dmg", "deb", "rpm",
-            "iso", "img", "bin", "db", "sqlite"
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "7z", "tar", "gz",
+            "bz2", "jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp", "mp3", "wav", "flac", "ogg",
+            "mp4", "avi", "mkv", "mov", "exe", "dll", "so", "dmg", "deb", "rpm", "iso", "img",
+            "bin", "db", "sqlite",
         ];
 
         // A known binary file: offer to open it in an external application
@@ -181,26 +174,24 @@ enum Capped {
 ///
 /// Blocking, and on a server for as long as it takes: run off the main thread, with a
 /// `cancellable` the viewer's closing cancels.
-fn read_capped(file_path: &Path, cancellable: Option<&gio::Cancellable>) -> std::io::Result<Capped> {
+fn read_capped(
+    file_path: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> std::io::Result<Capped> {
     use std::io::Read;
 
     // Through GIO like every other file operation, so a file on a server or a phone is
     // read by its backend. Followed, as opening the file follows a link.
     let info = crate::gfile::query(file_path, true, cancellable)?;
     if info.kind != crate::gfile::Kind::File {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
     }
     if info.size > VIEW_LIMIT {
         return Ok(Capped::TooLarge { size: info.size });
     }
 
     let mut buffer = Vec::new();
-    crate::gfile::read(file_path, cancellable)?
-        .take(VIEW_LIMIT + 1)
-        .read_to_end(&mut buffer)?;
+    crate::gfile::read(file_path, cancellable)?.take(VIEW_LIMIT + 1).read_to_end(&mut buffer)?;
 
     // The file grew between the stat and the read.
     if buffer.len() as u64 > VIEW_LIMIT {
@@ -288,7 +279,9 @@ mod tests {
     fn what_is_read_is_shown_as_text_or_said_to_be_something_else() {
         assert_eq!(shown(Ok(Capped::Content(b"hello".to_vec()))), "hello");
         assert_eq!(shown(Ok(Capped::Content(Vec::new()))), "The file is empty");
-        assert!(shown(Ok(Capped::Content(b"a\0b".to_vec()))).starts_with("A binary file (size: 3 bytes)"));
-        assert!(shown(Ok(Capped::TooLarge { size: 2 << 20 })).starts_with("The file is too large to view"));
+        assert!(shown(Ok(Capped::Content(b"a\0b".to_vec())))
+            .starts_with("A binary file (size: 3 bytes)"));
+        assert!(shown(Ok(Capped::TooLarge { size: 2 << 20 }))
+            .starts_with("The file is too large to view"));
     }
 }

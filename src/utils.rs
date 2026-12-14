@@ -6,9 +6,7 @@ use tr::tr;
 
 /// Whether the file is hidden (starts with a dot on Unix).
 pub fn is_hidden_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(is_hidden_name)
+    path.file_name().and_then(|name| name.to_str()).is_some_and(is_hidden_name)
 }
 
 /// Whether a file of this name is hidden, by the Unix convention.
@@ -131,9 +129,7 @@ pub fn transfer_block_reason(
 
 /// Strips null bytes so the string is safe to hand to GTK.
 pub fn sanitize_string_for_gtk(input: &str) -> String {
-    input.chars()
-        .filter(|&c| c != '\0')
-        .collect()
+    input.chars().filter(|&c| c != '\0').collect()
 }
 
 /// Formats a path for display in the UI.
@@ -237,8 +233,14 @@ mod tests {
 
     #[test]
     fn archive_file_icon() {
-        assert_eq!(get_file_icon(Path::new("data.zip"), false, false), "package-x-generic-symbolic");
-        assert_eq!(get_file_icon(Path::new("data.tar"), false, false), "package-x-generic-symbolic");
+        assert_eq!(
+            get_file_icon(Path::new("data.zip"), false, false),
+            "package-x-generic-symbolic"
+        );
+        assert_eq!(
+            get_file_icon(Path::new("data.tar"), false, false),
+            "package-x-generic-symbolic"
+        );
     }
 
     #[test]
@@ -335,10 +337,7 @@ mod tests {
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, b"x").unwrap();
 
-        assert_eq!(
-            transfer_block_reason(&[file], tmp.path()),
-            Some(TransferBlock::SameDirectory)
-        );
+        assert_eq!(transfer_block_reason(&[file], tmp.path()), Some(TransferBlock::SameDirectory));
     }
 
     #[test]
@@ -359,10 +358,7 @@ mod tests {
         let inner = outer.join("inner");
         std::fs::create_dir_all(&inner).unwrap();
 
-        assert_eq!(
-            transfer_block_reason(&[outer], &inner),
-            Some(TransferBlock::IntoOwnSubtree)
-        );
+        assert_eq!(transfer_block_reason(&[outer], &inner), Some(TransferBlock::IntoOwnSubtree));
     }
 
     #[test]

@@ -140,15 +140,17 @@ pub fn is_cancelled(error: &io::Error) -> bool {
 /// that way was a link: `delete_tree` deleted it without emptying it and got "directory not
 /// empty", `is_dir` said no to a folder that was there, and "Replace" on one quietly merged.
 /// Measured on a GOA-mounted Drive; no other backend sets the flag.
-pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) -> io::Result<Info> {
+pub fn query(
+    path: &Path,
+    follow: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<Info> {
     let flags = if follow {
         gio::FileQueryInfoFlags::NONE
     } else {
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS
     };
-    let info = file(path)
-        .query_info(QUERY_ATTRIBUTES, flags, cancellable)
-        .map_err(to_io)?;
+    let info = file(path).query_info(QUERY_ATTRIBUTES, flags, cancellable).map_err(to_io)?;
 
     if !follow
         && info.file_type() == gio::FileType::SymbolicLink
@@ -175,9 +177,7 @@ pub fn query(path: &Path, follow: bool, cancellable: Option<&gio::Cancellable>) 
             0
         },
         symlink_target: (kind == Kind::Symlink).then(|| info.symlink_target()).flatten(),
-        mode: info
-            .has_attribute("unix::mode")
-            .then(|| info.attribute_uint32("unix::mode")),
+        mode: info.has_attribute("unix::mode").then(|| info.attribute_uint32("unix::mode")),
         owner: (info.has_attribute("unix::uid") && info.has_attribute("unix::gid"))
             .then(|| (info.attribute_uint32("unix::uid"), info.attribute_uint32("unix::gid"))),
         fs_id: string("id::filesystem"),
@@ -285,10 +285,7 @@ pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::
 
     let mut children = Vec::new();
     while let Some(info) = enumerator.next_file(cancellable).map_err(to_io)? {
-        children.push(Child {
-            name: info.name().into_os_string(),
-            titles: titles_of(&info),
-        });
+        children.push(Child { name: info.name().into_os_string(), titles: titles_of(&info) });
     }
     children.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(children)
@@ -297,11 +294,7 @@ pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::
 /// The [`Titles`] of one path.
 pub fn titles(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Titles> {
     let info = file(path)
-        .query_info(
-            TITLE_ATTRIBUTES,
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            cancellable,
-        )
+        .query_info(TITLE_ATTRIBUTES, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancellable)
         .map_err(to_io)?;
     Ok(titles_of(&info))
 }
@@ -350,7 +343,10 @@ pub fn read<'a>(path: &Path, cancellable: Option<&'a gio::Cancellable>) -> io::R
 /// closes it normally, which completes the replacement with whatever was written so far.
 /// Cancel the `Cancellable` and then close — GIO then discards the temporary file and the
 /// old content stays (checked).
-pub fn replace(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<gio::FileOutputStream> {
+pub fn replace(
+    path: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<gio::FileOutputStream> {
     file(path)
         .replace(
             None,
@@ -365,10 +361,11 @@ pub fn replace(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Resul
 /// Refused with `AlreadyExists` where anything is there already, a link included — which
 /// is the point: a file this made is one nobody else had, and the only kind a copy that
 /// fails may delete.
-pub fn create(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<gio::FileOutputStream> {
-    file(path)
-        .create(gio::FileCreateFlags::PRIVATE, cancellable)
-        .map_err(to_io)
+pub fn create(
+    path: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<gio::FileOutputStream> {
+    file(path).create(gio::FileCreateFlags::PRIVATE, cancellable).map_err(to_io)
 }
 
 /// Renames within the same folder: `g_file_set_display_name`.
@@ -386,10 +383,7 @@ pub fn rename_in_place(
     new_name: &str,
     cancellable: Option<&gio::Cancellable>,
 ) -> io::Result<()> {
-    file(path)
-        .set_display_name(new_name, cancellable)
-        .map(drop)
-        .map_err(to_io)
+    file(path).set_display_name(new_name, cancellable).map(drop).map_err(to_io)
 }
 
 /// Renames `path` to `new_path`, which is in the same folder.
@@ -397,7 +391,11 @@ pub fn rename_in_place(
 /// Through [`rename_in_place`] whenever the new name can be a display name, which is the
 /// only rename every backend does properly. A name that is not UTF-8 cannot be one; such
 /// names only occur on local disks, where [`move_to`] is a plain `rename(2)`.
-pub fn rename_to(path: &Path, new_path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+pub fn rename_to(
+    path: &Path,
+    new_path: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<()> {
     match new_path.file_name().and_then(|name| name.to_str()) {
         Some(name) => rename_in_place(path, name, cancellable),
         None => move_to(path, new_path, cancellable),
@@ -409,7 +407,11 @@ pub fn rename_to(path: &Path, new_path: &Path, cancellable: Option<&gio::Cancell
 /// `NO_FALLBACK_FOR_MOVE`: where the backend cannot move natively, this fails with
 /// `NotSupported` instead of quietly copying and deleting — the caller has a copy engine
 /// with progress, pause and cancel of its own to fall back to.
-pub fn move_to(source: &Path, target: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+pub fn move_to(
+    source: &Path,
+    target: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<()> {
     file(source)
         .move_(
             &file(target),
@@ -459,9 +461,7 @@ pub fn make_symlink(
     link_target: &Path,
     cancellable: Option<&gio::Cancellable>,
 ) -> io::Result<()> {
-    file(path)
-        .make_symbolic_link(link_target, cancellable)
-        .map_err(to_io)
+    file(path).make_symbolic_link(link_target, cancellable).map_err(to_io)
 }
 
 /// Sets the permission bits of `path` itself, never of what a link points at.
@@ -556,11 +556,8 @@ mod tests {
         for name in ["b", "a", "c"] {
             std::fs::write(dir.path().join(name), b"").unwrap();
         }
-        let names: Vec<_> = list_children(dir.path(), None)
-            .unwrap()
-            .into_iter()
-            .map(|child| child.name)
-            .collect();
+        let names: Vec<_> =
+            list_children(dir.path(), None).unwrap().into_iter().map(|child| child.name).collect();
         assert_eq!(names, vec!["a", "b", "c"]);
     }
 

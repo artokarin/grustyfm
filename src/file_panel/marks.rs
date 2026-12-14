@@ -288,10 +288,7 @@ impl FilePanel {
     }
 
     fn click_clears_marks(&self) -> bool {
-        self.imp()
-            .settings
-            .get()
-            .is_some_and(|settings| settings.boolean(CLICK_CLEARS_MARKS_KEY))
+        self.imp().settings.get().is_some_and(|settings| settings.boolean(CLICK_CLEARS_MARKS_KEY))
     }
 
     pub(super) fn selection_style(&self) -> SelectionStyle {
@@ -300,14 +297,17 @@ impl FilePanel {
 
     /// Follows `selection-style`, and the look of a mark follows `mark-color`.
     pub(super) fn connect_selection_style(&self, settings: &gio::Settings) {
-        self.apply_selection_style(SelectionStyle::from_setting(&settings.string(SELECTION_STYLE_KEY)));
+        self.apply_selection_style(SelectionStyle::from_setting(
+            &settings.string(SELECTION_STYLE_KEY),
+        ));
         settings.connect_changed(
             Some(SELECTION_STYLE_KEY),
             glib::clone!(
                 #[weak(rename_to = panel)]
                 self,
                 move |settings, key| {
-                    panel.apply_selection_style(SelectionStyle::from_setting(&settings.string(key)));
+                    panel
+                        .apply_selection_style(SelectionStyle::from_setting(&settings.string(key)));
                 }
             ),
         );
@@ -435,7 +435,12 @@ impl FilePanel {
             model.select_item(position, false);
         }
         let last = model.n_items().saturating_sub(1);
-        imp.column_view.scroll_to((position + 1).min(last), None, gtk::ListScrollFlags::FOCUS, None);
+        imp.column_view.scroll_to(
+            (position + 1).min(last),
+            None,
+            gtk::ListScrollFlags::FOCUS,
+            None,
+        );
     }
 
     /// Shift with a key that moves: the rows passed over are turned over (see
@@ -472,7 +477,9 @@ impl FilePanel {
         let model = self.imp().selection_model();
         let count = (0..model.n_items())
             .filter_map(|position| model.item(position).and_downcast::<FileEntry>())
-            .filter(|entry| in_group(&entry.name(), entry.is_dir(), entry.is_parent(), files_only, pattern))
+            .filter(|entry| {
+                in_group(&entry.name(), entry.is_dir(), entry.is_parent(), files_only, pattern)
+            })
             .count();
         u32::try_from(count).unwrap_or(u32::MAX)
     }
@@ -481,7 +488,8 @@ impl FilePanel {
     /// other rows keep theirs, as in Total Commander. The cursor stays where it is.
     pub fn mark_group(&self, pattern: &Pattern, files_only: bool, mark: bool) {
         self.change_rows(|entry, _| {
-            in_group(&entry.name(), entry.is_dir(), entry.is_parent(), files_only, pattern).then_some(mark)
+            in_group(&entry.name(), entry.is_dir(), entry.is_parent(), files_only, pattern)
+                .then_some(mark)
         });
     }
 
@@ -503,7 +511,9 @@ impl FilePanel {
             let selected = gtk::Bitset::new_empty();
             let mask = gtk::Bitset::new_empty();
             for position in 0..model.n_items() {
-                let Some(entry) = model.item(position).and_downcast::<FileEntry>() else { continue };
+                let Some(entry) = model.item(position).and_downcast::<FileEntry>() else {
+                    continue;
+                };
                 if let Some(picked) = decide(&entry, model.is_selected(position)) {
                     mask.add(position);
                     if picked {
@@ -636,7 +646,9 @@ impl FilePanel {
     pub fn targets(&self) -> Vec<FileEntry> {
         let pinned = self.imp().menu_subject.borrow();
         match self.selection_style() {
-            SelectionStyle::Marks => subject(pinned.as_deref(), self.marked_entries(), self.cursor_entry()),
+            SelectionStyle::Marks => {
+                subject(pinned.as_deref(), self.marked_entries(), self.cursor_entry())
+            }
             SelectionStyle::Selection => subject(pinned.as_deref(), self.selected_entries(), None),
         }
     }
@@ -663,9 +675,8 @@ impl FilePanel {
             SelectionStyle::Selection => self.selected_entries(),
         };
         let marked = picked.iter().map(FileEntry::path).collect();
-        let cursor = self
-            .cursor_position()
-            .and_then(|position| Some((self.row_at(position)?, position)));
+        let cursor =
+            self.cursor_position().and_then(|position| Some((self.row_at(position)?, position)));
         Kept { marked, cursor, focused: self.list_has_focus() }
     }
 
@@ -740,7 +751,10 @@ mod tests {
     #[test]
     fn the_pinned_rows_come_first_then_the_marks_then_the_cursor() {
         assert_eq!(subject(Some(&["menu"]), vec!["marked"], Some("cursor")), vec!["menu"]);
-        assert_eq!(subject(Some(&[] as &[&str]), vec!["marked"], Some("cursor")), Vec::<&str>::new());
+        assert_eq!(
+            subject(Some(&[] as &[&str]), vec!["marked"], Some("cursor")),
+            Vec::<&str>::new()
+        );
         assert_eq!(subject(None, vec!["a", "b"], Some("cursor")), vec!["a", "b"]);
         assert_eq!(subject(None, vec![], Some("cursor")), vec!["cursor"]);
         assert_eq!(subject::<&str>(None, vec![], None), Vec::<&str>::new());
@@ -755,7 +769,8 @@ mod tests {
     #[test]
     fn a_step_back_turns_over_what_the_step_before_did() {
         // Down three from row 1: rows 1, 2 and 3, the cursor on 4 — then up: row 3 again.
-        let down: Vec<u32> = (1..4).flat_map(|from| turned_over(from, from + 1, 10, false)).collect();
+        let down: Vec<u32> =
+            (1..4).flat_map(|from| turned_over(from, from + 1, 10, false)).collect();
         assert_eq!(down, vec![1, 2, 3]);
         assert_eq!(turned_over(4, 3, 10, false), 3..4);
         // And up first, then down: the same rows back.

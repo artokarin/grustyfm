@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::file_panel::FilePanel;
+use chrono::{DateTime, Local};
 use glib::subclass::prelude::*;
 use gtk::gio;
 use gtk::prelude::*;
 use std::path::Path;
-use crate::file_panel::FilePanel;
-use chrono::{DateTime, Local};
 use tr::tr;
 
 use super::AppWindow;
@@ -64,5 +64,4 @@ impl AppWindow {
             None => size,
         }
     }
-
 }

@@ -99,12 +99,9 @@ impl FilePanel {
             self,
             move |gesture, _n_press, x, y| {
                 let Some(row) = gesture.widget() else { return };
-                let on_a_button = row
-                    .pick(x, y, gtk::PickFlags::DEFAULT)
-                    .is_some_and(|hit| {
-                        hit.is::<gtk::Button>()
-                            || hit.ancestor(gtk::Button::static_type()).is_some()
-                    });
+                let on_a_button = row.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|hit| {
+                    hit.is::<gtk::Button>() || hit.ancestor(gtk::Button::static_type()).is_some()
+                });
                 if !on_a_button {
                     panel.focus_address(None);
                 }
@@ -149,10 +146,7 @@ impl FilePanel {
     }
 
     fn breadcrumbs_on(&self) -> bool {
-        self.imp()
-            .settings
-            .get()
-            .is_some_and(|settings| settings.boolean(BREADCRUMBS_KEY))
+        self.imp().settings.get().is_some_and(|settings| settings.boolean(BREADCRUMBS_KEY))
     }
 
     fn apply_breadcrumbs_setting(&self) {
@@ -254,7 +248,8 @@ impl FilePanel {
 
         // A place written out with its own slash at the end — `localtest://` — needs no
         // second one; every other is followed by a separator, the root's icon included.
-        let writes_its_own_slash = |crumb: &remote::Crumb| crumb.label.ends_with('/') && !is_root(crumb);
+        let writes_its_own_slash =
+            |crumb: &remote::Crumb| crumb.label.ends_with('/') && !is_root(crumb);
         for (index, crumb) in row.iter().enumerate() {
             if index > 0 && !writes_its_own_slash(&row[index - 1]) {
                 let separator = gtk::Label::new(Some("/"));
@@ -386,9 +381,7 @@ impl FilePanel {
             path,
             move |_| {
                 popover.popdown();
-                panel
-                    .clipboard()
-                    .set_text(&utils::format_path_for_display(&path));
+                panel.clipboard().set_text(&utils::format_path_for_display(&path));
             }
         ));
         list.append(&copy);
@@ -444,10 +437,9 @@ impl FilePanel {
     /// Does the scrolling, if the button has been laid out; `false` if not yet.
     fn scroll_to_current_crumb(&self) -> bool {
         let imp = self.imp();
-        let mut buttons = std::iter::successors(imp.crumbs_box.first_child(), |child| {
-            child.next_sibling()
-        })
-        .filter(|child| child.is::<gtk::Button>());
+        let mut buttons =
+            std::iter::successors(imp.crumbs_box.first_child(), |child| child.next_sibling())
+                .filter(|child| child.is::<gtk::Button>());
         let Some(button) = buttons.nth(imp.current_crumb.get()) else { return true };
         if button.width() == 0 {
             return false;

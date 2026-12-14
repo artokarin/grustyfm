@@ -21,8 +21,8 @@
 //! may open behind ours. GIO asks for it where it launches from a desktop file, as
 //! Nautilus's launches do; a program started by its name is given one by [`InFront`].
 
-use gtk::{gio, glib};
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use tr::tr;

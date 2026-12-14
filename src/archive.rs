@@ -223,11 +223,7 @@ fn transfer_block_reason_under(
     let inside = |path: &Path| enclosing_archive_under(path, gvfs_root).is_some();
 
     if inside(target_dir) {
-        return Some(if is_move {
-            WriteBlock::MoveInto
-        } else {
-            WriteBlock::CopyInto
-        });
+        return Some(if is_move { WriteBlock::MoveInto } else { WriteBlock::CopyInto });
     }
 
     if is_move && sources.iter().any(|source| inside(source)) {
@@ -311,8 +307,7 @@ mod tests {
     const GVFS: &str = "/run/user/1000/gvfs";
 
     /// The mount directory for `/home/u/backup.zip`, host escaped twice.
-    const BACKUP_ZIP_MOUNT: &str =
-        "archive:host=file%253A%252F%252F%252Fhome%252Fu%252Fbackup.zip";
+    const BACKUP_ZIP_MOUNT: &str = "archive:host=file%253A%252F%252F%252Fhome%252Fu%252Fbackup.zip";
 
     // === is_archive ===
 
@@ -361,10 +356,7 @@ mod tests {
     fn the_uri_escapes_the_host_twice() {
         let uri = archive_uri(Path::new("/home/u/backup.zip"));
 
-        assert_eq!(
-            uri,
-            "archive://file%253A%252F%252F%252Fhome%252Fu%252Fbackup.zip"
-        );
+        assert_eq!(uri, "archive://file%253A%252F%252F%252Fhome%252Fu%252Fbackup.zip");
         assert!(uri.contains("%253A"), "%25 is an escaped '%': {uri}");
     }
 
@@ -511,10 +503,7 @@ mod tests {
             .as_ref()]);
         let target = Path::new("/home/u/docs");
 
-        assert_eq!(
-            transfer_block_reason_under(&inside, target, false, Path::new(GVFS)),
-            None
-        );
+        assert_eq!(transfer_block_reason_under(&inside, target, false, Path::new(GVFS)), None);
         assert_eq!(
             transfer_block_reason_under(&inside, target, true, Path::new(GVFS)),
             Some(WriteBlock::MoveOutOf)
@@ -527,11 +516,7 @@ mod tests {
     fn one_archived_source_refuses_the_whole_move() {
         let mixed = sources(&[
             "/home/u/a.txt",
-            Path::new(GVFS)
-                .join(BACKUP_ZIP_MOUNT)
-                .join("top.txt")
-                .to_string_lossy()
-                .as_ref(),
+            Path::new(GVFS).join(BACKUP_ZIP_MOUNT).join("top.txt").to_string_lossy().as_ref(),
         ]);
 
         assert_eq!(

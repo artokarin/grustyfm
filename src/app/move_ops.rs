@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use gtk::prelude::*;
-use gtk::ApplicationWindow;
-use gtk::glib;
-use gtk::glib::subclass::prelude::*;
-use std::path::{Path, PathBuf};
-use tr::tr;
-use tracing::{info, debug, warn, error};
+use crate::copy_manager::WriteMode;
+use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
-use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
-use crate::copy_manager::WriteMode;
+use gtk::glib;
+use gtk::glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::ApplicationWindow;
+use std::path::{Path, PathBuf};
+use tr::tr;
+use tracing::{debug, error, info, warn};
 
-use super::AppWindow;
 use super::copy_ops::{CopyOptions, ExistingDir, KindClash, ReplaceAll};
+use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
+use super::AppWindow;
 use crate::destination::Arrival;
 use crate::journal::Journalled;
-use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 
 /// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
 pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
@@ -33,13 +33,19 @@ enum MoveOutcome {
     Moved,
     /// Moved, all but what was not copied — files a merge kept, what changed or turned up
     /// meanwhile, special files: this many stay where they were.
-    MovedLeaving { source: PathBuf, left: usize },
+    MovedLeaving {
+        source: PathBuf,
+        left: usize,
+    },
     /// Failed, with the sentence that says why.
     Failed(String),
     /// The user stopped the operation. Unlike a failure, that is an answer about the whole
     /// of it, so the items after this one are not tried.
     Cancelled,
-    SourceLeftBehind { source: PathBuf, error: String },
+    SourceLeftBehind {
+        source: PathBuf,
+        error: String,
+    },
 }
 
 /// What the disk says about one move, as far as picking a mechanism goes.
@@ -65,12 +71,7 @@ impl MoveSituation {
     /// swaps it whole, and merging into whatever it points at — possibly far outside the
     /// target folder — is never what was asked for. The conflict dialog describes it the
     /// same way, and for the same reason.
-    fn look_at(
-        source: &Path,
-        target: &Path,
-        target_dir: &Path,
-        existing_dir: ExistingDir,
-    ) -> Self {
+    fn look_at(source: &Path, target: &Path, target_dir: &Path, existing_dir: ExistingDir) -> Self {
         use crate::gfile::{self, Kind};
         let target_info = gfile::query(target, false, None);
         Self {
@@ -224,7 +225,9 @@ fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
     for item in &plan.items {
         let unchanged = match item {
             CopyItem::File { source, size, modified, .. } => gfile::query(source, false, None)
-                .is_ok_and(|now| now.kind == Kind::File && now.size == *size && now.modified == *modified),
+                .is_ok_and(|now| {
+                    now.kind == Kind::File && now.size == *size && now.modified == *modified
+                }),
             CopyItem::Symlink { source, .. } => {
                 gfile::query(source, false, None).is_ok_and(|now| now.kind == Kind::Symlink)
             }
@@ -242,7 +245,8 @@ fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
         if let Err(error) = gfile::delete(folder, None) {
             // Not empty is what a folder with something left in it says — each backend in
             // words of its own, so it is asked rather than read off the error.
-            let holds_something = gfile::list_children(folder, None).is_ok_and(|children| !children.is_empty());
+            let holds_something =
+                gfile::list_children(folder, None).is_ok_and(|children| !children.is_empty());
             if !holds_something && error.kind() != std::io::ErrorKind::NotFound {
                 first_error.get_or_insert(error);
             }
@@ -337,10 +341,16 @@ struct Asking {
 /// them is: so that the plans of those that copy are known, and the bar is the whole
 /// move's.
 enum Step {
-    Rename { replace_existing_dir: bool },
+    Rename {
+        replace_existing_dir: bool,
+    },
     /// The plan settled for what a folder merged into holds already; `merging` when it
     /// pours into one.
-    Copy { settled: crate::merge::Settled, replace_existing_dir: bool, merging: bool },
+    Copy {
+        settled: crate::merge::Settled,
+        replace_existing_dir: bool,
+        merging: bool,
+    },
     Refused(String),
 }
 
@@ -378,10 +388,7 @@ impl MoveRun {
 impl AppWindow {
     /// Whether F6 moves at once, without the dialog (`move-at-once`).
     pub(super) fn moves_at_once(&self) -> bool {
-        self.imp()
-            .settings
-            .get()
-            .is_some_and(|settings| settings.boolean(MOVE_AT_ONCE_KEY))
+        self.imp().settings.get().is_some_and(|settings| settings.boolean(MOVE_AT_ONCE_KEY))
     }
 
     /// The F6 button's tooltip, as `sync_copy_tooltip` keeps F5's.
@@ -478,24 +485,29 @@ impl AppWindow {
                 let pours = if decisions.cancelled { Vec::new() } else { decisions.merges.clone() };
                 let (window, items) = (window.clone(), items.clone());
                 let asking_window = window.clone();
-                Self::ask_about_existing_files(&asking_window, pours, SymlinkMode::Preserve, move |answer| {
-                    let mut decisions = decisions;
-                    let existing_files = answer.unwrap_or_else(|| {
-                        // Called off: nothing moves — said as a cancelled move is, which also
-                        // lets an undo that asked go.
-                        decisions.cancelled = true;
-                        Default::default()
-                    });
-                    Self::start_moving(
-                        &window,
-                        &items,
-                        decisions,
-                        asked,
-                        began,
-                        journalled,
-                        CopyOptions { existing_files, ..options },
-                    )
-                });
+                Self::ask_about_existing_files(
+                    &asking_window,
+                    pours,
+                    SymlinkMode::Preserve,
+                    move |answer| {
+                        let mut decisions = decisions;
+                        let existing_files = answer.unwrap_or_else(|| {
+                            // Called off: nothing moves — said as a cancelled move is, which also
+                            // lets an undo that asked go.
+                            decisions.cancelled = true;
+                            Default::default()
+                        });
+                        Self::start_moving(
+                            &window,
+                            &items,
+                            decisions,
+                            asked,
+                            began,
+                            journalled,
+                            CopyOptions { existing_files, ..options },
+                        )
+                    },
+                );
             }
         };
         Self::ask_about_moves(
@@ -534,7 +546,12 @@ impl AppWindow {
             if !crate::utils::path_exists(&target) {
                 // Nothing in the way, so the answer about an existing directory is never
                 // consulted.
-                asking.decisions.planned.push(Planned { source, target, arrival, existing_dir: ExistingDir::default() });
+                asking.decisions.planned.push(Planned {
+                    source,
+                    target,
+                    arrival,
+                    existing_dir: ExistingDir::default(),
+                });
                 continue;
             }
 
@@ -542,7 +559,8 @@ impl AppWindow {
             // offer describes anything that could happen when a folder meets a file. The
             // refusal does not depend on that answer, which is why the default one may be
             // handed in here — a unit test pins that.
-            let situation = MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::default());
+            let situation =
+                MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::default());
             if let MoveMechanism::Refused(clash) = choose_move_mechanism(situation) {
                 asking.decisions.messages.push(clash.message_at(&target, ConflictOperation::Move));
                 asking.decisions.refused += 1;
@@ -554,7 +572,12 @@ impl AppWindow {
             if asking.replace_all.covers(folder) {
                 // "Replace all" carries the replacing answer to every item of its kind it
                 // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
-                asking.decisions.planned.push(Planned { source, target, arrival, existing_dir: ExistingDir::Replace });
+                asking.decisions.planned.push(Planned {
+                    source,
+                    target,
+                    arrival,
+                    existing_dir: ExistingDir::Replace,
+                });
                 continue;
             }
 
@@ -611,7 +634,11 @@ impl AppWindow {
 
         // Every item is decided. What was left out is said once, together.
         if !asking.decisions.messages.is_empty() {
-            Self::show_error_dialog(&asking.window, &tr!("Move error"), &asking.decisions.messages.join("\n\n"));
+            Self::show_error_dialog(
+                &asking.window,
+                &tr!("Move error"),
+                &asking.decisions.messages.join("\n\n"),
+            );
         }
         (asking.then)(asking.decisions.clone());
     }
@@ -640,7 +667,10 @@ impl AppWindow {
         let merges = !decisions.merges.is_empty();
         let planned = decisions.planned;
         let footprint = crate::operations::Footprint::Move {
-            moves: planned.iter().map(|item| (item.source.clone(), item.arrival.folder.clone())).collect(),
+            moves: planned
+                .iter()
+                .map(|item| (item.source.clone(), item.arrival.folder.clone()))
+                .collect(),
             merges,
         };
         let title = match items {
@@ -653,16 +683,27 @@ impl AppWindow {
         let parent = window.clone();
         let window = window.clone();
 
-        let operation = crate::operations::begin(crate::operations::Kind::Move, title, footprint, move |id, progress| {
-            let ui = glib::thread_guard::ThreadGuard::new(window);
-            crate::thread_pool::spawn_own("operation", move || {
-                let run = Self::carry_out_moves(&planned, tally, &progress, write_mode, existing_files);
-                glib::idle_add_once(move || {
-                    let window = ui.into_inner();
-                    Self::finish_moving(&window, id, &planned, run, asked, journalled);
+        let operation = crate::operations::begin(
+            crate::operations::Kind::Move,
+            title,
+            footprint,
+            move |id, progress| {
+                let ui = glib::thread_guard::ThreadGuard::new(window);
+                crate::thread_pool::spawn_own("operation", move || {
+                    let run = Self::carry_out_moves(
+                        &planned,
+                        tally,
+                        &progress,
+                        write_mode,
+                        existing_files,
+                    );
+                    glib::idle_add_once(move || {
+                        let window = ui.into_inner();
+                        Self::finish_moving(&window, id, &planned, run, asked, journalled);
+                    });
                 });
-            });
-        });
+            },
+        );
         if !options.background {
             crate::progress_dialog::present_in_front(&parent, &operation);
         }
@@ -698,7 +739,9 @@ impl AppWindow {
                 .items
                 .iter()
                 .filter_map(|planned| match planned {
-                    CopyItem::Directory { target, .. } if merging && target.parent() == Some(folder) => {
+                    CopyItem::Directory { target, .. }
+                        if merging && target.parent() == Some(folder) =>
+                    {
                         Some(target.clone())
                     }
                     _ => None,
@@ -712,10 +755,16 @@ impl AppWindow {
             if progress.checkpoint() {
                 return MoveRun::stopped(tally, Vec::new(), true);
             }
-            let situation =
-                MoveSituation::look_at(&item.source, &item.target, &item.arrival.folder, item.existing_dir);
+            let situation = MoveSituation::look_at(
+                &item.source,
+                &item.target,
+                &item.arrival.folder,
+                item.existing_dir,
+            );
             steps.push(match choose_move_mechanism(situation) {
-                MoveMechanism::Rename { replace_existing_dir } => Step::Rename { replace_existing_dir },
+                MoveMechanism::Rename { replace_existing_dir } => {
+                    Step::Rename { replace_existing_dir }
+                }
                 MoveMechanism::CopyThenDelete { replace_existing_dir } => {
                     let merging = !replace_existing_dir && situation.target_is_dir;
                     match plan_of(item, merging) {
@@ -734,7 +783,9 @@ impl AppWindow {
             });
         }
         let (bytes, files) = steps.iter().fold((0, 0), |(bytes, files), step| match step {
-            Step::Copy { settled, .. } => (bytes + settled.plan.total_bytes, files + settled.plan.file_count()),
+            Step::Copy { settled, .. } => {
+                (bytes + settled.plan.total_bytes, files + settled.plan.file_count())
+            }
             _ => (bytes, files),
         });
         progress.set_total(bytes, files);
@@ -748,22 +799,35 @@ impl AppWindow {
             let merged = matches!(step, Step::Copy { merging: true, .. });
             let outcome = match step {
                 Step::Refused(message) => MoveOutcome::Failed(message),
-                Step::Copy { settled, replace_existing_dir, .. } => {
-                    Self::move_by_copying(item, settled, replace_existing_dir, progress, write_mode, &mut run)
-                }
+                Step::Copy { settled, replace_existing_dir, .. } => Self::move_by_copying(
+                    item,
+                    settled,
+                    replace_existing_dir,
+                    progress,
+                    write_mode,
+                    &mut run,
+                ),
                 // Within one volume a move is atomic and instant. Replacing a folder needs
                 // the old one moved aside first — a move refuses a destination directory
                 // that is not empty — which is what `rename_over` does.
                 Step::Rename { replace_existing_dir } => {
-                    let replace_dirs = if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
-                    match crate::copy_manager::rename_over(&item.source, &item.target, &replace_dirs, &mut run.left_aside) {
+                    let replace_dirs =
+                        if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
+                    match crate::copy_manager::rename_over(
+                        &item.source,
+                        &item.target,
+                        &replace_dirs,
+                        &mut run.left_aside,
+                    ) {
                         Ok(()) => {
                             info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
                             MoveOutcome::Moved
                         }
                         Err(error) => {
                             let code = match &error {
-                                crate::errors::FmError::Io { source: io, .. } => crate::gfile::gio_code(io),
+                                crate::errors::FmError::Io { source: io, .. } => {
+                                    crate::gfile::gio_code(io)
+                                }
                                 _ => None,
                             };
                             let native = crate::gfile::file(&item.source).is_native();
@@ -775,9 +839,22 @@ impl AppWindow {
                                 // being replaced: nothing is merged into.
                                 match plan_of(item, false) {
                                     Ok(settled) => {
-                                        progress.total_bytes.fetch_add(settled.plan.total_bytes, std::sync::atomic::Ordering::Relaxed);
-                                        progress.file_count.fetch_add(settled.plan.file_count(), std::sync::atomic::Ordering::Relaxed);
-                                        Self::move_by_copying(item, settled, replace_existing_dir, progress, write_mode, &mut run)
+                                        progress.total_bytes.fetch_add(
+                                            settled.plan.total_bytes,
+                                            std::sync::atomic::Ordering::Relaxed,
+                                        );
+                                        progress.file_count.fetch_add(
+                                            settled.plan.file_count(),
+                                            std::sync::atomic::Ordering::Relaxed,
+                                        );
+                                        Self::move_by_copying(
+                                            item,
+                                            settled,
+                                            replace_existing_dir,
+                                            progress,
+                                            write_mode,
+                                            &mut run,
+                                        )
                                     }
                                     Err(error) if error.is_cancelled() => MoveOutcome::Cancelled,
                                     Err(error) => MoveOutcome::Failed(error.to_string()),
@@ -831,11 +908,17 @@ impl AppWindow {
         write_mode: WriteMode,
         run: &mut MoveRun,
     ) -> MoveOutcome {
-        let replace_dirs = if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
+        let replace_dirs =
+            if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
         let plan = &settled.plan;
         run.mismatches.extend(settled.mismatches.iter().cloned());
-        let result =
-            crate::copy_manager::execute_copy_part(plan, &replace_dirs, progress, write_mode, &mut run.left_aside);
+        let result = crate::copy_manager::execute_copy_part(
+            plan,
+            &replace_dirs,
+            progress,
+            write_mode,
+            &mut run.left_aside,
+        );
         let source = &item.source;
         match result {
             // Nothing at all was copied — the selection was one Google document. That is
@@ -861,7 +944,10 @@ impl AppWindow {
                     }
                     SourceRemoval::Failed(err) => {
                         warn!(source = %source.display(), error = %err, "Copied but failed to remove the source; keeping the copy");
-                        MoveOutcome::SourceLeftBehind { source: source.clone(), error: err.to_string() }
+                        MoveOutcome::SourceLeftBehind {
+                            source: source.clone(),
+                            error: err.to_string(),
+                        }
                     }
                 }
             }
@@ -885,13 +971,15 @@ impl AppWindow {
     ) {
         // Where things went, and where they came from: one folder each for a plain move, but
         // a move out of a search's results — or the undoing of one — has many of either.
-        let mut arrived: Vec<&Path> = planned.iter().map(|item| item.arrival.folder.as_path()).collect();
+        let mut arrived: Vec<&Path> =
+            planned.iter().map(|item| item.arrival.folder.as_path()).collect();
         arrived.sort();
         arrived.dedup();
         let reporting = AppWindow::reporting_window(window);
         let app_window = reporting.as_ref();
         if let Some(app_window) = app_window {
-            let mut left: Vec<&Path> = planned.iter().filter_map(|item| item.source.parent()).collect();
+            let mut left: Vec<&Path> =
+                planned.iter().filter_map(|item| item.source.parent()).collect();
             left.sort();
             left.dedup();
             for folder in arrived.iter().chain(&left) {
@@ -905,7 +993,8 @@ impl AppWindow {
         // toast.
         let stopped_short = run.cancelled || run.tally.failed > 0;
         let left_aside = (stopped_short && !run.left_aside.is_empty()).then(|| {
-            let reasons: Vec<&str> = run.tally.first_error.iter().chain(&run.left_aside).map(String::as_str).collect();
+            let reasons: Vec<&str> =
+                run.tally.first_error.iter().chain(&run.left_aside).map(String::as_str).collect();
             reasons.join("\n\n")
         });
         let outcome = match (&run.tally.first_error, &left_aside) {
@@ -982,7 +1071,6 @@ impl AppWindow {
         cancelled: bool,
         journalled: Journalled,
     ) {
-
         if let Journalled::UndoOf(id) = journalled {
             let partly = tally.moved < asked;
             crate::journal::end_undo(id, (tally.moved > 0).then_some(partly));
@@ -990,7 +1078,8 @@ impl AppWindow {
                 let message = if partly {
                     tr!("Move undone in part: {} of {} put back", tally.moved, asked)
                 } else {
-                    tr!("Move undone: {n} item put back" | "Move undone: {n} items put back" % tally.moved)
+                    tr!("Move undone: {n} item put back"
+                        | "Move undone: {n} items put back" % tally.moved)
                 };
                 if let Some(window) = &window {
                     window.show_toast(&message);
@@ -1008,7 +1097,10 @@ impl AppWindow {
             let items = tally
                 .items
                 .iter()
-                .map(|(from, to, merged)| Item { merged: *merged, ..Item::new(Some(from), Some(to), false) })
+                .map(|(from, to, merged)| Item {
+                    merged: *merged,
+                    ..Item::new(Some(from), Some(to), false)
+                })
                 .collect();
             let outcome = match &tally.first_error {
                 _ if cancelled => Outcome::Cancelled,
@@ -1238,14 +1330,8 @@ mod tests {
                 source_is_dir: false,
                 ..situation(existing_dir)
             };
-            assert!(matches!(
-                choose_move_mechanism(onto_file),
-                MoveMechanism::Refused(_)
-            ));
-            assert!(matches!(
-                choose_move_mechanism(onto_dir),
-                MoveMechanism::Refused(_)
-            ));
+            assert!(matches!(choose_move_mechanism(onto_file), MoveMechanism::Refused(_)));
+            assert!(matches!(choose_move_mechanism(onto_dir), MoveMechanism::Refused(_)));
         }
     }
 
@@ -1277,8 +1363,7 @@ mod tests {
         let target = target_dir.join("source");
         std::os::unix::fs::symlink(&real, &target).unwrap();
 
-        let situation =
-            MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::Replace);
+        let situation = MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::Replace);
 
         assert!(situation.target_exists);
         assert!(!situation.target_is_dir, "a link to a folder was taken for a folder");
@@ -1322,7 +1407,13 @@ mod tests {
     fn plan_of(source: &Path) -> CopyPlan {
         let dest = source.parent().unwrap().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
-        crate::copy_plan::build_copy_plan(&[source.to_path_buf()], &dest, SymlinkMode::Preserve, None).unwrap()
+        crate::copy_plan::build_copy_plan(
+            &[source.to_path_buf()],
+            &dest,
+            SymlinkMode::Preserve,
+            None,
+        )
+        .unwrap()
     }
 
     #[test]

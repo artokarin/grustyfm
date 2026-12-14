@@ -130,7 +130,8 @@ const ROW_FRAME: i32 = 5;
 pub fn short_list(rows: Vec<ListRow>) -> gtk::ScrolledWindow {
     let count = rows.len();
     let store = gio::ListStore::new::<gtk::glib::BoxedAnyObject>();
-    let objects: Vec<gtk::glib::BoxedAnyObject> = rows.into_iter().map(gtk::glib::BoxedAnyObject::new).collect();
+    let objects: Vec<gtk::glib::BoxedAnyObject> =
+        rows.into_iter().map(gtk::glib::BoxedAnyObject::new).collect();
     store.splice(0, 0, &objects);
 
     let factory = gtk::SignalListItemFactory::new();

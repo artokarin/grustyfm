@@ -154,10 +154,7 @@ where
         gio::Cancellable::NONE,
         move |result| {
             let available = match result {
-                Ok(reply) => reply
-                    .child_value(0)
-                    .iter()
-                    .any(|name| name.str() == Some(BUS_NAME)),
+                Ok(reply) => reply.child_value(0).iter().any(|name| name.str() == Some(BUS_NAME)),
                 Err(error) => {
                     // Not being able to ask is not the same as the service being absent,
                     // but it leads to the same place: the built-in viewer.

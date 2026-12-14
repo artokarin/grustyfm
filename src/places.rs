@@ -174,11 +174,8 @@ impl Places {
         if words.is_empty() {
             return Vec::new();
         }
-        let mut found: Vec<&Place> = self
-            .list
-            .iter()
-            .filter(|place| words_match(&place.title, &words))
-            .collect();
+        let mut found: Vec<&Place> =
+            self.list.iter().filter(|place| words_match(&place.title, &words)).collect();
         found.sort_by(|a, b| b.frecency(now).total_cmp(&a.frecency(now)));
         found
     }
@@ -228,9 +225,7 @@ impl Places {
             }
         }
 
-        let (best, _) = children
-            .into_iter()
-            .max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+        let (best, _) = children.into_iter().max_by(|(_, a), (_, b)| a.total_cmp(b))?;
         (best.to_lowercase() != start).then_some(best)
     }
 
@@ -240,12 +235,7 @@ impl Places {
             .list
             .iter()
             .map(|place| {
-                (
-                    place.location.clone(),
-                    place.title.clone(),
-                    place.visits,
-                    place.recent.clone(),
-                )
+                (place.location.clone(), place.title.clone(), place.visits, place.recent.clone())
             })
             .collect();
         (FILE_VERSION, places).to_variant().print(false).to_string()
@@ -272,12 +262,7 @@ impl Places {
                 if recent.len() > MAX_RECENT {
                     recent.drain(..recent.len() - MAX_RECENT);
                 }
-                Place {
-                    location,
-                    title,
-                    visits: visits.max(recent.len() as u32),
-                    recent,
-                }
+                Place { location, title, visits: visits.max(recent.len() as u32), recent }
             })
             .filter(|place| !place.recent.is_empty())
             .collect();
@@ -320,9 +305,7 @@ pub fn word_match_ranges(title: &str, words: &[String]) -> Option<Vec<(usize, us
     }
 
     let trimmed = title.trim_end_matches('/');
-    let name_starts = trimmed
-        .rfind('/')
-        .map_or(0, |slash| trimmed[..slash].chars().count() + 1);
+    let name_starts = trimmed.rfind('/').map_or(0, |slash| trimmed[..slash].chars().count() + 1);
     let found = find(last, from.max(name_starts))?;
     (found.1 <= trimmed.chars().count()).then(|| {
         ranges.push(found);
@@ -600,10 +583,7 @@ mod tests {
     #[test]
     fn words_come_in_their_order() {
         let places = places(&[("/home/u/projects/src/infra", NOW), ("/srv/infra/pro", NOW)]);
-        assert_eq!(
-            titles(&places.search_words("pro inf", NOW)),
-            ["/home/u/projects/src/infra"]
-        );
+        assert_eq!(titles(&places.search_words("pro inf", NOW)), ["/home/u/projects/src/infra"]);
         assert_eq!(titles(&places.search_words("INF PRO", NOW)), ["/srv/infra/pro"]);
         assert!(places.search_words("   ", NOW).is_empty());
     }
@@ -612,10 +592,7 @@ mod tests {
     fn a_share_is_searched_by_its_address_too() {
         let places = places(&[("sftp://example-server/mnt/storage", NOW), ("sftp://example-server", NOW)]);
         assert_eq!(titles(&places.search_words("exam", NOW)), ["sftp://example-server"]);
-        assert_eq!(
-            titles(&places.search_words("exam stor", NOW)),
-            ["sftp://example-server/mnt/storage"]
-        );
+        assert_eq!(titles(&places.search_words("exam stor", NOW)), ["sftp://example-server/mnt/storage"]);
     }
 
     #[test]
@@ -639,19 +616,10 @@ mod tests {
             ("/home/u/prints", NOW),
             ("/home/u/Music", NOW),
         ]);
-        assert_eq!(
-            places.autofill_child("/home/u", "pr", NOW).as_deref(),
-            Some("projects")
-        );
+        assert_eq!(places.autofill_child("/home/u", "pr", NOW).as_deref(), Some("projects"));
         // Its own spelling, whatever the case typed.
-        assert_eq!(
-            places.autofill_child("/home/u/", "mu", NOW).as_deref(),
-            Some("Music")
-        );
-        assert_eq!(
-            places.autofill_child("/home/u/projects", "s", NOW).as_deref(),
-            Some("src")
-        );
+        assert_eq!(places.autofill_child("/home/u/", "mu", NOW).as_deref(), Some("Music"));
+        assert_eq!(places.autofill_child("/home/u/projects", "s", NOW).as_deref(), Some("src"));
     }
 
     #[test]

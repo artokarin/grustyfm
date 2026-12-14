@@ -42,12 +42,12 @@ mod directory;
 mod dnd;
 mod handlers;
 mod history;
+mod lists;
 mod mark_color;
 mod marks;
 mod mount_state;
 mod quick_search;
 mod search;
-mod lists;
 pub mod sorting;
 mod volumes;
 pub mod wastebasket;
@@ -57,13 +57,13 @@ use directory::{refresh_directory_async, refresh_directory_blocking};
 use history::{NavigationHistory, Place};
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
-pub use search::forget_recent;
 pub(crate) use directory::entry_of;
 pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 pub use mark_color::{
     palette_names, rgb_of, rgba_of, swatch_class, MarkColor, MARK_COLOR_KEY, PALETTE,
 };
 pub use marks::{SelectionStyle, CLICK_CLEARS_MARKS_KEY, SELECTION_STYLE_KEY};
+pub use search::forget_recent;
 use volumes::VolumeItem;
 
 mod imp {
@@ -90,8 +90,7 @@ mod imp {
     /// Shift pressed (true) or let go while the context menu has the keyboard.
     type MenuShiftCallback = std::boxed::Box<dyn Fn(bool)>;
     /// Puts back or empties, for the wastebasket's bar: the window's, which asks first.
-    type WastebasketCallback =
-        std::boxed::Box<dyn Fn(&super::FilePanel, super::wastebasket::Ask)>;
+    type WastebasketCallback = std::boxed::Box<dyn Fn(&super::FilePanel, super::wastebasket::Ask)>;
 
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "src/file_panel/file_panel.blp")]
@@ -211,7 +210,8 @@ mod imp {
         /// back, should the folder not open — while that read is in flight. A read started
         /// meanwhile with nowhere of its own to go back to (a refresh, the hidden files
         /// switch) calls the navigation's off, and takes this over in its place.
-        pub(in crate::file_panel) reading_reverts_to: RefCell<Option<(PathBuf, Option<Rc<super::search::Run>>)>>,
+        pub(in crate::file_panel) reading_reverts_to:
+            RefCell<Option<(PathBuf, Option<Rc<super::search::Run>>)>>,
         /// Bumped by every navigation, and by every line typed into the path entry. What a
         /// typed path names is found out asynchronously, and an answer that arrives after
         /// the user has gone somewhere else is dropped rather than obeyed.
@@ -257,7 +257,8 @@ mod imp {
         pub context_popover: RefCell<Option<gtk::PopoverMenu>>,
         /// The view's columns after the name, one per `columns::Column`, in the order of
         /// `Column::ALL` — not the order on screen, which the settings decide.
-        pub(in crate::file_panel) columns: RefCell<Vec<(super::columns::Column, gtk::ColumnViewColumn)>>,
+        pub(in crate::file_panel) columns:
+            RefCell<Vec<(super::columns::Column, gtk::ColumnViewColumn)>>,
         /// Dates in full rather than relative to today: the `full-dates` setting.
         pub full_dates: Cell<bool>,
         /// Permissions as `644` rather than `-rw-r--r--`: `numeric-permissions`.
@@ -319,8 +320,7 @@ mod imp {
         }
 
         pub(in crate::file_panel) fn volumes_store(&self) -> &gio::ListStore {
-            self.volumes_store
-                .get_or_init(gio::ListStore::new::<VolumeItem>)
+            self.volumes_store.get_or_init(gio::ListStore::new::<VolumeItem>)
         }
 
         /// The view's model: positions in it are positions in the sorted list. Made in
@@ -459,8 +459,12 @@ impl FilePanel {
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
-        let sniff =
-            refresh_directory_blocking(imp.store(), &initial_path, show_hidden, imp.sort_order.get());
+        let sniff = refresh_directory_blocking(
+            imp.store(),
+            &initial_path,
+            show_hidden,
+            imp.sort_order.get(),
+        );
         if sniff {
             self.learn_unclaimed_types();
         }

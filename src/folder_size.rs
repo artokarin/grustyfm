@@ -49,7 +49,11 @@ pub fn count(roots: &[PathBuf], count_roots: bool, tally: &Tally, cancellable: &
             break;
         }
         let file = crate::gfile::file(root);
-        match file.query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, Some(cancellable)) {
+        match file.query_info(
+            ATTRIBUTES,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            Some(cancellable),
+        ) {
             Ok(info) if info.file_type() == gio::FileType::Directory => {
                 if count_roots {
                     tally.folders.fetch_add(1, Ordering::Relaxed);

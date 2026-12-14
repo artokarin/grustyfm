@@ -40,7 +40,13 @@ pub enum Carry {
 /// keeps none, a phone's or WebDAV's — and `default` what a new file or folder is made with
 /// then, `0o666` or `0o777`, less the umask, as `open` and `mkdir` take it. `same_owner`:
 /// whether the copy has the source's owner and group.
-pub fn carried(source: Option<u32>, default: u32, carry: Carry, same_owner: bool, umask: u32) -> u32 {
+pub fn carried(
+    source: Option<u32>,
+    default: u32,
+    carry: Carry,
+    same_owner: bool,
+    umask: u32,
+) -> u32 {
     match (source, carry) {
         (None, _) => default & 0o777 & !umask,
         (Some(mode), Carry::Copy) => mode & 0o777 & !umask,
@@ -303,7 +309,12 @@ impl Walk {
 /// other after — a folder made unreadable first could not be walked. Blocking, and
 /// possibly for a long time — a big tree, a server — so this runs on a thread of its own,
 /// not in the shared pool.
-pub fn apply_to_contents(root: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::Cancellable) {
+pub fn apply_to_contents(
+    root: &Path,
+    modes: ForContents,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) {
     walk_folder(root, modes, walk, cancellable);
     walk.done.store(true, Ordering::Release);
 }
@@ -328,7 +339,8 @@ fn walk_folder(dir: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::C
     loop {
         match children.next_file(Some(cancellable)) {
             Ok(Some(info)) => {
-                let mode = info.has_attribute("unix::mode").then(|| info.attribute_uint32("unix::mode"));
+                let mode =
+                    info.has_attribute("unix::mode").then(|| info.attribute_uint32("unix::mode"));
                 entries.push((dir.join(info.name()), info.file_type(), mode));
             }
             Ok(None) => break,
@@ -367,7 +379,13 @@ fn walk_folder(dir: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::C
 }
 
 /// Gives `path` the permissions `new`, where it has any (`old`) and they differ.
-fn set_mode(path: &Path, old: Option<u32>, new: Option<u32>, walk: &Walk, cancellable: &gio::Cancellable) {
+fn set_mode(
+    path: &Path,
+    old: Option<u32>,
+    new: Option<u32>,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) {
     let (Some(old), Some(new)) = (old, new) else { return };
     if new == old & PERMISSION_BITS {
         return;
@@ -467,7 +485,8 @@ mod tests {
         assert_eq!(Bits { set: 0, clear: 0o111 }.apply(0o4755), 0o4644);
         assert_eq!(Bits::default().apply(0o2770), 0o2770);
         assert!(Bits::default().is_empty() && ForContents::default().is_empty());
-        assert!(!ForContents { files: Bits { set: 0, clear: 0o001 }, ..ForContents::default() }.is_empty());
+        assert!(!ForContents { files: Bits { set: 0, clear: 0o001 }, ..ForContents::default() }
+            .is_empty());
     }
 
     /// What the old dialog's every box asked: the whole mode, and nothing left as it was.
@@ -519,7 +538,8 @@ mod tests {
         fs::create_dir(tmp.path().join("sub")).unwrap();
         fs::write(tmp.path().join("sub/a"), b"").unwrap();
 
-        let walk = apply(tmp.path(), ForContents { folders: exactly(0o300), files: exactly(0o600) });
+        let walk =
+            apply(tmp.path(), ForContents { folders: exactly(0o300), files: exactly(0o600) });
         let sub = tmp.path().join("sub");
         let closed = mode_of(&sub);
         fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
@@ -555,7 +575,9 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
         fs::create_dir(root.join("inner")).unwrap();
-        for (name, mode) in [("run.sh", 0o700), ("f", 0o600), ("already", 0o640), ("inner/g", 0o600)] {
+        for (name, mode) in
+            [("run.sh", 0o700), ("f", 0o600), ("already", 0o640), ("inner/g", 0o600)]
+        {
             fs::write(root.join(name), b"").unwrap();
             fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap();
         }
@@ -563,7 +585,10 @@ mod tests {
 
         let walk = apply(
             root,
-            ForContents { folders: Bits { set: 0o050, clear: 0 }, files: Bits { set: 0o040, clear: 0 } },
+            ForContents {
+                folders: Bits { set: 0o050, clear: 0 },
+                files: Bits { set: 0o040, clear: 0 },
+            },
         );
 
         assert_eq!(mode_of(&root.join("run.sh")), 0o740, "the program stopped running");
@@ -571,10 +596,17 @@ mod tests {
         assert_eq!(mode_of(&root.join("already")), 0o640);
         assert_eq!(mode_of(&root.join("inner")), 0o750);
         assert_eq!(mode_of(&root.join("inner/g")), 0o640);
-        assert_eq!(walk.changed.load(Ordering::Relaxed), 4, "what had it already counted as changed");
+        assert_eq!(
+            walk.changed.load(Ordering::Relaxed),
+            4,
+            "what had it already counted as changed"
+        );
 
         // Running taken from every file, and nothing else touched.
-        let walk = apply(root, ForContents { files: Bits { set: 0, clear: 0o111 }, ..ForContents::default() });
+        let walk = apply(
+            root,
+            ForContents { files: Bits { set: 0, clear: 0o111 }, ..ForContents::default() },
+        );
         assert_eq!(mode_of(&root.join("run.sh")), 0o640);
         assert_eq!(mode_of(&root.join("inner")), 0o750, "a folder kept its entry");
         assert_eq!(walk.changed.load(Ordering::Relaxed), 1);
@@ -595,7 +627,11 @@ mod tests {
     fn walks_over_the_users_at_once_each_see_them_all() {
         let (users, groups) = (all_users(), all_groups());
         let walks: Vec<_> = (0..8)
-            .map(|_| std::thread::spawn(|| (0..20).map(|_| (all_users(), all_groups())).collect::<Vec<_>>()))
+            .map(|_| {
+                std::thread::spawn(|| {
+                    (0..20).map(|_| (all_users(), all_groups())).collect::<Vec<_>>()
+                })
+            })
             .collect();
         for walk in walks {
             for (seen_users, seen_groups) in walk.join().unwrap() {
@@ -617,7 +653,8 @@ mod tests {
         assert_eq!(copy(0o2775, 0o002), 0o775, "nor set-group-id");
         assert_eq!(copy(0o1777, 0o002), 0o775, "nor sticky");
 
-        let moved = |source, same_owner| carried(Some(source), 0o666, Carry::Move, same_owner, 0o077);
+        let moved =
+            |source, same_owner| carried(Some(source), 0o666, Carry::Move, same_owner, 0o077);
         assert_eq!(moved(0o664, true), 0o664, "a move keeps the permissions whatever the umask");
         assert_eq!(moved(0o4755, true), 0o4755);
         assert_eq!(moved(0o4755, false), 0o755, "the special bits go with the owner");

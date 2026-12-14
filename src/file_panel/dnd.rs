@@ -184,8 +184,9 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
         let place = place.to_path_buf();
         let asked_for = drop.downgrade();
         glib::spawn_future_local(async move {
-            let looked =
-                gio::spawn_blocking(move || utils::transfer_block_reason(&sources, &looked_at).is_some());
+            let looked = gio::spawn_blocking(move || {
+                utils::transfer_block_reason(&sources, &looked_at).is_some()
+            });
             let Ok(blocked) = looked.await else { return };
             HOVERED.with_borrow_mut(|hovered| {
                 // Not if another drag has begun meanwhile.
@@ -261,10 +262,7 @@ fn place_of<'a>(path: &'a Path, gvfs_root: Option<&Path>) -> Place<'a> {
 /// mount is told by its directory, and a local path by `lstat`, which is quick.
 fn same_place(from: &Path, to: &Path) -> bool {
     let root = crate::remote::gvfs_root();
-    match (
-        place_of(from, root.as_deref()),
-        place_of(to, root.as_deref()),
-    ) {
+    match (place_of(from, root.as_deref()), place_of(to, root.as_deref())) {
         (Place::Mount(a), Place::Mount(b)) => a == b,
         (Place::Local, Place::Local) => {
             let device = |path: &Path| std::fs::symlink_metadata(path).map(|meta| meta.dev());
@@ -390,10 +388,7 @@ impl FilePanel {
             return None;
         }
         // Nothing leaves an archive but as a copy: it is read-only.
-        let mut actions = if entries
-            .iter()
-            .any(|entry| crate::archive::is_inside(&entry.path()))
-        {
+        let mut actions = if entries.iter().any(|entry| crate::archive::is_inside(&entry.path())) {
             gdk::DragAction::COPY
         } else {
             gdk::DragAction::COPY | gdk::DragAction::MOVE
@@ -404,19 +399,13 @@ impl FilePanel {
         source.set_actions(actions);
         ASKING.set(asking.then_some(actions.contains(gdk::DragAction::MOVE)));
 
-        let files: Vec<gio::File> = entries
-            .iter()
-            .map(|entry| crate::gfile::file(&entry.path()))
-            .collect();
+        let files: Vec<gio::File> =
+            entries.iter().map(|entry| crate::gfile::file(&entry.path())).collect();
         DRAGGED.with_borrow_mut(|dragged| {
-            *dragged = entries
-                .iter()
-                .map(|entry| (entry.path(), entry.name(), entry.is_dir()))
-                .collect();
+            *dragged =
+                entries.iter().map(|entry| (entry.path(), entry.name(), entry.is_dir())).collect();
         });
-        Some(gdk::ContentProvider::for_value(
-            &gdk::FileList::from_array(&files).to_value(),
-        ))
+        Some(gdk::ContentProvider::for_value(&gdk::FileList::from_array(&files).to_value()))
     }
 
     /// Where a drop at `(x, y)` puts the files, and the row to mark for it: a folder's row
@@ -462,13 +451,9 @@ impl FilePanel {
             let r#move = may_move && allowed(DropAction::Move);
             return (copy || r#move).then_some(Decision::Ask { copy, r#move });
         }
-        let mode = self
-            .imp()
-            .settings
-            .get()
-            .map_or(DropMode::Copy, |settings| {
-                DropMode::from_setting(&settings.string(DROP_ACTION_KEY))
-            });
+        let mode = self.imp().settings.get().map_or(DropMode::Copy, |settings| {
+            DropMode::from_setting(&settings.string(DROP_ACTION_KEY))
+        });
         let action = drop_action(offered, mode, facts.same)?;
         allowed(action).then_some(Decision::Act(action))
     }
@@ -559,14 +544,12 @@ impl FilePanel {
                 button.remove_css_class(DROP_INTO);
                 // Under the button, should the drop ask: the menu's point is the list's.
                 let column_view = panel.imp().column_view.get();
-                let at = button
-                    .compute_bounds(&column_view)
-                    .map_or((0.0, 0.0), |bounds| {
-                        (
-                            f64::from(bounds.x() + bounds.width() / 2.0),
-                            f64::from(bounds.y() + bounds.height()),
-                        )
-                    });
+                let at = button.compute_bounds(&column_view).map_or((0.0, 0.0), |bounds| {
+                    (
+                        f64::from(bounds.x() + bounds.width() / 2.0),
+                        f64::from(bounds.y() + bounds.height()),
+                    )
+                });
                 panel.deliver_drop(target, value, place.clone(), at)
             }
         ));
@@ -613,9 +596,7 @@ impl FilePanel {
         match decision {
             Decision::Act(action) => self.carry_out_drop(sources, names, place, action),
             Decision::Ask { copy, r#move } => {
-                self.imp()
-                    .pending_drop
-                    .replace(Some((sources, names, place)));
+                self.imp().pending_drop.replace(Some((sources, names, place)));
                 self.ask_about_drop(copy, r#move, at.0, at.1);
             }
         }
@@ -638,11 +619,9 @@ impl FilePanel {
     /// forgets it. On the panel, which the menu's popover hangs from.
     fn install_drop_menu_actions(&self) {
         let group = gio::SimpleActionGroup::new();
-        for (name, action) in [
-            ("copy", Some(DropAction::Copy)),
-            ("move", Some(DropAction::Move)),
-            ("cancel", None),
-        ] {
+        for (name, action) in
+            [("copy", Some(DropAction::Copy)), ("move", Some(DropAction::Move)), ("cancel", None)]
+        {
             let entry = gio::SimpleAction::new(name, None);
             entry.connect_activate(glib::clone!(
                 #[weak(rename_to = panel)]
@@ -666,9 +645,7 @@ impl FilePanel {
     fn ask_about_drop(&self, copy: bool, r#move: bool, x: f64, y: f64) {
         if let Some(group) = self.imp().drop_actions.get() {
             for (name, enabled) in [("copy", copy), ("move", r#move)] {
-                if let Some(action) = group
-                    .lookup_action(name)
-                    .and_downcast::<gio::SimpleAction>()
+                if let Some(action) = group.lookup_action(name).and_downcast::<gio::SimpleAction>()
                 {
                     action.set_enabled(enabled);
                 }
@@ -682,10 +659,7 @@ impl FilePanel {
         let cancel = gio::Menu::new();
         cancel.append(Some(&tr!("Cancel")), Some("dnd.cancel"));
         menu.append_section(None, &cancel);
-        self.popup_context_menu(
-            menu.upcast_ref(),
-            gdk::Rectangle::new(x as i32, y as i32, 1, 1),
-        );
+        self.popup_context_menu(menu.upcast_ref(), gdk::Rectangle::new(x as i32, y as i32, 1, 1));
     }
 
     /// Marks where a drop would go: a folder's row, or — `row` being none — the list
@@ -722,11 +696,7 @@ fn drag_icon(drag: &gdk::Drag) {
     let icon = gtk::Image::from_icon_name(icon_name);
     icon.set_pixel_size(32);
     content.append(&icon);
-    let text = if count == 1 {
-        name
-    } else {
-        tr!("{n} item" | "{n} items" % count)
-    };
+    let text = if count == 1 { name } else { tr!("{n} item" | "{n} items" % count) };
     content.append(&gtk::Label::new(Some(&text)));
     if let Ok(drag_icon) = gtk::DragIcon::for_drag(drag).downcast::<gtk::DragIcon>() {
         drag_icon.set_child(Some(&content));
@@ -771,73 +741,34 @@ mod tests {
     fn a_key_held_decides() {
         for mode in DropMode::ALL {
             for same in [true, false] {
-                assert_eq!(
-                    drop_action(gdk::DragAction::COPY, mode, same),
-                    Some(DropAction::Copy)
-                );
-                assert_eq!(
-                    drop_action(gdk::DragAction::MOVE, mode, same),
-                    Some(DropAction::Move)
-                );
+                assert_eq!(drop_action(gdk::DragAction::COPY, mode, same), Some(DropAction::Copy));
+                assert_eq!(drop_action(gdk::DragAction::MOVE, mode, same), Some(DropAction::Move));
             }
         }
     }
 
     #[test]
     fn with_no_key_the_setting_decides() {
-        assert_eq!(
-            drop_action(BOTH, DropMode::Copy, true),
-            Some(DropAction::Copy)
-        );
-        assert_eq!(
-            drop_action(BOTH, DropMode::Copy, false),
-            Some(DropAction::Copy)
-        );
-        assert_eq!(
-            drop_action(BOTH, DropMode::ByLocation, true),
-            Some(DropAction::Move)
-        );
-        assert_eq!(
-            drop_action(BOTH, DropMode::ByLocation, false),
-            Some(DropAction::Copy)
-        );
+        assert_eq!(drop_action(BOTH, DropMode::Copy, true), Some(DropAction::Copy));
+        assert_eq!(drop_action(BOTH, DropMode::Copy, false), Some(DropAction::Copy));
+        assert_eq!(drop_action(BOTH, DropMode::ByLocation, true), Some(DropAction::Move));
+        assert_eq!(drop_action(BOTH, DropMode::ByLocation, false), Some(DropAction::Copy));
     }
 
     #[test]
     fn a_right_button_drag_of_ours_asks_whatever_comes_through() {
         // XDND brings one suggested action: a copy.
         assert_eq!(asks(gdk::DragAction::COPY, Some(true)), Some(true));
-        assert_eq!(
-            asks(gdk::DragAction::COPY, Some(false)),
-            Some(false),
-            "out of an archive"
-        );
-        assert_eq!(
-            asks(BOTH | gdk::DragAction::ASK, None),
-            None,
-            "the left button acts"
-        );
-        assert_eq!(
-            asks(gdk::DragAction::ASK, None),
-            Some(true),
-            "a source that only asks"
-        );
-        assert_eq!(
-            asks(gdk::DragAction::COPY | gdk::DragAction::ASK, None),
-            None
-        );
+        assert_eq!(asks(gdk::DragAction::COPY, Some(false)), Some(false), "out of an archive");
+        assert_eq!(asks(BOTH | gdk::DragAction::ASK, None), None, "the left button acts");
+        assert_eq!(asks(gdk::DragAction::ASK, None), Some(true), "a source that only asks");
+        assert_eq!(asks(gdk::DragAction::COPY | gdk::DragAction::ASK, None), None);
     }
 
     #[test]
     fn nothing_offered_is_no_drop() {
-        assert_eq!(
-            drop_action(gdk::DragAction::LINK, DropMode::Copy, true),
-            None
-        );
-        assert_eq!(
-            drop_action(gdk::DragAction::empty(), DropMode::ByLocation, true),
-            None
-        );
+        assert_eq!(drop_action(gdk::DragAction::LINK, DropMode::Copy, true), None);
+        assert_eq!(drop_action(gdk::DragAction::empty(), DropMode::ByLocation, true), None);
     }
 
     #[test]

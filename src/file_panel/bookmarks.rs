@@ -17,7 +17,7 @@ impl FilePanel {
     pub(super) fn load_bookmarks_into_list(bookmarks_list: &ListBox) -> Vec<(String, PathBuf)> {
         let mut bookmark_paths = Vec::new();
         let mut existing_paths = std::collections::HashSet::new();
-        
+
         // The standard bookmarks come first
         // The names are the XDG special directories'. They are spelled out rather
         // than taken from the directory itself, because the path may well be in
@@ -29,23 +29,23 @@ impl FilePanel {
             (dirs::picture_dir(), tr!("user folder" => "Pictures"), "folder-pictures-symbolic"),
             (dirs::video_dir(), tr!("user folder" => "Videos"), "folder-videos-symbolic"),
         ];
-        
+
         // Put the standard places at the top
         for (dir_opt, name, icon_name) in standard_places {
             if let Some(dir) = dir_opt {
                 if dir.exists() {
                     existing_paths.insert(dir.clone());
-                    
+
                     let row = ListBoxRow::new();
                     let row_box = Box::new(Orientation::Horizontal, 6);
                     row_box.set_margin_start(12);
                     row_box.set_margin_end(12);
                     row_box.set_margin_top(6);
                     row_box.set_margin_bottom(6);
-                    
+
                     let icon = Image::from_icon_name(icon_name);
                     icon.set_pixel_size(16);
-                    
+
                     let label = Label::new(Some(name.as_str()));
                     label.set_halign(gtk::Align::Start);
                     label.set_hexpand(true);
@@ -53,17 +53,17 @@ impl FilePanel {
                     row_box.append(&icon);
                     row_box.append(&label);
                     row.set_child(Some(&row_box));
-                    
+
                     bookmarks_list.append(&row);
                     bookmark_paths.push((name, dir.clone()));
                 }
             }
         }
-        
+
         // Where GTK keeps its bookmarks file
         let config_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("~/.config"));
         let bookmarks_file = config_dir.join("gtk-3.0/bookmarks");
-        
+
         // Read that file and append the user's own bookmarks
         if let Ok(content) = std::fs::read_to_string(&bookmarks_file).map_err(|e| {
             debug!(path = %bookmarks_file.display(), error = %e, "Failed to read bookmarks file");
@@ -73,16 +73,17 @@ impl FilePanel {
                 if line.trim().is_empty() {
                     continue;
                 }
-                
+
                 // Parse the bookmark line
                 let parts: Vec<&str> = line.splitn(2, ' ').collect();
                 let uri = parts[0];
                 let custom_name = parts.get(1).copied();
-                
+
                 // Turn the URI into a path. `admin:///` has none (see `crate::admin`), and
                 // stands in with one of ours.
                 let path = gio::File::for_uri(uri).path().or_else(|| {
-                    crate::admin::local_from_uri(uri).and_then(|local| crate::admin::path_of(&local))
+                    crate::admin::local_from_uri(uri)
+                        .and_then(|local| crate::admin::path_of(&local))
                 });
                 if let Some(path) = path {
                     // Skip a path we already have
@@ -90,7 +91,7 @@ impl FilePanel {
                         continue;
                     }
                     existing_paths.insert(path.clone());
-                    
+
                     // Build the row for the bookmarks list
                     let row = ListBoxRow::new();
                     let row_box = Box::new(Orientation::Horizontal, 6);
@@ -98,11 +99,11 @@ impl FilePanel {
                     row_box.set_margin_end(12);
                     row_box.set_margin_top(6);
                     row_box.set_margin_bottom(6);
-                    
+
                     // Icon
                     let icon = Image::from_icon_name("folder-symbolic");
                     icon.set_pixel_size(16);
-                    
+
                     // Bookmark name
                     let name = if let Some(custom) = custom_name {
                         custom.to_string()
@@ -112,7 +113,7 @@ impl FilePanel {
                             .map(str::to_string)
                             .unwrap_or_else(|| tr!("Unknown folder"))
                     };
-                    
+
                     let label = Label::new(Some(&name));
                     label.set_halign(gtk::Align::Start);
                     label.set_hexpand(true);
@@ -146,13 +147,13 @@ impl FilePanel {
                     row_box.append(&icon);
                     row_box.append(&label);
                     row.set_child(Some(&row_box));
-                    
+
                     bookmarks_list.append(&row);
                     bookmark_paths.push((name, path.clone()));
                 }
             }
         }
-        
+
         bookmark_paths
     }
 }

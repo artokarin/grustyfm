@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use gtk::prelude::*;
 use gio::prelude::CancellableExt;
 use gtk::glib;
+use gtk::prelude::*;
 use gtk::{Box, Button, Label, Orientation, ProgressBar, Window};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -201,7 +201,9 @@ pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operatio
     let parent = parent.downgrade();
     let operation = Rc::downgrade(operation);
     glib::timeout_add_local_once(IN_FRONT_AFTER, move || {
-        let (Some(parent), Some(operation)) = (parent.upgrade(), operation.upgrade()) else { return };
+        let (Some(parent), Some(operation)) = (parent.upgrade(), operation.upgrade()) else {
+            return;
+        };
         if operation.is_unfinished() && parent.is_visible() {
             present_operation_window(&parent, &operation);
         }
@@ -396,7 +398,9 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
                         overall_status_label.set_text(&tr!("Error: {}", message));
                         overall_status_label.add_css_class("error");
                     }
-                    _ => overall_status_label.set_text(&tr!("Cancelled. Not everything was copied.")),
+                    _ => {
+                        overall_status_label.set_text(&tr!("Cancelled. Not everything was copied."))
+                    }
                 }
                 cancel_button.set_label(&tr!("Close"));
                 cancel_button.remove_css_class("destructive-action");
@@ -428,9 +432,12 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
                     rate_label.set_visible(false);
                 } else {
                     let copied = crate::utils::format_file_size(progress.get_copied());
-                    let total = crate::utils::format_file_size(progress.total_bytes.load(Ordering::Relaxed));
+                    let total = crate::utils::format_file_size(
+                        progress.total_bytes.load(Ordering::Relaxed),
+                    );
                     overall_status_label.set_text(&tr!("Copied: {} of {}", copied, total));
-                    let line = if operation.is_paused() { tr!("Paused") } else { operation.rate_line() };
+                    let line =
+                        if operation.is_paused() { tr!("Paused") } else { operation.rate_line() };
                     rate_label.set_text(&line);
                 }
             }
@@ -449,7 +456,8 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
         if !in_checksum_phase {
             let file_total = progress.current_file_total.load(Ordering::Relaxed);
             let file_copied = progress.current_file_copied.load(Ordering::Relaxed);
-            let fraction = if file_total > 0 { file_copied as f64 / file_total as f64 } else { 0.0 };
+            let fraction =
+                if file_total > 0 { file_copied as f64 / file_total as f64 } else { 0.0 };
             current_file_progress_bar.set_fraction(fraction);
             current_file_progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
         }
@@ -470,7 +478,11 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
 
 /// The question an operation's window in front asks when it is closed while the operation
 /// goes on: stop it, go on in the background, or neither. Escape is "neither".
-fn ask_before_closing(window: &Window, operation: &Rc<Operation>, sent_back: &Rc<std::cell::Cell<bool>>) {
+fn ask_before_closing(
+    window: &Window,
+    operation: &Rc<Operation>,
+    sent_back: &Rc<std::cell::Cell<bool>>,
+) {
     use libadwaita as adw;
     use libadwaita::prelude::*;
     let (heading, stop) = match operation.kind {
@@ -495,7 +507,8 @@ fn ask_before_closing(window: &Window, operation: &Rc<Operation>, sent_back: &Rc
     let operation = Rc::downgrade(operation);
     let sent_back = sent_back.clone();
     dialog.connect_response(None, move |_, response| {
-        let (Some(window), Some(operation)) = (window_for_answer.upgrade(), operation.upgrade()) else {
+        let (Some(window), Some(operation)) = (window_for_answer.upgrade(), operation.upgrade())
+        else {
             return;
         };
         match response {
@@ -532,7 +545,7 @@ pub struct MultiFileProgressReporter {
     pub files_done: Arc<AtomicU64>,
     pub checksum_phase: Arc<AtomicBool>, // are we in the checksum phase
     pub checksum_current_file: Arc<Mutex<Option<String>>>, // the file being checksummed
-    pub total_known: Arc<AtomicBool>, // the total size has been worked out
+    pub total_known: Arc<AtomicBool>,    // the total size has been worked out
     /// The blocking call in progress and when it began; `None` between calls.
     pub waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
 }
@@ -819,10 +832,7 @@ mod tests {
         let reporter = MultiFileProgressReporter::detached();
         reporter.begin_file("tree/inner.txt", 128);
 
-        assert_eq!(
-            reporter.current_file.lock().unwrap().as_deref(),
-            Some("tree/inner.txt")
-        );
+        assert_eq!(reporter.current_file.lock().unwrap().as_deref(), Some("tree/inner.txt"));
         assert_eq!(reporter.current_file_total.load(Ordering::Relaxed), 128);
     }
 
@@ -937,10 +947,7 @@ mod tests {
     fn the_checksummed_file_is_cleared_when_it_is_done() {
         let reporter = MultiFileProgressReporter::detached();
         reporter.set_checksum_current_file("a.txt");
-        assert_eq!(
-            reporter.checksum_current_file.lock().unwrap().as_deref(),
-            Some("a.txt")
-        );
+        assert_eq!(reporter.checksum_current_file.lock().unwrap().as_deref(), Some("a.txt"));
 
         reporter.complete_checksum_file();
         assert!(reporter.checksum_current_file.lock().unwrap().is_none());

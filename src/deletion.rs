@@ -111,7 +111,11 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
 
 /// Puts `path` and everything under it into `entries`, each folder after its contents.
 /// Links are not followed: a link goes as a link, wherever it leads.
-fn walk(path: &Path, entries: &mut Vec<PathBuf>, progress: &MultiFileProgressReporter) -> std::io::Result<()> {
+fn walk(
+    path: &Path,
+    entries: &mut Vec<PathBuf>,
+    progress: &MultiFileProgressReporter,
+) -> std::io::Result<()> {
     if progress.checkpoint() {
         return Err(std::io::Error::other("cancelled"));
     }
@@ -220,7 +224,10 @@ mod tests {
         assert_eq!(deleted.gone, vec![lone]);
         assert_eq!(deleted.failures.len(), 1);
         assert_eq!(deleted.failures[0].0, tree);
-        assert!(tree.join("a.txt").exists() && tree.join("b.txt").exists(), "part of the item went");
+        assert!(
+            tree.join("a.txt").exists() && tree.join("b.txt").exists(),
+            "part of the item went"
+        );
     }
 
     #[test]

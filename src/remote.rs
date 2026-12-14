@@ -198,9 +198,9 @@ fn display_under(path: &Path, gvfs_root: &Path) -> String {
     let plain = || path.to_string_lossy().into_owned();
 
     match scheme_under(path, gvfs_root) {
-        Some(ARCHIVE_SCHEME) => crate::archive::display_path_under(path, gvfs_root)
-            .to_string_lossy()
-            .into_owned(),
+        Some(ARCHIVE_SCHEME) => {
+            crate::archive::display_path_under(path, gvfs_root).to_string_lossy().into_owned()
+        }
         Some(crate::admin::SCHEME) => match crate::admin::local_under(path, gvfs_root) {
             Some(local) => unescaped(crate::admin::uri(&local)),
             None => plain(),
@@ -219,9 +219,7 @@ fn display_under(path: &Path, gvfs_root: &Path) -> String {
 }
 
 fn unescaped(uri: String) -> String {
-    glib::Uri::unescape_string(&uri, None)
-        .map(|unescaped| unescaped.to_string())
-        .unwrap_or(uri)
+    glib::Uri::unescape_string(&uri, None).map(|unescaped| unescaped.to_string()).unwrap_or(uri)
 }
 
 // === Titles: where a name in a path is not what the user knows the thing by ===
@@ -427,11 +425,7 @@ fn crumbs_under(
             } else {
                 "folder-remote-symbolic"
             };
-            let mut crumbs = vec![Crumb {
-                label,
-                path: mount.clone(),
-                icon: Some(icon),
-            }];
+            let mut crumbs = vec![Crumb { label, path: mount.clone(), icon: Some(icon) }];
             push_components(&mut crumbs, path, &mount, Some(titles));
             crumbs
         }
@@ -459,11 +453,7 @@ fn push_components(crumbs: &mut Vec<Crumb>, path: &Path, base: &Path, titles: Op
             .and_then(|book| book.by_path.get(&current))
             .cloned()
             .unwrap_or_else(|| component.as_os_str().to_string_lossy().into_owned());
-        crumbs.push(Crumb {
-            label,
-            path: current.clone(),
-            icon: None,
-        });
+        crumbs.push(Crumb { label, path: current.clone(), icon: None });
     }
 }
 
@@ -659,9 +649,8 @@ where
     let operation = gtk::MountOperation::new(parent);
 
     glib::spawn_future_local(async move {
-        let mounted = file
-            .mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&operation))
-            .await;
+        let mounted =
+            file.mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&operation)).await;
 
         if let Err(error) = mounted {
             if !error.matches(gio::IOErrorEnum::AlreadyMounted) {
@@ -718,7 +707,9 @@ where
     F: FnOnce(Result<PathBuf, OpenError>) + 'static,
 {
     debug!(%uri, "Acting as the administrator");
-    let Some(path) = crate::admin::local_from_uri(uri).and_then(|local| crate::admin::path_of(&local)) else {
+    let Some(path) =
+        crate::admin::local_from_uri(uri).and_then(|local| crate::admin::path_of(&local))
+    else {
         on_done(Err(OpenError::Admin(tr!("Not a place on this machine: {}", uri))));
         return;
     };
@@ -863,10 +854,7 @@ mod tests {
             ("localtest:", "localtest"),
             (ARCHIVE_MOUNT, "archive"),
         ] {
-            assert_eq!(
-                scheme_under(&under(mount, "some/where"), Path::new(GVFS)),
-                Some(expected)
-            );
+            assert_eq!(scheme_under(&under(mount, "some/where"), Path::new(GVFS)), Some(expected));
         }
     }
 
@@ -877,10 +865,7 @@ mod tests {
         for path in ["/home/u/docs", "/", "/run/user/1000", GVFS] {
             assert_eq!(scheme_under(Path::new(path), Path::new(GVFS)), None);
         }
-        assert_eq!(
-            scheme_under(&under("not-a-mount", "x"), Path::new(GVFS)),
-            None
-        );
+        assert_eq!(scheme_under(&under("not-a-mount", "x"), Path::new(GVFS)), None);
     }
 
     // === writes_bypass_the_cache_anyway ===
@@ -889,7 +874,9 @@ mod tests {
     /// the same FUSE daemon as a server does.
     #[test]
     fn everything_under_gvfs_is_written_through_already() {
-        for mount in [SFTP_MOUNT, "mtp:host=Xiaomi_Redmi_Note_8_abc123", "localtest:", ARCHIVE_MOUNT] {
+        for mount in
+            [SFTP_MOUNT, "mtp:host=Xiaomi_Redmi_Note_8_abc123", "localtest:", ARCHIVE_MOUNT]
+        {
             assert!(mount_dir_under(&under(mount, "a/b"), Path::new(GVFS)).is_some(), "{mount}");
         }
         for path in ["/home/u/docs", "/media/u/STICK", GVFS] {
@@ -911,7 +898,8 @@ mod tests {
         ] {
             assert!(is_device_uri(uri), "{uri}");
         }
-        for uri in ["sftp://example-server/", "smb://server/share", "dav://example.com/", "localtest:///"] {
+        for uri in ["sftp://example-server/", "smb://server/share", "dav://example.com/", "localtest:///"]
+        {
             assert!(!is_device_uri(uri), "{uri}");
         }
         assert!(!is_device_uri("not a uri at all"));
@@ -942,10 +930,7 @@ mod tests {
             mount_root_under(&under(SFTP_MOUNT, "mnt/storage/home"), Path::new(GVFS)),
             Some(Path::new(GVFS).join(SFTP_MOUNT))
         );
-        assert_eq!(
-            mount_root_under(Path::new("/home/u"), Path::new(GVFS)),
-            None
-        );
+        assert_eq!(mount_root_under(Path::new("/home/u"), Path::new(GVFS)), None);
     }
 
     // === parent_of_under ===
@@ -971,10 +956,7 @@ mod tests {
     #[test]
     fn leaving_an_archive_still_goes_where_the_archive_lives() {
         let root = Path::new(GVFS).join(ARCHIVE_MOUNT);
-        assert_eq!(
-            parent_of_under(&root, Path::new(GVFS)),
-            Some(PathBuf::from("/home/u"))
-        );
+        assert_eq!(parent_of_under(&root, Path::new(GVFS)), Some(PathBuf::from("/home/u")));
     }
 
     #[test]
@@ -1040,10 +1022,14 @@ mod tests {
     #[test]
     fn a_server_is_told_from_a_phone_an_archive_and_the_administrators_place() {
         let gvfs = Path::new(GVFS);
-        for server in [SFTP_MOUNT, DRIVE_MOUNT, "nfs:host=nas,share=export", "dav:host=cloud,ssl=true"] {
+        for server in
+            [SFTP_MOUNT, DRIVE_MOUNT, "nfs:host=nas,share=export", "dav:host=cloud,ssl=true"]
+        {
             assert!(is_server_under(&under(server, "a"), gvfs), "{server}");
         }
-        for other in ["mtp:host=Phone", "gphoto2:host=Camera", ARCHIVE_MOUNT, crate::admin::ROOT_DIR] {
+        for other in
+            ["mtp:host=Phone", "gphoto2:host=Camera", ARCHIVE_MOUNT, crate::admin::ROOT_DIR]
+        {
             assert!(!is_server_under(&under(other, "a"), gvfs), "{other}");
         }
         assert!(!is_server_under(Path::new("/mnt/nfs/a"), gvfs), "a kernel mount is a path");
@@ -1125,10 +1111,7 @@ mod tests {
             &book,
             &address,
         );
-        assert_eq!(
-            labels(&crumbs),
-            ["someone@example.com", "Shared with me", "Official Tool"]
-        );
+        assert_eq!(labels(&crumbs), ["someone@example.com", "Shared with me", "Official Tool"]);
         assert_eq!(crumbs[2].path, under(DRIVE_MOUNT, "GVfsSharedWithMe/1XyZaBcDeF01"));
     }
 

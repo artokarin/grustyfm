@@ -187,23 +187,37 @@ impl AppWindow {
         let one_folder = count == 1 && crate::gfile::is_dir(&source_paths[0]);
         let name = source_names.first().map(String::as_str).unwrap_or_default();
         let prompt = match (purpose, count) {
-            (Purpose::Transfer(Transfer::Copy), 1) if one_folder => tr!("Copy the folder \"{}\" to:", name),
+            (Purpose::Transfer(Transfer::Copy), 1) if one_folder => {
+                tr!("Copy the folder \"{}\" to:", name)
+            }
             (Purpose::Transfer(Transfer::Copy), 1) => tr!("Copy the file \"{}\" to:", name),
-            (Purpose::Transfer(Transfer::Copy), _) => tr!("Copy {n} item to:" | "Copy {n} items to:" % count),
-            (Purpose::Transfer(Transfer::Move), 1) if one_folder => tr!("Move the folder \"{}\" to:", name),
+            (Purpose::Transfer(Transfer::Copy), _) => {
+                tr!("Copy {n} item to:" | "Copy {n} items to:" % count)
+            }
+            (Purpose::Transfer(Transfer::Move), 1) if one_folder => {
+                tr!("Move the folder \"{}\" to:", name)
+            }
             (Purpose::Transfer(Transfer::Move), 1) => tr!("Move the file \"{}\" to:", name),
-            (Purpose::Transfer(Transfer::Move), _) => tr!("Move {n} item to:" | "Move {n} items to:" % count),
+            (Purpose::Transfer(Transfer::Move), _) => {
+                tr!("Move {n} item to:" | "Move {n} items to:" % count)
+            }
             (Purpose::Link(LinkKind::Symbolic), 1) if one_folder => {
                 tr!("Where to make a symbolic link to the folder \"{}\":", name)
             }
-            (Purpose::Link(LinkKind::Symbolic), 1) => tr!("Where to make a symbolic link to the file \"{}\":", name),
-            (Purpose::Link(LinkKind::Symbolic), _) => tr!(
-                "Where to make symbolic links to {n} item:" | "Where to make symbolic links to {n} items:" % count
-            ),
+            (Purpose::Link(LinkKind::Symbolic), 1) => {
+                tr!("Where to make a symbolic link to the file \"{}\":", name)
+            }
+            (Purpose::Link(LinkKind::Symbolic), _) => {
+                tr!("Where to make symbolic links to {n} item:"
+                    | "Where to make symbolic links to {n} items:" % count)
+            }
             // Never of a folder: the menu does not offer it.
-            (Purpose::Link(LinkKind::Hard), 1) => tr!("Where to make a hard link to the file \"{}\":", name),
+            (Purpose::Link(LinkKind::Hard), 1) => {
+                tr!("Where to make a hard link to the file \"{}\":", name)
+            }
             (Purpose::Link(LinkKind::Hard), _) => {
-                tr!("Where to make hard links to {n} file:" | "Where to make hard links to {n} files:" % count)
+                tr!("Where to make hard links to {n} file:"
+                    | "Where to make hard links to {n} files:" % count)
             }
         };
         let title = match purpose {
@@ -260,8 +274,12 @@ impl AppWindow {
         }
 
         let (switches, relative) = match purpose {
-            Purpose::Transfer(transfer) => (Some(transfer_options(parent_window, transfer, &main_box)), None),
-            Purpose::Link(LinkKind::Symbolic) => (None, Some(relative_option(parent_window, &main_box))),
+            Purpose::Transfer(transfer) => {
+                (Some(transfer_options(parent_window, transfer, &main_box)), None)
+            }
+            Purpose::Link(LinkKind::Symbolic) => {
+                (None, Some(relative_option(parent_window, &main_box)))
+            }
             Purpose::Link(LinkKind::Hard) => (None, None),
         };
 
@@ -334,7 +352,11 @@ impl AppWindow {
 
 /// A copy's or a move's options, folded under the path: opened with what a transfer that
 /// asks nothing takes.
-fn transfer_options(parent_window: &ApplicationWindow, transfer: Transfer, main_box: &gtk::Box) -> TransferSwitches {
+fn transfer_options(
+    parent_window: &ApplicationWindow,
+    transfer: Transfer,
+    main_box: &gtk::Box,
+) -> TransferSwitches {
     let moving = transfer == Transfer::Move;
     let defaults = parent_window
         .downcast_ref::<AppWindow>()
@@ -353,7 +375,9 @@ fn transfer_options(parent_window: &ApplicationWindow, transfer: Transfer, main_
     background_label.set_hexpand(true);
     let background = Switch::new();
     background.set_active(defaults.background);
-    background.update_relation(&[gtk::accessible::Relation::LabelledBy(&[background_label.upcast_ref()])]);
+    background.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+        background_label.upcast_ref()
+    ])]);
     background_box.append(&background_label);
     background_box.append(&background);
 
@@ -369,7 +393,8 @@ fn transfer_options(parent_window: &ApplicationWindow, transfer: Transfer, main_
 
     // Writing past the page cache
     let direct_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let direct_label = gtk::Label::new(Some(&tr!("Write directly to the disk, bypassing the cache")));
+    let direct_label =
+        gtk::Label::new(Some(&tr!("Write directly to the disk, bypassing the cache")));
     direct_label.set_halign(gtk::Align::Start);
     direct_label.set_hexpand(true);
     let direct = Switch::new();
@@ -497,8 +522,10 @@ impl Dialog {
         let relative = self.relative();
         let dialog = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let verdict =
-                gio::spawn_blocking(move || judge(&path, folder_meant, &sources, purpose, relative)).await;
+            let verdict = gio::spawn_blocking(move || {
+                judge(&path, folder_meant, &sources, purpose, relative)
+            })
+            .await;
             if let (Some(dialog), Ok(verdict)) = (dialog.upgrade(), verdict) {
                 if dialog.generation.get() == generation && !dialog.going.get() {
                     dialog.show(&verdict);
@@ -511,7 +538,9 @@ impl Dialog {
     /// switch for writing past the cache — or a symbolic link's for its path.
     fn show(&self, verdict: &Verdict) {
         let (mut line, refused) = match verdict {
-            Verdict::Server => (Some(tr!("The server is connected first, when the button is pressed")), false),
+            Verdict::Server => {
+                (Some(tr!("The server is connected first, when the button is pressed")), false)
+            }
             Verdict::Here { judged: Ok(destination), .. } => (destination.summary(), false),
             Verdict::Here { judged: Err(refusal), .. } => (Some(refusal.message()), true),
         };
@@ -532,7 +561,8 @@ impl Dialog {
             } else {
                 tr!("A relative link keeps working when the folder holding both the link and the file is moved or copied as a whole")
             };
-            for widget in [relative.switch.upcast_ref::<gtk::Widget>(), relative.label.upcast_ref()] {
+            for widget in [relative.switch.upcast_ref::<gtk::Widget>(), relative.label.upcast_ref()]
+            {
                 widget.set_sensitive(!always);
                 widget.set_tooltip_text(Some(&tooltip));
             }
@@ -551,7 +581,9 @@ impl Dialog {
         let tooltip = nothing_written.clone().unwrap_or_else(|| {
             tr!("Slower on a fast disk, but the speed shown is the real one, and by the end everything is written to the disk")
         });
-        for widget in [switches.direct.upcast_ref::<gtk::Widget>(), switches.direct_label.upcast_ref()] {
+        for widget in
+            [switches.direct.upcast_ref::<gtk::Widget>(), switches.direct_label.upcast_ref()]
+        {
             widget.set_sensitive(nothing_written.is_none());
             widget.set_tooltip_text(Some(&tooltip));
         }
@@ -584,14 +616,19 @@ impl Dialog {
             Some(Target::Remote { uri, .. }) => {
                 let window = self.window.upgrade();
                 let dialog = Rc::downgrade(self);
-                crate::remote::open(&uri, window.as_ref(), crate::remote::Landing::Exactly, move |result| {
-                    let Some(dialog) = dialog.upgrade() else { return };
-                    match result {
-                        Ok(path) => dialog.go_to(path, folder_meant),
-                        // Nothing to say when the user closed the password prompt.
-                        Err(error) => dialog.refused(&error.message().unwrap_or_default()),
-                    }
-                });
+                crate::remote::open(
+                    &uri,
+                    window.as_ref(),
+                    crate::remote::Landing::Exactly,
+                    move |result| {
+                        let Some(dialog) = dialog.upgrade() else { return };
+                        match result {
+                            Ok(path) => dialog.go_to(path, folder_meant),
+                            // Nothing to say when the user closed the password prompt.
+                            Err(error) => dialog.refused(&error.message().unwrap_or_default()),
+                        }
+                    },
+                );
             }
         }
     }
@@ -681,15 +718,28 @@ impl Dialog {
 }
 
 /// What the path means for what the dialog is for, asked of the disk: off the main thread.
-fn decide(purpose: Purpose, path: &Path, folder_meant: bool, sources: &[PathBuf]) -> Result<Destination, Refusal> {
+fn decide(
+    purpose: Purpose,
+    path: &Path,
+    folder_meant: bool,
+    sources: &[PathBuf],
+) -> Result<Destination, Refusal> {
     match purpose {
-        Purpose::Transfer(transfer) => destination::judge(path, folder_meant, sources, transfer == Transfer::Move),
+        Purpose::Transfer(transfer) => {
+            destination::judge(path, folder_meant, sources, transfer == Transfer::Move)
+        }
         Purpose::Link(kind) => links::judge(kind, path, folder_meant, sources),
     }
 }
 
 /// The verdict on a path on this machine, asked of the disk: off the main thread.
-fn judge(path: &Path, folder_meant: bool, sources: &[PathBuf], purpose: Purpose, relative: bool) -> Verdict {
+fn judge(
+    path: &Path,
+    folder_meant: bool,
+    sources: &[PathBuf],
+    purpose: Purpose,
+    relative: bool,
+) -> Verdict {
     let judged = decide(purpose, path, folder_meant, sources);
     let folder = match &judged {
         Ok(destination) => destination.arrival().folder,
@@ -704,7 +754,9 @@ fn judge(path: &Path, folder_meant: bool, sources: &[PathBuf], purpose: Purpose,
         },
         Purpose::Link(kind) => Verdict::Here {
             link_text: match (kind, sources, &judged) {
-                (LinkKind::Symbolic, [source], Ok(_)) => Some(links::link_text(&folder, source, relative)),
+                (LinkKind::Symbolic, [source], Ok(_)) => {
+                    Some(links::link_text(&folder, source, relative))
+                }
                 _ => None,
             },
             always_relative: matches!(links::Place::of(&folder), links::Place::Mount(_)),

@@ -37,7 +37,8 @@ use std::time::{Duration, Instant};
 use tr::tr;
 
 use crate::progress_dialog::{
-    format_rate_line, format_time_left, wait_line, MultiFileProgressReporter, OperationOutcome, RateMeter,
+    format_rate_line, format_time_left, wait_line, MultiFileProgressReporter, OperationOutcome,
+    RateMeter,
 };
 
 pub type Id = u64;
@@ -120,9 +121,7 @@ impl Footprint {
     /// folder is merged into — a merge copies even there.
     fn only_renames(moves: &[(PathBuf, PathBuf)], merges: bool) -> bool {
         !merges
-            && moves
-                .iter()
-                .all(|(source, folder)| crate::gfile::same_filesystem(source, folder))
+            && moves.iter().all(|(source, folder)| crate::gfile::same_filesystem(source, folder))
     }
 }
 
@@ -182,7 +181,10 @@ fn whole_disk(sysfs: &Path, device: &str, depth: u32) -> Option<String> {
 pub enum Place<'a> {
     Running(Option<&'a [Disk]>),
     /// `disks` is `None` until they have been worked out.
-    Waiting { disks: Option<&'a [Disk]>, start_now: bool },
+    Waiting {
+        disks: Option<&'a [Disk]>,
+        start_now: bool,
+    },
     Ended,
 }
 
@@ -479,18 +481,28 @@ pub fn end(id: Id, outcome: OperationOutcome) {
 /// brings the window back with the list open (`app.show-operations`). A cancellation is
 /// the user's own doing, and says nothing.
 fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
-    let Some(application) = gio::Application::default().and_downcast::<gtk::Application>() else { return };
+    let Some(application) = gio::Application::default().and_downcast::<gtk::Application>() else {
+        return;
+    };
     if application.windows().iter().any(|window| window.is_active()) {
         return;
     }
     let (title, body) = match (operation.kind, outcome) {
         (_, OperationOutcome::Cancelled) => return,
-        (Kind::Copy, OperationOutcome::Completed) => (tr!("Copying is done"), operation.title.clone()),
-        (Kind::Move, OperationOutcome::Completed) => (tr!("Moving is done"), operation.title.clone()),
-        (Kind::Delete, OperationOutcome::Completed) => (tr!("Deleting is done"), operation.title.clone()),
+        (Kind::Copy, OperationOutcome::Completed) => {
+            (tr!("Copying is done"), operation.title.clone())
+        }
+        (Kind::Move, OperationOutcome::Completed) => {
+            (tr!("Moving is done"), operation.title.clone())
+        }
+        (Kind::Delete, OperationOutcome::Completed) => {
+            (tr!("Deleting is done"), operation.title.clone())
+        }
         (Kind::Copy, OperationOutcome::Failed(message)) => (tr!("Copying failed"), message.clone()),
         (Kind::Move, OperationOutcome::Failed(message)) => (tr!("Moving failed"), message.clone()),
-        (Kind::Delete, OperationOutcome::Failed(message)) => (tr!("Deleting failed"), message.clone()),
+        (Kind::Delete, OperationOutcome::Failed(message)) => {
+            (tr!("Deleting failed"), message.clone())
+        }
     };
     let notification = gio::Notification::new(&title);
     notification.set_body(Some(&body));
@@ -523,7 +535,9 @@ pub fn unfinished() -> usize {
 pub fn failed() -> Vec<Id> {
     all()
         .iter()
-        .filter(|operation| matches!(*operation.state.borrow(), State::Ended(OperationOutcome::Failed(_))))
+        .filter(|operation| {
+            matches!(*operation.state.borrow(), State::Ended(OperationOutcome::Failed(_)))
+        })
         .map(|operation| operation.id)
         .collect()
 }
@@ -547,17 +561,17 @@ pub fn subscribe(listener: impl Fn(Event) -> bool + 'static) {
 fn schedule() {
     let starting: Vec<(Id, Starter, MultiFileProgressReporter)> = REGISTRY.with(|registry| {
         let registry = registry.borrow();
-        let disks: Vec<_> = registry.operations.iter().map(|operation| operation.disks.borrow().clone()).collect();
+        let disks: Vec<_> =
+            registry.operations.iter().map(|operation| operation.disks.borrow().clone()).collect();
         let places: Vec<Place> = registry
             .operations
             .iter()
             .zip(&disks)
             .map(|(operation, disks)| match *operation.state.borrow() {
                 State::Running { .. } => Place::Running(disks.as_deref()),
-                State::Waiting => Place::Waiting {
-                    disks: disks.as_deref(),
-                    start_now: operation.start_now.get(),
-                },
+                State::Waiting => {
+                    Place::Waiting { disks: disks.as_deref(), start_now: operation.start_now.get() }
+                }
                 State::Ended(_) => Place::Ended,
             })
             .collect();
@@ -663,7 +677,8 @@ fn combined(parts: &[(Kind, Option<(u64, u64)>)]) -> Option<f64> {
     let carrying = parts.iter().any(|(kind, _)| *kind != Kind::Delete);
     let (mut done, mut total) = (0u64, 0u64);
     for (kind, units) in parts {
-        if let (true, Some((part_done, part_total))) = ((*kind != Kind::Delete) == carrying, units) {
+        if let (true, Some((part_done, part_total))) = ((*kind != Kind::Delete) == carrying, units)
+        {
             total += part_total;
             done += (*part_done).min(*part_total);
         }
@@ -678,7 +693,9 @@ fn combined(parts: &[(Kind, Option<(u64, u64)>)]) -> Option<f64> {
 fn tell_the_dock(now: Instant) {
     let shown = overall_fraction().map(|fraction| (fraction * 100.0).round() as u32);
     let due = REGISTRY.with(|registry| match registry.borrow().dock {
-        Some((at, last)) => last != shown && (shown.is_none() || now.duration_since(at) >= DOCK_EVERY),
+        Some((at, last)) => {
+            last != shown && (shown.is_none() || now.duration_since(at) >= DOCK_EVERY)
+        }
         None => shown.is_some(),
     });
     if !due {
@@ -688,7 +705,9 @@ fn tell_the_dock(now: Instant) {
     // Not once the application has left the bus. At exit GApplication runs what is still
     // pending after it has unregistered, the last tick among them, and asking for the
     // connection then is a GLib-CRITICAL — one run in four of "Stop and Close" on Wayland.
-    let Some(application) = gio::Application::default().filter(|application| application.is_registered()) else {
+    let Some(application) =
+        gio::Application::default().filter(|application| application.is_registered())
+    else {
         return;
     };
     let Some(connection) = application.dbus_connection() else {
@@ -900,7 +919,11 @@ mod tests {
         std::fs::write(disk.join("sda1").join("partition"), "1\n").unwrap();
         std::fs::write(disk.join("sda2").join("partition"), "2\n").unwrap();
         std::fs::create_dir_all(devices.join("dm-0").join("slaves")).unwrap();
-        std::os::unix::fs::symlink(disk.join("sda2"), devices.join("dm-0").join("slaves").join("sda2")).unwrap();
+        std::os::unix::fs::symlink(
+            disk.join("sda2"),
+            devices.join("dm-0").join("slaves").join("sda2"),
+        )
+        .unwrap();
         let block = root.path().join("block");
         std::fs::create_dir_all(&block).unwrap();
         for (number, target) in [

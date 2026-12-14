@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# rustfmt's width, with short calls and literals kept on one line where they fit:
+# closer to how the code was written by hand than the default heuristics, which break
+# them up at a fraction of the width. CI checks it (`cargo fmt --check`).
+max_width = 100
+use_small_heuristics = "Max"

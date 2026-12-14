@@ -88,10 +88,7 @@ pub struct SortOrder {
 
 impl Default for SortOrder {
     fn default() -> Self {
-        SortOrder {
-            by: SortBy::Name,
-            descending: false,
-        }
+        SortOrder { by: SortBy::Name, descending: false }
     }
 }
 
@@ -108,15 +105,9 @@ impl SortOrder {
     /// turned around, another one starts the way Total Commander starts it.
     pub fn toggled(self, by: SortBy) -> Self {
         if self.by == by {
-            SortOrder {
-                by,
-                descending: !self.descending,
-            }
+            SortOrder { by, descending: !self.descending }
         } else {
-            SortOrder {
-                by,
-                descending: by.starts_descending(),
-            }
+            SortOrder { by, descending: by.starts_descending() }
         }
     }
 }
@@ -179,10 +170,9 @@ pub fn compare<R: Row>(order: SortOrder, a: &R, b: &R) -> Ordering {
         Column::Owner => texts(a.details.owner.as_deref(), b.details.owner.as_deref()),
         Column::Group => texts(a.details.group.as_deref(), b.details.group.as_deref()),
         // By what the cell shows, so the column reads in order.
-        Column::Type => texts(
-            a_row.content_type().map(short_type),
-            b_row.content_type().map(short_type),
-        ),
+        Column::Type => {
+            texts(a_row.content_type().map(short_type), b_row.content_type().map(short_type))
+        }
         Column::MimeType => texts(a_row.content_type(), b_row.content_type()),
     };
     match by_value {
@@ -348,7 +338,10 @@ impl FilePanel {
             self,
             move |gesture, _, _, _| {
                 let state = gesture.current_event_state();
-                panel.imp().pressed_with_ctrl.set(state.contains(gtk::gdk::ModifierType::CONTROL_MASK));
+                panel
+                    .imp()
+                    .pressed_with_ctrl
+                    .set(state.contains(gtk::gdk::ModifierType::CONTROL_MASK));
             }
         ));
         imp.column_view.add_controller(press);
@@ -371,9 +364,8 @@ impl FilePanel {
                     settings.boolean(NEEDS_CTRL_KEY),
                     imp.pressed_with_ctrl.get(),
                 );
-                let clicked = view_sorter
-                    .primary_sort_column()
-                    .and_then(|column| panel.sort_by_of(&column));
+                let clicked =
+                    view_sorter.primary_sort_column().and_then(|column| panel.sort_by_of(&column));
                 match clicked {
                     Some(by) if allowed => panel.set_sort_order(SortOrder {
                         by,
@@ -396,7 +388,9 @@ impl FilePanel {
         imp.sort_order.set(order);
         // A list with an order of its own keeps it to itself.
         let saved = imp.panel_order.get().is_none();
-        if let (true, Some(settings), Some(setting)) = (saved, imp.settings.get(), imp.sort_setting.get()) {
+        if let (true, Some(settings), Some(setting)) =
+            (saved, imp.settings.get(), imp.sort_setting.get())
+        {
             let value = (order.by.id(), order.descending).to_variant();
             if let Err(error) = settings.set_value(setting, &value) {
                 tracing::warn!(%error, setting, "The sort order could not be saved");
@@ -444,8 +438,18 @@ impl FilePanel {
             SortBy::Folder if imp.folder_column.is_visible() => Some(imp.folder_column.get()),
             SortBy::Folder => Some(imp.name_column.get()),
             // Out of their lists they are hidden too, and the order is the name's.
-            SortBy::Deleted => imp.deleted_column.get().filter(|column| column.is_visible()).cloned().or_else(|| Some(imp.name_column.get())),
-            SortBy::Used => imp.used_column.get().filter(|column| column.is_visible()).cloned().or_else(|| Some(imp.name_column.get())),
+            SortBy::Deleted => imp
+                .deleted_column
+                .get()
+                .filter(|column| column.is_visible())
+                .cloned()
+                .or_else(|| Some(imp.name_column.get())),
+            SortBy::Used => imp
+                .used_column
+                .get()
+                .filter(|column| column.is_visible())
+                .cloned()
+                .or_else(|| Some(imp.name_column.get())),
             SortBy::Column(column) => imp
                 .columns
                 .borrow()
@@ -453,11 +457,8 @@ impl FilePanel {
                 .find(|(built, _)| *built == column)
                 .map(|(_, view_column)| view_column.clone()),
         };
-        let direction = if order.descending {
-            gtk::SortType::Descending
-        } else {
-            gtk::SortType::Ascending
-        };
+        let direction =
+            if order.descending { gtk::SortType::Descending } else { gtk::SortType::Ascending };
         imp.showing_sort.set(true);
         imp.column_view.sort_by_column(view_column.as_ref(), direction);
         imp.showing_sort.set(false);
@@ -507,21 +508,11 @@ mod tests {
     }
 
     fn named(name: &str) -> EntryData {
-        EntryData {
-            name: name.to_string(),
-            sort_key: name_key(name),
-            ..EntryData::default()
-        }
+        EntryData { name: name.to_string(), sort_key: name_key(name), ..EntryData::default() }
     }
 
     fn sized(name: &str, size: Option<u64>) -> EntryData {
-        EntryData {
-            details: Details {
-                size,
-                ..Details::default()
-            },
-            ..named(name)
-        }
+        EntryData { details: Details { size, ..Details::default() }, ..named(name) }
     }
 
     fn sorted(mut entries: Vec<EntryData>, order: SortOrder) -> Vec<String> {
@@ -572,10 +563,7 @@ mod tests {
     #[test]
     fn the_type_is_sorted_by_what_the_cell_shows() {
         let typed = |name: &str, content_type: &str| EntryData {
-            details: Details {
-                content_type: Some(content_type.to_string()),
-                ..Details::default()
-            },
+            details: Details { content_type: Some(content_type.to_string()), ..Details::default() },
             ..named(name)
         };
         let entries = vec![
@@ -599,19 +587,31 @@ mod tests {
         assert_eq!(name.toggled(SortBy::Name), by(SortBy::Name, true));
         let size = name.toggled(SortBy::Column(Column::Size));
         assert_eq!(size, by(SortBy::Column(Column::Size), true));
-        assert_eq!(size.toggled(SortBy::Column(Column::Size)), by(SortBy::Column(Column::Size), false));
-        assert_eq!(size.toggled(SortBy::Column(Column::Type)), by(SortBy::Column(Column::Type), false));
-        assert_eq!(size.toggled(SortBy::Column(Column::Modified)), by(SortBy::Column(Column::Modified), true));
+        assert_eq!(
+            size.toggled(SortBy::Column(Column::Size)),
+            by(SortBy::Column(Column::Size), false)
+        );
+        assert_eq!(
+            size.toggled(SortBy::Column(Column::Type)),
+            by(SortBy::Column(Column::Type), false)
+        );
+        assert_eq!(
+            size.toggled(SortBy::Column(Column::Modified)),
+            by(SortBy::Column(Column::Modified), true)
+        );
     }
 
     #[test]
     fn by_folder_groups_the_rows_by_where_they_are_then_by_name() {
-        let at = |path: &str| EntryData {
-            path: std::path::PathBuf::from(path),
-            ..named(path)
-        };
+        let at = |path: &str| EntryData { path: std::path::PathBuf::from(path), ..named(path) };
         let entries = || {
-            vec![at("/r/src/b.rs"), at("/r/a.rs"), at("/r/Src2/a.rs"), at("/r/src/a.rs"), at("/r/doc/z.md")]
+            vec![
+                at("/r/src/b.rs"),
+                at("/r/a.rs"),
+                at("/r/Src2/a.rs"),
+                at("/r/src/a.rs"),
+                at("/r/doc/z.md"),
+            ]
         };
         assert_eq!(
             sorted(entries(), by(SortBy::Folder, false)),
@@ -633,7 +633,8 @@ mod tests {
             details: Details { deleted, used, ..Details::default() },
             ..named(name)
         };
-        let trash = vec![when("a", Some(1), None), when("b", Some(3), None), when("c", Some(2), None)];
+        let trash =
+            vec![when("a", Some(1), None), when("b", Some(3), None), when("c", Some(2), None)];
         assert_eq!(sorted(trash, by(SortBy::Deleted, true)), ["b", "c", "a"]);
         let recent = vec![when("a", None, Some(5)), when("b", None, Some(9))];
         assert_eq!(sorted(recent, by(SortBy::Used, true)), ["b", "a"]);

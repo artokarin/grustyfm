@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use glib::subclass::prelude::*;
-use gtk::prelude::*;
-use gtk::{ApplicationWindow, AlertDialog, gio, glib};
-use libadwaita as adw;
-use adw::prelude::*;
-use libadwaita::{Toast, ToastOverlay};
-use std::path::PathBuf;
-use tr::tr;
-use tracing::{info, debug, error};
 use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::journal::{Journalled, Kind};
+use adw::prelude::*;
+use glib::subclass::prelude::*;
+use gtk::prelude::*;
+use gtk::{gio, glib, AlertDialog, ApplicationWindow};
+use libadwaita as adw;
+use libadwaita::{Toast, ToastOverlay};
+use std::path::PathBuf;
+use tr::tr;
+use tracing::{debug, error, info};
 
 use super::AppWindow;
 
@@ -34,7 +34,8 @@ impl Doomed {
     /// What is known of a path with no row behind it — the copies an undo takes away. It is
     /// never asked about by name: their deletion asks nothing.
     pub fn at(path: PathBuf) -> Self {
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name =
+            path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         Doomed { path, name, folder: false }
     }
 }
@@ -131,7 +132,13 @@ impl AppWindow {
             let to_delete = doomed.clone();
             Self::confirm_permanent(parent_window, &doomed, why, move |yes| {
                 if yes {
-                    Self::delete_permanently(to_delete, why, &source_panel, &window_for_report, Journalled::New);
+                    Self::delete_permanently(
+                        to_delete,
+                        why,
+                        &source_panel,
+                        &window_for_report,
+                        Journalled::New,
+                    );
                 }
             });
             return;
@@ -175,7 +182,8 @@ impl AppWindow {
     pub(super) fn sync_deletion_shows(&self) {
         self.sync_delete_items();
         let shifted = self.imp().shift_held.get();
-        let no_wastebasket = crate::remote::deletes_permanently(&self.active_panel().current_path());
+        let no_wastebasket =
+            crate::remote::deletes_permanently(&self.active_panel().current_path());
         let tooltip = match (shifted, no_wastebasket) {
             (true, _) => tr!("Delete permanently, past the wastebasket (Shift+F8)"),
             (false, true) => tr!("Delete permanently: there is no wastebasket here (F8)"),
@@ -205,17 +213,19 @@ impl AppWindow {
             _ if why == Why::Emptying => tr!("Empty the wastebasket?"),
             [one] if one.folder => tr!("Delete the folder \"{}\" permanently?", one.name),
             [one] => tr!("Delete the file \"{}\" permanently?", one.name),
-            _ => tr!(
-                "Delete {n} item permanently?" | "Delete {n} items permanently?" % doomed.len()
-            ),
+            _ => {
+                tr!("Delete {n} item permanently?" | "Delete {n} items permanently?" % doomed.len())
+            }
         };
         let body = match (why, several) {
-            (Why::FromWastebasket, _) => tr!("What is deleted from the wastebasket cannot be brought back."),
-            (Why::Emptying, _) => tr!(
-                "{n} item will be deleted permanently, and it cannot be brought back."
-                | "All {n} items will be deleted permanently, and they cannot be brought back."
-                % doomed.len()
-            ),
+            (Why::FromWastebasket, _) => {
+                tr!("What is deleted from the wastebasket cannot be brought back.")
+            }
+            (Why::Emptying, _) => {
+                tr!("{n} item will be deleted permanently, and it cannot be brought back."
+                    | "All {n} items will be deleted permanently, and they cannot be brought back."
+                        % doomed.len())
+            }
             (Why::Asked, false) => {
                 tr!("It will not go to the wastebasket, and it cannot be brought back.")
             }
@@ -293,10 +303,7 @@ impl AppWindow {
             let mut refused = Vec::new();
 
             for each in &doomed {
-                match crate::gfile::file(&each.path)
-                    .trash_future(glib::Priority::DEFAULT)
-                    .await
-                {
+                match crate::gfile::file(&each.path).trash_future(glib::Priority::DEFAULT).await {
                     Ok(()) => info!(path = %each.path.display(), "File moved to trash"),
                     Err(error) => {
                         error!(path = %each.path.display(), %error, "Failed to move file to trash");
@@ -336,7 +343,12 @@ impl AppWindow {
                             journalled,
                             Kind::Trash,
                             began,
-                            Tally { asked: rest.len(), gone: &gone, failures: &failures, stopped: None },
+                            Tally {
+                                asked: rest.len(),
+                                gone: &gone,
+                                failures: &failures,
+                                stopped: None,
+                            },
                             &parent_window,
                             &toast_overlay,
                         );
@@ -349,12 +361,23 @@ impl AppWindow {
             }
 
             let to_delete = refused.clone();
-            Self::confirm_permanent(&parent_window.clone(), &refused, Why::NoWastebasket, move |yes| {
-                if yes {
-                    Self::delete_permanently(to_delete, Why::NoWastebasket, &source_panel, &parent_window, Journalled::New);
-                }
-                finish();
-            });
+            Self::confirm_permanent(
+                &parent_window.clone(),
+                &refused,
+                Why::NoWastebasket,
+                move |yes| {
+                    if yes {
+                        Self::delete_permanently(
+                            to_delete,
+                            Why::NoWastebasket,
+                            &source_panel,
+                            &parent_window,
+                            Journalled::New,
+                        );
+                    }
+                    finish();
+                },
+            );
         });
     }
 
@@ -442,7 +465,8 @@ impl AppWindow {
                     source_panel.refresh();
                 }
             } else {
-                let mut folders: Vec<&std::path::Path> = asked.iter().filter_map(|path| path.parent()).collect();
+                let mut folders: Vec<&std::path::Path> =
+                    asked.iter().filter_map(|path| path.parent()).collect();
                 folders.sort();
                 folders.dedup();
                 for folder in folders {
@@ -493,7 +517,11 @@ impl AppWindow {
         if let Some((done, total)) = tally.stopped {
             // What went is gone for good, so how far it got is said; nothing gone, nothing to say.
             if done > 0 {
-                toast_overlay.add_toast(Toast::new(&tr!("Deletion stopped: {} of {} deleted", done, total)));
+                toast_overlay.add_toast(Toast::new(&tr!(
+                    "Deletion stopped: {} of {} deleted",
+                    done,
+                    total
+                )));
             }
             return;
         }
@@ -507,10 +535,8 @@ impl AppWindow {
                 let message = if permanent {
                     tr!("Copy undone: {n} copy deleted" | "Copy undone: {n} copies deleted" % done)
                 } else {
-                    tr!(
-                        "Copy undone: {n} copy moved to the wastebasket"
-                        | "Copy undone: {n} copies moved to the wastebasket" % done
-                    )
+                    tr!("Copy undone: {n} copy moved to the wastebasket"
+                        | "Copy undone: {n} copies moved to the wastebasket" % done)
                 };
                 toast_overlay.add_toast(Toast::new(&message));
             }
@@ -519,18 +545,30 @@ impl AppWindow {
 
     /// What the journal keeps of a deletion: a new operation, its id returned — or the
     /// copy it undid marked undone, in part where only part went.
-    fn journal_ending(journalled: Journalled, kind: Kind, began: i64, tally: &Tally) -> Option<u64> {
+    fn journal_ending(
+        journalled: Journalled,
+        kind: Kind,
+        began: i64,
+        tally: &Tally,
+    ) -> Option<u64> {
         use crate::journal::{Item, Operation, Outcome};
         match journalled {
             Journalled::New => {
                 // Titled now, while the panel's Drive titles still name them.
-                let items = tally.gone.iter().map(|path| Item::new(Some(path), None, false)).collect();
+                let items =
+                    tally.gone.iter().map(|path| Item::new(Some(path), None, false)).collect();
                 let outcome = match (tally.failures.first(), tally.stopped) {
                     (Some((_, error)), _) => Outcome::Failed(error.clone()),
                     (None, Some(_)) => Outcome::Cancelled,
                     (None, None) => Outcome::Completed,
                 };
-                Some(crate::journal::record(Operation::new(kind, began, items, tally.asked, outcome)))
+                Some(crate::journal::record(Operation::new(
+                    kind,
+                    began,
+                    items,
+                    tally.asked,
+                    outcome,
+                )))
             }
             Journalled::UndoOf(id) => {
                 let partly = !tally.failures.is_empty() || tally.stopped.is_some();
@@ -558,10 +596,8 @@ impl AppWindow {
             let message = if permanent {
                 tr!("{n} item deleted permanently" | "{n} items deleted permanently" % total)
             } else {
-                tr!(
-                    "{n} item moved to the wastebasket"
-                    | "{n} items moved to the wastebasket" % total
-                )
+                tr!("{n} item moved to the wastebasket"
+                    | "{n} items moved to the wastebasket" % total)
             };
             toast_overlay.add_toast(match undo {
                 Some(id) => super::undo::undo_toast(&message, id),

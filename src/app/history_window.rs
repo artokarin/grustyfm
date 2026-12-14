@@ -20,10 +20,10 @@
 //! operation that can be undone has a button for it. Every row has one that takes it out of
 //! the history, named after the row, as the network menu's are.
 
+use adw::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use libadwaita as adw;
-use adw::prelude::*;
 use std::path::{Path, PathBuf};
 use tr::tr;
 
@@ -37,7 +37,10 @@ use super::AppWindow;
 enum Event {
     /// The heading of the day the rows below it belong to.
     Day(i64),
-    Visit { place: Place, at: i64 },
+    Visit {
+        place: Place,
+        at: i64,
+    },
     Operation(Operation),
 }
 
@@ -67,12 +70,7 @@ impl Event {
 fn timeline<'a>(places: &Places, ops: impl Iterator<Item = &'a Operation>) -> Vec<Event> {
     let mut events: Vec<Event> = places
         .iter()
-        .flat_map(|place| {
-            place.recent.iter().map(|&at| Event::Visit {
-                place: place.clone(),
-                at,
-            })
-        })
+        .flat_map(|place| place.recent.iter().map(|&at| Event::Visit { place: place.clone(), at }))
         .chain(ops.cloned().map(Event::Operation))
         .collect();
     events.sort_by_key(|event| std::cmp::Reverse(event.at()));
@@ -102,11 +100,7 @@ fn day_number(at: i64) -> i64 {
 
 /// What an operation's row says: a sentence for what was done, and where.
 fn describe(op: &Operation) -> (String, String) {
-    let count = if op.items.is_empty() {
-        op.asked as usize
-    } else {
-        op.items.len()
-    };
+    let count = if op.items.is_empty() { op.asked as usize } else { op.items.len() };
     let one = (op.items.len() == 1).then(|| op.items[0].name());
     let title = match (op.kind, one) {
         (Kind::Copy, Some(name)) => tr!("Copied \"{}\"", name),
@@ -114,19 +108,15 @@ fn describe(op: &Operation) -> (String, String) {
         (Kind::Move, Some(name)) => tr!("Moved \"{}\"", name),
         (Kind::Move, None) => tr!("Moved {n} item" | "Moved {n} items" % count),
         (Kind::Trash, Some(name)) => tr!("\"{}\" moved to the wastebasket", name),
-        (Kind::Trash, None) => tr!(
-            "{n} item moved to the wastebasket" | "{n} items moved to the wastebasket" % count
-        ),
+        (Kind::Trash, None) => {
+            tr!("{n} item moved to the wastebasket" | "{n} items moved to the wastebasket" % count)
+        }
         (Kind::Delete, Some(name)) => tr!("\"{}\" deleted permanently", name),
         (Kind::Delete, None) => {
             tr!("{n} item deleted permanently" | "{n} items deleted permanently" % count)
         }
         (Kind::Rename, _) => match op.items.first() {
-            Some(item) => tr!(
-                "\"{}\" renamed to \"{}\"",
-                item.name(),
-                name_in(&item.to_title)
-            ),
+            Some(item) => tr!("\"{}\" renamed to \"{}\"", item.name(), name_in(&item.to_title)),
             None => tr!("Renamed"),
         },
         (Kind::CreateFolder, _) => match op.items.first() {
@@ -140,9 +130,8 @@ fn describe(op: &Operation) -> (String, String) {
         (Kind::HardLink, Some(name)) => tr!("Hard link to \"{}\" made", name),
         (Kind::HardLink, None) => tr!("{n} hard link made" | "{n} hard links made" % count),
         (Kind::Restore, Some(name)) => tr!("\"{}\" restored from the wastebasket", name),
-        (Kind::Restore, None) => tr!(
-            "{n} item restored from the wastebasket" | "{n} items restored from the wastebasket" % count
-        ),
+        (Kind::Restore, None) => tr!("{n} item restored from the wastebasket"
+            | "{n} items restored from the wastebasket" % count),
     };
 
     let detail = match op.items.first() {
@@ -161,11 +150,7 @@ fn describe(op: &Operation) -> (String, String) {
 /// How it ended, if that is not simply done: undone, cancelled, failed or done in part.
 fn status(op: &Operation) -> Option<String> {
     if op.undone.is_some() {
-        return Some(if op.undone_partly {
-            tr!("Undone in part")
-        } else {
-            tr!("Undone")
-        });
+        return Some(if op.undone_partly { tr!("Undone in part") } else { tr!("Undone") });
     }
     let done = op.items.len();
     match &op.outcome {
@@ -365,18 +350,12 @@ fn fill(
     empty: &adw::StatusPage,
     clear: &gtk::Button,
 ) {
-    let words: Vec<String> = search
-        .text()
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect();
+    let words: Vec<String> = search.text().split_whitespace().map(str::to_lowercase).collect();
     let all = places::with(|history, _now| journal::with(|ops| timeline(history, ops.shown())));
     let total = all.len();
 
-    let objects: Vec<glib::BoxedAnyObject> = with_days(all, &words)
-        .into_iter()
-        .map(glib::BoxedAnyObject::new)
-        .collect();
+    let objects: Vec<glib::BoxedAnyObject> =
+        with_days(all, &words).into_iter().map(glib::BoxedAnyObject::new).collect();
     rows.splice(0, rows.n_items(), &objects);
 
     let enabled = places::enabled();
@@ -656,10 +635,8 @@ fn time_of_day(at: i64) -> String {
 /// A day's heading: "Today", "Yesterday", the day this year, the date before that — in the
 /// user's locale.
 fn day_title(at: i64) -> String {
-    let (Ok(then), Ok(now)) = (
-        glib::DateTime::from_unix_local(at),
-        glib::DateTime::now_local(),
-    ) else {
+    let (Ok(then), Ok(now)) = (glib::DateTime::from_unix_local(at), glib::DateTime::now_local())
+    else {
         return String::new();
     };
     let same_day = |a: &glib::DateTime, b: &glib::DateTime| {
@@ -667,10 +644,7 @@ fn day_title(at: i64) -> String {
     };
     let format = if same_day(&then, &now) {
         return tr!("Today");
-    } else if now
-        .add_days(-1)
-        .is_ok_and(|yesterday| same_day(&then, &yesterday))
-    {
+    } else if now.add_days(-1).is_ok_and(|yesterday| same_day(&then, &yesterday)) {
         return tr!("Yesterday");
     } else if then.year() == now.year() {
         "%-d %B"
@@ -733,7 +707,12 @@ mod tests {
 
     #[test]
     fn an_operation_is_one_sentence_and_where() {
-        let one = op(Kind::Move, vec![item(Some("/home/u/a.txt"), Some("/tmp/a.txt"))], 1, Outcome::Completed);
+        let one = op(
+            Kind::Move,
+            vec![item(Some("/home/u/a.txt"), Some("/tmp/a.txt"))],
+            1,
+            Outcome::Completed,
+        );
         assert_eq!(describe(&one), ("Moved \"a.txt\"".to_owned(), "/home/u → /tmp".to_owned()));
 
         let two = op(
@@ -745,14 +724,23 @@ mod tests {
         assert_eq!(describe(&two).0, "2 items moved to the wastebasket");
         assert_eq!(describe(&two).1, "/home/u");
 
-        let renamed = op(Kind::Rename, vec![item(Some("/x/old"), Some("/x/new"))], 1, Outcome::Completed);
+        let renamed =
+            op(Kind::Rename, vec![item(Some("/x/old"), Some("/x/new"))], 1, Outcome::Completed);
         assert_eq!(describe(&renamed).0, "\"old\" renamed to \"new\"");
 
         let created = op(Kind::CreateFolder, vec![item(None, Some("/top"))], 1, Outcome::Completed);
         assert_eq!(describe(&created), ("Folder \"top\" created".to_owned(), "/".to_owned()));
 
-        let linked = op(Kind::Symlink, vec![item(Some("/home/u/a.txt"), Some("/tmp/a.txt"))], 1, Outcome::Completed);
-        assert_eq!(describe(&linked), ("Symbolic link to \"a.txt\" made".to_owned(), "/home/u → /tmp".to_owned()));
+        let linked = op(
+            Kind::Symlink,
+            vec![item(Some("/home/u/a.txt"), Some("/tmp/a.txt"))],
+            1,
+            Outcome::Completed,
+        );
+        assert_eq!(
+            describe(&linked),
+            ("Symbolic link to \"a.txt\" made".to_owned(), "/home/u → /tmp".to_owned())
+        );
         let hard = op(
             Kind::HardLink,
             vec![item(Some("/home/u/a"), Some("/tmp/a")), item(Some("/home/u/b"), Some("/tmp/b"))],
@@ -765,7 +753,12 @@ mod tests {
     /// A link is shown where it was made, and once undone what it led to.
     #[test]
     fn a_link_is_shown_where_it_was_made() {
-        let mut linked = op(Kind::HardLink, vec![item(Some("/home/u/a"), Some("/tmp/a"))], 1, Outcome::Completed);
+        let mut linked = op(
+            Kind::HardLink,
+            vec![item(Some("/home/u/a"), Some("/tmp/a"))],
+            1,
+            Outcome::Completed,
+        );
         assert_eq!(shown_at(&linked), Some(PathBuf::from("/tmp/a")));
         linked.undone = Some(1);
         assert_eq!(shown_at(&linked), Some(PathBuf::from("/home/u/a")));
@@ -776,7 +769,8 @@ mod tests {
         let done = op(Kind::Copy, vec![item(Some("/a"), Some("/b/a"))], 1, Outcome::Completed);
         assert_eq!(status(&done), None);
 
-        let part = op(Kind::Move, vec![item(Some("/a"), Some("/b/a"))], 3, Outcome::Failed("x".into()));
+        let part =
+            op(Kind::Move, vec![item(Some("/a"), Some("/b/a"))], 3, Outcome::Failed("x".into()));
         assert_eq!(status(&part).as_deref(), Some("Done in part: 1 of 3"));
 
         let failed = op(Kind::Copy, vec![], 2, Outcome::Failed("x".into()));
@@ -789,7 +783,8 @@ mod tests {
 
     #[test]
     fn an_operation_is_shown_where_it_left_things() {
-        let mut moved = op(Kind::Move, vec![item(Some("/a/x"), Some("/b/x"))], 1, Outcome::Completed);
+        let mut moved =
+            op(Kind::Move, vec![item(Some("/a/x"), Some("/b/x"))], 1, Outcome::Completed);
         assert_eq!(shown_at(&moved), Some(PathBuf::from("/b/x")));
         moved.undone = Some(1);
         assert_eq!(shown_at(&moved), Some(PathBuf::from("/a/x")));

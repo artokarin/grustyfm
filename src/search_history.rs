@@ -32,13 +32,7 @@ const FILE_TYPE: &str = "(ua(ssbbm(tu)m(tu)(uuum(iii)m(iii))))";
 const FILE_VERSION: u32 = 1;
 
 type Size = Option<(u64, u32)>;
-type Date = (
-    u32,
-    u32,
-    u32,
-    Option<(i32, i32, i32)>,
-    Option<(i32, i32, i32)>,
-);
+type Date = (u32, u32, u32, Option<(i32, i32, i32)>, Option<(i32, i32, i32)>);
 type Row = (String, String, bool, bool, Size, Size, Date);
 
 /// The searches, the latest first.
@@ -121,14 +115,10 @@ fn fields_of(row: Row) -> Option<Fields> {
     let day = |day: Option<(i32, i32, i32)>| day.map(|(year, month, day)| Day { year, month, day });
     let date = match date {
         (0, ..) => DateFields::Any,
-        (1, amount, unit, ..) => DateFields::NotOlder {
-            amount,
-            unit: *AgeUnit::ALL.get(unit as usize)?,
-        },
-        (2, _, _, from, to) => DateFields::Between {
-            from: day(from),
-            to: day(to),
-        },
+        (1, amount, unit, ..) => {
+            DateFields::NotOlder { amount, unit: *AgeUnit::ALL.get(unit as usize)? }
+        }
+        (2, _, _, from, to) => DateFields::Between { from: day(from), to: day(to) },
         _ => return None,
     };
     Some(Fields {
@@ -255,10 +245,7 @@ mod tests {
     use super::*;
 
     fn named(names: &str) -> Fields {
-        Fields {
-            names: names.to_string(),
-            ..Fields::default()
-        }
+        Fields { names: names.to_string(), ..Fields::default() }
     }
 
     #[test]
@@ -291,19 +278,12 @@ mod tests {
             hidden: true,
             min_size: Some((5, SizeUnit::Megabytes)),
             max_size: Some((2, SizeUnit::Gigabytes)),
-            date: DateFields::NotOlder {
-                amount: 3,
-                unit: AgeUnit::Weeks,
-            },
+            date: DateFields::NotOlder { amount: 3, unit: AgeUnit::Weeks },
         });
         searches.record(&Fields {
             names: "отчёт".to_string(),
             date: DateFields::Between {
-                from: Some(Day {
-                    year: 2026,
-                    month: 3,
-                    day: 10,
-                }),
+                from: Some(Day { year: 2026, month: 3, day: 10 }),
                 to: None,
             },
             ..Fields::default()

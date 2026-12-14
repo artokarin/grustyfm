@@ -148,7 +148,9 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
             (
                 "<Shift>Down <Shift>Up",
                 tr!("Mark on the way"),
-                tr!("Mark what the cursor passes, with the arrows, Page Up, Page Down, Home or End"),
+                tr!(
+                    "Mark what the cursor passes, with the arrows, Page Up, Page Down, Home or End"
+                ),
             ),
             (
                 "<Control>a <Control><Shift>a",
@@ -167,11 +169,7 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
     // a third column — a second page.
     section.add_group(&group(
         &tr!("General"),
-        &[(
-            HELP_OVERLAY_ACCEL,
-            tr!("Keyboard Shortcuts"),
-            tr!("Show this window"),
-        )],
+        &[(HELP_OVERLAY_ACCEL, tr!("Keyboard Shortcuts"), tr!("Show this window"))],
     ));
 
     section.add_group(&group(
@@ -193,16 +191,8 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
     section.add_group(&group(
         &tr!("Navigation"),
         &[
-            (
-                "Tab",
-                tr!("Switch panel"),
-                tr!("Switch between the left and right panels"),
-            ),
-            (
-                "<Control>h",
-                tr!("Hidden files"),
-                tr!("Show or hide hidden files"),
-            ),
+            ("Tab", tr!("Switch panel"), tr!("Switch between the left and right panels")),
+            ("<Control>h", tr!("Hidden files"), tr!("Show or hide hidden files")),
             // One line for the two, as the marks' Ctrl+A and Ctrl+Shift+A: with a line
             // each, Ctrl+R pushed the window onto a second page.
             (
@@ -210,11 +200,7 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
                 tr!("Back, forward"),
                 tr!("Go to the previous or the next folder in the navigation history"),
             ),
-            (
-                "<Control>r",
-                tr!("Refresh"),
-                tr!("Read the panel's folder again"),
-            ),
+            ("<Control>r", tr!("Refresh"), tr!("Read the panel's folder again")),
             (
                 "<Control>l <Alt>d",
                 tr!("Go to a location"),
@@ -230,16 +216,8 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
                 tr!("Leave the path entry"),
                 tr!("Show where the panel is again and return to the file list"),
             ),
-            (
-                super::HISTORY_ACCEL,
-                tr!("History"),
-                tr!("Show the folders visited"),
-            ),
-            (
-                "F9",
-                tr!("Terminal"),
-                tr!("Open a terminal in the panel's folder"),
-            ),
+            (super::HISTORY_ACCEL, tr!("History"), tr!("Show the folders visited")),
+            ("F9", tr!("Terminal"), tr!("Open a terminal in the panel's folder")),
         ],
     ));
 
@@ -264,9 +242,7 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
     // GTK builds the header itself and puts its own translation of the title in it,
     // but it never sets the window's title — which leaves the entry in the window
     // list, in alt-tab and in the accessibility tree nameless. So we set one.
-    let overlay = ShortcutsWindow::builder()
-        .title(tr!("Keyboard Shortcuts"))
-        .build();
+    let overlay = ShortcutsWindow::builder().title(tr!("Keyboard Shortcuts")).build();
     // add_section, not set_child: the window keeps its children in a stack of its
     // own and set_child would replace the whole thing.
     overlay.add_section(&section);

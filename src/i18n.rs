@@ -103,10 +103,7 @@ fn locale_dir() -> Option<PathBuf> {
     // variable can be set to something narrower.
     candidates.push(PathBuf::from("/usr/share"));
 
-    candidates
-        .into_iter()
-        .map(|dir| dir.join("locale"))
-        .find(|dir| holds_catalogue(dir))
+    candidates.into_iter().map(|dir| dir.join("locale")).find(|dir| holds_catalogue(dir))
 }
 
 /// Whether `dir` looks like a locale root holding this application's catalogue,
@@ -120,13 +117,9 @@ fn holds_catalogue(dir: &Path) -> bool {
         return false;
     };
 
-    entries.flatten().any(|entry| {
-        entry
-            .path()
-            .join("LC_MESSAGES")
-            .join(format!("{DOMAIN}.mo"))
-            .is_file()
-    })
+    entries
+        .flatten()
+        .any(|entry| entry.path().join("LC_MESSAGES").join(format!("{DOMAIN}.mo")).is_file())
 }
 
 #[cfg(test)]

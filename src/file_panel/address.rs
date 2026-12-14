@@ -40,7 +40,10 @@ enum Found {
     File(PathBuf),
     /// The path goes through an archive: `archive` is a file, and `rest` is the part of the
     /// path that lies inside it.
-    InArchive { archive: PathBuf, rest: PathBuf },
+    InArchive {
+        archive: PathBuf,
+        rest: PathBuf,
+    },
     /// Why there is nothing to go to.
     Missing(String),
 }
@@ -58,16 +61,18 @@ fn what_is_at(path: &Path) -> Found {
     // path goes on into. That is how an archive's contents are shown in the entry too,
     // `/home/u/backup.zip/inner`, so a path copied from there leads back. Not as the
     // administrator: an archive is not opened as a folder there (see `handlers.rs`).
-    if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory) && !crate::admin::is_admin(path) {
+    if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory)
+        && !crate::admin::is_admin(path)
+    {
         if let Some(found) = archive_on_the_way(path) {
             return found;
         }
     }
 
     match error.kind() {
-        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Found::Missing(
-            tr!("Not found: {}", utils::format_path_for_display(path)),
-        ),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+            Found::Missing(tr!("Not found: {}", utils::format_path_for_display(path)))
+        }
         // GIO's own message names the path and the reason.
         _ => Found::Missing(error.to_string()),
     }
@@ -219,11 +224,8 @@ impl FilePanel {
         let current = self.current_path();
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let gvfs_root = remote::gvfs_root();
-        let schemes: Vec<String> = gio::Vfs::default()
-            .supported_uri_schemes()
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let schemes: Vec<String> =
+            gio::Vfs::default().supported_uri_schemes().into_iter().map(String::from).collect();
         let known = self.known_places();
         let trash = crate::trash::root();
 

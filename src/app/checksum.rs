@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use gtk::glib;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
-use gtk::glib;
 use tr::tr;
-use tracing::{info, warn, error};
+use tracing::{error, info, warn};
 
 use super::AppWindow;
 
@@ -120,9 +120,7 @@ impl AppWindow {
             let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
             info!(
                 total = checksum_results.len(),
-                successful,
-                failed,
-                "Checksum verification completed"
+                successful, failed, "Checksum verification completed"
             );
 
             progress.finish_checksum_phase();
@@ -153,7 +151,8 @@ impl AppWindow {
                 } else {
                     tr!("Checksum verification result")
                 };
-                let all_match = checksum_results.iter().all(|r| r.checksums_match && r.error_message.is_none());
+                let all_match =
+                    checksum_results.iter().all(|r| r.checksums_match && r.error_message.is_none());
                 let show = move |parent_window: &ApplicationWindow| {
                     Self::show_checksum_results_dialog_impl(
                         Some(parent_window),
@@ -191,11 +190,8 @@ impl AppWindow {
         checksum_results: &[ChecksumResult],
         copy_info: Option<(&[std::path::PathBuf], &Path)>,
     ) {
-        let mut builder = Window::builder()
-            .title(title)
-            .default_width(800)
-            .default_height(600)
-            .resizable(true);
+        let mut builder =
+            Window::builder().title(title).default_width(800).default_height(600).resizable(true);
 
         // Not modal: the operations go on behind it, and so may the user.
         if let Some(parent) = parent_window {
@@ -217,7 +213,8 @@ impl AppWindow {
         Self::build_status_header(
             &main_box,
             all_ok,
-            &tr!("Verification finished: {n} file copied" | "Verification finished: {n} files copied" % total_files),
+            &tr!("Verification finished: {n} file copied"
+                | "Verification finished: {n} files copied" % total_files),
         );
 
         // Statistics
@@ -227,13 +224,15 @@ impl AppWindow {
         if let Some((source_paths, target_dir)) = copy_info {
             let info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
 
-            let target_label = gtk::Label::new(Some(&tr!("Target directory: {}", target_dir.display())));
+            let target_label =
+                gtk::Label::new(Some(&tr!("Target directory: {}", target_dir.display())));
             target_label.add_css_class("monospace");
             target_label.set_halign(gtk::Align::Start);
             target_label.set_wrap(true);
             target_label.set_selectable(true);
 
-            let source_count_label = gtk::Label::new(Some(&tr!("Items copied: {}", source_paths.len())));
+            let source_count_label =
+                gtk::Label::new(Some(&tr!("Items copied: {}", source_paths.len())));
             source_count_label.set_halign(gtk::Align::Start);
 
             info_box.append(&target_label);
@@ -242,8 +241,13 @@ impl AppWindow {
         }
 
         // The per-file results (shown when something went wrong, or on a detailed view)
-        if !checksum_results.is_empty() && (failed_matches > 0 || errors > 0 || copy_info.is_some()) {
-            Self::build_file_results_list(&main_box, checksum_results, failed_matches > 0 || errors > 0);
+        if !checksum_results.is_empty() && (failed_matches > 0 || errors > 0 || copy_info.is_some())
+        {
+            Self::build_file_results_list(
+                &main_box,
+                checksum_results,
+                failed_matches > 0 || errors > 0,
+            );
         }
 
         Self::build_close_button(&main_box, &dialog_window, all_ok);
@@ -335,7 +339,13 @@ impl AppWindow {
 
         // Sort the troublesome files to the top
         let mut sorted_results: Vec<&ChecksumResult> = results.iter().collect();
-        sorted_results.sort_by_key(|r| if !r.checksums_match || r.error_message.is_some() { 0 } else { 1 });
+        sorted_results.sort_by_key(|r| {
+            if !r.checksums_match || r.error_message.is_some() {
+                0
+            } else {
+                1
+            }
+        });
 
         for result in sorted_results {
             // When only errors are wanted, drop the successes
@@ -383,11 +393,18 @@ impl AppWindow {
                 file_box.append(&success_label);
             }
 
-            if let (Some(source_cs), Some(target_cs)) = (&result.source_checksum, &result.target_checksum) {
+            if let (Some(source_cs), Some(target_cs)) =
+                (&result.source_checksum, &result.target_checksum)
+            {
                 let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
 
                 Self::build_checksum_label(&checksum_box, &tr!("Source:"), source_cs, None);
-                Self::build_checksum_label(&checksum_box, &tr!("Target:"), target_cs, Some(result.checksums_match));
+                Self::build_checksum_label(
+                    &checksum_box,
+                    &tr!("Target:"),
+                    target_cs,
+                    Some(result.checksums_match),
+                );
 
                 file_box.append(&checksum_box);
             }
@@ -400,7 +417,12 @@ impl AppWindow {
         main_box.append(&files_frame);
     }
 
-    fn build_checksum_label(container: &gtk::Box, title: &str, checksum: &str, match_status: Option<bool>) {
+    fn build_checksum_label(
+        container: &gtk::Box,
+        title: &str,
+        checksum: &str,
+        match_status: Option<bool>,
+    ) {
         let vbox = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let title_label = gtk::Label::new(Some(title));
         title_label.set_halign(gtk::Align::Start);

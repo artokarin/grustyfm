@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use gtk::prelude::*;
-use gtk::{
-    ApplicationWindow, Window, ScrolledWindow, TextView, AboutDialog, gio,
-};
+use gtk::{gio, AboutDialog, ApplicationWindow, ScrolledWindow, TextView, Window};
 use tr::tr;
 use tracing::error;
 
@@ -68,7 +66,11 @@ impl AppWindow {
     /// Kept as a method so the call sites inside `app` read the way the rest of the
     /// module does. The dialog itself lives in [`crate::ui`], where `file_panel` can
     /// reach it too.
-    pub(crate) fn show_error_dialog<W: IsA<gtk::Window>>(parent_window: &W, title: &str, message: &str) {
+    pub(crate) fn show_error_dialog<W: IsA<gtk::Window>>(
+        parent_window: &W,
+        title: &str,
+        message: &str,
+    ) {
         crate::ui::error_dialog(parent_window, title, message);
     }
 

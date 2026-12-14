@@ -42,7 +42,13 @@ pub enum CopyItem {
     /// A file whose contents are copied. `size` and `modified` as the walk found them: a
     /// merge compares the times ([`crate::merge`]), and a move takes the source away only
     /// while it is still what was copied.
-    File { source: PathBuf, target: PathBuf, display_name: String, size: u64, modified: Option<u64> },
+    File {
+        source: PathBuf,
+        target: PathBuf,
+        display_name: String,
+        size: u64,
+        modified: Option<u64>,
+    },
 }
 
 impl CopyItem {
@@ -108,10 +114,7 @@ impl CopyPlan {
     /// kept in step by hand in `add_to_plan`, and this is asked exactly once per
     /// operation.
     pub fn file_count(&self) -> u64 {
-        self.items
-            .iter()
-            .filter(|item| matches!(item, CopyItem::File { .. }))
-            .count() as u64
+        self.items.iter().filter(|item| matches!(item, CopyItem::File { .. })).count() as u64
     }
 
     /// The display names of the plan's files, in copy order.
@@ -137,9 +140,7 @@ impl CopyPlan {
     #[cfg(test)]
     pub fn file_pairs(&self) -> impl Iterator<Item = (&Path, &Path)> {
         self.items.iter().filter_map(|item| match item {
-            CopyItem::File { source, target, .. } => {
-                Some((source.as_path(), target.as_path()))
-            }
+            CopyItem::File { source, target, .. } => Some((source.as_path(), target.as_path())),
             _ => None,
         })
     }
@@ -250,10 +251,8 @@ fn skipped_label(display_name: &str, title: &str) -> String {
 ///
 /// A title may hold a `/`, which in a path would name a folder that is not there.
 fn name_for_copy(name: &OsStr, titles: &gfile::Titles) -> OsString {
-    let title = titles
-        .copy_name
-        .as_deref()
-        .or_else(|| name.to_str().and(titles.display_name.as_deref()));
+    let title =
+        titles.copy_name.as_deref().or_else(|| name.to_str().and(titles.display_name.as_deref()));
     match title {
         Some(title) if !matches!(title, "" | "." | "..") => OsString::from(title.replace('/', "_")),
         _ => name.to_os_string(),
@@ -429,9 +428,14 @@ mod tests {
         let src = file(tmp.path(), "a.txt", b"12345");
         let dst = dir(tmp.path(), "dst");
 
-        let plan =
-            build_copy_plan_named(&[src], &dst, Some(OsStr::new("b.txt")), SymlinkMode::Preserve, None)
-                .unwrap();
+        let plan = build_copy_plan_named(
+            &[src],
+            &dst,
+            Some(OsStr::new("b.txt")),
+            SymlinkMode::Preserve,
+            None,
+        )
+        .unwrap();
 
         assert_eq!(plan.items.len(), 1);
         assert_eq!(plan.items[0].target(), dst.join("b.txt"));
@@ -445,9 +449,14 @@ mod tests {
         file(&src, "a.txt", b"a");
         let dst = dir(tmp.path(), "dst");
 
-        let plan =
-            build_copy_plan_named(&[src], &dst, Some(OsStr::new("copy")), SymlinkMode::Preserve, None)
-                .unwrap();
+        let plan = build_copy_plan_named(
+            &[src],
+            &dst,
+            Some(OsStr::new("copy")),
+            SymlinkMode::Preserve,
+            None,
+        )
+        .unwrap();
 
         let targets: Vec<_> = plan.items.iter().map(|item| item.target().to_path_buf()).collect();
         assert_eq!(targets, vec![dst.join("copy"), dst.join("copy").join("a.txt")]);
@@ -461,9 +470,14 @@ mod tests {
         let b = file(tmp.path(), "b.txt", b"b");
         let dst = dir(tmp.path(), "dst");
 
-        let plan =
-            build_copy_plan_named(&[a, b], &dst, Some(OsStr::new("c.txt")), SymlinkMode::Preserve, None)
-                .unwrap();
+        let plan = build_copy_plan_named(
+            &[a, b],
+            &dst,
+            Some(OsStr::new("c.txt")),
+            SymlinkMode::Preserve,
+            None,
+        )
+        .unwrap();
 
         assert_eq!(files_of(&plan), vec!["a.txt", "b.txt"]);
     }
@@ -531,11 +545,8 @@ mod tests {
 
         let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
 
-        let links: Vec<_> = plan
-            .items
-            .iter()
-            .filter(|i| matches!(i, CopyItem::Symlink { .. }))
-            .collect();
+        let links: Vec<_> =
+            plan.items.iter().filter(|i| matches!(i, CopyItem::Symlink { .. })).collect();
         assert_eq!(links.len(), 1, "the nested link was dropped from the plan");
         assert!(files_of(&plan).is_empty(), "the link was planned as a file");
     }
@@ -643,7 +654,8 @@ mod tests {
         file(&src, "a.txt", b"a");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
         let pairs: Vec<_> = plan.file_pairs().collect();
 
         assert_eq!(pairs.len(), 1);
@@ -663,7 +675,8 @@ mod tests {
         let _socket = std::os::unix::net::UnixListener::bind(src.join("socket")).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
 
         assert_eq!(files_of(&plan), vec!["tree/a.txt"]);
         assert_eq!(plan.skipped, vec!["tree/socket"]);
@@ -696,7 +709,10 @@ mod tests {
         assert_eq!(
             name_for_copy(
                 id,
-                &titles(Some("Floor plan - 1AbC-dEfGhIjKlMnOpQrStUvWxYz01234.png"), Some("Floor plan.png"))
+                &titles(
+                    Some("Floor plan - 1AbC-dEfGhIjKlMnOpQrStUvWxYz01234.png"),
+                    Some("Floor plan.png")
+                )
             ),
             "Floor plan - 1AbC-dEfGhIjKlMnOpQrStUvWxYz01234.png"
         );

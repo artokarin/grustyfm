@@ -33,11 +33,7 @@ pub enum SizeUnit {
 }
 
 impl SizeUnit {
-    pub const ALL: [SizeUnit; 3] = [
-        SizeUnit::Kilobytes,
-        SizeUnit::Megabytes,
-        SizeUnit::Gigabytes,
-    ];
+    pub const ALL: [SizeUnit; 3] = [SizeUnit::Kilobytes, SizeUnit::Megabytes, SizeUnit::Gigabytes];
 
     pub fn bytes(self) -> u64 {
         match self {
@@ -186,9 +182,8 @@ impl Fields {
         let (modified_from, modified_to) = match &self.date {
             DateFields::Any => (None, None),
             DateFields::NotOlder { amount, unit } => {
-                let since = unit
-                    .back_from(now, *amount)
-                    .ok_or_else(|| tr!("The date is out of range"))?;
+                let since =
+                    unit.back_from(now, *amount).ok_or_else(|| tr!("The date is out of range"))?;
                 (Some(since.to_unix()), None)
             }
             DateFields::Between { from, to } => {
@@ -200,9 +195,7 @@ impl Fields {
                 let start = |day: &Day| day.start().map(|at| at.to_unix());
                 // The last day whole: up to the second before the next one begins.
                 let end = |day: &Day| {
-                    day.start()
-                        .and_then(|at| at.add_days(1).ok())
-                        .map(|at| at.to_unix() - 1)
+                    day.start().and_then(|at| at.add_days(1).ok()).map(|at| at.to_unix() - 1)
                 };
                 (from.as_ref().and_then(start), to.as_ref().and_then(end))
             }
@@ -263,29 +256,17 @@ impl Query {
             return false;
         }
         let size = entry.details.size;
-        if self
-            .min_size
-            .is_some_and(|min| size.is_none_or(|size| size < min))
-        {
+        if self.min_size.is_some_and(|min| size.is_none_or(|size| size < min)) {
             return false;
         }
-        if self
-            .max_size
-            .is_some_and(|max| size.is_none_or(|size| size > max))
-        {
+        if self.max_size.is_some_and(|max| size.is_none_or(|size| size > max)) {
             return false;
         }
         let modified = entry.details.modified;
-        if self
-            .modified_from
-            .is_some_and(|from| modified.is_none_or(|at| at < from))
-        {
+        if self.modified_from.is_some_and(|from| modified.is_none_or(|at| at < from)) {
             return false;
         }
-        if self
-            .modified_to
-            .is_some_and(|to| modified.is_none_or(|at| at > to))
-        {
+        if self.modified_to.is_some_and(|to| modified.is_none_or(|at| at > to)) {
             return false;
         }
         true
@@ -503,18 +484,11 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize
 /// one on this machine — an archive's too, over its FUSE mount — by [`open_regular`].
 pub fn file_contains(path: &Path, matcher: &TextMatcher, cancellable: &gio::Cancellable) -> bool {
     let found = if crate::remote::is_remote(path) {
-        crate::gfile::file(path)
-            .read(Some(cancellable))
-            .map_err(crate::gfile::to_io)
-            .and_then(|stream| {
-                matcher.find_in(
-                    GioReader {
-                        stream,
-                        cancellable: cancellable.clone(),
-                    },
-                    cancellable,
-                )
-            })
+        crate::gfile::file(path).read(Some(cancellable)).map_err(crate::gfile::to_io).and_then(
+            |stream| {
+                matcher.find_in(GioReader { stream, cancellable: cancellable.clone() }, cancellable)
+            },
+        )
     } else {
         open_regular(path).and_then(|file| matcher.find_in(file, cancellable))
     };
@@ -539,10 +513,7 @@ fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
     };
     let file = open(libc::O_NOATIME).or_else(|_| open(0))?;
     if !file.metadata()?.file_type().is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
     }
     // A regular file never keeps a read waiting, but a FUSE daemon is told the flags and may
     // take them at their word.
@@ -566,9 +537,7 @@ struct GioReader {
 
 impl Read for GioReader {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        self.stream
-            .read(buffer, Some(&self.cancellable))
-            .map_err(crate::gfile::to_io)
+        self.stream.read(buffer, Some(&self.cancellable)).map_err(crate::gfile::to_io)
     }
 }
 
@@ -578,12 +547,9 @@ mod tests {
     use crate::file_entry::Details;
 
     fn masks(text: &str) -> Query {
-        Fields {
-            names: text.to_string(),
-            ..Fields::default()
-        }
-        .query(PathBuf::from("/"), &glib::DateTime::now_local().unwrap())
-        .unwrap()
+        Fields { names: text.to_string(), ..Fields::default() }
+            .query(PathBuf::from("/"), &glib::DateTime::now_local().unwrap())
+            .unwrap()
     }
 
     fn finds(names: &str, name: &str) -> bool {
@@ -642,20 +608,13 @@ mod tests {
 
     fn file(size: Option<u64>, modified: Option<i64>) -> EntryData {
         EntryData {
-            details: Details {
-                size,
-                modified,
-                ..Details::default()
-            },
+            details: Details { size, modified, ..Details::default() },
             ..EntryData::default()
         }
     }
 
     fn folder() -> EntryData {
-        EntryData {
-            is_dir: true,
-            ..EntryData::default()
-        }
+        EntryData { is_dir: true, ..EntryData::default() }
     }
 
     fn query(fields: Fields) -> Query {
@@ -675,11 +634,8 @@ mod tests {
         assert!(between.accepts(&file(Some(2048), None)));
         assert!(!between.accepts(&file(Some(2049), None)));
         assert_eq!(
-            query(Fields {
-                min_size: Some((3, SizeUnit::Gigabytes)),
-                ..Fields::default()
-            })
-            .min_size,
+            query(Fields { min_size: Some((3, SizeUnit::Gigabytes)), ..Fields::default() })
+                .min_size,
             Some(3 << 30)
         );
     }
@@ -697,25 +653,12 @@ mod tests {
 
     #[test]
     fn a_size_or_a_text_leaves_folders_out_and_a_name_alone_does_not() {
-        assert!(query(Fields {
-            names: "*".into(),
-            ..Fields::default()
-        })
-        .accepts(&folder()));
-        let sized = query(Fields {
-            min_size: Some((1, SizeUnit::Kilobytes)),
-            ..Fields::default()
-        });
+        assert!(query(Fields { names: "*".into(), ..Fields::default() }).accepts(&folder()));
+        let sized = query(Fields { min_size: Some((1, SizeUnit::Kilobytes)), ..Fields::default() });
         assert!(!sized.accepts(&folder()));
-        let text = query(Fields {
-            text: "needle".into(),
-            ..Fields::default()
-        });
+        let text = query(Fields { text: "needle".into(), ..Fields::default() });
         assert!(!text.accepts(&folder()));
-        let broken = EntryData {
-            is_broken: true,
-            ..file(None, None)
-        };
+        let broken = EntryData { is_broken: true, ..file(None, None) };
         assert!(!text.accepts(&broken));
     }
 
@@ -724,30 +667,18 @@ mod tests {
     #[test]
     fn a_size_or_a_text_takes_regular_files_only() {
         let of_kind = |kind| EntryData {
-            details: Details {
-                mode: Some(kind | 0o644),
-                ..Details::default()
-            },
+            details: Details { mode: Some(kind | 0o644), ..Details::default() },
             ..EntryData::default()
         };
-        let text = query(Fields {
-            text: "needle".into(),
-            ..Fields::default()
-        });
-        let sized = query(Fields {
-            max_size: Some((1, SizeUnit::Kilobytes)),
-            ..Fields::default()
-        });
+        let text = query(Fields { text: "needle".into(), ..Fields::default() });
+        let sized = query(Fields { max_size: Some((1, SizeUnit::Kilobytes)), ..Fields::default() });
         for kind in [libc::S_IFIFO, libc::S_IFCHR, libc::S_IFBLK, libc::S_IFSOCK] {
             assert!(!text.accepts(&of_kind(kind)), "{kind:o} taken for the text");
             assert!(!sized.accepts(&of_kind(kind)), "{kind:o} taken for the size");
         }
         assert!(text.accepts(&of_kind(libc::S_IFREG)));
         assert!(text.accepts(&file(Some(3), None)), "no mode known");
-        let named = query(Fields {
-            names: "*".into(),
-            ..Fields::default()
-        });
+        let named = query(Fields { names: "*".into(), ..Fields::default() });
         assert!(named.accepts(&of_kind(libc::S_IFIFO)), "a name alone finds anything");
     }
 
@@ -758,62 +689,39 @@ mod tests {
             max_size: Some((1, SizeUnit::Megabytes)),
             ..Fields::default()
         };
-        assert!(fields
-            .query(PathBuf::from("/"), &glib::DateTime::now_local().unwrap())
-            .is_err());
+        assert!(fields.query(PathBuf::from("/"), &glib::DateTime::now_local().unwrap()).is_err());
     }
 
     #[test]
     fn not_older_counts_back_by_the_calendar() {
         let month = query(Fields {
-            date: DateFields::NotOlder {
-                amount: 1,
-                unit: AgeUnit::Months,
-            },
+            date: DateFields::NotOlder { amount: 1, unit: AgeUnit::Months },
             ..Fields::default()
         });
         // A month back from noon on 31 March is noon on the last day of February.
-        let since = glib::DateTime::from_local(2026, 2, 28, 12, 0, 0.0)
-            .unwrap()
-            .to_unix();
+        let since = glib::DateTime::from_local(2026, 2, 28, 12, 0, 0.0).unwrap().to_unix();
         assert_eq!(month.modified_from, Some(since));
         assert!(month.accepts(&file(Some(1), Some(since))));
         assert!(!month.accepts(&file(Some(1), Some(since - 1))));
         assert!(!month.accepts(&file(Some(1), None)));
 
         let hours = query(Fields {
-            date: DateFields::NotOlder {
-                amount: 3,
-                unit: AgeUnit::Hours,
-            },
+            date: DateFields::NotOlder { amount: 3, unit: AgeUnit::Hours },
             ..Fields::default()
         });
-        let at_nine = glib::DateTime::from_local(2026, 3, 31, 9, 0, 0.0)
-            .unwrap()
-            .to_unix();
+        let at_nine = glib::DateTime::from_local(2026, 3, 31, 9, 0, 0.0).unwrap().to_unix();
         assert_eq!(hours.modified_from, Some(at_nine));
     }
 
     #[test]
     fn between_two_days_takes_both_days_whole() {
-        let day = |day| {
-            Some(Day {
-                year: 2026,
-                month: 3,
-                day,
-            })
-        };
+        let day = |day| Some(Day { year: 2026, month: 3, day });
         let between = query(Fields {
-            date: DateFields::Between {
-                from: day(10),
-                to: day(12),
-            },
+            date: DateFields::Between { from: day(10), to: day(12) },
             ..Fields::default()
         });
         let at = |day, hour, minute, second: f64| {
-            glib::DateTime::from_local(2026, 3, day, hour, minute, second)
-                .unwrap()
-                .to_unix()
+            glib::DateTime::from_local(2026, 3, day, hour, minute, second).unwrap().to_unix()
         };
         assert!(!between.accepts(&file(Some(1), Some(at(9, 23, 59, 59.0)))));
         assert!(between.accepts(&file(Some(1), Some(at(10, 0, 0, 0.0)))));
@@ -821,10 +729,7 @@ mod tests {
         assert!(!between.accepts(&file(Some(1), Some(at(13, 0, 0, 0.0)))));
 
         let since = query(Fields {
-            date: DateFields::Between {
-                from: day(10),
-                to: None,
-            },
+            date: DateFields::Between { from: day(10), to: None },
             ..Fields::default()
         });
         assert_eq!(since.modified_to, None);
@@ -833,23 +738,12 @@ mod tests {
 
     #[test]
     fn the_first_day_may_not_be_after_the_last() {
-        let day = |day| {
-            Some(Day {
-                year: 2026,
-                month: 3,
-                day,
-            })
-        };
+        let day = |day| Some(Day { year: 2026, month: 3, day });
         let fields = Fields {
-            date: DateFields::Between {
-                from: day(12),
-                to: day(10),
-            },
+            date: DateFields::Between { from: day(12), to: day(10) },
             ..Fields::default()
         };
-        assert!(fields
-            .query(PathBuf::from("/"), &glib::DateTime::now_local().unwrap())
-            .is_err());
+        assert!(fields.query(PathBuf::from("/"), &glib::DateTime::now_local().unwrap()).is_err());
     }
 
     #[test]
@@ -861,18 +755,12 @@ mod tests {
         };
         assert_eq!(fields("*.rs", "").describe(), "*.rs");
         assert_eq!(fields("", "todo").describe(), "containing \"todo\"");
-        assert_eq!(
-            fields("*.rs", "todo").describe(),
-            "*.rs containing \"todo\""
-        );
+        assert_eq!(fields("*.rs", "todo").describe(), "*.rs containing \"todo\"");
         assert_eq!(fields(" ", "").describe(), "all files");
     }
 
     fn contains(content: &[u8], needle: &str, case_sensitive: bool) -> bool {
-        let matcher = TextMatcher::new(&TextQuery {
-            needle: needle.to_string(),
-            case_sensitive,
-        });
+        let matcher = TextMatcher::new(&TextQuery { needle: needle.to_string(), case_sensitive });
         matcher.find_in(content, &gio::Cancellable::new()).unwrap()
     }
 
@@ -916,10 +804,8 @@ mod tests {
 
     #[test]
     fn a_stopped_search_finds_nothing() {
-        let matcher = TextMatcher::new(&TextQuery {
-            needle: "needle".into(),
-            case_sensitive: false,
-        });
+        let matcher =
+            TextMatcher::new(&TextQuery { needle: "needle".into(), case_sensitive: false });
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
         assert!(!matcher.find_in(&b"needle"[..], &cancellable).unwrap());
@@ -930,17 +816,11 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let path = tmp.path().join("a.txt");
         std::fs::write(&path, "some needle here").unwrap();
-        let matcher = TextMatcher::new(&TextQuery {
-            needle: "Needle".into(),
-            case_sensitive: false,
-        });
+        let matcher =
+            TextMatcher::new(&TextQuery { needle: "Needle".into(), case_sensitive: false });
         let cancellable = gio::Cancellable::new();
         assert!(file_contains(&path, &matcher, &cancellable));
-        assert!(!file_contains(
-            &tmp.path().join("gone"),
-            &matcher,
-            &cancellable
-        ));
+        assert!(!file_contains(&tmp.path().join("gone"), &matcher, &cancellable));
     }
 
     /// Whatever stands where a file was by the time it is opened: a FIFO is opened without
@@ -955,15 +835,12 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o644) }, 0);
         let (done, answer) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let matcher = TextMatcher::new(&TextQuery {
-                needle: "needle".into(),
-                case_sensitive: false,
-            });
+            let matcher =
+                TextMatcher::new(&TextQuery { needle: "needle".into(), case_sensitive: false });
             done.send(file_contains(&fifo, &matcher, &gio::Cancellable::new())).ok();
         });
-        let found = answer
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the FIFO was waited on");
+        let found =
+            answer.recv_timeout(std::time::Duration::from_secs(5)).expect("the FIFO was waited on");
         assert!(!found);
     }
 }

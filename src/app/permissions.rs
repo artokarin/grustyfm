@@ -81,7 +81,8 @@ fn read_targets(items: &[(PathBuf, String)]) -> Vec<Target> {
                     gio::Cancellable::NONE,
                 )
                 .ok()?;
-            if info.file_type() == gio::FileType::SymbolicLink || !info.has_attribute("unix::mode") {
+            if info.file_type() == gio::FileType::SymbolicLink || !info.has_attribute("unix::mode")
+            {
                 return None;
             }
             let settable = file.query_settable_attributes(gio::Cancellable::NONE).ok();
@@ -111,11 +112,8 @@ fn read_targets(items: &[(PathBuf, String)]) -> Vec<Target> {
 /// that hold them.
 fn grid(exec_label: &str) -> (Vec<adw::ActionRow>, Vec<(u32, gtk::CheckButton)>) {
     let titles = [tr!("For the owner"), tr!("For the group"), tr!("For others")];
-    let labels = [
-        tr!("permission" => "Read"),
-        tr!("permission" => "Write"),
-        exec_label.to_string(),
-    ];
+    let labels =
+        [tr!("permission" => "Read"), tr!("permission" => "Write"), exec_label.to_string()];
     let mut rows = Vec::new();
     let mut checks = Vec::new();
     for (title, bits) in titles.iter().zip(GRID) {
@@ -171,26 +169,22 @@ pub(super) fn groups(
     toasts: &adw::ToastOverlay,
     items: &[EntryData],
 ) -> Option<(adw::PreferencesGroup, adw::PreferencesGroup)> {
-    let editable: Vec<&EntryData> = items
-        .iter()
-        .filter(|item| !item.is_symlink && item.details.mode.is_some())
-        .collect();
+    let editable: Vec<&EntryData> =
+        items.iter().filter(|item| !item.is_symlink && item.details.mode.is_some()).collect();
     if editable.is_empty() {
         return None;
     }
     let all_folders = editable.iter().all(|item| item.is_dir);
 
-    let ownership = adw::PreferencesGroup::builder()
-        .title(tr!("preferences group" => "Ownership"))
-        .build();
+    let ownership =
+        adw::PreferencesGroup::builder().title(tr!("preferences group" => "Ownership")).build();
     let owner = combo(&tr!("Owner"));
     let group = combo(&tr!("Group"));
     ownership.add(&owner);
     ownership.add(&group);
 
-    let access = adw::PreferencesGroup::builder()
-        .title(tr!("preferences group" => "Access"))
-        .build();
+    let access =
+        adw::PreferencesGroup::builder().title(tr!("preferences group" => "Access")).build();
     let (rows, mut checks) = grid(&execute_label(all_folders));
     for row in &rows {
         access.add(row);
@@ -302,7 +296,8 @@ impl Editor {
             match modes::parse_octal(&row.text()) {
                 Some(mode) => editor.apply(move |_| Change::Mode(mode)),
                 None => {
-                    editor.toast(&tr!("\"{}\" is not a set of permissions, such as 644", row.text()));
+                    editor
+                        .toast(&tr!("\"{}\" is not a set of permissions, such as 644", row.text()));
                     editor.sync_controls();
                 }
             }
@@ -372,8 +367,11 @@ impl Editor {
             check.set_active(state == Bit::Set);
         }
         let same = modes.first().filter(|first| modes.iter().all(|mode| mode == *first));
-        self.numeric
-            .set_text(&same.map(|&mode| crate::file_panel::columns::permission_digits(mode)).unwrap_or_default());
+        self.numeric.set_text(
+            &same
+                .map(|&mode| crate::file_panel::columns::permission_digits(mode))
+                .unwrap_or_default(),
+        );
 
         let uids: Vec<u32> = targets.iter().map(|target| target.uid).collect();
         let gids: Vec<u32> = targets.iter().map(|target| target.gid).collect();
@@ -382,7 +380,9 @@ impl Editor {
 
         // What can be changed at all, whoever makes it — tried with a change that would
         // need the most: someone else's id.
-        let can = |change: Change| !targets.is_empty() && targets.iter().all(|t| t.reachable(&self.me, change));
+        let can = |change: Change| {
+            !targets.is_empty() && targets.iter().all(|t| t.reachable(&self.me, change))
+        };
         let can_mode = can(Change::Mode(0));
         let can_owner = can(Change::Owner(u32::MAX));
         // A group can be one's own without the administrator; which one is picked is
@@ -524,10 +524,7 @@ fn fill_combo(
 
     let names: Vec<&str> = entries.iter().map(|(_, name)| name.as_str()).collect();
     row.set_model(Some(&gtk::StringList::new(&names)));
-    let selected = entries
-        .iter()
-        .position(|(id, _)| *id == same)
-        .unwrap_or(0);
+    let selected = entries.iter().position(|(id, _)| *id == same).unwrap_or(0);
     row.set_selected(selected as u32);
     ids_of_entries.replace(entries.into_iter().map(|(id, _)| id).collect());
 }
@@ -559,16 +556,16 @@ fn three_way(check: &gtk::CheckButton, changed: impl Fn() + 'static) {
 
 /// What the boxes ask: set where ticked, cleared where empty, and nothing where the dash is.
 fn asked(checks: &[(u32, gtk::CheckButton)]) -> Bits {
-    checks
-        .iter()
-        .filter(|(_, check)| !check.is_inconsistent())
-        .fold(Bits::default(), |bits, (bit, check)| {
+    checks.iter().filter(|(_, check)| !check.is_inconsistent()).fold(
+        Bits::default(),
+        |bits, (bit, check)| {
             if check.is_active() {
                 Bits { set: bits.set | bit, ..bits }
             } else {
                 Bits { clear: bits.clear | bit, ..bits }
             }
-        })
+        },
+    )
 }
 
 /// "To the contents…": new permissions for everything under a folder, folders and files
@@ -598,7 +595,9 @@ impl ContentsDialog {
             .build();
         let (folder_rows, folders) = grid(&execute_label(true));
         let (file_rows, files) = grid(&execute_label(false));
-        for (title, rows) in [(tr!("Folders inside"), folder_rows), (tr!("Files inside"), file_rows)] {
+        for (title, rows) in
+            [(tr!("Folders inside"), folder_rows), (tr!("Files inside"), file_rows)]
+        {
             let group = adw::PreferencesGroup::builder().title(title).build();
             for row in rows {
                 group.add(&row);
@@ -606,12 +605,8 @@ impl ContentsDialog {
             page.add(&group);
         }
 
-        let status = gtk::Label::builder()
-            .wrap(true)
-            .xalign(0.0)
-            .selectable(true)
-            .visible(false)
-            .build();
+        let status =
+            gtk::Label::builder().wrap(true).xalign(0.0).selectable(true).visible(false).build();
         let status_group = adw::PreferencesGroup::new();
         status_group.add(&status);
         page.add(&status_group);
@@ -674,10 +669,7 @@ impl ContentsDialog {
     }
 
     fn modes(&self) -> ForContents {
-        ForContents {
-            folders: asked(&self.folders),
-            files: asked(&self.files),
-        }
+        ForContents { folders: asked(&self.folders), files: asked(&self.files) }
     }
 
     /// Walks the folder, as this process.

@@ -7,8 +7,8 @@
 //! [`name_pattern`](crate::name_pattern).
 
 use glib::subclass::prelude::*;
-use gtk::prelude::*;
 use gtk::glib;
+use gtk::prelude::*;
 use std::rc::Rc;
 use tr::tr;
 
@@ -54,7 +54,8 @@ impl AppWindow {
     /// Num* and its menu item: no dialog, with the folders left alone if the dialog's
     /// switch says so.
     pub(super) fn invert_marks(&self) {
-        let files_only = self.imp().settings.get().is_some_and(|settings| settings.boolean(FILES_ONLY_KEY));
+        let files_only =
+            self.imp().settings.get().is_some_and(|settings| settings.boolean(FILES_ONLY_KEY));
         self.active_panel().invert_marks(files_only);
     }
 
@@ -89,7 +90,11 @@ impl AppWindow {
         let files_only = switch_row(&switches, &tr!("Files only"));
         content.append(&switches);
         // Kept for the next time, as soon as they are flipped.
-        for (key, switch) in [(REGEX_KEY, &regex), (CASE_SENSITIVE_KEY, &case_sensitive), (FILES_ONLY_KEY, &files_only)] {
+        for (key, switch) in [
+            (REGEX_KEY, &regex),
+            (CASE_SENSITIVE_KEY, &case_sensitive),
+            (FILES_ONLY_KEY, &files_only),
+        ] {
             settings.bind(key, switch, "active").build();
         }
 
@@ -188,7 +193,11 @@ impl Dialog {
         } else {
             tr!("Masks, separated by semicolons:")
         });
-        self.entry.set_placeholder_text(Some(if regex { r"^IMG_\d+\.jpe?g$" } else { "*.txt; *.md" }));
+        self.entry.set_placeholder_text(Some(if regex {
+            r"^IMG_\d+\.jpe?g$"
+        } else {
+            "*.txt; *.md"
+        }));
 
         let (text, wrong, count) = match self.pattern() {
             Err(wrong) => (tr!("Not a valid regular expression: {}", wrong), true, 0),

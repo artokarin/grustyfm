@@ -52,7 +52,11 @@ impl Standard {
 /// The places above the drives, in Nautilus's order, each with where it leads — the recent
 /// files lead to no folder. The desktop only where it is a folder of its own: with none set
 /// up, GLib names the home folder itself.
-fn standard_places(home: &Path, desktop: Option<&Path>, trash: &Path) -> Vec<(Standard, Option<PathBuf>)> {
+fn standard_places(
+    home: &Path,
+    desktop: Option<&Path>,
+    trash: &Path,
+) -> Vec<(Standard, Option<PathBuf>)> {
     let desktop = desktop.filter(|desktop| *desktop != home);
     [
         (Standard::Recent, None),
@@ -311,8 +315,7 @@ impl FilePanel {
 
         let sorter = gtk::CustomSorter::new(|a, b| {
             let standard = |item: &glib::Object| {
-                item.downcast_ref::<VolumeItem>()
-                    .is_some_and(VolumeItem::is_standard_place)
+                item.downcast_ref::<VolumeItem>().is_some_and(VolumeItem::is_standard_place)
             };
             match (standard(a), standard(b)) {
                 (true, false) => gtk::Ordering::Smaller,
@@ -321,15 +324,12 @@ impl FilePanel {
             }
         });
 
-        let sections = gtk::SortListModel::new(
-            Some(imp.volumes_store().clone()),
-            Some(sorter.clone()),
-        );
+        let sections =
+            gtk::SortListModel::new(Some(imp.volumes_store().clone()), Some(sorter.clone()));
         sections.set_section_sorter(Some(&sorter));
 
         imp.volumes_dropdown.set_model(Some(&sections));
-        imp.volumes_dropdown
-            .set_header_factory(Some(&Self::section_header_factory()));
+        imp.volumes_dropdown.set_header_factory(Some(&Self::section_header_factory()));
         Self::install_dropdown_css();
     }
 
@@ -466,10 +466,7 @@ impl FilePanel {
 
     /// The position of the volume with the given name, as the dropdown counts them.
     fn index_of_volume(&self, name: &str) -> Option<u32> {
-        self.dropdown_items()
-            .iter()
-            .position(|item| item.name() == name)
-            .map(|index| index as u32)
+        self.dropdown_items().iter().position(|item| item.name() == name).map(|index| index as u32)
     }
 
     /// The volume a path lives on: the one whose root is the longest prefix of it.
@@ -499,11 +496,8 @@ impl FilePanel {
     /// a step into a subdirectory, or `..` out of a drive.
     pub(super) fn sync_volume_selection(&self) {
         let imp = self.imp();
-        let roots: Vec<Option<PathBuf>> = self
-            .dropdown_items()
-            .iter()
-            .map(VolumeItem::root)
-            .collect();
+        let roots: Vec<Option<PathBuf>> =
+            self.dropdown_items().iter().map(VolumeItem::root).collect();
 
         // Inside an archive the path to match on is where the archive itself lives: the
         // gvfs mount point belongs to no volume in the list — `is_system_mount` drops
@@ -523,7 +517,9 @@ impl FilePanel {
             None
         };
         let index = match special {
-            Some(place) => self.dropdown_items().iter().position(|item| item.standard() == Some(place)),
+            Some(place) => {
+                self.dropdown_items().iter().position(|item| item.standard() == Some(place))
+            }
             // No match at all leaves the dropdown alone rather than blanking it: an
             // absolute path always matches at least the filesystem root, so this is the
             // panel before it has been pointed anywhere.
@@ -622,22 +618,21 @@ impl FilePanel {
             )),
             None => {
                 warn!("The volumes dropdown has no list of its own, falling back to its selection");
-                imp.volumes_dropdown
-                    .connect_selected_item_notify(glib::clone!(
-                        #[weak(rename_to = panel)]
-                        self,
-                        move |dropdown| {
-                            // Are we the ones changing the DropDown right now?
-                            if panel.imp().updating_dropdown.get() {
-                                return;
-                            }
-                            if let Some(volume_item) =
-                                dropdown.selected_item().and_downcast::<VolumeItem>()
-                            {
-                                panel.open_volume(&volume_item);
-                            }
+                imp.volumes_dropdown.connect_selected_item_notify(glib::clone!(
+                    #[weak(rename_to = panel)]
+                    self,
+                    move |dropdown| {
+                        // Are we the ones changing the DropDown right now?
+                        if panel.imp().updating_dropdown.get() {
+                            return;
                         }
-                    ))
+                        if let Some(volume_item) =
+                            dropdown.selected_item().and_downcast::<VolumeItem>()
+                        {
+                            panel.open_volume(&volume_item);
+                        }
+                    }
+                ))
             }
         };
 
@@ -651,11 +646,7 @@ impl FilePanel {
 
                 let is_our = panel.imp().mount_state.borrow().is_our_mount(&mount_name);
                 if is_our {
-                    panel
-                        .imp()
-                        .mount_state
-                        .borrow_mut()
-                        .finish_mounting(&mount_name);
+                    panel.imp().mount_state.borrow_mut().finish_mounting(&mount_name);
 
                     if let Some(index) = panel.index_of_volume(&mount_name) {
                         let imp = panel.imp();
@@ -728,18 +719,11 @@ impl FilePanel {
         glib::spawn_future_local(async move {
             // The same reason as in `eject_or_unmount`: an encrypted volume has a
             // question to ask, and `None` said there was nobody to ask it of.
-            let operation = gtk::MountOperation::new(
-                panel.root().and_downcast::<gtk::Window>().as_ref(),
-            );
-            let result = volume
-                .mount_future(gio::MountMountFlags::NONE, Some(&operation))
-                .await;
+            let operation =
+                gtk::MountOperation::new(panel.root().and_downcast::<gtk::Window>().as_ref());
+            let result = volume.mount_future(gio::MountMountFlags::NONE, Some(&operation)).await;
 
-            panel
-                .imp()
-                .mount_state
-                .borrow_mut()
-                .finish_mounting(&volume_name);
+            panel.imp().mount_state.borrow_mut().finish_mounting(&volume_name);
             panel.refresh_volume_rows();
 
             match result {
@@ -820,7 +804,8 @@ impl FilePanel {
 
         // The standard places
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home"));
-        let desktop = glib::user_special_dir(glib::UserDirectory::Desktop).filter(|desktop| desktop.is_dir());
+        let desktop =
+            glib::user_special_dir(glib::UserDirectory::Desktop).filter(|desktop| desktop.is_dir());
         for (place, path) in standard_places(&home, desktop.as_deref(), &crate::trash::root()) {
             volumes.push(VolumeItem::new_standard(place, path.as_deref()));
         }
@@ -941,7 +926,11 @@ impl FilePanel {
 
         let is_mounting = mount_state.borrow().is_mounting(&volume_item.name());
         w.spinner.set_visible(is_mounting);
-        if is_mounting { w.spinner.start(); } else { w.spinner.stop(); }
+        if is_mounting {
+            w.spinner.start();
+        } else {
+            w.spinner.stop();
+        }
     }
 
     /// Sets up the eject/unmount button (for list_factory only).
@@ -1076,7 +1065,14 @@ impl FilePanel {
 
         glib::spawn_future_local(async move {
             if let Ok(1) = dialog.choose_future(window.as_ref()).await {
-                match Self::eject_or_unmount(&mount, can_eject, gio::MountUnmountFlags::FORCE, window_for_report.as_ref()).await {
+                match Self::eject_or_unmount(
+                    &mount,
+                    can_eject,
+                    gio::MountUnmountFlags::FORCE,
+                    window_for_report.as_ref(),
+                )
+                .await
+                {
                     Ok(()) => info!(volume = %volume_name, "Volume force ejected/unmounted"),
                     Err(error) => {
                         error!(volume = %volume_name, %error, "Failed to force eject/unmount volume");
@@ -1135,11 +1131,11 @@ mod tests {
     /// after them.
     fn roots() -> Vec<Option<PathBuf>> {
         vec![
-            Some(PathBuf::from("/home/u")),      // the home folder
-            Some(PathBuf::from("/")),            // the filesystem root
-            Some(PathBuf::from("/media/usb")),   // a mounted drive
-            None,                                // a drive that is not mounted
-            Some(PathBuf::from("/media/usb2")),  // another one, sharing a name prefix
+            Some(PathBuf::from("/home/u")),     // the home folder
+            Some(PathBuf::from("/")),           // the filesystem root
+            Some(PathBuf::from("/media/usb")),  // a mounted drive
+            None,                               // a drive that is not mounted
+            Some(PathBuf::from("/media/usb2")), // another one, sharing a name prefix
         ]
     }
 
@@ -1196,7 +1192,13 @@ mod tests {
         let places = standard_places(home, Some(Path::new("/home/u/Desktop")), trash);
         assert_eq!(
             places.iter().map(|(place, _)| *place).collect::<Vec<_>>(),
-            [Standard::Recent, Standard::Home, Standard::Desktop, Standard::Wastebasket, Standard::Root]
+            [
+                Standard::Recent,
+                Standard::Home,
+                Standard::Desktop,
+                Standard::Wastebasket,
+                Standard::Root
+            ]
         );
         assert_eq!(places[0].1, None, "the recent files are no folder");
         assert_eq!(places[3].1.as_deref(), Some(trash));
@@ -1238,11 +1240,7 @@ mod tests {
 
     #[test]
     fn removable_media_under_run_is_offered_with_or_without_a_label() {
-        for path in [
-            "/run/media/u/FD14-LITE",
-            "/run/media/u/1234-ABCD",
-            "/run/media/u/System",
-        ] {
+        for path in ["/run/media/u/FD14-LITE", "/run/media/u/1234-ABCD", "/run/media/u/System"] {
             assert!(
                 !FilePanel::is_system_path(Some(Path::new(path))),
                 "{path} should be in the list"

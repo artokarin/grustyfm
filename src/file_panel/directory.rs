@@ -13,9 +13,9 @@
 
 use gio::prelude::*;
 use gtk::glib;
-use tr::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use tr::tr;
 use tracing::{debug, warn};
 
 use super::sorting::{self, SortOrder};
@@ -151,13 +151,7 @@ pub(super) fn read_listing(
             .then_with(|| sorting::compare(order, a, b))
     });
 
-    DirectoryListing {
-        entries,
-        parent: crate::remote::parent_of(path),
-        error,
-        sniff,
-        denied,
-    }
+    DirectoryListing { entries, parent: crate::remote::parent_of(path), error, sniff, denied }
 }
 
 /// What the wastebasket holds, every trash's: each item by the name it had, with where it
@@ -399,7 +393,10 @@ fn remote_details(info: &gio::FileInfo, name: &str, is_dir: bool, is_broken: boo
 ///
 /// The same lstat answers the columns. On a filesystem whose `readdir` gives no types —
 /// FUSE, so an archive — `file_type()` would have made it anyway.
-pub(super) fn read_entry(entry: &std::fs::DirEntry, owners: &mut Owners) -> std::io::Result<EntryData> {
+pub(super) fn read_entry(
+    entry: &std::fs::DirEntry,
+    owners: &mut Owners,
+) -> std::io::Result<EntryData> {
     let metadata = entry.metadata()?;
     let is_symlink = metadata.file_type().is_symlink();
     let path = entry.path();
@@ -606,9 +603,8 @@ impl Owners {
 fn user_name(uid: u32) -> Option<String> {
     lookup_name(|buffer, result: &mut *mut libc::passwd, entry: &mut libc::passwd| {
         // SAFETY: every pointer is to a live local of the right type and size.
-        let code = unsafe {
-            libc::getpwuid_r(uid, entry, buffer.as_mut_ptr(), buffer.len(), result)
-        };
+        let code =
+            unsafe { libc::getpwuid_r(uid, entry, buffer.as_mut_ptr(), buffer.len(), result) };
         (code, entry.pw_name)
     })
 }
@@ -616,9 +612,8 @@ fn user_name(uid: u32) -> Option<String> {
 fn group_name(gid: u32) -> Option<String> {
     lookup_name(|buffer, result: &mut *mut libc::group, entry: &mut libc::group| {
         // SAFETY: as above.
-        let code = unsafe {
-            libc::getgrgid_r(gid, entry, buffer.as_mut_ptr(), buffer.len(), result)
-        };
+        let code =
+            unsafe { libc::getgrgid_r(gid, entry, buffer.as_mut_ptr(), buffer.len(), result) };
         (code, entry.gr_name)
     })
 }
@@ -698,8 +693,7 @@ mod tests {
     #[test]
     fn a_broken_link_is_listed_and_flagged() {
         let tmp = tempfile::TempDir::new().unwrap();
-        std::os::unix::fs::symlink("/nonexistent_target_12345", tmp.path().join("broken"))
-            .unwrap();
+        std::os::unix::fs::symlink("/nonexistent_target_12345", tmp.path().join("broken")).unwrap();
 
         let listing = read(tmp.path());
         assert_eq!(names(&listing), vec!["broken"]);
@@ -839,7 +833,10 @@ mod tests {
             std::fs::write(&path, contents).unwrap();
             sniff_content_type(name, &path)
         };
-        assert_eq!(write("aruba.cfg", b"hostname core-1\nvlan 10\n").as_deref(), Some("text/plain"));
+        assert_eq!(
+            write("aruba.cfg", b"hostname core-1\nvlan 10\n").as_deref(),
+            Some("text/plain")
+        );
         assert_eq!(
             write("picture", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").as_deref(),
             Some("image/png")
@@ -933,10 +930,7 @@ mod tests {
         std::fs::create_dir(tmp.path().join("b-dir")).unwrap();
         std::fs::create_dir(tmp.path().join("a-dir")).unwrap();
 
-        let largest_first = SortOrder {
-            by: SortBy::Column(Column::Size),
-            descending: true,
-        };
+        let largest_first = SortOrder { by: SortBy::Column(Column::Size), descending: true };
         let listing = read_listing(tmp.path(), false, largest_first, gio::Cancellable::NONE);
         assert_eq!(names(&listing), vec!["a-dir", "b-dir", "big", "middle", "small"]);
     }
@@ -946,4 +940,3 @@ mod tests {
         assert!(read(Path::new("/")).parent.is_none());
     }
 }
-

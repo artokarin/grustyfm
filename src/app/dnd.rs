@@ -13,8 +13,8 @@ use gtk::prelude::*;
 use gtk::{glib, ApplicationWindow};
 use std::path::PathBuf;
 
-use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 use crate::destination::Arrival;
+use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
 use crate::journal::Journalled;
 
 use super::transfer_dialog::Transfer;
@@ -69,9 +69,6 @@ impl AppWindow {
 
     /// Whether `key`, `drop-asks` or `drop-move-asks`, wants the dialog first.
     fn drop_asks(&self, key: &str) -> bool {
-        self.imp()
-            .settings
-            .get()
-            .is_some_and(|settings| settings.boolean(key))
+        self.imp().settings.get().is_some_and(|settings| settings.boolean(key))
     }
 }

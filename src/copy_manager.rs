@@ -5,6 +5,11 @@
 //!
 //! What to copy is decided in [`crate::copy_plan`]; this module only does it.
 
+use crate::copy_plan::{CopyItem, CopyPlan};
+use crate::errors::{FmError, FmResult, IoContext};
+use crate::gfile;
+use crate::modes::{self, Carry};
+use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 use gio::prelude::*;
 use gtk::glib;
 use std::io::Read;
@@ -12,11 +17,6 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, warn};
-use crate::errors::{FmError, FmResult, IoContext};
-use crate::copy_plan::{CopyItem, CopyPlan};
-use crate::gfile;
-use crate::modes::{self, Carry};
-use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
 
@@ -131,7 +131,11 @@ struct Destination {
 }
 
 impl Destination {
-    fn open(path: &Path, mode: WriteMode, cancellable: Option<&gio::Cancellable>) -> FmResult<Self> {
+    fn open(
+        path: &Path,
+        mode: WriteMode,
+        cancellable: Option<&gio::Cancellable>,
+    ) -> FmResult<Self> {
         Self::open_after_looking(path, gfile::absent(path, cancellable), mode, cancellable)
     }
 
@@ -151,7 +155,8 @@ impl Destination {
         mode: WriteMode,
         cancellable: Option<&gio::Cancellable>,
     ) -> FmResult<Self> {
-        let replace = || gfile::replace(path, cancellable).io_ctx(|| tr!("Creating {}", path.display()));
+        let replace =
+            || gfile::replace(path, cancellable).io_ctx(|| tr!("Creating {}", path.display()));
         let (stream, created) = if absent {
             match gfile::create(path, cancellable) {
                 Ok(stream) => (stream, true),
@@ -159,7 +164,10 @@ impl Destination {
                 // file there is, and never deleted. A backend that cannot create but can
                 // replace is given the same answer.
                 Err(error)
-                    if matches!(error.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::Unsupported) =>
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::Unsupported
+                    ) =>
                 {
                     (replace()?, false)
                 }
@@ -168,9 +176,8 @@ impl Destination {
         } else {
             (replace()?, false)
         };
-        let fd = stream
-            .dynamic_cast_ref::<gio::FileDescriptorBased>()
-            .map(|based| based.as_raw_fd());
+        let fd =
+            stream.dynamic_cast_ref::<gio::FileDescriptorBased>().map(|based| based.as_raw_fd());
 
         let mut destination = Self {
             stream: Some(stream),
@@ -201,7 +208,11 @@ impl Destination {
     /// Writes one block, leaving `O_DIRECT` first if the block is not a whole number of
     /// sectors. That happens once, for the tail of the file — `read_full` sees to it — and
     /// the descriptor stays buffered afterwards, which costs nothing: there is nothing after.
-    fn write_block(&mut self, block: &[u8], cancellable: Option<&gio::Cancellable>) -> std::io::Result<()> {
+    fn write_block(
+        &mut self,
+        block: &[u8],
+        cancellable: Option<&gio::Cancellable>,
+    ) -> std::io::Result<()> {
         if self.direct && !block.len().is_multiple_of(DIRECT_ALIGN) {
             if let Some(fd) = self.fd {
                 set_direct(fd, false)?;
@@ -291,7 +302,11 @@ fn set_direct(fd: RawFd, on: bool) -> std::io::Result<()> {
         let flags = if on { flags | libc::O_DIRECT } else { flags & !libc::O_DIRECT };
         flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags) == 0
     };
-    if done { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    if done {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 /// A name nothing else holds, in the destination's own directory.
@@ -411,8 +426,7 @@ fn copy_file_buffered(
         on_wait(Some(Wait::Reading));
         let bytes_read = read_full(&mut reader, buffer);
         on_wait(None);
-        let bytes_read = bytes_read
-            .io_ctx(|| tr!("Reading {}", source_path.display()))?;
+        let bytes_read = bytes_read.io_ctx(|| tr!("Reading {}", source_path.display()))?;
         if bytes_read == 0 {
             break;
         }
@@ -584,7 +598,10 @@ fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmRe
     match gfile::query(target, false, cancellable) {
         Ok(info) if info.kind == gfile::Kind::Dir => Ok(false),
         Ok(_) => Err(FmError::io(
-            std::io::Error::new(std::io::ErrorKind::AlreadyExists, tr!("a file or a link is in its place")),
+            std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                tr!("a file or a link is in its place"),
+            ),
             context(),
         )),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -600,7 +617,11 @@ fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmRe
 /// is made under a temporary name and moved over it — which also means an existing link
 /// is swapped as a whole rather than followed. Where the backend has no links at all
 /// (WebDAV, mtp) this fails, and says so.
-fn create_symlink(link_target: &Path, target: &Path, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
+fn create_symlink(
+    link_target: &Path,
+    target: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> FmResult<()> {
     let context = || tr!("Creating the symbolic link {}", target.display());
 
     if !gfile::exists(target) {
@@ -717,7 +738,9 @@ impl<'a> DisplacedDirs<'a> {
     /// Renames each directory aside. On the first failure everything already moved is
     /// put back, so the destination is never left half-dismantled.
     fn displace(targets: &[PathBuf], left_aside: &'a mut Vec<String>) -> FmResult<Self> {
-        Self::displace_with(targets, left_aside, |target, aside| gfile::rename_to(target, aside, None))
+        Self::displace_with(targets, left_aside, |target, aside| {
+            gfile::rename_to(target, aside, None)
+        })
     }
 
     /// [`Self::displace`], each directory renamed by `rename`.
@@ -881,9 +904,8 @@ pub(crate) fn rename_over(
 
     // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
     // old directory back.
-    gfile::move_to(source, target, None).io_ctx(|| {
-        tr!("Moving {} to {}", source.display(), target.display())
-    })?;
+    gfile::move_to(source, target, None)
+        .io_ctx(|| tr!("Moving {} to {}", source.display(), target.display()))?;
 
     displaced.commit();
     Ok(())
@@ -1008,7 +1030,12 @@ pub fn copy_async<C>(
                 _ => None,
             })
             .collect();
-        let settled = match crate::merge::settle(plan, &merged, existing_files, Some(&reporter.cancellable)) {
+        let settled = match crate::merge::settle(
+            plan,
+            &merged,
+            existing_files,
+            Some(&reporter.cancellable),
+        ) {
             Ok(settled) => settled,
             Err(error) => {
                 glib::idle_add_once(move || on_complete(CopyOutcome::failed(error)));
@@ -1017,14 +1044,15 @@ pub fn copy_async<C>(
         };
 
         let mut left_aside = Vec::new();
-        let result = DisplacedDirs::displace(&replace_dirs, &mut left_aside).and_then(|displaced| {
-            let result = execute_copy_plan(&settled.plan, &reporter, write_mode);
-            if result.is_ok() {
-                displaced.commit();
-            }
-            // Otherwise Drop puts the old directories back.
-            result
-        });
+        let result =
+            DisplacedDirs::displace(&replace_dirs, &mut left_aside).and_then(|displaced| {
+                let result = execute_copy_plan(&settled.plan, &reporter, write_mode);
+                if result.is_ok() {
+                    displaced.commit();
+                }
+                // Otherwise Drop puts the old directories back.
+                result
+            });
 
         glib::idle_add_once(move || {
             on_complete(CopyOutcome {
@@ -1067,8 +1095,15 @@ mod tests {
         let cancellable = gio::Cancellable::new();
         let mut buf = vec![0u8; 1024];
         copy_file_buffered(
-            src, dst, &mut buf, || false, |_| cancellable.cancel(), |_| {},
-            WriteMode::Cached, Carry::Copy, Some(&cancellable),
+            src,
+            dst,
+            &mut buf,
+            || false,
+            |_| cancellable.cancel(),
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            Some(&cancellable),
         )
         .unwrap_err()
     }
@@ -1095,7 +1130,18 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || false,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
     }
 
@@ -1106,7 +1152,18 @@ mod tests {
         let src = make_temp_file(tmp.path(), "src.txt", b"important");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &src, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(
+            &src,
+            &src,
+            &mut buf,
+            || false,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1120,7 +1177,18 @@ mod tests {
         make_symlink(&src, &link);
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &link, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(
+            &src,
+            &link,
+            &mut buf,
+            || false,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1134,7 +1202,18 @@ mod tests {
         std::fs::hard_link(&src, &twin).unwrap();
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &twin, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(
+            &src,
+            &twin,
+            &mut buf,
+            || false,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "important");
     }
@@ -1146,7 +1225,18 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || true,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap_err();
         assert!(err.is_cancelled());
         assert!(!dst.exists(), "a cancelled copy left a half-written destination");
     }
@@ -1161,7 +1251,18 @@ mod tests {
         let dst = make_temp_file(tmp.path(), "dst.txt", b"precious old content");
         let mut buf = vec![0u8; 1024];
 
-        let err = copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        let err = copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || true,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap_err();
 
         assert!(err.is_cancelled());
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "precious old content");
@@ -1175,7 +1276,18 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || true, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap_err();
+        copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || true,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap_err();
 
         assert_eq!(entries(tmp.path()), vec!["src.txt"]);
     }
@@ -1252,7 +1364,18 @@ mod tests {
         make_symlink(&outsider, &dst);
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || false,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap();
 
         assert_eq!(std::fs::read_to_string(&outsider).unwrap(), "do not touch me");
         assert!(!dst.is_symlink(), "the link survived instead of being replaced");
@@ -1274,7 +1397,18 @@ mod tests {
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
             let dst = tmp.path().join(format!("dst{mode:o}"));
 
-            copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+            copy_file_buffered(
+                &src,
+                &dst,
+                &mut buf,
+                || false,
+                |_| {},
+                |_| {},
+                WriteMode::Cached,
+                Carry::Copy,
+                None,
+            )
+            .unwrap();
 
             let copied = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
             assert_eq!(copied, mode, "mode {mode:o} was not carried over");
@@ -1288,7 +1422,11 @@ mod tests {
         for _ in 0..20 {
             assert!(pace.wait(1_000_000, &|| false));
         }
-        assert!(started.elapsed() >= std::time::Duration::from_millis(190), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(190),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     /// Behind its pace — paused, say — a copy goes on at it, not in a burst to catch up.
@@ -1300,7 +1438,11 @@ mod tests {
         for _ in 0..10 {
             assert!(pace.wait(1_000_000, &|| false));
         }
-        assert!(started.elapsed() >= std::time::Duration::from_millis(90), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(90),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     /// A gigabyte at a megabyte a second is due in a quarter of an hour; a cancellation is
@@ -1310,7 +1452,11 @@ mod tests {
         let started = std::time::Instant::now();
         let mut pace = Pace::new(1_000_000);
         assert!(!pace.wait(1_000_000_000, &|| true));
-        assert!(started.elapsed() < std::time::Duration::from_millis(100), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(100),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -1324,14 +1470,19 @@ mod tests {
         let total_c = total.clone();
 
         copy_file_buffered(
-            &src, &dst, &mut buf,
+            &src,
+            &dst,
+            &mut buf,
             || false,
-            move |bytes| { total_c.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed); },
+            move |bytes| {
+                total_c.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+            },
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
             None,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(total.load(std::sync::atomic::Ordering::Relaxed), 5000);
     }
@@ -1347,9 +1498,20 @@ mod tests {
         let mut buf = vec![0u8; 1024];
         let waits = std::cell::RefCell::new(Vec::new());
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |wait| {
-            waits.borrow_mut().push(wait);
-        }, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || false,
+            |_| {},
+            |wait| {
+                waits.borrow_mut().push(wait);
+            },
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap();
 
         let waits = waits.into_inner();
         assert!(waits.chunks(2).all(|pair| pair[0].is_some() && pair[1].is_none()));
@@ -1369,14 +1531,33 @@ mod tests {
         let flushes = |mode, name: &str| {
             let waits = std::cell::RefCell::new(Vec::new());
             let mut buf = AlignedBuffer::new(BUFFER_SIZE);
-            copy_file_buffered(&src, &dir.path().join(name), buf.as_mut_slice(), || false, |_| {}, |wait| {
-                waits.borrow_mut().push(wait);
-            }, mode, Carry::Copy, None).unwrap();
+            copy_file_buffered(
+                &src,
+                &dir.path().join(name),
+                buf.as_mut_slice(),
+                || false,
+                |_| {},
+                |wait| {
+                    waits.borrow_mut().push(wait);
+                },
+                mode,
+                Carry::Copy,
+                None,
+            )
+            .unwrap();
             waits.into_inner().iter().filter(|wait| **wait == Some(Wait::Flushing)).count()
         };
 
-        assert_eq!(flushes(WriteMode::Cached, "cached.bin"), 1, "a copy through the cache waited for the disk");
-        assert_eq!(flushes(WriteMode::Direct, "direct.bin"), 2, "a copy past the cache did not wait for it");
+        assert_eq!(
+            flushes(WriteMode::Cached, "cached.bin"),
+            1,
+            "a copy through the cache waited for the disk"
+        );
+        assert_eq!(
+            flushes(WriteMode::Direct, "direct.bin"),
+            2,
+            "a copy past the cache did not wait for it"
+        );
     }
 
     /// Sizes that exercise every path of the direct write: nothing, less than one sector,
@@ -1394,11 +1575,17 @@ mod tests {
             let dst = dir.path().join(format!("dst-{size}"));
 
             copy_file_buffered(
-                &src, &dst, buffer.as_mut_slice(), || false, |_| {}, |_| {},
+                &src,
+                &dst,
+                buffer.as_mut_slice(),
+                || false,
+                |_| {},
+                |_| {},
                 WriteMode::Direct,
                 Carry::Copy,
                 None,
-            ).unwrap();
+            )
+            .unwrap();
 
             assert_eq!(std::fs::read(&dst).unwrap(), content, "size {size}");
         }
@@ -1438,7 +1625,18 @@ mod tests {
         let dst = tmp.path().join("dst.txt");
         let mut buf = vec![0u8; 1024];
 
-        copy_file_buffered(&src, &dst, &mut buf, || false, |_| {}, |_| {}, WriteMode::Cached, Carry::Copy, None).unwrap();
+        copy_file_buffered(
+            &src,
+            &dst,
+            &mut buf,
+            || false,
+            |_| {},
+            |_| {},
+            WriteMode::Cached,
+            Carry::Copy,
+            None,
+        )
+        .unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
     }
 
@@ -1670,10 +1868,17 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let tree = special_tree(tmp.path());
         let dst = make_temp_dir(tmp.path(), "dst");
-        let plan = crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
 
-        execute_copy_part(&plan, &[], &MultiFileProgressReporter::detached(), WriteMode::Cached, &mut Vec::new())
-            .unwrap();
+        execute_copy_part(
+            &plan,
+            &[],
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut Vec::new(),
+        )
+        .unwrap();
 
         assert_eq!(mode_of(&dst.join("tree")), 0o1777);
         assert_eq!(mode_of(&dst.join("tree/run")), 0o4755);
@@ -1698,12 +1903,23 @@ mod tests {
         assert_eq!(mode_of(&private), 0o700, "merged by a copy");
         assert!(private.join("a.txt").is_file());
 
-        let plan = crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
         std::fs::remove_dir(private.join("new")).unwrap();
-        execute_copy_part(&plan, &[], &MultiFileProgressReporter::detached(), WriteMode::Cached, &mut Vec::new())
-            .unwrap();
+        execute_copy_part(
+            &plan,
+            &[],
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut Vec::new(),
+        )
+        .unwrap();
         assert_eq!(mode_of(&private), 0o700, "merged by a move");
-        assert_eq!(mode_of(&private.join("new")), 0o750, "what the move made is given the source's");
+        assert_eq!(
+            mode_of(&private.join("new")),
+            0o750,
+            "what the move made is given the source's"
+        );
     }
 
     /// A folder made inside a set-group-id folder keeps the bit the kernel gave it: in a
@@ -1735,7 +1951,8 @@ mod tests {
         make_temp_file(&victim, "old.txt", b"old");
 
         let mut left_aside = Vec::new();
-        let displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
+        let displaced =
+            DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
         assert!(!victim.exists(), "the old folder is still in the way");
 
         displaced.commit();
@@ -1754,7 +1971,8 @@ mod tests {
 
         let mut left_aside = Vec::new();
         {
-            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
+            let _displaced =
+                DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
             // Dropped without commit — as on a cancellation or an error.
         }
 
@@ -1772,7 +1990,8 @@ mod tests {
 
         let mut left_aside = Vec::new();
         {
-            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
+            let _displaced =
+                DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
             // The interrupted copy got as far as creating the directory and one file.
             std::fs::create_dir_all(&victim).unwrap();
             std::fs::write(victim.join("half.txt"), b"incomplete").unwrap();
@@ -1798,7 +2017,8 @@ mod tests {
 
         let mut left_aside = Vec::new();
         {
-            let _displaced = DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
+            let _displaced =
+                DisplacedDirs::displace(std::slice::from_ref(&victim), &mut left_aside).unwrap();
             // The interrupted copy made the folder again; then the folder above it stopped
             // taking changes.
             std::fs::create_dir(&victim).unwrap();
@@ -1811,7 +2031,10 @@ mod tests {
             .into_iter()
             .find(|name| name.starts_with(".grustyfm-tmp-"))
             .expect("the old folder is gone");
-        assert_eq!(std::fs::read_to_string(parent.join(&aside).join("old.txt")).unwrap(), "precious");
+        assert_eq!(
+            std::fs::read_to_string(parent.join(&aside).join("old.txt")).unwrap(),
+            "precious"
+        );
         assert_eq!(left_aside.len(), 1, "{left_aside:?}");
         assert!(left_aside[0].contains(&aside), "{}", left_aside[0]);
     }
@@ -1863,10 +2086,14 @@ mod tests {
         make_temp_file(&victim, "old.txt", b"precious");
 
         let mut left_aside = Vec::new();
-        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), &mut left_aside, |target, aside| {
-            std::fs::rename(target, aside)?;
-            Err(std::io::Error::other("the renamed file has no local path"))
-        });
+        let result = DisplacedDirs::displace_with(
+            std::slice::from_ref(&victim),
+            &mut left_aside,
+            |target, aside| {
+                std::fs::rename(target, aside)?;
+                Err(std::io::Error::other("the renamed file has no local path"))
+            },
+        );
 
         assert!(result.is_err());
         assert_eq!(std::fs::read_to_string(victim.join("old.txt")).unwrap(), "precious");
@@ -1886,10 +2113,14 @@ mod tests {
         make_temp_file(&victim, "old.txt", b"precious");
 
         let mut left_aside = Vec::new();
-        let result = DisplacedDirs::displace_with(std::slice::from_ref(&victim), &mut left_aside, |_, aside| {
-            std::fs::create_dir(aside)?;
-            Err(std::io::Error::other("refused halfway"))
-        });
+        let result = DisplacedDirs::displace_with(
+            std::slice::from_ref(&victim),
+            &mut left_aside,
+            |_, aside| {
+                std::fs::create_dir(aside)?;
+                Err(std::io::Error::other("refused halfway"))
+            },
+        );
 
         assert!(result.is_err());
         assert_eq!(std::fs::read_to_string(victim.join("old.txt")).unwrap(), "precious");
@@ -1902,9 +2133,14 @@ mod tests {
         make_temp_file(&src, "a.txt", b"aaa");
         let dst = make_temp_dir(tmp.path(), "dst");
 
-        let plan = crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
-        let err = execute_copy_plan(&plan, &MultiFileProgressReporter::detached_cancelled(), WriteMode::Cached)
-            .unwrap_err();
+        let plan =
+            crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let err = execute_copy_plan(
+            &plan,
+            &MultiFileProgressReporter::detached_cancelled(),
+            WriteMode::Cached,
+        )
+        .unwrap_err();
 
         assert!(err.is_cancelled());
     }
@@ -1948,7 +2184,8 @@ mod tests {
             )
             .unwrap();
             let started = Instant::now();
-            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).unwrap();
+            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
+                .unwrap();
             println!("{what}: {:?}", started.elapsed());
         };
 
@@ -2001,7 +2238,8 @@ mod tests {
                 None,
             )
             .unwrap();
-            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).unwrap();
+            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
+                .unwrap();
         };
         let started = Instant::now();
         copy_tree();
@@ -2040,7 +2278,8 @@ mod tests {
             None,
         )
         .unwrap();
-        execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).unwrap();
+        execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
+            .unwrap();
         println!("copy of the folder tree back: {:?}", started.elapsed());
         assert_eq!(std::fs::read(back.join("tree/a.txt")).unwrap(), b"aaa");
         assert_eq!(std::fs::read(back.join("tree/sub/b.txt")).unwrap(), b"bbb");
@@ -2127,10 +2366,7 @@ mod tests {
         rename_over(&missing, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap_err();
 
         assert!(target.is_dir(), "the replaced folder was not put back");
-        assert_eq!(
-            std::fs::read_to_string(target.join("precious.txt")).unwrap(),
-            "precious"
-        );
+        assert_eq!(std::fs::read_to_string(target.join("precious.txt")).unwrap(), "precious");
     }
 
     #[test]
@@ -2202,8 +2438,9 @@ mod tests {
         make_temp_file(&kept, "precious.txt", b"keep");
         make_temp_dir(&dest, "d");
 
-        let plan = crate::copy_plan::build_copy_plan(&[file, folder], &dest, SymlinkMode::Preserve, None)
-            .unwrap();
+        let plan =
+            crate::copy_plan::build_copy_plan(&[file, folder], &dest, SymlinkMode::Preserve, None)
+                .unwrap();
         assert_eq!(displaceable(&plan, &[dest.join("a"), dest.join("d")]), vec![dest.join("d")]);
 
         // Reaching the engine anyway, the file fails on the folder instead of deleting it.
@@ -2232,8 +2469,14 @@ mod tests {
         let dest = make_temp_dir(tmp.path(), "dest");
         make_symlink(&elsewhere, &dest.join("tree"));
 
-        let plan = crate::copy_plan::build_copy_plan(&[source], &dest, SymlinkMode::Preserve, None).unwrap();
-        assert!(execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached).is_err());
+        let plan = crate::copy_plan::build_copy_plan(&[source], &dest, SymlinkMode::Preserve, None)
+            .unwrap();
+        assert!(execute_copy_plan(
+            &plan,
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached
+        )
+        .is_err());
         assert_eq!(std::fs::read(elsewhere.join("a.txt")).unwrap(), b"elsewhere");
     }
 }

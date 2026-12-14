@@ -89,18 +89,12 @@ pub(super) struct Emphasis {
 impl Emphasis {
     /// The first `count` characters of the label: a name typed from its start.
     pub fn label_start(count: usize) -> Self {
-        Self {
-            label: vec![(0, count)],
-            detail: Vec::new(),
-        }
+        Self { label: vec![(0, count)], detail: Vec::new() }
     }
 
     /// The first `count` characters of the detail: a path typed from its start.
     pub fn detail_start(count: usize) -> Self {
-        Self {
-            label: Vec::new(),
-            detail: vec![(0, count)],
-        }
+        Self { label: Vec::new(), detail: vec![(0, count)] }
     }
 
     /// Where the words a place was found by matched its path, and those that fall in the
@@ -108,9 +102,8 @@ impl Emphasis {
     pub fn words(place: &Place, words: &[String]) -> Self {
         let detail = places::word_match_ranges(&place.title, words).unwrap_or_default();
         let trimmed = place.title.trim_end_matches('/');
-        let name_starts = trimmed
-            .rfind('/')
-            .map_or(0, |slash| trimmed[..slash].chars().count() + 1);
+        let name_starts =
+            trimmed.rfind('/').map_or(0, |slash| trimmed[..slash].chars().count() + 1);
         let label = if trimmed.chars().skip(name_starts).eq(place.name().chars()) {
             detail
                 .iter()
@@ -310,10 +303,7 @@ pub(super) fn place_candidate(place: &Place) -> Candidate {
         emphasis: Emphasis::default(),
         // A local one is a path already. A share's is known only once it is mounted, which
         // is asked when the row is taken rather than for every row shown.
-        path: place
-            .location
-            .starts_with('/')
-            .then(|| PathBuf::from(&place.location)),
+        path: place.location.starts_with('/').then(|| PathBuf::from(&place.location)),
         is_dir: true,
         whole: true,
         icon: "document-open-recent-symbolic",
@@ -354,9 +344,7 @@ pub(super) fn marked(text: &str, bold: &[(usize, usize)]) -> String {
 /// Folders first, then files, both by name — as the panel lists them.
 fn sort(candidates: &mut [Candidate]) {
     candidates.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.shown.to_lowercase().cmp(&b.shown.to_lowercase()))
+        b.is_dir.cmp(&a.is_dir).then_with(|| a.shown.to_lowercase().cmp(&b.shown.to_lowercase()))
     });
 }
 
@@ -382,10 +370,7 @@ async fn list(folder: gio::File) -> Listing {
 
     let mut candidates = Vec::new();
     while candidates.len() < MAX_CANDIDATES {
-        let Ok(batch) = enumerator
-            .next_files_future(BATCH, glib::Priority::DEFAULT)
-            .await
-        else {
+        let Ok(batch) = enumerator.next_files_future(BATCH, glib::Priority::DEFAULT).await else {
             break;
         };
         if batch.is_empty() {
@@ -479,10 +464,7 @@ impl FilePanel {
                 if let Some(detail) = text.last_child().and_downcast::<gtk::Label>() {
                     let text = candidate.detail.as_deref().unwrap_or_default();
                     detail.set_visible(!text.is_empty());
-                    detail.set_markup(&format!(
-                        " — {}",
-                        marked(text, &candidate.emphasis.detail)
-                    ));
+                    detail.set_markup(&format!(" — {}", marked(text, &candidate.emphasis.detail)));
                 }
             }
         ));
@@ -521,12 +503,7 @@ impl FilePanel {
         // Taken off again in the panel's `dispose`.
         popover.set_parent(&entry);
 
-        let _ = imp.completion_widgets.set(Widgets {
-            popover,
-            rows,
-            selection,
-            view,
-        });
+        let _ = imp.completion_widgets.set(Widgets { popover, rows, selection, view });
 
         entry.connect_changed(glib::clone!(
             #[weak(rename_to = panel)]
@@ -631,8 +608,14 @@ impl FilePanel {
             }
             // So is what is shown — written out, or a row's — by moving about in it. GTK
             // moves the cursor first.
-            Key::Right | Key::End | Key::KP_Right | Key::KP_End | Key::Left | Key::Home
-            | Key::KP_Left | Key::KP_Home
+            Key::Right
+            | Key::End
+            | Key::KP_Right
+            | Key::KP_End
+            | Key::Left
+            | Key::Home
+            | Key::KP_Left
+            | Key::KP_Home
                 if standing_in =>
             {
                 glib::idle_add_local_once(glib::clone!(
@@ -802,11 +785,7 @@ impl FilePanel {
             .unwrap_or_else(|| imp.path_entry.text().to_string());
         let (_, start) = split(&text);
 
-        let servers = imp
-            .settings
-            .get()
-            .map(crate::remote::recent_servers)
-            .unwrap_or_default();
+        let servers = imp.settings.get().map(crate::remote::recent_servers).unwrap_or_default();
         let mut rows = server_matches(&text, &servers);
         rows.extend(bookmark_matches(
             &text,
@@ -820,10 +799,7 @@ impl FilePanel {
             let names: Vec<Candidate> = match &completion.listing {
                 Listing::Ready(candidates) => matching(candidates, start, imp.show_hidden.get())
                     .into_iter()
-                    .map(|name| Candidate {
-                        emphasis: typed.clone(),
-                        ..name.clone()
-                    })
+                    .map(|name| Candidate { emphasis: typed.clone(), ..name.clone() })
                     .collect(),
                 _ => Vec::new(),
             };
@@ -837,17 +813,14 @@ impl FilePanel {
 
         // The history, less what is on the list already in another form and where the
         // panel stands.
-        let folder_prefix = folder_title
-            .as_deref()
-            .map(|folder| format!("{}/", folder.trim_end_matches('/')));
+        let folder_prefix =
+            folder_title.as_deref().map(|folder| format!("{}/", folder.trim_end_matches('/')));
         let here = utils::format_path_for_display(&self.current_path());
         let taken: Vec<String> = rows
             .iter()
             .map(|row| row.shown.trim_end_matches('/').to_owned())
             .chain(names.iter().filter_map(|name| {
-                folder_prefix
-                    .as_ref()
-                    .map(|prefix| format!("{prefix}{}", name.shown))
+                folder_prefix.as_ref().map(|prefix| format!("{prefix}{}", name.shown))
             }))
             .chain(std::iter::once(here.trim_end_matches('/').to_owned()))
             .collect();
@@ -864,10 +837,7 @@ impl FilePanel {
                 .into_iter()
                 .filter(|place| !taken.iter().any(|t| t == place.title.trim_end_matches('/')))
                 .take(MAX_PLACE_ROWS)
-                .map(|place| Candidate {
-                    emphasis: emphasis(place),
-                    ..place_candidate(place)
-                })
+                .map(|place| Candidate { emphasis: emphasis(place), ..place_candidate(place) })
                 .collect()
         });
         rows.extend(remembered);
@@ -905,9 +875,9 @@ impl FilePanel {
             widgets.rows.n_items(),
             &labels.iter().map(String::as_str).collect::<Vec<_>>(),
         );
-        widgets.selection.set_selected(
-            walked_to.map_or(gtk::INVALID_LIST_POSITION, |row| row as u32),
-        );
+        widgets
+            .selection
+            .set_selected(walked_to.map_or(gtk::INVALID_LIST_POSITION, |row| row as u32));
 
         if empty || finished {
             self.hide_completion();
@@ -947,16 +917,15 @@ impl FilePanel {
             else {
                 return;
             };
-            let Some(child) = places::with(|history, now| {
-                history.autofill_child(folder_title, start, now)
-            }) else {
+            let Some(child) =
+                places::with(|history, now| history.autofill_child(folder_title, start, now))
+            else {
                 return;
             };
             let start_lower = start.to_lowercase();
             let there = candidates.iter().any(|name| name.is_dir && name.shown == child);
-            let typed_is_a_name = candidates
-                .iter()
-                .any(|name| name.shown.to_lowercase() == start_lower);
+            let typed_is_a_name =
+                candidates.iter().any(|name| name.shown.to_lowercase() == start_lower);
             if !there || typed_is_a_name {
                 return;
             }
@@ -1053,12 +1022,7 @@ impl FilePanel {
 
     /// The row at `position`.
     fn row(&self, position: u32) -> Option<Candidate> {
-        self.imp()
-            .completion
-            .borrow()
-            .rows
-            .get(position as usize)
-            .cloned()
+        self.imp().completion.borrow().rows.get(position as usize).cloned()
     }
 
     /// Shows a row's text in the entry, as Firefox does while its rows are walked: Enter
@@ -1140,10 +1104,7 @@ impl FilePanel {
     fn remember_pick(&self, candidate: &Candidate, text: &str) {
         let path = candidate.path.clone().or_else(|| {
             // A share from the history: its path, if it is mounted.
-            candidate
-                .location
-                .as_deref()
-                .and_then(|location| gio::File::for_uri(location).path())
+            candidate.location.as_deref().and_then(|location| gio::File::for_uri(location).path())
         });
         let Some(path) = path else { return };
         let mut completion = self.imp().completion.borrow_mut();
@@ -1158,9 +1119,7 @@ impl FilePanel {
     fn select_row(&self, position: u32) {
         let Some(widgets) = self.imp().completion_widgets.get() else { return };
         widgets.selection.set_selected(position);
-        widgets
-            .view
-            .scroll_to(position, gtk::ListScrollFlags::NONE, None);
+        widgets.view.scroll_to(position, gtk::ListScrollFlags::NONE, None);
     }
 
     fn show_completion(&self) {
@@ -1254,10 +1213,7 @@ mod tests {
             entry("dotfiles.txt", false),
             entry("Music", true),
         ];
-        assert_eq!(
-            names(&matching(&all, "do", false)),
-            ["Documents", "Downloads", "dotfiles.txt"]
-        );
+        assert_eq!(names(&matching(&all, "do", false)), ["Documents", "Downloads", "dotfiles.txt"]);
         assert_eq!(names(&matching(&all, "DOW", false)), ["Downloads"]);
         assert_eq!(matching(&all, "x", false).len(), 0);
         assert_eq!(matching(&all, "", false).len(), 4);

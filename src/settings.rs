@@ -42,7 +42,11 @@ pub fn load() -> Result<Settings, String> {
                     debug!(dir = build_dir, "GSettings schema taken from the build directory");
                     return Ok(Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
                 }
-                None => tracing::warn!(dir = build_dir, schema = APP_ID, "the schema is not in the build directory"),
+                None => tracing::warn!(
+                    dir = build_dir,
+                    schema = APP_ID,
+                    "the schema is not in the build directory"
+                ),
             },
             Err(error) => {
                 tracing::warn!(dir = build_dir, %error, "could not read the schemas from the build directory");

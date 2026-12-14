@@ -55,10 +55,7 @@ impl<P: Default + Clone + PartialEq> Default for NavigationHistory<P> {
 
 impl<P: Clone + PartialEq> NavigationHistory<P> {
     pub(super) fn new(initial: P) -> Self {
-        Self {
-            entries: vec![initial],
-            current_index: 0,
-        }
+        Self { entries: vec![initial], current_index: 0 }
     }
 
     pub(super) fn add(&mut self, place: P) {
@@ -221,8 +218,14 @@ mod tests {
     fn nav_entries_either_side_nearest_first() {
         let mut h = history_of(&["/1", "/2", "/3", "/4"]);
         h.back(); // -> /3
-        assert_eq!(h.back_entries().map(PathBuf::as_path).collect::<Vec<_>>(), [Path::new("/2"), Path::new("/1")]);
-        assert_eq!(h.forward_entries().map(PathBuf::as_path).collect::<Vec<_>>(), [Path::new("/4")]);
+        assert_eq!(
+            h.back_entries().map(PathBuf::as_path).collect::<Vec<_>>(),
+            [Path::new("/2"), Path::new("/1")]
+        );
+        assert_eq!(
+            h.forward_entries().map(PathBuf::as_path).collect::<Vec<_>>(),
+            [Path::new("/4")]
+        );
     }
 
     #[test]

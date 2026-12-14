@@ -125,7 +125,9 @@ impl Destination {
 
     pub fn arrival(&self) -> Arrival {
         match self {
-            Destination::Into(folder) | Destination::IntoNew(folder) => Arrival::into(folder.clone()),
+            Destination::Into(folder) | Destination::IntoNew(folder) => {
+                Arrival::into(folder.clone())
+            }
             Destination::As { folder, name, .. } => {
                 Arrival { folder: folder.clone(), rename: Some(name.clone()) }
             }
@@ -137,7 +139,9 @@ impl Destination {
         let shown = |path: &Path| crate::utils::format_path_for_display(path);
         match self {
             Destination::Into(_) => None,
-            Destination::IntoNew(folder) => Some(tr!("The folder \"{}\" will be made", shown(folder))),
+            Destination::IntoNew(folder) => {
+                Some(tr!("The folder \"{}\" will be made", shown(folder)))
+            }
             Destination::As { name, make: false, .. } => {
                 Some(tr!("Under the name \"{}\"", name.to_string_lossy()))
             }
@@ -172,7 +176,8 @@ pub enum Refusal {
 
 impl Refusal {
     pub fn message(&self) -> String {
-        let name = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name =
+            |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match self {
             Refusal::Empty => tr!("Type where to"),
             Refusal::FileInTheWay(path) => tr!("\"{}\" is a file, not a folder", name(path)),
@@ -224,7 +229,9 @@ pub fn check(destination: &Destination, sources: &[PathBuf], is_move: bool) -> R
         // One item, perhaps into its own folder: that is a copy beside it, unless the name
         // is its own too.
         (Some(name), [source]) => {
-            let at_home = source.parent().is_some_and(|parent| crate::utils::is_same_file(parent, &arrival.folder));
+            let at_home = source
+                .parent()
+                .is_some_and(|parent| crate::utils::is_same_file(parent, &arrival.folder));
             if at_home && source.file_name() == Some(name.as_os_str()) {
                 return Err(Refusal::Itself);
             }
@@ -245,7 +252,12 @@ pub fn check(destination: &Destination, sources: &[PathBuf], is_move: bool) -> R
 }
 
 /// [`Facts::look`], [`resolve`] and [`check`] in one: the dialog's verdict on a path.
-pub fn judge(path: &Path, folder_meant: bool, sources: &[PathBuf], is_move: bool) -> Result<Destination, Refusal> {
+pub fn judge(
+    path: &Path,
+    folder_meant: bool,
+    sources: &[PathBuf],
+    is_move: bool,
+) -> Result<Destination, Refusal> {
     let destination = resolve(&Facts::look(path, folder_meant, sources))?;
     check(&destination, sources, is_move)?;
     Ok(destination)
@@ -282,9 +294,11 @@ mod tests {
 
     #[test]
     fn a_trailing_slash_means_a_folder_even_for_one() {
-        let meant = Facts { folder_meant: true, ..facts("/data/new", There::Nothing, There::Folder, 1) };
+        let meant =
+            Facts { folder_meant: true, ..facts("/data/new", There::Nothing, There::Folder, 1) };
         assert_eq!(resolve(&meant), Ok(Destination::IntoNew(PathBuf::from("/data/new"))));
-        let file = Facts { folder_meant: true, ..facts("/data/a.txt", There::File, There::Folder, 1) };
+        let file =
+            Facts { folder_meant: true, ..facts("/data/a.txt", There::File, There::Folder, 1) };
         assert_eq!(resolve(&file), Err(Refusal::FileInTheWay(PathBuf::from("/data/a.txt"))));
     }
 
@@ -331,7 +345,8 @@ mod tests {
 
     #[test]
     fn one_folder_onto_a_file_is_refused() {
-        let folder = Facts { single_is_folder: true, ..facts("/data/a.txt", There::File, There::Folder, 1) };
+        let folder =
+            Facts { single_is_folder: true, ..facts("/data/a.txt", There::File, There::Folder, 1) };
         assert_eq!(resolve(&folder), Err(Refusal::FolderOntoFile(PathBuf::from("/data/a.txt"))));
     }
 

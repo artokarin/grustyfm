@@ -9,10 +9,7 @@ use tr::tr;
 pub enum FmError {
     /// An I/O error carrying the path it happened on.
     #[error("{context}: {source}")]
-    Io {
-        source: std::io::Error,
-        context: String,
-    },
+    Io { source: std::io::Error, context: String },
 
     /// The operation was cancelled by the user.
     #[error("{}", tr!("The operation was cancelled by the user"))]
@@ -32,10 +29,7 @@ pub type FmResult<T> = Result<T, FmError>;
 impl FmError {
     /// Wraps a `std::io::Error` with the operation and path it came from.
     pub fn io(source: std::io::Error, context: impl Into<String>) -> Self {
-        Self::Io {
-            source,
-            context: context.into(),
-        }
+        Self::Io { source, context: context.into() }
     }
 
     /// Returns `true` when the error is a cancellation by the user.
@@ -106,7 +100,8 @@ mod tests {
 
     #[test]
     fn display_io_includes_context_and_source() {
-        let err = FmError::io(io::Error::new(io::ErrorKind::NotFound, "not found"), "Reading the file");
+        let err =
+            FmError::io(io::Error::new(io::ErrorKind::NotFound, "not found"), "Reading the file");
         let msg = err.to_string();
         assert!(msg.contains("Reading the file"), "got: {msg}");
         assert!(msg.contains("not found"), "got: {msg}");

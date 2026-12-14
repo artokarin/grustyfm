@@ -185,9 +185,8 @@ impl FilePanel {
     fn quick_search_go(&self, look: Look) {
         let imp = self.imp();
         let model = imp.selection_model();
-        let rows: Vec<Option<FileEntry>> = (0..model.n_items())
-            .map(|i| model.item(i).and_downcast::<FileEntry>())
-            .collect();
+        let rows: Vec<Option<FileEntry>> =
+            (0..model.n_items()).map(|i| model.item(i).and_downcast::<FileEntry>()).collect();
         let keys: Vec<Option<&str>> = rows
             .iter()
             .map(|row| {
@@ -244,9 +243,7 @@ mod tests {
 
     /// The rows of a listing as `find` sees them: ".." first, then the names' keys.
     fn listing(names: &[&str]) -> Vec<Option<String>> {
-        std::iter::once(None)
-            .chain(names.iter().map(|name| Some(name_key(name))))
-            .collect()
+        std::iter::once(None).chain(names.iter().map(|name| Some(name_key(name)))).collect()
     }
 
     fn find_in(

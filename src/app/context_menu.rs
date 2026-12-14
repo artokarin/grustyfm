@@ -235,11 +235,8 @@ pub(crate) fn sections(subject: &Subject) -> Vec<Vec<Item>> {
         },
     ]);
     menu.push(transfers);
-    let mut paths = vec![item(
-        action::COPY_PATH,
-        tr!("Copy the path"),
-        Some(super::COPY_PATH_ACCEL),
-    )];
+    let mut paths =
+        vec![item(action::COPY_PATH, tr!("Copy the path"), Some(super::COPY_PATH_ACCEL))];
     if subject.folders == 0 {
         paths.push(item(action::CHECKSUM, tr!("Checksum…"), None));
     }
@@ -296,7 +293,8 @@ fn wastebasket_sections(subject: &Subject) -> Vec<Vec<Item>> {
             delete(action::DELETE_PERMANENTLY, "<Shift>F8"),
         ]);
     }
-    let mut paths = vec![item(action::COPY_PATH, tr!("Copy the path"), Some(super::COPY_PATH_ACCEL))];
+    let mut paths =
+        vec![item(action::COPY_PATH, tr!("Copy the path"), Some(super::COPY_PATH_ACCEL))];
     if subject.folders == 0 {
         paths.push(item(action::CHECKSUM, tr!("Checksum…"), None));
     }
@@ -314,20 +312,12 @@ pub(crate) fn common_to_all(lists: &[Vec<String>]) -> Vec<String> {
     let Some((first, rest)) = lists.split_first() else {
         return Vec::new();
     };
-    first
-        .iter()
-        .filter(|id| rest.iter().all(|list| list.contains(id)))
-        .cloned()
-        .collect()
+    first.iter().filter(|id| rest.iter().all(|list| list.contains(id))).cloned().collect()
 }
 
 /// The text "Copy the path" puts on the clipboard: one path a line.
 pub(crate) fn path_lines(paths: &[PathBuf]) -> String {
-    paths
-        .iter()
-        .map(|path| utils::format_path_for_display(path))
-        .collect::<Vec<_>>()
-        .join("\n")
+    paths.iter().map(|path| utils::format_path_for_display(path)).collect::<Vec<_>>().join("\n")
 }
 
 /// The type an application has to open for a row to be offered to it.
@@ -335,10 +325,7 @@ fn content_type_of(entry: &FileEntry) -> String {
     if entry.is_dir() {
         "inode/directory".to_string()
     } else {
-        entry
-            .content_type()
-            .unwrap_or("application/octet-stream")
-            .to_string()
+        entry.content_type().unwrap_or("application/octet-stream").to_string()
     }
 }
 
@@ -366,18 +353,10 @@ fn applications_for(entries: &[FileEntry]) -> Vec<gio::AppInfo> {
 
     let mut lists = vec![first.iter().filter_map(id_of).collect::<Vec<_>>()];
     for content_type in types.iter().filter(|t| **t != first_type) {
-        lists.push(
-            gio::AppInfo::all_for_type(content_type)
-                .iter()
-                .filter_map(id_of)
-                .collect(),
-        );
+        lists.push(gio::AppInfo::all_for_type(content_type).iter().filter_map(id_of).collect());
     }
     let common = common_to_all(&lists);
-    first
-        .into_iter()
-        .filter(|app| id_of(app).is_some_and(|id| common.contains(&id)))
-        .collect()
+    first.into_iter().filter(|app| id_of(app).is_some_and(|id| common.contains(&id))).collect()
 }
 
 impl AppWindow {
@@ -425,8 +404,12 @@ impl AppWindow {
             simple(action::MARK_GROUP, Self::mark_group),
             simple(action::UNMARK_GROUP, Self::unmark_group),
             simple(action::INVERT_MARKS, Self::invert_marks),
-            simple(action::RESTORE, |window| window.restore_from_wastebasket(&window.active_panel())),
-            simple(action::EMPTY_WASTEBASKET, |window| window.empty_wastebasket(&window.active_panel())),
+            simple(action::RESTORE, |window| {
+                window.restore_from_wastebasket(&window.active_panel())
+            }),
+            simple(action::EMPTY_WASTEBASKET, |window| {
+                window.empty_wastebasket(&window.active_panel())
+            }),
             simple(action::FORGET_RECENT, Self::forget_recent),
         ]);
         // A check item that follows the setting, whoever changes it.
@@ -435,7 +418,12 @@ impl AppWindow {
 
     /// Builds the menu for `panel` and hands it back to be shown at `point`: of what the
     /// panel has pinned for it, or of the folder when that is nothing.
-    pub(super) fn show_context_menu(&self, panel: &FilePanel, point: gdk::Rectangle, shifted: bool) {
+    pub(super) fn show_context_menu(
+        &self,
+        panel: &FilePanel,
+        point: gdk::Rectangle,
+        shifted: bool,
+    ) {
         let entries = panel.targets();
         let folders = entries.iter().filter(|entry| entry.is_dir()).count();
         let subject = Subject {
@@ -443,7 +431,8 @@ impl AppWindow {
             folders,
             in_archive: crate::archive::is_inside(&panel.current_path()),
             in_results: panel.showing_results(),
-            as_admin: crate::admin::available() && crate::admin::path_of(&panel.current_path()).is_some(),
+            as_admin: crate::admin::available()
+                && crate::admin::path_of(&panel.current_path()).is_some(),
             checksum_list: matches!(
                 entries.as_slice(),
                 [one] if !one.is_dir() && crate::checksum::is_list_name(&one.name())
@@ -453,7 +442,8 @@ impl AppWindow {
             moves_at_once: self.moves_at_once(),
             no_hard_links: crate::remote::is_remote(&panel.current_path()),
             wastebasket: panel.in_wastebasket() && crate::trash::is_top(&panel.current_path()),
-            inside_wastebasket: panel.in_wastebasket() && !crate::trash::is_top(&panel.current_path()),
+            inside_wastebasket: panel.in_wastebasket()
+                && !crate::trash::is_top(&panel.current_path()),
             in_recent: panel.showing_recent(),
         };
 
@@ -463,7 +453,10 @@ impl AppWindow {
         // A link can neither lead into an archive nor be made in one; a hard link only on
         // this computer's own disks.
         self.set_action_enabled(action::MAKE_SYMLINK, !subject.in_archive);
-        self.set_action_enabled(action::MAKE_HARD_LINK, !subject.in_archive && !subject.no_hard_links);
+        self.set_action_enabled(
+            action::MAKE_HARD_LINK,
+            !subject.in_archive && !subject.no_hard_links,
+        );
         // Shift as the click found it; held afterwards, the menu passes it on.
         self.imp().menu_writable.set(!subject.in_archive);
         self.imp().shift_held.set(shifted);
@@ -486,12 +479,18 @@ impl AppWindow {
                             item.set_attribute_value("accel", Some(&accel.to_variant()));
                         }
                         if swaps {
-                            item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+                            item.set_attribute_value(
+                                "hidden-when",
+                                Some(&"action-disabled".to_variant()),
+                            );
                         }
                         part.append_item(&item);
                     }
                     Item::OpenWith => {
-                        part.append_submenu(Some(&tr!("Open with")), &open_with_menu(&applications));
+                        part.append_submenu(
+                            Some(&tr!("Open with")),
+                            &open_with_menu(&applications),
+                        );
                     }
                 }
             }
@@ -632,7 +631,9 @@ impl AppWindow {
         // user's, in the folder it stands for.
         let local = crate::admin::local_of(dir);
         let context = crate::ui::launch_context(self);
-        if let Err(message) = crate::terminal::open_in(local.as_deref().unwrap_or(dir), &setting, &context) {
+        if let Err(message) =
+            crate::terminal::open_in(local.as_deref().unwrap_or(dir), &setting, &context)
+        {
             self.show_toast(&message);
         }
     }
@@ -747,7 +748,14 @@ mod tests {
             actions(Subject { folders: 1, ..Subject::default() }),
             vec![
                 vec!["open", "<open with>", "open-in-other-panel"],
-                vec!["copy-to-other", "move-to-other", "make-symlink", "rename", "delete", "delete-permanently"],
+                vec![
+                    "copy-to-other",
+                    "move-to-other",
+                    "make-symlink",
+                    "rename",
+                    "delete",
+                    "delete-permanently"
+                ],
                 vec!["copy-path", "terminal-in-folder"],
                 vec!["properties"],
             ]
@@ -770,7 +778,10 @@ mod tests {
             Subject { files: 1, ..Subject::default() },
         ] {
             let menu = actions(subject).concat();
-            assert!(!menu.contains(&"open-as-admin") && !menu.contains(&"edit-as-admin"), "{subject:?}");
+            assert!(
+                !menu.contains(&"open-as-admin") && !menu.contains(&"edit-as-admin"),
+                "{subject:?}"
+            );
         }
     }
 
@@ -784,7 +795,10 @@ mod tests {
         ] {
             assert!(has(subject, "make-symlink") && has(subject, "make-hard-link"), "{subject:?}");
         }
-        for subject in [Subject { folders: 1, ..Subject::default() }, Subject { files: 2, folders: 1, ..Subject::default() }] {
+        for subject in [
+            Subject { folders: 1, ..Subject::default() },
+            Subject { files: 2, folders: 1, ..Subject::default() },
+        ] {
             assert!(has(subject, "make-symlink") && !has(subject, "make-hard-link"), "{subject:?}");
         }
         assert!(!has(Subject::default(), "make-symlink"));
@@ -868,10 +882,10 @@ mod tests {
     #[test]
     fn in_an_archive_both_are_shown_and_neither_swaps() {
         let both = deletion(Subject { files: 1, in_archive: true, ..Subject::default() });
-        assert_eq!(both.iter().map(|(action, _, swaps)| (*action, *swaps)).collect::<Vec<_>>(), [
-            ("delete", false),
-            ("delete-permanently", false),
-        ]);
+        assert_eq!(
+            both.iter().map(|(action, _, swaps)| (*action, *swaps)).collect::<Vec<_>>(),
+            [("delete", false), ("delete-permanently", false),]
+        );
     }
 
     fn label_of(subject: Subject, wanted: &str) -> Option<String> {
@@ -885,19 +899,34 @@ mod tests {
     #[test]
     fn the_copy_item_promises_a_dialog_only_where_f5_opens_one() {
         let one = Subject { files: 1, ..Subject::default() };
-        assert_eq!(label_of(one, action::COPY_TO_OTHER).as_deref(), Some("Copy to the other panel…"));
+        assert_eq!(
+            label_of(one, action::COPY_TO_OTHER).as_deref(),
+            Some("Copy to the other panel…")
+        );
         let at_once = Subject { copies_at_once: true, ..one };
-        assert_eq!(label_of(at_once, action::COPY_TO_OTHER).as_deref(), Some("Copy to the other panel"));
+        assert_eq!(
+            label_of(at_once, action::COPY_TO_OTHER).as_deref(),
+            Some("Copy to the other panel")
+        );
     }
 
     /// The same for F6 and `move-at-once`, each item following its own setting.
     #[test]
     fn the_move_item_promises_a_dialog_only_where_f6_opens_one() {
         let one = Subject { files: 1, ..Subject::default() };
-        assert_eq!(label_of(one, action::MOVE_TO_OTHER).as_deref(), Some("Move to the other panel…"));
+        assert_eq!(
+            label_of(one, action::MOVE_TO_OTHER).as_deref(),
+            Some("Move to the other panel…")
+        );
         let at_once = Subject { moves_at_once: true, ..one };
-        assert_eq!(label_of(at_once, action::MOVE_TO_OTHER).as_deref(), Some("Move to the other panel"));
-        assert_eq!(label_of(at_once, action::COPY_TO_OTHER).as_deref(), Some("Copy to the other panel…"));
+        assert_eq!(
+            label_of(at_once, action::MOVE_TO_OTHER).as_deref(),
+            Some("Move to the other panel")
+        );
+        assert_eq!(
+            label_of(at_once, action::COPY_TO_OTHER).as_deref(),
+            Some("Copy to the other panel…")
+        );
     }
 
     #[test]
@@ -908,7 +937,9 @@ mod tests {
         assert_eq!(folder[0], vec!["open", "<open with>", "open-in-other-panel", "show-in-folder"]);
         let two = actions(Subject { files: 2, in_results: true, ..Subject::default() });
         assert!(!two.concat().contains(&"show-in-folder"));
-        assert!(!actions(Subject { files: 1, ..Subject::default() }).concat().contains(&"show-in-folder"));
+        assert!(!actions(Subject { files: 1, ..Subject::default() })
+            .concat()
+            .contains(&"show-in-folder"));
     }
 
     #[test]
@@ -947,7 +978,10 @@ mod tests {
         ];
         for subject in subjects {
             for name in actions(subject).concat() {
-                assert!(name == "<open with>" || installed.contains(&name), "{name} is not installed");
+                assert!(
+                    name == "<open with>" || installed.contains(&name),
+                    "{name} is not installed"
+                );
             }
         }
     }
@@ -989,14 +1023,17 @@ mod tests {
             ]
         );
         // Either deletion says it is for good.
-        let deletions: Vec<String> = sections(&Subject { files: 1, wastebasket: true, ..Subject::default() })
-            .concat()
-            .into_iter()
-            .filter_map(|line| match line {
-                Item::Action { action, label, .. } if action.starts_with("delete") => Some(label),
-                _ => None,
-            })
-            .collect();
+        let deletions: Vec<String> =
+            sections(&Subject { files: 1, wastebasket: true, ..Subject::default() })
+                .concat()
+                .into_iter()
+                .filter_map(|line| match line {
+                    Item::Action { action, label, .. } if action.starts_with("delete") => {
+                        Some(label)
+                    }
+                    _ => None,
+                })
+                .collect();
         assert_eq!(deletions.len(), 2);
         assert!(deletions.iter().all(|label| label == "Delete permanently"));
     }
@@ -1005,7 +1042,14 @@ mod tests {
     fn inside_a_folder_of_the_wastebasket_things_are_only_looked_at() {
         let menu = actions(Subject { files: 1, inside_wastebasket: true, ..Subject::default() });
         let all = menu.concat();
-        for writing in ["restore-from-wastebasket", "delete", "rename", "copy-to-other", "make-symlink", "edit"] {
+        for writing in [
+            "restore-from-wastebasket",
+            "delete",
+            "rename",
+            "copy-to-other",
+            "make-symlink",
+            "edit",
+        ] {
             assert!(!all.contains(&writing), "{writing}");
         }
         assert!(all.contains(&"view") && all.contains(&"properties"));
@@ -1022,7 +1066,8 @@ mod tests {
 
     #[test]
     fn a_recent_file_can_be_taken_off_the_list() {
-        let recent = actions(Subject { files: 2, in_results: true, in_recent: true, ..Subject::default() });
+        let recent =
+            actions(Subject { files: 2, in_results: true, in_recent: true, ..Subject::default() });
         assert!(recent.concat().contains(&"remove-from-recent"));
         let found = actions(Subject { files: 2, in_results: true, ..Subject::default() });
         assert!(!found.concat().contains(&"remove-from-recent"));

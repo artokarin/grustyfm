@@ -211,7 +211,13 @@ impl AppWindow {
     }
 }
 
-fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder: PathBuf, mode: Mode) {
+fn present(
+    parent: &AppWindow,
+    settings: gio::Settings,
+    files: Vec<File>,
+    folder: PathBuf,
+    mode: Mode,
+) {
     let title = match (&mode, files.as_slice()) {
         (Mode::Verify { list, .. }, _) => tr!("Checking by \"{}\"", list),
         (Mode::Calculate, [one]) => tr!("Checksum of \"{}\"", one.name),
@@ -220,13 +226,11 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
         }
     };
     let verifying = matches!(mode, Mode::Verify { .. });
-    let window = adw::Window::builder()
-        .transient_for(parent)
-        .title(&title)
-        .default_width(640)
-        .build();
+    let window =
+        adw::Window::builder().transient_for(parent).title(&title).default_width(640).build();
 
-    let algorithm = Algorithm::from_id(&settings.string(ALGORITHM_KEY)).unwrap_or(Algorithm::Sha256);
+    let algorithm =
+        Algorithm::from_id(&settings.string(ALGORITHM_KEY)).unwrap_or(Algorithm::Sha256);
 
     // The algorithms, in the header: a row of linked toggles, as a view switcher looks.
     let switcher = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -314,11 +318,7 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
     compare_list.set_selection_mode(gtk::SelectionMode::None);
     compare_list.append(&compare);
     compare_list.set_visible(!verifying);
-    let verdict = gtk::Label::builder()
-        .halign(gtk::Align::Start)
-        .wrap(true)
-        .visible(false)
-        .build();
+    let verdict = gtk::Label::builder().halign(gtk::Align::Start).wrap(true).visible(false).build();
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.set_margin_top(12);
@@ -334,7 +334,8 @@ fn present(parent: &AppWindow, settings: gio::Settings, files: Vec<File>, folder
     content.append(&summary);
 
     let copy_all = gtk::Button::with_label(&tr!("Copy all"));
-    copy_all.set_tooltip_text(Some(&tr!("Copy every checksum, a line each, as sha256sum writes them")));
+    copy_all
+        .set_tooltip_text(Some(&tr!("Copy every checksum, a line each, as sha256sum writes them")));
     copy_all.set_visible(files.len() > 1);
     let save = gtk::Button::with_label(&tr!("Save…"));
     let actions = gtk::ActionBar::new();
@@ -445,7 +446,9 @@ impl Checker {
     fn compare_changed(self: &Rc<Self>) {
         if let Some((algorithm, _)) = checksum::expected_from(&self.compare.text()) {
             if algorithm != self.algorithm.get() {
-                if let Some((_, toggle)) = self.toggles.iter().find(|(choice, _)| *choice == algorithm) {
+                if let Some((_, toggle)) =
+                    self.toggles.iter().find(|(choice, _)| *choice == algorithm)
+                {
                     toggle.set_active(true);
                 }
             }
@@ -529,11 +532,8 @@ impl Checker {
         let weak = Rc::downgrade(self);
         glib::timeout_add_local(REFRESH, move || {
             let Some(checker) = weak.upgrade() else { return glib::ControlFlow::Break };
-            let current = checker
-                .job
-                .borrow()
-                .as_ref()
-                .is_some_and(|job| Arc::ptr_eq(&job.shared, &shared));
+            let current =
+                checker.job.borrow().as_ref().is_some_and(|job| Arc::ptr_eq(&job.shared, &shared));
             if !current {
                 return glib::ControlFlow::Break;
             }
@@ -598,9 +598,8 @@ impl Checker {
     /// Brings the list, the progress and the buttons up to date with what is known.
     fn refresh(&self) {
         let expected = self.expected();
-        let views: Vec<RowView> = (0..self.files.len())
-            .map(|index| self.view(index, expected.as_deref()))
-            .collect();
+        let views: Vec<RowView> =
+            (0..self.files.len()).map(|index| self.view(index, expected.as_deref())).collect();
         {
             let mut shown = self.shown.borrow_mut();
             if shown.len() != views.len() {
@@ -610,7 +609,11 @@ impl Checker {
             } else {
                 for (index, (old, new)) in shown.iter().zip(&views).enumerate() {
                     if old != new {
-                        self.rows.splice(index as u32, 1, &[glib::BoxedAnyObject::new(new.clone())]);
+                        self.rows.splice(
+                            index as u32,
+                            1,
+                            &[glib::BoxedAnyObject::new(new.clone())],
+                        );
                     }
                 }
             }
@@ -718,14 +721,21 @@ impl Checker {
                     lines.push((tr!("{n} file matches" | "{n} files match" % matching), "success"));
                 }
                 if differing > 0 {
-                    lines.push((tr!("{n} file does not match" | "{n} files do not match" % differing), "error"));
+                    lines.push((
+                        tr!("{n} file does not match" | "{n} files do not match" % differing),
+                        "error",
+                    ));
                 }
                 if missing > 0 {
-                    lines.push((tr!("{n} file is not found" | "{n} files are not found" % missing), "error"));
+                    lines.push((
+                        tr!("{n} file is not found" | "{n} files are not found" % missing),
+                        "error",
+                    ));
                 }
                 if unreadable > 0 {
                     lines.push((
-                        tr!("{n} file could not be read" | "{n} files could not be read" % unreadable),
+                        tr!("{n} file could not be read"
+                            | "{n} files could not be read" % unreadable),
                         "error",
                     ));
                 }
@@ -733,7 +743,8 @@ impl Checker {
         }
         if not_understood > 0 {
             lines.push((
-                tr!("{n} line of the list was not understood" | "{n} lines of the list were not understood" % not_understood),
+                tr!("{n} line of the list was not understood"
+                    | "{n} lines of the list were not understood" % not_understood),
                 "dim-label",
             ));
         }
@@ -745,7 +756,8 @@ impl Checker {
             self.summary.remove(&child);
         }
         for (text, class) in &lines {
-            let line = gtk::Label::builder().label(text).halign(gtk::Align::Start).wrap(true).build();
+            let line =
+                gtk::Label::builder().label(text).halign(gtk::Align::Start).wrap(true).build();
             line.add_css_class(class);
             self.summary.append(&line);
         }
@@ -793,7 +805,9 @@ impl Checker {
             match chosen {
                 Ok(file) => checker.write_list(file),
                 Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
-                Err(error) => checker.toast(&tr!("Could not save the checksums: {}", error.message())),
+                Err(error) => {
+                    checker.toast(&tr!("Could not save the checksums: {}", error.message()))
+                }
             }
         });
     }
@@ -806,13 +820,16 @@ impl Checker {
         let text = checksum::format_list(&self.digests(), &folder);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let written = file
-                .replace_contents_future(text, None, false, gio::FileCreateFlags::NONE)
-                .await;
+            let written =
+                file.replace_contents_future(text, None, false, gio::FileCreateFlags::NONE).await;
             let Some(checker) = weak.upgrade() else { return };
             match written {
-                Ok(_) => checker.toast(&tr!("The checksums are saved to \"{}\"", file.parse_name())),
-                Err((_, error)) => checker.toast(&tr!("Could not save the checksums: {}", error.message())),
+                Ok(_) => {
+                    checker.toast(&tr!("The checksums are saved to \"{}\"", file.parse_name()))
+                }
+                Err((_, error)) => {
+                    checker.toast(&tr!("Could not save the checksums: {}", error.message()))
+                }
             }
         });
     }
@@ -852,7 +869,11 @@ impl Drop for Checker {
 }
 
 /// Reads each file of `work` in turn, on a thread of its own.
-fn read(work: Vec<(usize, PathBuf, Algorithm)>, shared: Arc<Shared>, cancellable: gio::Cancellable) {
+fn read(
+    work: Vec<(usize, PathBuf, Algorithm)>,
+    shared: Arc<Shared>,
+    cancellable: gio::Cancellable,
+) {
     std::thread::spawn(move || {
         for (position, (index, path, algorithm)) in work.into_iter().enumerate() {
             if cancellable.is_cancelled() {
@@ -869,7 +890,12 @@ fn read(work: Vec<(usize, PathBuf, Algorithm)>, shared: Arc<Shared>, cancellable
 }
 
 /// The digest of one file, or what stood in the way. `None` if it was called off.
-fn read_one(path: &Path, algorithm: Algorithm, shared: &Shared, cancellable: &gio::Cancellable) -> Option<Outcome> {
+fn read_one(
+    path: &Path,
+    algorithm: Algorithm,
+    shared: &Shared,
+    cancellable: &gio::Cancellable,
+) -> Option<Outcome> {
     let failed = |error: std::io::Error| {
         if gfile::is_cancelled(&error) {
             None
@@ -1031,7 +1057,9 @@ fn row_factory(checker: Weak<Checker>) -> gtk::SignalListItemFactory {
         let checker = checker.clone();
         let weak_item = item.downgrade();
         copy.connect_clicked(move |_| {
-            let (Some(checker), Some(item)) = (checker.upgrade(), weak_item.upgrade()) else { return };
+            let (Some(checker), Some(item)) = (checker.upgrade(), weak_item.upgrade()) else {
+                return;
+            };
             let Some(object) = item.item().and_downcast::<glib::BoxedAnyObject>() else { return };
             let view = object.borrow::<RowView>();
             if let State::Done(digest) = &view.state {

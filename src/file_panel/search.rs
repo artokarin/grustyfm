@@ -224,10 +224,7 @@ impl<'a> Walk<'a> {
         let Some(matcher) = &self.matcher else {
             return true;
         };
-        if self
-            .known
-            .and_then(|known| known.get(&entry.path))
-            .is_some_and(|before| before == entry)
+        if self.known.and_then(|known| known.get(&entry.path)).is_some_and(|before| before == entry)
         {
             return true;
         }
@@ -245,12 +242,8 @@ fn walk(query: &Query, progress: &Progress, cancellable: &gio::Cancellable) {
             break;
         }
         progress.at.lock().unwrap().clone_from(&dir);
-        let subfolders = walk.folder(&dir, &mut |entry| {
-            progress.found.lock().unwrap().push(entry)
-        });
-        progress
-            .unreadable
-            .store(walk.unreadable, Ordering::Relaxed);
+        let subfolders = walk.folder(&dir, &mut |entry| progress.found.lock().unwrap().push(entry));
+        progress.unreadable.store(walk.unreadable, Ordering::Relaxed);
         // Reversed, so the first comes off the stack first.
         stack.extend(subfolders.into_iter().rev());
     }
@@ -291,23 +284,15 @@ impl Run {
         let progress = Arc::new(Progress::default());
         let cancellable = gio::Cancellable::new();
         let walked = (query.clone(), Arc::clone(&progress), cancellable.clone());
-        let spawned = std::thread::Builder::new()
-            .name("search".to_string())
-            .spawn(move || {
-                let (query, progress, cancellable) = walked;
-                walk(&query, &progress, &cancellable);
-            });
+        let spawned = std::thread::Builder::new().name("search".to_string()).spawn(move || {
+            let (query, progress, cancellable) = walked;
+            walk(&query, &progress, &cancellable);
+        });
         if let Err(error) = spawned {
             warn!(%error, "The search could not start");
             progress.done.store(true, Ordering::Release);
         }
-        Rc::new(Run {
-            fields,
-            query,
-            recent: false,
-            progress,
-            cancellable,
-        })
+        Rc::new(Run { fields, query, recent: false, progress, cancellable })
     }
 
     /// The recent files, read now, with `root` the folder the panel was in.
@@ -471,8 +456,7 @@ pub fn forget_recent(paths: &[PathBuf]) {
 
 /// Where a found row is, as the folder column writes it: see [`below_root`].
 fn folder_text(root: &Path, path: &Path) -> String {
-    path.parent()
-        .map_or_else(String::new, |parent| below_root(root, parent))
+    path.parent().map_or_else(String::new, |parent| below_root(root, parent))
 }
 
 /// A folder below the search's root, as the path entry would show it — on Drive by titles
@@ -501,11 +485,7 @@ fn status_text(
 ) -> String {
     let mut parts = vec![asked.to_string(), tr!("Found: {}", found)];
     if running {
-        parts.push(if at.is_empty() {
-            tr!("searching…")
-        } else {
-            tr!("searching in {}…", at)
-        });
+        parts.push(if at.is_empty() { tr!("searching…") } else { tr!("searching in {}…", at) });
     } else if stopped {
         parts.push(tr!("stopped"));
     }
@@ -685,8 +665,7 @@ impl FilePanel {
     /// when `record`, a new search; not for one the history already holds.
     pub(super) fn show_results(&self, run: Rc<Run>, record: bool) {
         let imp = self.imp();
-        imp.address_generation
-            .set(imp.address_generation.get().wrapping_add(1));
+        imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
         self.end_quick_search();
         self.leave_results();
@@ -695,10 +674,7 @@ impl FilePanel {
         let generation = imp.listing_generation.get().wrapping_add(1);
         imp.listing_generation.set(generation);
         imp.finished_generation.set(generation);
-        if let Some(previous) = imp
-            .listing_cancellable
-            .replace(Some(gio::Cancellable::new()))
-        {
+        if let Some(previous) = imp.listing_cancellable.replace(Some(gio::Cancellable::new())) {
             previous.cancel();
         }
         self.set_loading(false);
@@ -710,8 +686,7 @@ impl FilePanel {
         self.show_where_it_stands(&root);
         imp.results.replace(Some(Rc::clone(&run)));
         imp.results_taken.set(0);
-        imp.store()
-            .splice(0, imp.store().n_items(), &[FileEntry::parent_link(&root)]);
+        imp.store().splice(0, imp.store().n_items(), &[FileEntry::parent_link(&root)]);
         self.sync_listing();
         // The recent files are a place of the dropdown's, and the wastebasket's bar goes
         // with the folder the panel stood in — which may have been the wastebasket.
@@ -727,8 +702,7 @@ impl FilePanel {
         self.show_resting_page();
         self.show_sort_in_header();
         let more = self.take_found();
-        imp.column_view
-            .scroll_to(0, None, gtk::ListScrollFlags::FOCUS, None);
+        imp.column_view.scroll_to(0, None, gtk::ListScrollFlags::FOCUS, None);
 
         // By what was taken, not by asking again: a walk that ended just now has left rows
         // to take and a line that still says it is searching.
@@ -799,11 +773,7 @@ impl FilePanel {
             let found = run.progress.found.lock().unwrap();
             let start = taken.min(found.len());
             let end = (start + TAKE_AT_MOST).min(found.len());
-            let arrivals = found[start..end]
-                .iter()
-                .cloned()
-                .map(FileEntry::from_data)
-                .collect();
+            let arrivals = found[start..end].iter().cloned().map(FileEntry::from_data).collect();
             (arrivals, found.len() - end)
         };
         imp.results_taken.set(taken + arrivals.len());
@@ -816,11 +786,8 @@ impl FilePanel {
         } else {
             let at = below_root(run.root(), &run.progress.at.lock().unwrap());
             // Where it began, the path being no longer in sight.
-            let asked = tr!(
-                "{} in {}",
-                run.fields.describe(),
-                utils::format_path_for_display(run.root())
-            );
+            let asked =
+                tr!("{} in {}", run.fields.describe(), utils::format_path_for_display(run.root()));
             status_text(
                 &asked,
                 imp.results_taken.get(),
@@ -830,8 +797,7 @@ impl FilePanel {
                 run.progress.unreadable.load(Ordering::Relaxed),
             )
         };
-        imp.results_label
-            .set_text(&utils::sanitize_string_for_gtk(&status));
+        imp.results_label.set_text(&utils::sanitize_string_for_gtk(&status));
         let spinning = more && !run.recent;
         imp.results_spinner.set_visible(spinning);
         imp.results_spinner.set_spinning(spinning);
@@ -907,14 +873,10 @@ impl FilePanel {
             .filter(|row| !row.is_parent())
             .map(|row| row.data().clone())
             .collect();
-        let folders: BTreeSet<PathBuf> = rows
-            .iter()
-            .filter_map(|row| row.path.parent().map(Path::to_path_buf))
-            .collect();
-        let known: HashMap<PathBuf, EntryData> = rows
-            .into_iter()
-            .map(|row| (row.path.clone(), row))
-            .collect();
+        let folders: BTreeSet<PathBuf> =
+            rows.iter().filter_map(|row| row.path.parent().map(Path::to_path_buf)).collect();
+        let known: HashMap<PathBuf, EntryData> =
+            rows.into_iter().map(|row| (row.path.clone(), row)).collect();
         let query = run.query.clone();
         let panel = glib::thread_guard::ThreadGuard::new(self.clone());
         let weak = glib::thread_guard::ThreadGuard::new(Rc::downgrade(&run));
@@ -935,18 +897,9 @@ impl FilePanel {
                 }
                 let read: BTreeSet<PathBuf> = folders.into_iter().collect();
                 panel.merge_entries(fresh, |row| {
-                    row.data()
-                        .path
-                        .parent()
-                        .is_some_and(|parent| read.contains(parent))
+                    row.data().path.parent().is_some_and(|parent| read.contains(parent))
                 });
-                if !panel
-                    .imp()
-                    .results
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|run| run.is_running())
-                {
+                if !panel.imp().results.borrow().as_ref().is_some_and(|run| run.is_running()) {
                     // Done: what the list holds now is what the search found.
                     panel.keep_rows_as_found();
                 }
@@ -1029,16 +982,11 @@ mod tests {
     use std::fs;
 
     fn query(root: &Path, fields: Fields) -> Query {
-        fields
-            .query(root.to_path_buf(), &glib::DateTime::now_local().unwrap())
-            .unwrap()
+        fields.query(root.to_path_buf(), &glib::DateTime::now_local().unwrap()).unwrap()
     }
 
     fn named(names: &str) -> Fields {
-        Fields {
-            names: names.to_string(),
-            ..Fields::default()
-        }
+        Fields { names: names.to_string(), ..Fields::default() }
     }
 
     /// The names found, below the root, sorted.
@@ -1051,14 +999,7 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .map(|entry| {
-                entry
-                    .path
-                    .strip_prefix(&query.root)
-                    .unwrap()
-                    .display()
-                    .to_string()
-            })
+            .map(|entry| entry.path.strip_prefix(&query.root).unwrap().display().to_string())
             .collect();
         names.sort();
         names
@@ -1079,20 +1020,14 @@ mod tests {
     #[test]
     fn names_are_found_at_every_depth() {
         let tmp = tree();
-        assert_eq!(
-            found(&query(tmp.path(), named("*.rs"))),
-            ["main.rs", "src/lib.rs"]
-        );
+        assert_eq!(found(&query(tmp.path(), named("*.rs"))), ["main.rs", "src/lib.rs"]);
         assert_eq!(found(&query(tmp.path(), named("deep"))), ["src/deep"]);
     }
 
     #[test]
     fn hidden_ones_are_left_out_and_not_walked_into_unless_asked_for() {
         let tmp = tree();
-        let fields = Fields {
-            hidden: true,
-            ..named("*.rs")
-        };
+        let fields = Fields { hidden: true, ..named("*.rs") };
         assert_eq!(
             found(&query(tmp.path(), fields)),
             [".git/config.rs", ".hidden.rs", "main.rs", "src/lib.rs"]
@@ -1102,19 +1037,10 @@ mod tests {
     #[test]
     fn text_is_looked_for_in_files_only() {
         let tmp = tree();
-        let fields = Fields {
-            text: "needle".to_string(),
-            ..Fields::default()
-        };
-        assert_eq!(
-            found(&query(tmp.path(), fields)),
-            ["src/deep/notes.txt", "src/lib.rs"]
-        );
-        let exact = Fields {
-            text: "needle".to_string(),
-            case_sensitive: true,
-            ..Fields::default()
-        };
+        let fields = Fields { text: "needle".to_string(), ..Fields::default() };
+        assert_eq!(found(&query(tmp.path(), fields)), ["src/deep/notes.txt", "src/lib.rs"]);
+        let exact =
+            Fields { text: "needle".to_string(), case_sensitive: true, ..Fields::default() };
         assert_eq!(found(&query(tmp.path(), exact)), ["src/lib.rs"]);
     }
 
@@ -1127,10 +1053,7 @@ mod tests {
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: a valid, NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o644) }, 0);
-        let fields = Fields {
-            text: "needle".to_string(),
-            ..Fields::default()
-        };
+        let fields = Fields { text: "needle".to_string(), ..Fields::default() };
         let asked = query(tmp.path(), fields);
         let (done, answer) = std::sync::mpsc::channel();
         std::thread::spawn(move || done.send(found(&asked)).ok());
@@ -1144,10 +1067,7 @@ mod tests {
     fn a_link_to_a_folder_is_found_but_not_walked_into() {
         let tmp = tree();
         std::os::unix::fs::symlink(tmp.path().join("src"), tmp.path().join("src-link")).unwrap();
-        assert_eq!(
-            found(&query(tmp.path(), named("*.rs"))),
-            ["main.rs", "src/lib.rs"]
-        );
+        assert_eq!(found(&query(tmp.path(), named("*.rs"))), ["main.rs", "src/lib.rs"]);
         let links = found(&query(tmp.path(), named("src*")));
         assert_eq!(links, ["src", "src-link"]);
     }
@@ -1165,11 +1085,7 @@ mod tests {
         let readable = fs::read_dir(&locked).is_ok();
 
         let progress = Progress::default();
-        walk(
-            &query(tmp.path(), named("*.rs")),
-            &progress,
-            &gio::Cancellable::new(),
-        );
+        walk(&query(tmp.path(), named("*.rs")), &progress, &gio::Cancellable::new());
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
         if !readable {
             assert_eq!(progress.unreadable.load(Ordering::Relaxed), 1);
@@ -1194,11 +1110,8 @@ mod tests {
         for place in ["/proc", "/sys", "/dev", "/run/user/1000"] {
             assert!(from_root.contains(&PathBuf::from(place)), "{place}");
         }
-        let inside = skipped_places(
-            Path::new("/run/user/1000/gvfs/sftp:host=a"),
-            Some(runtime),
-            &[],
-        );
+        let inside =
+            skipped_places(Path::new("/run/user/1000/gvfs/sftp:host=a"), Some(runtime), &[]);
         assert!(!inside.contains(&PathBuf::from("/run/user/1000")));
         assert!(inside.contains(&PathBuf::from("/proc")));
         assert!(skipped_places(Path::new("/proc/1"), None, &[])
@@ -1218,13 +1131,8 @@ mod tests {
 
     #[test]
     fn far_mounts_are_left_alone_unless_the_search_starts_in_one() {
-        let far = [
-            "/home/u/projects",
-            "/home/u/My Drive",
-            "/mnt/nfs",
-            "/proc/sys/fs/binfmt_misc",
-        ]
-        .map(PathBuf::from);
+        let far = ["/home/u/projects", "/home/u/My Drive", "/mnt/nfs", "/proc/sys/fs/binfmt_misc"]
+            .map(PathBuf::from);
         let from_home = skipped_places(Path::new("/home/u"), None, &far);
         assert!(from_home.contains(&PathBuf::from("/home/u/projects")));
         let inside = skipped_places(Path::new("/home/u/projects/project"), None, &far);
@@ -1275,38 +1183,23 @@ mod tests {
         .into_iter()
         .map(|entry| (entry.path.clone(), entry))
         .collect();
-        let text = query(
-            tmp.path(),
-            Fields {
-                text: "needle".to_string(),
-                ..Fields::default()
-            },
-        );
+        let text = query(tmp.path(), Fields { text: "needle".to_string(), ..Fields::default() });
         let names = |found: Vec<EntryData>| {
             let mut names: Vec<String> = found.into_iter().map(|entry| entry.name).collect();
             names.sort();
             names
         };
-        assert_eq!(
-            names(search_again(&text, &src, &known, &cancellable)),
-            ["lib.rs", "plain.rs"]
-        );
+        assert_eq!(names(search_again(&text, &src, &known, &cancellable)), ["lib.rs", "plain.rs"]);
         // Changed, it is read — and does not hold it.
         fs::write(tmp.path().join("src/plain.rs"), "still nothing to see here").unwrap();
-        assert_eq!(
-            names(search_again(&text, &src, &known, &cancellable)),
-            ["lib.rs"]
-        );
+        assert_eq!(names(search_again(&text, &src, &known, &cancellable)), ["lib.rs"]);
     }
 
     #[test]
     fn the_folder_column_says_where_below_the_root() {
         let root = Path::new("/home/u/project");
         assert_eq!(folder_text(root, Path::new("/home/u/project/a.rs")), "");
-        assert_eq!(
-            folder_text(root, Path::new("/home/u/project/src/app/a.rs")),
-            "src/app"
-        );
+        assert_eq!(folder_text(root, Path::new("/home/u/project/src/app/a.rs")), "src/app");
         assert_eq!(folder_text(Path::new("/"), Path::new("/etc/hosts")), "etc");
     }
 
@@ -1316,14 +1209,8 @@ mod tests {
             status_text("*.rs", 3, true, false, "src", 0),
             "*.rs · Found: 3 · searching in src…"
         );
-        assert_eq!(
-            status_text("*.rs", 0, true, false, "", 0),
-            "*.rs · Found: 0 · searching…"
-        );
-        assert_eq!(
-            status_text("*.rs", 3, false, true, "src", 0),
-            "*.rs · Found: 3 · stopped"
-        );
+        assert_eq!(status_text("*.rs", 0, true, false, "", 0), "*.rs · Found: 0 · searching…");
+        assert_eq!(status_text("*.rs", 3, false, true, "src", 0), "*.rs · Found: 3 · stopped");
         assert_eq!(
             status_text("*.rs", 5, false, false, "", 2),
             "*.rs · Found: 5 · 2 folders could not be read"
