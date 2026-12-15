@@ -13,6 +13,9 @@ use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use super::FilePanel;
 use super::columns::{Column, short_type};
@@ -207,34 +210,68 @@ fn has_value(column: Column, row: &impl Row) -> bool {
     }
 }
 
-/// Names compare as people read them: without regard to case, and with numbers by value,
-/// so `file2` comes before `file10`. Two names that differ only so — `A.txt` and `a.txt` —
-/// are told apart by their exact text, so the order is total.
+/// Names compare as people read them: in the order of the user's language — "ё" between
+/// "е" and "ж", not after "я" — without regard to case, and with numbers by value, so
+/// `file2` comes before `file10`. Two names that differ only in case — `A.txt` and
+/// `a.txt` — are told apart by their exact text, so the order is total.
 pub fn compare_names(a: &EntryData, b: &EntryData) -> Ordering {
-    natural_cmp(&a.sort_key, &b.sort_key).then_with(|| a.name.cmp(&b.name))
+    a.sort_key.order.cmp(&b.sort_key.order).then_with(|| a.name.cmp(&b.name))
 }
 
-/// The folders two entries are in, as names are compared. Lowered here rather than kept,
-/// since only the results of a search are sorted so.
+/// What a name is sorted and found by, worked out once, on the worker, rather than in
+/// every one of the comparisons a sort makes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SortKey {
+    /// Its place in the order of the user's language: GLib's for file names, which
+    /// Nautilus sorts by, with numbers by value. Made from the name lowered: from the name
+    /// as it is, a capital outweighed a number — `File3` came after `file10`.
+    order: Option<glib::FilenameCollationKey>,
+    /// The name lowered ([`name_key`]), which the quick search compares what is typed with.
+    pub folded: String,
+}
+
+impl SortKey {
+    pub fn of(name: &str) -> Self {
+        let folded = name_key(name);
+        Self { order: Some(glib::FilenameCollationKey::from(&folded)), folded }
+    }
+}
+
+/// The folders two entries are in, compared as names are. In a folder's own listing every
+/// row has one folder, and that is the whole comparison.
 fn compare_folders(a: &EntryData, b: &EntryData) -> Ordering {
-    let folder = |entry: &EntryData| {
-        entry
-            .path
-            .parent()
-            .map(|parent| parent.to_string_lossy().to_lowercase())
-            .unwrap_or_default()
-    };
-    natural_cmp(&folder(a), &folder(b))
+    let root = Path::new("");
+    let (a, b) = (a.path.parent().unwrap_or(root), b.path.parent().unwrap_or(root));
+    if a == b {
+        return Ordering::Equal;
+    }
+    // Kept rather than made in every comparison: a search's results compare their folders
+    // over and over, and a path's key takes some three microseconds to make (measured).
+    static ORDERS: LazyLock<Mutex<HashMap<PathBuf, glib::FilenameCollationKey>>> =
+        LazyLock::new(Mutex::default);
+    let mut orders = ORDERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if orders.len() > 10_000 {
+        orders.clear();
+    }
+    for folder in [a, b] {
+        if !orders.contains_key(folder) {
+            let order = glib::FilenameCollationKey::from(name_key(&folder.to_string_lossy()));
+            orders.insert(folder.to_path_buf(), order);
+        }
+    }
+    orders[a].cmp(&orders[b])
 }
 
-/// What a name is compared by: worked out once, on the worker, rather than in every one of
-/// the comparisons a sort makes.
+/// A name lowered, in every alphabet: what the quick search, a search of the tree and the
+/// masks of a group compare, so that case means the same in all of them.
 pub fn name_key(name: &str) -> String {
     name.to_lowercase()
 }
 
 /// Text order with runs of digits compared as numbers: by value, and where the values are
-/// equal by the number of leading zeros, fewer first.
+/// equal by the number of leading zeros, fewer first. For the columns of text other than
+/// the name — owners, groups, types — which are ASCII as a rule, and are compared without
+/// a key made beforehand.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a, b);
     loop {
@@ -504,7 +541,7 @@ mod tests {
     }
 
     fn named(name: &str) -> EntryData {
-        EntryData { name: name.to_string(), sort_key: name_key(name), ..EntryData::default() }
+        EntryData { name: name.to_string(), sort_key: SortKey::of(name), ..EntryData::default() }
     }
 
     fn sized(name: &str, size: Option<u64>) -> EntryData {
@@ -528,6 +565,21 @@ mod tests {
             sorted(entries, SortOrder::default()),
             ["A", "a", "b", "file1.txt", "File2.txt", "file10.txt"]
         );
+    }
+
+    // The order of a language is the locale's, and the tests run in C: that "ё" comes
+    // between "е" and "ж" is a GUI test's, in ru_RU. What holds in every locale is here.
+    #[test]
+    fn a_capital_does_not_outweigh_a_number() {
+        let entries = ["file10", "File3", "file2"].iter().map(|name| named(name)).collect();
+        assert_eq!(sorted(entries, SortOrder::default()), ["file2", "File3", "file10"]);
+    }
+
+    #[test]
+    fn a_name_with_more_zeros_comes_after_the_same_number_with_fewer() {
+        let names = ["v010", "v9", "v01", "v1"];
+        let entries = names.iter().map(|name| named(name)).collect();
+        assert_eq!(sorted(entries, SortOrder::default()), ["v1", "v01", "v9", "v010"]);
     }
 
     #[test]

@@ -27,9 +27,9 @@ pub struct EntryData {
     /// A symbolic link whose target does not resolve.
     pub is_broken: bool,
     pub details: Details,
-    /// What the name is compared by when the list is sorted (`sorting::name_key`), worked
-    /// out with the rest on the worker.
-    pub sort_key: String,
+    /// What the name is sorted and found by (`sorting::SortKey`), worked out with the rest
+    /// on the worker.
+    pub sort_key: crate::file_panel::sorting::SortKey,
 }
 
 /// What the list's columns show besides the name — of the link's target, for a link

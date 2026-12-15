@@ -33,9 +33,9 @@ pub(super) enum Look {
 
 /// The row a search goes to, by position.
 ///
-/// `keys` are the rows' names as the sort compares them (`name_key`), `None` for a row no
-/// search finds — "..". `typed` has been through `name_key` too, so case means the same
-/// here as in the order of the list. `from` is the row the search is on, if any. Nothing
+/// `keys` are the rows' names lowered (`name_key`), `None` for a row no search finds —
+/// "..". `typed` has been through `name_key` too, so case means the same here as in the
+/// order of the list. `from` is the row the search is on, if any. Nothing
 /// wraps round: past the last match is no match, as in GTK's old tree view.
 pub(super) fn find(
     keys: &[Option<&str>],
@@ -192,7 +192,7 @@ impl FilePanel {
             .map(|row| {
                 row.as_ref()
                     .filter(|entry| !entry.is_parent())
-                    .map(|entry| entry.data().sort_key.as_str())
+                    .map(|entry| entry.data().sort_key.folded.as_str())
             })
             .collect();
         // Held as the row itself, not its position: a list sorted by type is sorted again

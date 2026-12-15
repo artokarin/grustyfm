@@ -411,7 +411,7 @@ fn recent_entries(used: Vec<Used>, far: &[PathBuf]) -> Vec<EntryData> {
 /// A recent file's row from what GTK's list says of it.
 fn as_listed(used: &Used) -> EntryData {
     EntryData {
-        sort_key: name_key(&used.name),
+        sort_key: crate::file_panel::sorting::SortKey::of(&used.name),
         name: used.name.clone(),
         path: used.path.clone(),
         details: crate::file_entry::Details {

@@ -171,7 +171,7 @@ fn read_trash_entries(show_hidden: bool) -> Vec<EntryData> {
             if let Some((original, deleted)) = trash.origin_of(&dir_entry.file_name()) {
                 if let Some(name) = original.file_name() {
                     entry.name = name.to_string_lossy().into_owned();
-                    entry.sort_key = sorting::name_key(&entry.name);
+                    entry.sort_key = sorting::SortKey::of(&entry.name);
                 }
                 entry.details.original = Some(original);
                 entry.details.deleted = Some(deleted);
@@ -337,7 +337,7 @@ pub(super) fn entry_from_info(path: PathBuf, info: &gio::FileInfo) -> EntryData 
     let is_dir = file_type == gio::FileType::Directory;
     let details = remote_details(info, &display_name, is_dir, is_broken);
     EntryData {
-        sort_key: sorting::name_key(&display_name),
+        sort_key: sorting::SortKey::of(&display_name),
         name: display_name,
         path,
         is_dir,
@@ -414,7 +414,7 @@ pub(super) fn read_entry(
     let details = local_details(&name, &shown, is_dir, is_broken, owners);
 
     Ok(EntryData {
-        sort_key: sorting::name_key(&name),
+        sort_key: sorting::SortKey::of(&name),
         name,
         path,
         is_dir,

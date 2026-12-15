@@ -4009,6 +4009,14 @@ def test_ctrl_f4_sorts_by_type_and_ctrl_f3_by_name_without_viewing():
         assert not any(t.startswith("Просмотр") for t in app.window_titles())
 
 
+def test_names_sort_in_the_order_of_the_language():
+    """In ru_RU "ё" is a letter between "е" and "ж", as in a dictionary, not the code point
+    after "я"; and a capital does not outweigh a number."""
+    names = ["яблоко", "ёлка", "жук", "дом", "file10", "File3", "file2"]
+    with App(files=names) as app:
+        _wait_for_files(app, ["..", "file2", "File3", "file10", "дом", "ёлка", "жук", "яблоко"])
+
+
 def test_each_panel_starts_in_the_order_it_was_left_in():
     with App(files=SIZED, settings={"sort-right": "('size', true)"}) as app:
         assert app.panel_files(0) == ["..", "a.txt", "b.txt", "c.txt"]
