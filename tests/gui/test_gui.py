@@ -5093,15 +5093,7 @@ def test_the_setting_asks_before_moving_as_f6_does():
 
         _wait_until(lambda: "alpha.txt" not in app.panel_files(0), "the left panel kept it")
         app.drag(app.row_point(geometry, "beta.txt"), app.empty_point(geometry, side=1))
-        try:
-            _wait_until(lambda: _in_dest(app, "beta.txt"), "the copy asked, or did nothing")
-        except AssertionError:
-            # One Wayland run in a dozen or so, not caught since: what was there, then.
-            raise AssertionError(
-                f"the copy asked, or did nothing — windows {app.window_titles()}, "
-                f"left {app.panel_files(0)}, right {app.panel_files(1)}, "
-                f"dest {sorted(os.listdir(os.path.join(app.home, 'dest')))}"
-            ) from None
+        _wait_until(lambda: _in_dest(app, "beta.txt"), "the copy asked, or did nothing")
         assert os.path.exists(os.path.join(app.home, "beta.txt"))
 
 

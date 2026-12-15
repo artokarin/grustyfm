@@ -680,8 +680,13 @@ share that is already mounted there) does.
   `get_image`, no imaging library), and the two lowest bands of lines that changed are those
   rows — the toolbar above changes too, its F3 button following the cursor. Their middles
   give the row height and the top; the right panel's rows are half a window across.
-  `row_point` and `empty_point` turn a name or "below the last row" into a screen point.
-  Pick the two rows by names the quick search can type: Latin ones, see above. On the
+  `row_point` and `empty_point` turn a name or "below the last row" into a screen point,
+  **counted from a listing two reads in a row agree on** (`_whole_files`): one read walks
+  the rows over AT-SPI for a tenth of a second or two, and a row the folder's watch swaps
+  meanwhile — 300 ms after a change it replaces every row that differs, a folder whose atime
+  the other panel's reading has just moved, say — is missed, the names after it a row early.
+  A drag then began on the row above: one X11 run in fifteen, and the "one Wayland run in a
+  dozen" a test had carried a comment about. Pick the two rows by names the quick search can type: Latin ones, see above. On the
   Wayland run the events go through RemoteDesktop and the rows are placed by AT-SPI and the
   shell instead of pictures (see "Two displays" above); the two rows are still selected, so
   the cursor ends where the tests expect it.

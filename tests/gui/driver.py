@@ -1140,13 +1140,33 @@ class App:
     def row_point(self, geometry, name, side=0):
         """The screen point of the row of `name` in panel `side`, from `row_geometry`."""
         x, top, height, width = geometry
-        index = self.panel_files(side).index(name)
+        index = self._whole_files(side).index(name)
         return int(x + side * width / 2), int(top + index * height)
 
     def empty_point(self, geometry, side=0):
         """A screen point below the last row of panel `side`: its folder, for a drop."""
         x, top, height, width = geometry
-        return int(x + side * width / 2), int(top + (len(self.panel_files(side)) + 2) * height)
+        return int(x + side * width / 2), int(top + (len(self._whole_files(side)) + 2) * height)
+
+    def _whole_files(self, side):
+        """The names in panel `side`, read until two reads in a row agree, for a place on
+        the screen to be counted from.
+
+        One read walks the rows over AT-SPI, a tenth of a second or two, and a row the
+        folder's watch swaps for a new one while it walks is missed: the watch reads the
+        folder again 300 ms after a change and replaces every row that differs — a folder
+        whose atime the other panel's reading of it has just moved, say. The names after it
+        then come out a row early, and the drag began on the row above (measured: a
+        directory dragged instead of a file, one X11 run in fifteen). Two reads torn alike
+        would take two swaps; a swap leaves the names where they were.
+        """
+        names = self.panel_files(side)
+        for _ in range(20):
+            again = self.panel_files(side)
+            if again == names:
+                return names
+            names = again
+        raise AssertionError(f"panel {side} would not hold still to be read: {names}")
 
     def window_size(self):
         """The main window's size on the screen: (width, height) — its frame, without the
