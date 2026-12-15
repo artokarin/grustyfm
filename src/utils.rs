@@ -171,11 +171,7 @@ pub fn format_file_size(size: u64) -> String {
         _ => tr!("file size unit" => "TB"),
     };
 
-    if unit_index == 0 {
-        format!("{} {}", size as u64, unit)
-    } else {
-        format!("{size:.1} {unit}")
-    }
+    if unit_index == 0 { format!("{} {}", size as u64, unit) } else { format!("{size:.1} {unit}") }
 }
 
 #[cfg(test)]

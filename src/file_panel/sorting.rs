@@ -14,8 +14,8 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cmp::Ordering;
 
-use super::columns::{short_type, Column};
 use super::FilePanel;
+use super::columns::{Column, short_type};
 use crate::file_entry::{EntryData, FileEntry, Row};
 
 /// Where each panel keeps its order, as `(column id, descending)`.
@@ -129,11 +129,7 @@ pub fn group(is_parent: bool, is_dir: bool) -> u8 {
 /// has no size, WebDAV no modes) goes last whichever way round: it is not "smallest".
 pub fn compare<R: Row>(order: SortOrder, a: &R, b: &R) -> Ordering {
     let directed = |ordering: Ordering| {
-        if order.descending {
-            ordering.reverse()
-        } else {
-            ordering
-        }
+        if order.descending { ordering.reverse() } else { ordering }
     };
     let column = match order.by {
         SortBy::Name => return directed(compare_names(a.data(), b.data())),

@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{error, info, warn};
 
-use super::mount_state::MountState;
 use super::FilePanel;
+use super::mount_state::MountState;
 
 /// One of the places above the drives in the dropdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

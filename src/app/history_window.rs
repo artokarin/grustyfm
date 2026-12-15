@@ -616,11 +616,7 @@ fn place_icon(location: &str, title: &str) -> &'static str {
         .ancestors()
         .skip(1)
         .any(|ancestor| ancestor.extension().is_some() && crate::archive::is_archive(ancestor));
-    if inside_archive {
-        "package-x-generic-symbolic"
-    } else {
-        "folder-symbolic"
-    }
+    if inside_archive { "package-x-generic-symbolic" } else { "folder-symbolic" }
 }
 
 /// The time of day, in the user's locale: the day is the section's heading.

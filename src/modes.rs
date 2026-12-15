@@ -106,11 +106,7 @@ pub fn bit_state(modes: &[u32], bit: u32) -> Bit {
 /// check box does to each of several files.
 pub fn with_bit(mode: u32, bit: u32, on: bool) -> u32 {
     let mode = mode & PERMISSION_BITS;
-    if on {
-        mode | bit
-    } else {
-        mode & !bit
-    }
+    if on { mode | bit } else { mode & !bit }
 }
 
 /// One change to one file.
@@ -156,11 +152,7 @@ impl Me {
     /// Who acts on `path`: the administrator in an administrator's place, where every call
     /// goes through `admin://` already (see [`crate::admin`]), and this process elsewhere.
     pub fn at(path: &Path) -> Self {
-        if crate::admin::is_admin(path) {
-            Me { uid: 0, groups: vec![0] }
-        } else {
-            Self::now()
-        }
+        if crate::admin::is_admin(path) { Me { uid: 0, groups: vec![0] } } else { Self::now() }
     }
 }
 
@@ -485,8 +477,10 @@ mod tests {
         assert_eq!(Bits { set: 0, clear: 0o111 }.apply(0o4755), 0o4644);
         assert_eq!(Bits::default().apply(0o2770), 0o2770);
         assert!(Bits::default().is_empty() && ForContents::default().is_empty());
-        assert!(!ForContents { files: Bits { set: 0, clear: 0o001 }, ..ForContents::default() }
-            .is_empty());
+        assert!(
+            !ForContents { files: Bits { set: 0, clear: 0o001 }, ..ForContents::default() }
+                .is_empty()
+        );
     }
 
     /// What the old dialog's every box asked: the whole mode, and nothing left as it was.

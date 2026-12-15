@@ -205,7 +205,7 @@ pub fn settle(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::copy_plan::{build_copy_plan, SymlinkMode};
+    use crate::copy_plan::{SymlinkMode, build_copy_plan};
     use std::time::{Duration, SystemTime};
 
     fn write(path: &Path, content: &str) {

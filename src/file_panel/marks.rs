@@ -26,10 +26,10 @@ use std::path::PathBuf;
 use tr::tr;
 
 use crate::file_entry::FileEntry;
-use crate::name_pattern::{in_group, turned_by_inverting, Pattern};
+use crate::name_pattern::{Pattern, in_group, turned_by_inverting};
 
-use super::mark_color::install_marks_css;
 use super::FilePanel;
+use super::mark_color::install_marks_css;
 
 /// The style class a marked row's cells carry.
 const MARKED: &str = "marked";

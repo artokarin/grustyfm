@@ -91,20 +91,24 @@ pub enum LinkBlock {
 impl LinkBlock {
     pub fn message(&self) -> String {
         match self {
-            LinkBlock::Archive => tr!("A link cannot be made in an archive, and cannot lead into one"),
+            LinkBlock::Archive => {
+                tr!("A link cannot be made in an archive, and cannot lead into one")
+            }
             LinkBlock::HardNotHere => tr!(
                 "A hard link can only be made on this computer's own disks: not on a server and not as the administrator"
             ),
-            LinkBlock::HardAcrossDisks => tr!("A hard link can only be made on the same disk as the file"),
-            LinkBlock::OffTheMount => tr!("A link on a server can only lead to a file on the same server"),
+            LinkBlock::HardAcrossDisks => {
+                tr!("A hard link can only be made on the same disk as the file")
+            }
+            LinkBlock::OffTheMount => {
+                tr!("A link on a server can only lead to a file on the same server")
+            }
             LinkBlock::OntoAMount => tr!(
                 "A link on this computer cannot lead to a server: it would work only while the server is connected"
             ),
             LinkBlock::Taken { first, count: 1 } => tr!("\"{}\" is already in this folder", first),
-            LinkBlock::Taken { count, .. } => tr!(
-                "{n} of these names is already in this folder"
-                | "{n} of these names are already in this folder" % *count
-            ),
+            LinkBlock::Taken { count, .. } => tr!("{n} of these names is already in this folder"
+                | "{n} of these names are already in this folder" % *count),
         }
     }
 }

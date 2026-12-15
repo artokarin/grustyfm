@@ -164,8 +164,10 @@ mod tests {
     #[test]
     fn a_command_that_is_not_there_is_reported() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(open_in(tmp.path(), "no-such-terminal-for-sure", &gio::AppLaunchContext::new())
-            .is_err());
+        assert!(
+            open_in(tmp.path(), "no-such-terminal-for-sure", &gio::AppLaunchContext::new())
+                .is_err()
+        );
     }
 
     /// A token is the launch's own or none: one this process was started with, or one left

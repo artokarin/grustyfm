@@ -305,8 +305,7 @@ mod tests {
 
     #[test]
     fn a_unit_this_build_does_not_know_leaves_its_search_out() {
-        let text =
-            "(1, [('a', '', false, false, just (1, 9), nothing, (0, 0, 0, nothing, nothing)), \
+        let text = "(1, [('a', '', false, false, just (1, 9), nothing, (0, 0, 0, nothing, nothing)), \
                     ('b', '', false, false, nothing, nothing, (7, 0, 0, nothing, nothing)), \
                     ('c', '', false, false, nothing, nothing, (0, 0, 0, nothing, nothing))])";
         let searches = Searches::parse(text).unwrap();

@@ -17,8 +17,8 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use tr::tr;
 
-use super::sorting::SortBy;
 use super::FilePanel;
+use super::sorting::SortBy;
 use crate::file_entry::{FileEntry, Row};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -133,11 +133,7 @@ impl Column {
 
     /// Numbers line up on the right, as in every file manager's size column.
     pub fn xalign(self) -> f32 {
-        if self == Column::Size {
-            1.0
-        } else {
-            0.0
-        }
+        if self == Column::Size { 1.0 } else { 0.0 }
     }
 
     /// The style classes of the cell's label: dimmed, so that the name is what the eye
@@ -270,11 +266,7 @@ pub fn permissions(mode: u32, is_dir: bool) -> String {
 /// sticky bit is set — `4755`, `1777`.
 pub fn permission_digits(mode: u32) -> String {
     let bits = mode & 0o7777;
-    if bits > 0o777 {
-        format!("{bits:04o}")
-    } else {
-        format!("{bits:03o}")
-    }
+    if bits > 0o777 { format!("{bits:04o}") } else { format!("{bits:03o}") }
 }
 
 /// A MIME type shortened to what tells it apart: the subtype, without the `x-` of an

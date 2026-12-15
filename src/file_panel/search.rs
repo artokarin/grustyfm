@@ -36,10 +36,10 @@ use crate::file_panel::sorting::name_key;
 use crate::search::{self, Fields, Query, TextMatcher};
 use crate::utils;
 
+use super::FilePanel;
 use super::directory::{self, Owners};
 use super::history::Place;
 use super::lists::Listing;
-use super::FilePanel;
 
 /// How often what the search found is taken into the list.
 const TAKE_EVERY: Duration = Duration::from_millis(100);
@@ -327,11 +327,7 @@ impl Run {
 
     /// What the back button's menu calls it.
     pub fn label(&self) -> String {
-        if self.recent {
-            tr!("Recent files")
-        } else {
-            tr!("Search: {}", self.fields.describe())
-        }
+        if self.recent { tr!("Recent files") } else { tr!("Search: {}", self.fields.describe()) }
     }
 
     fn is_running(&self) -> bool {
@@ -1114,9 +1110,11 @@ mod tests {
             skipped_places(Path::new("/run/user/1000/gvfs/sftp:host=a"), Some(runtime), &[]);
         assert!(!inside.contains(&PathBuf::from("/run/user/1000")));
         assert!(inside.contains(&PathBuf::from("/proc")));
-        assert!(skipped_places(Path::new("/proc/1"), None, &[])
-            .iter()
-            .all(|place| place != Path::new("/proc")));
+        assert!(
+            skipped_places(Path::new("/proc/1"), None, &[])
+                .iter()
+                .all(|place| place != Path::new("/proc"))
+        );
     }
 
     #[test]

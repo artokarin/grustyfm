@@ -544,11 +544,7 @@ impl Checker {
                 checker.progress.set_visible(true);
             }
             checker.refresh();
-            if over {
-                glib::ControlFlow::Break
-            } else {
-                glib::ControlFlow::Continue
-            }
+            if over { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
         });
     }
 
@@ -571,11 +567,7 @@ impl Checker {
                 let reading = self.job.borrow().as_ref().is_some_and(|job| {
                     job.order.get(job.shared.position.load(Ordering::Relaxed)) == Some(&index)
                 });
-                if reading {
-                    State::Reading
-                } else {
-                    State::Waiting
-                }
+                if reading { State::Reading } else { State::Waiting }
             }
         };
         // A digest pasted is somebody's: with several files, a row that is not it says

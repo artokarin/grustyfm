@@ -312,7 +312,7 @@ impl AppWindow {
             Some(&tr!(
                 "{n} operation has not stopped yet: it is waiting for the disk or the server. If the window is closed now, what it was writing may stay half-written, and a folder it was replacing may stay under a temporary name."
                     | "{n} operations have not stopped yet: they are waiting for the disk or the server. If the window is closed now, what they were writing may stay half-written, and a folder they were replacing may stay under a temporary name."
-                    % operations::unfinished()
+                        % operations::unfinished()
             )),
         );
         dialog.add_responses(&[("wait", &tr!("Wait")), ("close", &tr!("Close Anyway"))]);

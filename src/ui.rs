@@ -17,7 +17,7 @@
 //! module nothing declares loses its translations silently.
 
 use gtk::prelude::*;
-use gtk::{gio, AlertDialog, Orientation};
+use gtk::{AlertDialog, Orientation, gio};
 use std::cell::Cell;
 use tr::tr;
 

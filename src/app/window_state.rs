@@ -38,11 +38,7 @@ const MAX_SIDE: i32 = 20000;
 
 /// A share that can be used: within the schema's range; even, for one that is no number.
 pub(crate) fn sane_share(share: f64) -> f64 {
-    if share.is_finite() {
-        share.clamp(MIN_SHARE, MAX_SHARE)
-    } else {
-        EVEN
-    }
+    if share.is_finite() { share.clamp(MIN_SHARE, MAX_SHARE) } else { EVEN }
 }
 
 /// Where the divider goes in panes `width` wide, for the left panel to take `share`.

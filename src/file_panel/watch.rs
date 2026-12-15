@@ -25,8 +25,8 @@ use tracing::warn;
 
 use crate::file_entry::{EntryData, FileEntry};
 
-use super::directory::read_listing;
 use super::FilePanel;
+use super::directory::read_listing;
 
 /// How long after a change the folder is read: a file being saved is several events.
 const SETTLE: Duration = Duration::from_millis(300);

@@ -937,9 +937,11 @@ mod tests {
         assert_eq!(folder[0], vec!["open", "<open with>", "open-in-other-panel", "show-in-folder"]);
         let two = actions(Subject { files: 2, in_results: true, ..Subject::default() });
         assert!(!two.concat().contains(&"show-in-folder"));
-        assert!(!actions(Subject { files: 1, ..Subject::default() })
-            .concat()
-            .contains(&"show-in-folder"));
+        assert!(
+            !actions(Subject { files: 1, ..Subject::default() })
+                .concat()
+                .contains(&"show-in-folder")
+        );
     }
 
     #[test]

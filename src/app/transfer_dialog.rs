@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{gio, glib, ApplicationWindow, Switch};
+use gtk::{ApplicationWindow, Switch, gio, glib};
 use tr::tr;
 
 use crate::copy_manager::WriteMode;
@@ -38,8 +38,8 @@ use crate::links::{self, LinkKind};
 use crate::location::Target;
 use crate::ui;
 
-use super::copy_ops::CopyOptions;
 use super::AppWindow;
+use super::copy_ops::CopyOptions;
 
 /// What the dialog is for: F5's copy or F6's move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -560,7 +560,9 @@ impl Dialog {
             let tooltip = if always {
                 tr!("On a server the path in a link is always relative")
             } else {
-                tr!("A relative link keeps working when the folder holding both the link and the file is moved or copied as a whole")
+                tr!(
+                    "A relative link keeps working when the folder holding both the link and the file is moved or copied as a whole"
+                )
             };
             for widget in [relative.switch.upcast_ref::<gtk::Widget>(), relative.label.upcast_ref()]
             {

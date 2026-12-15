@@ -16,12 +16,12 @@ use std::rc::Rc;
 use tr::tr;
 
 use crate::file_panel::columns::{
-    self, layout, Column, FULL_DATES_KEY, NUMERIC_PERMISSIONS_KEY, ORDER_KEY, VISIBLE_KEY,
+    self, Column, FULL_DATES_KEY, NUMERIC_PERMISSIONS_KEY, ORDER_KEY, VISIBLE_KEY, layout,
 };
 use crate::file_panel::sorting::NEEDS_CTRL_KEY;
 use crate::file_panel::{
-    palette_names, rgb_of, rgba_of, swatch_class, MarkColor, SelectionStyle,
-    CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, PALETTE, SELECTION_STYLE_KEY,
+    CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, MarkColor, PALETTE, SELECTION_STYLE_KEY,
+    SelectionStyle, palette_names, rgb_of, rgba_of, swatch_class,
 };
 
 /// Where a column goes from the menu of its row.

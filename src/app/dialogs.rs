@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use gtk::prelude::*;
-use gtk::{gio, AboutDialog, ApplicationWindow, ScrolledWindow, TextView, Window};
+use gtk::{AboutDialog, ApplicationWindow, ScrolledWindow, TextView, Window, gio};
 use tr::tr;
 use tracing::error;
 

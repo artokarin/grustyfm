@@ -21,8 +21,8 @@ use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tr::tr;
 
@@ -130,11 +130,7 @@ fn grid(exec_label: &str) -> (Vec<adw::ActionRow>, Vec<(u32, gtk::CheckButton)>)
 }
 
 fn execute_label(all_folders: bool) -> String {
-    if all_folders {
-        tr!("permission of a folder" => "Enter")
-    } else {
-        tr!("permission" => "Run")
-    }
+    if all_folders { tr!("permission of a folder" => "Enter") } else { tr!("permission" => "Run") }
 }
 
 /// The two groups of the properties window that change things, and their state.

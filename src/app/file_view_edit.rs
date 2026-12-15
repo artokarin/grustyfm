@@ -2,7 +2,7 @@
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{gio, glib, ApplicationWindow};
+use gtk::{ApplicationWindow, gio, glib};
 use std::path::Path;
 use tr::tr;
 
@@ -137,9 +137,11 @@ fn shown(read: std::io::Result<Capped>) -> String {
                 let sample = &bytes[..sample_size];
 
                 if sample.contains(&0) {
-                    tr!("A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
-                        | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
-                        % bytes.len())
+                    tr!(
+                        "A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
+                            | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
+                                % bytes.len()
+                    )
                 } else {
                     // Try to make UTF-8 of it
                     String::from_utf8_lossy(&bytes).to_string()
@@ -279,9 +281,13 @@ mod tests {
     fn what_is_read_is_shown_as_text_or_said_to_be_something_else() {
         assert_eq!(shown(Ok(Capped::Content(b"hello".to_vec()))), "hello");
         assert_eq!(shown(Ok(Capped::Content(Vec::new()))), "The file is empty");
-        assert!(shown(Ok(Capped::Content(b"a\0b".to_vec())))
-            .starts_with("A binary file (size: 3 bytes)"));
-        assert!(shown(Ok(Capped::TooLarge { size: 2 << 20 }))
-            .starts_with("The file is too large to view"));
+        assert!(
+            shown(Ok(Capped::Content(b"a\0b".to_vec())))
+                .starts_with("A binary file (size: 3 bytes)")
+        );
+        assert!(
+            shown(Ok(Capped::TooLarge { size: 2 << 20 }))
+                .starts_with("The file is too large to view")
+        );
     }
 }

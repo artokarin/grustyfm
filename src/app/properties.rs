@@ -17,8 +17,8 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use libadwaita as adw;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tr::tr;
 
@@ -309,11 +309,7 @@ fn counting_row(
             move || {
                 let done = tally.done.load(Ordering::Acquire);
                 row.set_subtitle(&describe_tally(&tally, done));
-                if done {
-                    glib::ControlFlow::Break
-                } else {
-                    glib::ControlFlow::Continue
-                }
+                if done { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
             }
         ),
     );

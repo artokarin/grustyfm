@@ -302,11 +302,7 @@ fn set_direct(fd: RawFd, on: bool) -> std::io::Result<()> {
         let flags = if on { flags | libc::O_DIRECT } else { flags & !libc::O_DIRECT };
         flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags) == 0
     };
-    if done {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
+    if done { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 /// A name nothing else holds, in the destination's own directory.
@@ -2471,12 +2467,10 @@ mod tests {
 
         let plan = crate::copy_plan::build_copy_plan(&[source], &dest, SymlinkMode::Preserve, None)
             .unwrap();
-        assert!(execute_copy_plan(
-            &plan,
-            &MultiFileProgressReporter::detached(),
-            WriteMode::Cached
-        )
-        .is_err());
+        assert!(
+            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
+                .is_err()
+        );
         assert_eq!(std::fs::read(elsewhere.join("a.txt")).unwrap(), b"elsewhere");
     }
 }

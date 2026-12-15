@@ -6,7 +6,7 @@
 //! panel's (`file_panel::marks`).
 
 use crate::file_panel::sorting::name_key;
-use crate::search::{masks_as_written, parse_masks, Mask};
+use crate::search::{Mask, masks_as_written, parse_masks};
 
 /// A pattern a name is matched against.
 #[derive(Debug)]

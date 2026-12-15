@@ -339,13 +339,8 @@ impl AppWindow {
 
         // Sort the troublesome files to the top
         let mut sorted_results: Vec<&ChecksumResult> = results.iter().collect();
-        sorted_results.sort_by_key(|r| {
-            if !r.checksums_match || r.error_message.is_some() {
-                0
-            } else {
-                1
-            }
-        });
+        sorted_results
+            .sort_by_key(|r| if !r.checksums_match || r.error_message.is_some() { 0 } else { 1 });
 
         for result in sorted_results {
             // When only errors are wanted, drop the successes

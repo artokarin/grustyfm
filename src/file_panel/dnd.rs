@@ -30,8 +30,8 @@ use tr::tr;
 
 use crate::utils;
 
-use super::context_menu::Spot;
 use super::FilePanel;
+use super::context_menu::Spot;
 
 /// What a drop does with no key held: `copy` or `by-location`.
 pub const DROP_ACTION_KEY: &str = "drop-action";

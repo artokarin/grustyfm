@@ -28,8 +28,8 @@
 //! closing. GTK's `main` answers with an error instead; Ubuntu 24.04 has 4.14.5.
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
 use gtk::{Application, ShortcutsGroup, ShortcutsSection, ShortcutsShortcut, ShortcutsWindow};
+use gtk::{gio, glib};
 use tr::tr;
 
 use super::AppWindow;

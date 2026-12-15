@@ -37,8 +37,8 @@ use std::time::{Duration, Instant};
 use tr::tr;
 
 use crate::progress_dialog::{
-    format_rate_line, format_time_left, wait_line, MultiFileProgressReporter, OperationOutcome,
-    RateMeter,
+    MultiFileProgressReporter, OperationOutcome, RateMeter, format_rate_line, format_time_left,
+    wait_line,
 };
 
 pub type Id = u64;

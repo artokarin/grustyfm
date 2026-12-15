@@ -38,7 +38,7 @@ mod ui;
 mod utils;
 
 use gtk::prelude::*;
-use gtk::{gio, glib, Application};
+use gtk::{Application, gio, glib};
 use libadwaita as adw;
 use tr::tr;
 use tracing_subscriber::EnvFilter;

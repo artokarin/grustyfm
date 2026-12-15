@@ -4,18 +4,18 @@ use crate::copy_manager::WriteMode;
 use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
+use gtk::ApplicationWindow;
 use gtk::glib;
 use gtk::glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::ApplicationWindow;
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, error, info, warn};
 
+use super::AppWindow;
 use super::copy_ops::{CopyOptions, ExistingDir, KindClash, ReplaceAll};
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
-use super::AppWindow;
 use crate::destination::Arrival;
 use crate::journal::Journalled;
 

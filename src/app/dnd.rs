@@ -10,15 +10,15 @@
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{glib, ApplicationWindow};
+use gtk::{ApplicationWindow, glib};
 use std::path::PathBuf;
 
 use crate::destination::Arrival;
-use crate::file_panel::{DropAction, FilePanel, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
+use crate::file_panel::{DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY, DropAction, FilePanel};
 use crate::journal::Journalled;
 
-use super::transfer_dialog::Transfer;
 use super::AppWindow;
+use super::transfer_dialog::Transfer;
 
 impl AppWindow {
     /// `names` are what rows showed for `sources`, in the same order; `target` is the

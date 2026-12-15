@@ -6,7 +6,7 @@ use crate::journal::{Journalled, Kind};
 use adw::prelude::*;
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{gio, glib, AlertDialog, ApplicationWindow};
+use gtk::{AlertDialog, ApplicationWindow, gio, glib};
 use libadwaita as adw;
 use libadwaita::{Toast, ToastOverlay};
 use std::path::PathBuf;

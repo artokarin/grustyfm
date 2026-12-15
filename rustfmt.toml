@@ -4,4 +4,3 @@
 # them up at a fraction of the width. CI checks it (`cargo fmt --check`).
 max_width = 100
 use_small_heuristics = "Max"
-style_edition = "2021"

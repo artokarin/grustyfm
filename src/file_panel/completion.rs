@@ -363,7 +363,7 @@ async fn list(folder: gio::File) -> Listing {
             if error.matches(gio::IOErrorEnum::NotFound)
                 || error.matches(gio::IOErrorEnum::NotDirectory) =>
         {
-            return Listing::Missing
+            return Listing::Missing;
         }
         Err(_) => return Listing::Unknown,
     };

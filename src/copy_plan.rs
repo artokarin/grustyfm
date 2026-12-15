@@ -103,7 +103,7 @@ impl CopyPlan {
             names => Some(tr!(
                 "{n} item was not copied: online documents and special files have no contents to copy"
                     | "{n} items were not copied: online documents and special files have no contents to copy"
-                    % names.len()
+                        % names.len()
             )),
         }
     }

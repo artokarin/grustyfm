@@ -20,9 +20,9 @@ use tr::tr;
 
 use crate::file_entry::FileEntry;
 
-use super::columns::{format_date, Column};
-use super::sorting::{SortBy, SortOrder};
 use super::FilePanel;
+use super::columns::{Column, format_date};
+use super::sorting::{SortBy, SortOrder};
 
 /// The folder column's width in the recent files and the wastebasket: a dozen letters of a
 /// path, ellipsized in the middle, the rest by dragging.

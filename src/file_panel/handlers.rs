@@ -21,8 +21,8 @@ use crate::utils;
 /// no menu; browsers stop at about this many too.
 const HISTORY_MENU_LENGTH: usize = 15;
 
-use super::volumes::{VolumeItem, VolumeRowWidgets};
 use super::FilePanel;
+use super::volumes::{VolumeItem, VolumeRowWidgets};
 
 /// The item bound to a list row.
 ///

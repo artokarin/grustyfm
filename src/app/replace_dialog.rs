@@ -98,9 +98,15 @@ impl AppWindow {
 
         // What the conflict is
         let description = if is_directory {
-            tr!("A folder named \"{}\" already exists in the target folder.\n\nWhat do you want to do?", target_name)
+            tr!(
+                "A folder named \"{}\" already exists in the target folder.\n\nWhat do you want to do?",
+                target_name
+            )
         } else {
-            tr!("A file named \"{}\" already exists in the target folder.\n\nWhat do you want to do?", target_name)
+            tr!(
+                "A file named \"{}\" already exists in the target folder.\n\nWhat do you want to do?",
+                target_name
+            )
         };
         let desc_label = gtk::Label::new(Some(&description));
         desc_label.set_halign(gtk::Align::Start);

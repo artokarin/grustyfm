@@ -17,8 +17,8 @@ use gtk::{gdk, glib};
 
 use crate::file_entry::FileEntry;
 
-use super::sorting::name_key;
 use super::FilePanel;
+use super::sorting::name_key;
 
 /// Where to look for a match, from the row the search is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

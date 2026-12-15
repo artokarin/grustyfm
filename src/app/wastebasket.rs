@@ -13,7 +13,7 @@ use gtk::{gio, glib};
 use tr::tr;
 
 use crate::file_entry::FileEntry;
-use crate::file_panel::{wastebasket::Ask, FilePanel};
+use crate::file_panel::{FilePanel, wastebasket::Ask};
 use crate::journal::{self, Item, Operation, Outcome};
 
 use super::delete_ops::{Doomed, Why};

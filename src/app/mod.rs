@@ -31,16 +31,16 @@ pub(crate) mod window_state;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{gdk, gio, Application, ApplicationWindow, EventControllerKey};
+use gtk::{Application, ApplicationWindow, EventControllerKey, gdk, gio};
 use libadwaita::Toast;
 use std::path::{Path, PathBuf};
 
 use tr::tr;
 
 use crate::file_entry::FileEntry;
+use crate::file_panel::FilePanel;
 use crate::file_panel::columns::Column;
 use crate::file_panel::sorting::{self, SortBy};
-use crate::file_panel::FilePanel;
 use crate::utils;
 
 /// What opens the history window.
@@ -61,8 +61,8 @@ pub enum PanelSide {
 
 mod imp {
     use super::*;
-    use gtk::subclass::prelude::*;
     use gtk::TemplateChild;
+    use gtk::subclass::prelude::*;
     use libadwaita::ToastOverlay;
     use std::cell::{Cell, OnceCell};
 
@@ -340,7 +340,7 @@ impl AppWindow {
                         if window.imp().left_panel.address_has_focus()
                             || window.imp().right_panel.address_has_focus() =>
                     {
-                        return glib::Propagation::Proceed
+                        return glib::Propagation::Proceed;
                     }
                     gdk::Key::Tab => window.handle_tab(),
                     _ => return glib::Propagation::Proceed,

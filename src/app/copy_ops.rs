@@ -4,10 +4,10 @@ use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
+use gtk::ApplicationWindow;
 use gtk::glib;
 use gtk::glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::ApplicationWindow;
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, error, info, warn};
@@ -35,9 +35,9 @@ pub(crate) struct CopyOptions {
 
 use crate::destination::Arrival;
 
+use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
-use super::AppWindow;
 
 /// Whether F5 copies at once, and Shift+F5 asks through the dialog — or the other way.
 pub(crate) const COPY_AT_ONCE_KEY: &str = "copy-at-once";
@@ -174,11 +174,7 @@ pub(crate) struct ReplaceAll {
 impl ReplaceAll {
     /// Whether a conflict over a folder (`folder`) or over a file is answered already.
     pub(crate) fn covers(self, folder: bool) -> bool {
-        if folder {
-            self.folders
-        } else {
-            self.files
-        }
+        if folder { self.folders } else { self.files }
     }
 
     /// "Replace all" pressed on a conflict over a folder (`folder`) or over a file.

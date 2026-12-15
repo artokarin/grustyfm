@@ -58,11 +58,11 @@ use history::{NavigationHistory, Place};
 
 pub use breadcrumbs::BREADCRUMBS_KEY;
 pub(crate) use directory::entry_of;
-pub use dnd::{DropAction, DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
+pub use dnd::{DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY, DropAction, DropMode};
 pub use mark_color::{
-    palette_names, rgb_of, rgba_of, swatch_class, MarkColor, MARK_COLOR_KEY, PALETTE,
+    MARK_COLOR_KEY, MarkColor, PALETTE, palette_names, rgb_of, rgba_of, swatch_class,
 };
-pub use marks::{SelectionStyle, CLICK_CLEARS_MARKS_KEY, SELECTION_STYLE_KEY};
+pub use marks::{CLICK_CLEARS_MARKS_KEY, SELECTION_STYLE_KEY, SelectionStyle};
 pub use search::forget_recent;
 use volumes::VolumeItem;
 

@@ -3,7 +3,7 @@
 use crate::file_panel::FilePanel;
 use crate::ui;
 use gtk::prelude::*;
-use gtk::{gio, glib, ApplicationWindow};
+use gtk::{ApplicationWindow, gio, glib};
 use std::path::Path;
 use tr::tr;
 use tracing::{error, info, warn};

@@ -2,7 +2,7 @@
 
 use adw::prelude::*;
 use gtk::prelude::*;
-use gtk::{gio, glib, ApplicationWindow};
+use gtk::{ApplicationWindow, gio, glib};
 use libadwaita as adw;
 use tr::tr;
 
@@ -165,7 +165,7 @@ fn deletion_group(settings: &gio::Settings) -> adw::PreferencesGroup {
 /// What dropping files does: the action with no key held, and whether a copy or a move
 /// asks first.
 fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
-    use crate::file_panel::{DropMode, DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY};
+    use crate::file_panel::{DROP_ACTION_KEY, DROP_ASKS_KEY, DROP_MOVE_ASKS_KEY, DropMode};
 
     let group = adw::PreferencesGroup::builder()
         .title(tr!("preferences group" => "Drag and drop"))
