@@ -180,8 +180,7 @@ tests/gui/wayland-session.sh pytest tests/gui/ -v
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
 # test it costs is the external previewer's, on 26.04 none. See "two runs, not one" below.
-env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
-  dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
+tests/gui/x11-session.sh pytest tests/gui/ -v
 
 # ...and on 24.04 the previewer test, which needs the real runtime directory, ~40 s → 2 passed
 env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 xvfb-run -a \
@@ -226,6 +225,27 @@ Each test launches `target/debug/grustyfm` with an isolated temporary `HOME`, so
 panels open in a prepared directory and the starting state is deterministic. Build the
 debug binary first. The `App` object is a context manager and kills the process even
 when a test fails — never leave stray `grustyfm` processes behind.
+
+**A run leaves nothing in /tmp.** `App.close()` removes the home and the state directory,
+opening on the way down any folder a test locked (`modes={"locked": 0o000}`, which
+`rmtree` alone could not list: one home was left after every full run); SIGTERM and SIGHUP
+end a run as Ctrl+C does, so a stopped run closes its `App` too — only SIGKILL leaves one.
+The wrappers remove the runtime directory they made
+([runtime-dir.sh](tests/gui/runtime-dir.sh)), **once the session has ended and nothing is
+mounted in it**. Ended: a run stopped as a whole stops `dbus-run-session` and `xvfb-run`
+at once, while pytest is still closing its `App` and the shell is on its way out, and a
+directory deleted then came back half-written. The session is what carries the directory
+in `XDG_RUNTIME_DIR` — the wrappers give it to the session's command alone, and D-Bus starts
+its services with it — so those processes are waited for, and stopped after twenty
+seconds. Unmounted: gvfsd-fuse and the document portal mount there, and the network tests'
+`localtest://` shares `/tmp`, the folder it is in — a recursive delete through that mount
+would delete what it serves. A mount left is unmounted, one that will not go keeps the
+directory, and the delete keeps to one filesystem besides. A stopped run's shell logs go
+too; a failed one's stay, as before.
+**The wrappers' shells trap TERM, INT and HUP into an ordinary `exit`**: a bash that dies of
+the signal runs its EXIT trap from the signal's handler, and the Wayland session's inner
+shell, whose trap `wait`s for the shell it started, spun there at full CPU for ever
+(bash 5.3).
 
 ```python
 with App(files=["a.txt"], dirs=["sub"], links={"broken.link": "/nowhere"}) as app:
@@ -386,7 +406,7 @@ which the login session already holds, and is refused with `Permission denied`. 
 archive then mounts but `g_file_get_path()` returns `NULL`, so there is no path to open it
 by. Handing the *application* its own runtime directory does **not** help — gvfsd is
 started by D-Bus activation and inherits the environment of the **bus daemon**, not of the
-client that asked for it. Hence `XDG_RUNTIME_DIR="$(mktemp -d)"` on the wrapper, before
+client that asked for it. Hence the wrappers' runtime directory of their own, set before
 `dbus-run-session`. Without it `NEEDS_ARCHIVES` skips those tests, and its condition is
 exactly that mismatch — our own bus plus a `$XDG_RUNTIME_DIR/gvfs` that is already a mount
 — evaluated at import, while a fresh directory has no `gvfs` in it yet. `NEEDS_GVFS`, which
@@ -437,7 +457,8 @@ as "widget not found". `App(lang=C_LOCALE)` gives the untranslated interface, wh
 what `test_interface_is_translated_not_hardcoded` uses to prove the Russian really comes
 from the catalogue and is not baked into the binary.
 
-**Why the X11 invocation is that baroque** — every part was measured, do not simplify it:
+**Why the X11 invocation is that baroque** ([x11-session.sh](tests/gui/x11-session.sh)) —
+every part was measured, do not simplify it:
 
 - `GDK_BACKEND=x11` (set by the driver): with `WAYLAND_DISPLAY` merely unset, GTK still
   finds `wayland-0` in `XDG_RUNTIME_DIR` and connects to the real compositor, so the

@@ -22,8 +22,8 @@ from driver import (
 
 NEEDS_KEYBOARD = pytest.mark.skipif(
     not keyboard_supported(),
-    reason="the keyboard only works on a display of our own with no WM: "
-           "env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- pytest tests/gui/",
+    reason="the keyboard only works on a display of the tests' own: "
+           "tests/gui/wayland-session.sh or tests/gui/x11-session.sh",
 )
 
 
@@ -2212,7 +2212,8 @@ NEEDS_ARCHIVES = pytest.mark.skipif(
     not _archives_can_be_opened(),
     reason="archives cannot be mounted here: either the gvfs archive backend is missing, "
            "or the login session holds $XDG_RUNTIME_DIR/gvfs and this bus is not its own. "
-           "Pass XDG_RUNTIME_DIR=$(mktemp -d) outside dbus-run-session",
+           "Run under tests/gui/wayland-session.sh or x11-session.sh: they give the bus a "
+           "runtime directory of its own",
 )
 
 
@@ -2373,7 +2374,8 @@ NEEDS_GVFS = pytest.mark.skipif(
     not _localtest_can_be_mounted(),
     reason="a gvfs share cannot be mounted here: either the localtest backend is missing, "
            "or the login session holds $XDG_RUNTIME_DIR/gvfs and this bus is not its own. "
-           "Pass XDG_RUNTIME_DIR=$(mktemp -d) outside dbus-run-session",
+           "Run under tests/gui/wayland-session.sh or x11-session.sh: they give the bus a "
+           "runtime directory of its own",
 )
 
 # The temporary homes live in /tmp, so a share of /tmp is a share that holds them.

@@ -12,15 +12,14 @@ Shell — what a GNOME 50 session is::
 
 On X11, the legacy run, keyboard scenarios included::
 
-    env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" \\
-      xvfb-run -a dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
+    tests/gui/x11-session.sh pytest tests/gui/ -v
 
 A quick run on the live session (the keyboard tests skip themselves)::
 
     pytest tests/gui/ -v
 
-The Wayland wrapper explains itself. Why the X11 one looks like that — every part was
-measured, none of it inferred from the documentation:
+The Wayland wrapper explains itself. Why the X11 one, x11-session.sh, looks like that —
+every part was measured, none of it inferred from the documentation:
 
 * ``GDK_BACKEND=x11`` (set by the driver itself) is required. With ``WAYLAND_DISPLAY``
   merely unset, GTK still finds the ``wayland-0`` socket in ``XDG_RUNTIME_DIR`` and
@@ -34,8 +33,8 @@ measured, none of it inferred from the documentation:
 * Headless does not work at all: under ``GDK_BACKEND=broadway`` GTK4 creates no AT-SPI
   context (it does so only for X11/Wayland) and the application is invisible to the
   driver.
-* ``XDG_RUNTIME_DIR=$(mktemp -d)`` is what makes the archive tests work, and it has to be
-  set **outside** ``dbus-run-session``, not by this driver. gvfsd is started by D-Bus
+* A runtime directory of its own (``XDG_RUNTIME_DIR``) is what makes the archive tests
+  work, and it has to be set **outside** ``dbus-run-session``, not by this driver. gvfsd is started by D-Bus
   activation and therefore inherits the environment of the *bus daemon*, not of the
   application that asked for it — so a variable set for the application alone never
   reaches it. gvfsd-fuse mounts at ``$XDG_RUNTIME_DIR/gvfs``, and the fresh session's copy
@@ -225,6 +224,38 @@ def _schema_dir():
             "Build the debug binary first: cargo build"
         )
     return max(matches, key=os.path.getmtime)
+
+
+def _remove_tree(path):
+    """Removes a directory a test was given, whatever permissions the test left in it.
+
+    A folder of mode 000 cannot be listed, so ``rmtree`` left it — and the home around it —
+    in /tmp after every full run. Each folder is opened to its owner on the way down, links
+    left alone: through a link the change would reach whatever it leads to."""
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        return
+    for root, folders, _files in os.walk(path):
+        for name in folders:
+            folder = os.path.join(root, name)
+            if not os.path.islink(folder):
+                try:
+                    os.chmod(folder, 0o700)
+                except OSError:
+                    pass
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _stopped(signum, _frame):
+    raise KeyboardInterrupt(signal.Signals(signum).name)
+
+
+# A run that is stopped ends as Ctrl+C ends one: the test's ``with App(...)`` closes the
+# application and removes its directories. Python's default for SIGTERM and SIGHUP is to
+# die where it stands, and every run stopped so left a home and a state directory in /tmp.
+signal.signal(signal.SIGTERM, _stopped)
+signal.signal(signal.SIGHUP, _stopped)
 
 
 def _deadline(timeout):
@@ -424,8 +455,8 @@ class App:
             # No compiled schema, say: the application is never started, and the two
             # directories would be left in /tmp — where, sorted by name, they come before
             # the home of any later test that lists /tmp, and push it out of sight.
-            shutil.rmtree(self.home, ignore_errors=True)
-            shutil.rmtree(self.state, ignore_errors=True)
+            _remove_tree(self.home)
+            _remove_tree(self.state)
             raise
         self._env = env
 
@@ -647,8 +678,8 @@ class App:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait(timeout=5)
-        shutil.rmtree(self.home, ignore_errors=True)
-        shutil.rmtree(self.state, ignore_errors=True)
+        _remove_tree(self.home)
+        _remove_tree(self.state)
 
     def close_dialog_gracefully(self, title):
         """Closes one dialog the way its X button does, and leaves the app running.

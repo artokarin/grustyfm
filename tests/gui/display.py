@@ -132,8 +132,7 @@ class X11Display:
         if best is None:
             raise AssertionError(
                 "The application's X window was not found — are the tests running "
-                "outside X11? env -u WAYLAND_DISPLAY xvfb-run -a dbus-run-session -- … "
-                "is what it takes."
+                "outside X11? tests/gui/x11-session.sh is what it takes."
             )
         best.set_input_focus(X.RevertToParent, X.CurrentTime)
         self._xdisplay.sync()

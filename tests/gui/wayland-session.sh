@@ -12,8 +12,7 @@
 # - XDG_RUNTIME_DIR is a directory of its own, set before dbus-run-session: the shell puts
 #   its socket there, and gvfsd — started by D-Bus activation with the bus daemon's
 #   environment — mounts there, which is what the archive tests need (see driver.py).
-#   It is not removed afterwards: gvfsd-fuse mounts in it, and the network tests mount
-#   localtest://, whose share is /tmp — a recursive delete would go through the mount.
+#   It is removed afterwards, once nothing is mounted in it (runtime-dir.sh).
 # - The socket is named wayland-0, the name GTK looks for when WAYLAND_DISPLAY is unset:
 #   whatever D-Bus starts on demand — Sushi for F3 — has no WAYLAND_DISPLAY, the bus
 #   daemon having been started before the shell, and finds this shell by that name.
@@ -29,11 +28,24 @@
 
 set -u
 
+. "$(dirname "$0")/runtime-dir.sh"
+
 runtime=$(mktemp -d /tmp/grustyfm-wayland-runtime-XXXXXX)
 work=$(mktemp -d /tmp/grustyfm-wayland-XXXXXX)
 chmod 700 "$runtime"
-# The logs of the shell, PipeWire and WirePlumber are kept when the command fails.
-trap 'status=$?; if [ $status -eq 0 ]; then rm -rf "$work"; else echo "the session'"'"'s logs: $work" >&2; fi; exit $status' EXIT
+# The logs of the shell, PipeWire and WirePlumber are kept when the command fails — not
+# when the run was stopped.
+stopped=
+trap 'status=$?; remove_runtime_dir "$runtime"
+      if [ $status -eq 0 ] || [ -n "$stopped" ]; then rm -rf "$work"
+      else echo "the session'"'"'s logs: $work" >&2; fi
+      exit $status' EXIT
+# A signal that stops the run becomes an ordinary exit, and the trap above runs as on any
+# exit: a shell that dies of the signal runs it from the signal's handler, where a `wait`
+# spins for ever — the session's own shell, below, did so (bash 5.3).
+trap 'stopped=1; exit 143' TERM
+trap 'stopped=1; exit 130' INT
+trap 'stopped=1; exit 129' HUP
 
 shell_home=$work/home
 extension=$shell_home/.local/share/gnome-shell/extensions/grustyfm-tests@grustyfm
@@ -89,9 +101,11 @@ seed org.gnome.desktop.wm.keybindings begin-move "[]"
 # as locked while it is not.
 seed org.gnome.desktop.lockdown disable-lock-screen true
 
-export XDG_RUNTIME_DIR=$runtime WORK=$work
+export WORK=$work
 export SHELL_ENV="${shell_env[*]}"
-dbus-run-session -- bash -c '
+# The runtime directory for the session alone, which is how its processes are told apart
+# when they are waited for (runtime-dir.sh).
+XDG_RUNTIME_DIR=$runtime dbus-run-session -- bash -c '
     pipewire > "$WORK/pipewire.log" 2>&1 &
     pipewire=$!
     wireplumber > "$WORK/wireplumber.log" 2>&1 &
@@ -100,6 +114,10 @@ dbus-run-session -- bash -c '
         --wayland-display wayland-0 > "$WORK/shell.log" 2>&1 &
     shell=$!
     trap "kill \$shell \$wireplumber \$pipewire 2>/dev/null; wait" EXIT
+    # Exits, not deaths by the signal: see the traps at the top.
+    trap "exit 143" TERM
+    trap "exit 130" INT
+    trap "exit 129" HUP
 
     ready=
     for _ in $(seq 1 120); do
