@@ -56,7 +56,7 @@ const MOUNT_PREFIX: &str = "archive:host=";
 /// a file that is not really an archive fails to mount and falls back to opening it in
 /// the usual way.
 pub fn is_archive(path: &Path) -> bool {
-    let (content_type, _uncertain) = gio::content_type_guess(Some(path), &[]);
+    let (content_type, _uncertain) = gio::content_type_guess(Some(path), None);
     SUPPORTED.contains(&content_type.as_str())
 }
 

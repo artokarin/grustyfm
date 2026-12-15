@@ -270,7 +270,7 @@ impl AppWindow {
             dialog.set_extra_child(Some(&extra));
         }
 
-        dialog.choose(parent, gio::Cancellable::NONE, move |response| {
+        dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
             if response != DELETE {
                 debug!("Permanent deletion cancelled");
             }

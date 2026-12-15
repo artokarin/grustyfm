@@ -546,7 +546,7 @@ impl AppWindow {
     /// Hands the selection to the application `id`, all of it in one launch: the
     /// application decides whether that is one window or several.
     fn open_selection_with(&self, id: &str) {
-        let Some(application) = gio::DesktopAppInfo::new(id) else {
+        let Some(application) = gio_unix::DesktopAppInfo::new(id) else {
             debug!(id, "No such application");
             return;
         };

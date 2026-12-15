@@ -461,21 +461,10 @@ fn local_details(
 /// likeliest, as Nautilus shows it before it has read the file. What says that nothing
 /// claims the name (`aruba.cfg`, a name with no extension) is the fallback type.
 ///
-/// Through the C call, because the binding passes its `&[]` as a pointer to no bytes rather
-/// than as no data, and GIO answers that with `application/x-zerosize` for every name.
+/// No data, not an empty buffer: GIO takes no bytes at all for a file of none, and answers
+/// `application/x-zerosize` whatever the name.
 fn guess_content_type(name: &str) -> Option<String> {
-    use glib::translate::{from_glib_full, ToGlibPtr};
-
-    // SAFETY: a NUL-terminated name, no data, and no flag wanted; the result is a newly
-    // allocated string, which `from_glib_full` takes over.
-    let content_type: glib::GString = unsafe {
-        from_glib_full(gio::ffi::g_content_type_guess(
-            name.to_glib_none().0,
-            std::ptr::null(),
-            0,
-            std::ptr::null_mut(),
-        ))
-    };
+    let (content_type, _) = gio::content_type_guess(Some(name), None);
     (content_type != "application/octet-stream").then(|| content_type.to_string())
 }
 
@@ -542,7 +531,7 @@ fn sniff_content_type(name: &str, path: &Path) -> Option<String> {
     if start.is_empty() {
         return None;
     }
-    let (content_type, _) = gio::content_type_guess(Some(name), &start);
+    let (content_type, _) = gio::content_type_guess(Some(name), Some(start.as_slice()));
     Some(content_type.to_string())
 }
 

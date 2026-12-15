@@ -208,7 +208,7 @@ fn ask(
         .collect();
     dialog.set_extra_child(Some(&crate::ui::short_list(rows)));
 
-    dialog.choose(window, gio::Cancellable::NONE, move |response| {
+    dialog.choose(Some(window), gio::Cancellable::NONE, move |response| {
         then(match response.as_str() {
             KEEP => Some(ExistingFiles::Keep),
             OLDER => Some(ExistingFiles::ReplaceOlder),

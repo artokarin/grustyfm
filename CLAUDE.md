@@ -7,7 +7,8 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
 ## Tech Stack
 
 - **Language**: Rust (edition 2021)
-- **GUI**: GTK4 (v0.9) + Libadwaita (v0.7); widget trees in blueprint (`.blp`)
+- **GUI**: GTK4 (v0.11) + Libadwaita (v0.9), glib and gio 0.22 with gio-unix beside them
+  (`DesktopAppInfo`, `FileDescriptorBased`); widget trees in blueprint (`.blp`)
   markup loaded through `CompositeTemplate`. The gtk4 crate is built with the `v4_14`
   feature, so **GTK 4.14 is the minimum**, checked at build time — see
   [shortcuts.rs](src/app/shortcuts.rs) for what needs it.
@@ -1799,9 +1800,10 @@ share that is already mounted there) does.
   immutable data (`learn_type`); the columns and the sort read either through
   `file_entry::Row`, and a list sorted by type is sorted again when they arrive. The next
   read cancels the pass, through the read's own `Cancellable`. For the name alone,
-  `g_content_type_guess` is called through the FFI with a `NULL` buffer — the binding
-  passes `&[]` as a pointer to no bytes, and GIO answers that with
-  `application/x-zerosize` for every name. GIO's "uncertain" flag is **not** "unknown":
+  `g_content_type_guess` is given **no data** (`None`), not an empty buffer: `&[]` is a
+  file of no bytes, and GIO answers `application/x-zerosize` for every name — which is
+  why it used to be called through the FFI, before gio 0.22 took an `Option`. GIO's
+  "uncertain" flag is **not** "unknown":
   it is set whenever two types claim the name — `*.json`, `*.png`, `*.crt` — and the type
   given is still the likeliest; only `application/octet-stream`, the fallback, means the
   name says nothing. Each column has a **fixed width**, measured from a wide

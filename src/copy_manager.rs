@@ -176,8 +176,9 @@ impl Destination {
         } else {
             (replace()?, false)
         };
-        let fd =
-            stream.dynamic_cast_ref::<gio::FileDescriptorBased>().map(|based| based.as_raw_fd());
+        let fd = stream
+            .dynamic_cast_ref::<gio_unix::FileDescriptorBased>()
+            .map(|based| based.as_raw_fd());
 
         let mut destination = Self {
             stream: Some(stream),
