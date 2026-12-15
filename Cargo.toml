@@ -18,7 +18,7 @@ libadwaita = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 gio = { version = "0.22", features = ["v2_76"] }
 # What gio keeps for Unix alone since 0.21: DesktopAppInfo, FileDescriptorBased.
 gio-unix = "0.22"
-glib = "0.22"
+glib = { version = "0.22", features = ["v2_76"] }
 # gettext-system links the libintl that is already part of glibc. Without the feature
 # the crate builds its own copy of GNU gettext from source, which is both slow and
 # pointless here. The C library is what matters: GtkBuilder translates the strings

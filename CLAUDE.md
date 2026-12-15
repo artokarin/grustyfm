@@ -91,7 +91,7 @@ src/
   places.rs          — the history of visited folders: frecency, search, its file
   journal.rs         — the journal of file operations: what each did, for undoing
   links.rs           — links from the menu: where one may be made, what a symbolic one holds
-  state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late
+  state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late, 0600
   trash.rs           — the wastebasket (freedesktop spec): every trash, a path's place in it,
                        putting back, deleting for good — for its panel and for undoing
   mounts.rs          — what /proc/self/mounts says: the mount points, near and far
