@@ -274,10 +274,10 @@ impl AppWindow {
             }
             let failed = operations::failed().iter().any(|id| !failed_before.contains(id));
             let next = stopping(operations::unfinished(), failed, began.elapsed(), asked);
-            if matches!(next, Stopping::Close | Stopping::Show) {
-                if let Some(question) = open.take() {
-                    question.force_close();
-                }
+            if matches!(next, Stopping::Close | Stopping::Show)
+                && let Some(question) = open.take()
+            {
+                question.force_close();
             }
             match next {
                 Stopping::Wait => glib::ControlFlow::Continue,

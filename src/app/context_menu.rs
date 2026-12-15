@@ -599,10 +599,10 @@ impl AppWindow {
 
     fn open_in_other_panel(&self) {
         let (active, other) = self.panels();
-        if let [folder] = active.targets().as_slice() {
-            if folder.is_dir() {
-                other.navigate_to(&folder.path());
-            }
+        if let [folder] = active.targets().as_slice()
+            && folder.is_dir()
+        {
+            other.navigate_to(&folder.path());
         }
     }
 
@@ -613,10 +613,10 @@ impl AppWindow {
 
     /// A terminal in the one selected folder.
     fn open_terminal_in_selection(&self) {
-        if let [folder] = self.active_panel().targets().as_slice() {
-            if folder.is_dir() {
-                self.open_terminal_in(&folder.path());
-            }
+        if let [folder] = self.active_panel().targets().as_slice()
+            && folder.is_dir()
+        {
+            self.open_terminal_in(&folder.path());
         }
     }
 

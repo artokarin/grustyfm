@@ -281,16 +281,15 @@ impl Drop for Destination {
             cancelled.cancel();
             let _ = stream.close(Some(&cancelled));
         }
-        if self.created {
-            if let Err(error) = gfile::delete(&self.path, None) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    warn!(
-                        path = %self.path.display(),
-                        %error,
-                        "Failed to remove the incomplete copy"
-                    );
-                }
-            }
+        if self.created
+            && let Err(error) = gfile::delete(&self.path, None)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            warn!(
+                path = %self.path.display(),
+                %error,
+                "Failed to remove the incomplete copy"
+            );
         }
     }
 }
@@ -439,10 +438,10 @@ fn copy_file_buffered(
         on_wait(None);
         written.io_ctx(|| tr!("Writing {}", target_path.display()))?;
         on_bytes_copied(bytes_read as u64);
-        if let Some(pace) = pace.as_mut() {
-            if !pace.wait(bytes_read as u64, &is_cancelled) {
-                return Err(FmError::Cancelled);
-            }
+        if let Some(pace) = pace.as_mut()
+            && !pace.wait(bytes_read as u64, &is_cancelled)
+        {
+            return Err(FmError::Cancelled);
         }
     }
 
@@ -840,20 +839,20 @@ impl<'a> DisplacedDirs<'a> {
                     error
                 ));
             }
-            if let Some(unfinished) = unfinished {
-                if let Err(error) = gfile::delete_tree(&unfinished, None) {
-                    warn!(
-                        path = %unfinished.display(),
-                        %error,
-                        "Failed to remove what a failed copy had written"
-                    );
-                    self.left_aside.push(tr!(
-                        "The unfinished copy of \"{}\" could not be deleted: it is beside it, under the name \"{}\" ({})",
-                        original.display(),
-                        name_of(&unfinished),
-                        error
-                    ));
-                }
+            if let Some(unfinished) = unfinished
+                && let Err(error) = gfile::delete_tree(&unfinished, None)
+            {
+                warn!(
+                    path = %unfinished.display(),
+                    %error,
+                    "Failed to remove what a failed copy had written"
+                );
+                self.left_aside.push(tr!(
+                    "The unfinished copy of \"{}\" could not be deleted: it is beside it, under the name \"{}\" ({})",
+                    original.display(),
+                    name_of(&unfinished),
+                    error
+                ));
             }
         }
     }

@@ -55,7 +55,9 @@ pub fn spawn_own(name: &str, work: impl FnOnce() + Send + 'static) {
 /// What is to run, where it was handed and where it may have to go next: a thread that
 /// is refused, and a pool that refuses a task, drop what they were given, so the work
 /// waits in `slot` and runs once, wherever it is first taken out.
-fn runner<F: FnOnce() + Send + 'static>(slot: &Arc<Mutex<Option<F>>>) -> impl FnOnce() + Send {
+fn runner<F: FnOnce() + Send + 'static>(
+    slot: &Arc<Mutex<Option<F>>>,
+) -> impl FnOnce() + Send + use<F> {
     let slot = slot.clone();
     move || {
         if let Some(work) = slot.lock().ok().and_then(|mut slot| slot.take()) {

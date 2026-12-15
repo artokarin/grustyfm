@@ -398,11 +398,11 @@ impl FilePanel {
             move |_, key, _code, modifier| {
                 // A path begins with one of these, so typing it in the list starts one —
                 // as in Nautilus.
-                if !modifier.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
-                    if let Some(start @ ('/' | '~')) = key.to_unicode() {
-                        panel.focus_address(Some(start));
-                        return glib::Propagation::Stop;
-                    }
+                if !modifier.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK)
+                    && let Some(start @ ('/' | '~')) = key.to_unicode()
+                {
+                    panel.focus_address(Some(start));
+                    return glib::Propagation::Stop;
                 }
                 // GNOME's keys for a context menu. Here rather than in the window's
                 // controller: in the path entry Shift+F10 is the entry's own menu.

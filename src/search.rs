@@ -173,10 +173,10 @@ impl Fields {
                 .map(|(amount, unit)| amount.saturating_mul(unit.bytes()))
         };
         let (min_size, max_size) = (bytes(self.min_size), bytes(self.max_size));
-        if let (Some(min), Some(max)) = (min_size, max_size) {
-            if min > max {
-                return Err(tr!("The smallest size is larger than the largest"));
-            }
+        if let (Some(min), Some(max)) = (min_size, max_size)
+            && min > max
+        {
+            return Err(tr!("The smallest size is larger than the largest"));
         }
 
         let (modified_from, modified_to) = match &self.date {
@@ -187,10 +187,10 @@ impl Fields {
                 (Some(since.to_unix()), None)
             }
             DateFields::Between { from, to } => {
-                if let (Some(from), Some(to)) = (from, to) {
-                    if (from.year, from.month, from.day) > (to.year, to.month, to.day) {
-                        return Err(tr!("The first date is after the last"));
-                    }
+                if let (Some(from), Some(to)) = (from, to)
+                    && (from.year, from.month, from.day) > (to.year, to.month, to.day)
+                {
+                    return Err(tr!("The first date is after the last"));
                 }
                 let start = |day: &Day| day.start().map(|at| at.to_unix());
                 // The last day whole: up to the second before the next one begins.

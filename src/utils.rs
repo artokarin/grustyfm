@@ -113,10 +113,10 @@ pub fn transfer_block_reason(
     target_dir: &Path,
 ) -> Option<TransferBlock> {
     for source in sources {
-        if let Some(parent) = source.parent() {
-            if is_same_file(parent, target_dir) {
-                return Some(TransferBlock::SameDirectory);
-            }
+        if let Some(parent) = source.parent()
+            && is_same_file(parent, target_dir)
+        {
+            return Some(TransferBlock::SameDirectory);
         }
 
         if crate::gfile::leads_to_dir(source) && is_inside(target_dir, source) {

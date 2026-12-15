@@ -180,10 +180,10 @@ pub fn in_editor<F>(file_path: &Path, context: &gio::AppLaunchContext, on_error:
 where
     F: FnOnce(String) + 'static,
 {
-    if let Some(app_info) = gio::AppInfo::default_for_type(TEXT, false) {
-        if launch(&app_info, file_path, context) {
-            return;
-        }
+    if let Some(app_info) = gio::AppInfo::default_for_type(TEXT, false)
+        && launch(&app_info, file_path, context)
+    {
+        return;
     }
 
     let in_front = InFront::new(context);

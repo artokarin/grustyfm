@@ -153,10 +153,10 @@ pub(crate) fn display_path_under<'a>(path: &'a Path, gvfs_root: &Path) -> Cow<'a
 /// "what is above this?" — a share answers differently, and an ordinary directory
 /// differently again.
 pub(crate) fn parent_of_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
-    if let Some(location) = enclosing_archive_under(path, gvfs_root) {
-        if location.mount_root == path {
-            return location.archive.parent().map(Path::to_path_buf);
-        }
+    if let Some(location) = enclosing_archive_under(path, gvfs_root)
+        && location.mount_root == path
+    {
+        return location.archive.parent().map(Path::to_path_buf);
     }
 
     path.parent().map(Path::to_path_buf)
@@ -271,12 +271,12 @@ where
             .mount_enclosing_volume_future(gio::MountMountFlags::NONE, None::<&gio::MountOperation>)
             .await;
 
-        if let Err(error) = mounted {
-            if !error.matches(gio::IOErrorEnum::AlreadyMounted) {
-                warn!(%error, "The archive could not be mounted");
-                on_done(Err(OpenError::Mount));
-                return;
-            }
+        if let Err(error) = mounted
+            && !error.matches(gio::IOErrorEnum::AlreadyMounted)
+        {
+            warn!(%error, "The archive could not be mounted");
+            on_done(Err(OpenError::Mount));
+            return;
         }
 
         // Valid straight away: gvfsd-fuse has the mount registered by the time this

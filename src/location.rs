@@ -202,10 +202,10 @@ fn uri(text: &str, schemes: &[String]) -> Option<Target> {
 
     // `file://` is a path in disguise and is unwrapped into one. Mounting it would be
     // nonsense.
-    if scheme == "file" {
-        if let Some(path) = gio::File::for_uri(text).path() {
-            return Some(Target::Local(path));
-        }
+    if scheme == "file"
+        && let Some(path) = gio::File::for_uri(text).path()
+    {
+        return Some(Target::Local(path));
     }
     Some(remote(text.to_owned(), Landing::Exactly))
 }

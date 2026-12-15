@@ -292,11 +292,10 @@ pub fn short_type(content_type: &str) -> &str {
         _ => subtype,
     };
     let subtype = subtype.strip_prefix("x-").unwrap_or(subtype);
-    let subtype = match subtype.strip_prefix("vnd.") {
+    match subtype.strip_prefix("vnd.") {
         Some(tree) => tree.split_once('.').map_or(tree, |(_vendor, rest)| rest),
         None => subtype,
-    };
-    subtype
+    }
 }
 
 // --- the panel's side: the view columns themselves ---

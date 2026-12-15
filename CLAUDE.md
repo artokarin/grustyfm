@@ -6,7 +6,7 @@ GrustyFM is a dual-pane Norton Commander-style file manager written in Rust with
 
 ## Tech Stack
 
-- **Language**: Rust (edition 2021)
+- **Language**: Rust (edition 2024)
 - **GUI**: GTK4 (v0.11) + Libadwaita (v0.9), glib and gio 0.22 with gio-unix beside them
   (`DesktopAppInfo`, `FileDescriptorBased`); widget trees in blueprint (`.blp`)
   markup loaded through `CompositeTemplate`. The gtk4 crate is built with the `v4_14`

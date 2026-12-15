@@ -233,10 +233,8 @@ fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
             }
             CopyItem::Directory { .. } => continue,
         };
-        if unchanged {
-            if let Err(error) = gfile::delete(item.source(), None) {
-                first_error.get_or_insert(error);
-            }
+        if unchanged && let Err(error) = gfile::delete(item.source(), None) {
+            first_error.get_or_insert(error);
         }
     }
 

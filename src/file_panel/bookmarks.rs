@@ -52,31 +52,31 @@ impl FilePanel {
 
         // Put the standard places at the top
         for (dir_opt, name, icon_name) in standard_places {
-            if let Some(dir) = dir_opt {
-                if dir.exists() {
-                    existing_paths.insert(dir.clone());
+            if let Some(dir) = dir_opt
+                && dir.exists()
+            {
+                existing_paths.insert(dir.clone());
 
-                    let row = ListBoxRow::new();
-                    let row_box = Box::new(Orientation::Horizontal, 6);
-                    row_box.set_margin_start(12);
-                    row_box.set_margin_end(12);
-                    row_box.set_margin_top(6);
-                    row_box.set_margin_bottom(6);
+                let row = ListBoxRow::new();
+                let row_box = Box::new(Orientation::Horizontal, 6);
+                row_box.set_margin_start(12);
+                row_box.set_margin_end(12);
+                row_box.set_margin_top(6);
+                row_box.set_margin_bottom(6);
 
-                    let icon = Image::from_icon_name(icon_name);
-                    icon.set_pixel_size(16);
+                let icon = Image::from_icon_name(icon_name);
+                icon.set_pixel_size(16);
 
-                    let label = Label::new(Some(name.as_str()));
-                    label.set_halign(gtk::Align::Start);
-                    label.set_hexpand(true);
+                let label = Label::new(Some(name.as_str()));
+                label.set_halign(gtk::Align::Start);
+                label.set_hexpand(true);
 
-                    row_box.append(&icon);
-                    row_box.append(&label);
-                    row.set_child(Some(&row_box));
+                row_box.append(&icon);
+                row_box.append(&label);
+                row.set_child(Some(&row_box));
 
-                    bookmarks_list.append(&row);
-                    bookmark_paths.push((name, dir.clone()));
-                }
+                bookmarks_list.append(&row);
+                bookmark_paths.push((name, dir.clone()));
             }
         }
 

@@ -63,10 +63,9 @@ fn what_is_at(path: &Path) -> Found {
     // administrator: an archive is not opened as a folder there (see `handlers.rs`).
     if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory)
         && !crate::admin::is_admin(path)
+        && let Some(found) = archive_on_the_way(path)
     {
-        if let Some(found) = archive_on_the_way(path) {
-            return found;
-        }
+        return found;
     }
 
     match error.kind() {

@@ -190,10 +190,10 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
             let Ok(blocked) = looked.await else { return };
             HOVERED.with_borrow_mut(|hovered| {
                 // Not if another drag has begun meanwhile.
-                if asked_for.upgrade().is_some_and(|drop| hovered.drop.upgrade() == Some(drop)) {
-                    if let Some(seen) = hovered.places.get_mut(&place) {
-                        seen.blocked = Some(blocked);
-                    }
+                if asked_for.upgrade().is_some_and(|drop| hovered.drop.upgrade() == Some(drop))
+                    && let Some(seen) = hovered.places.get_mut(&place)
+                {
+                    seen.blocked = Some(blocked);
                 }
             });
         });

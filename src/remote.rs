@@ -643,22 +643,22 @@ where
         let mounted =
             file.mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&operation)).await;
 
-        if let Err(error) = mounted {
-            if !error.matches(gio::IOErrorEnum::AlreadyMounted) {
-                // FailedHandled is gio's way of saying the mount operation has already
-                // put the reason in front of the user — a second dialog would only
-                // repeat it. Cancelled is the user closing the password prompt.
-                let handled = error.matches(gio::IOErrorEnum::FailedHandled)
-                    || error.matches(gio::IOErrorEnum::Cancelled);
+        if let Err(error) = mounted
+            && !error.matches(gio::IOErrorEnum::AlreadyMounted)
+        {
+            // FailedHandled is gio's way of saying the mount operation has already
+            // put the reason in front of the user — a second dialog would only
+            // repeat it. Cancelled is the user closing the password prompt.
+            let handled = error.matches(gio::IOErrorEnum::FailedHandled)
+                || error.matches(gio::IOErrorEnum::Cancelled);
 
-                warn!(%error, "The location could not be mounted");
-                on_done(Err(if handled {
-                    OpenError::Cancelled
-                } else {
-                    OpenError::Mount(error.message().to_owned())
-                }));
-                return;
-            }
+            warn!(%error, "The location could not be mounted");
+            on_done(Err(if handled {
+                OpenError::Cancelled
+            } else {
+                OpenError::Mount(error.message().to_owned())
+            }));
+            return;
         }
 
         // Valid straight away: gvfsd-fuse has the mount registered by the time this

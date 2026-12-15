@@ -238,17 +238,16 @@ impl FilePanel {
     /// on others would be a trap.
     pub(super) fn context_menu_from_keyboard(&self) {
         let column_view = self.imp().column_view.get();
-        if self.selection_style() == super::SelectionStyle::Selection {
-            if let Some(position) = self.focused_position().filter(|&at| !self.is_parent_row(at)) {
-                if !self.imp().multi_model().is_selected(position) {
-                    column_view.scroll_to(
-                        position,
-                        None,
-                        gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
-                        None,
-                    );
-                }
-            }
+        if self.selection_style() == super::SelectionStyle::Selection
+            && let Some(position) = self.focused_position().filter(|&at| !self.is_parent_row(at))
+            && !self.imp().multi_model().is_selected(position)
+        {
+            column_view.scroll_to(
+                position,
+                None,
+                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
+                None,
+            );
         }
         let subject = self.targets();
 

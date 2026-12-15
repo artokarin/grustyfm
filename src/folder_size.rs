@@ -121,12 +121,11 @@ fn add_item(info: &gio::FileInfo, tally: &Tally, seen: &mut HashSet<String>) {
     let linked = info.has_attribute("unix::nlink")
         && info.attribute_uint32("unix::nlink") > 1
         && info.has_attribute("id::file");
-    if linked {
-        if let Some(id) = info.attribute_string("id::file") {
-            if !seen.insert(id.to_string()) {
-                return;
-            }
-        }
+    if linked
+        && let Some(id) = info.attribute_string("id::file")
+        && !seen.insert(id.to_string())
+    {
+        return;
     }
     tally.files.fetch_add(1, Ordering::Relaxed);
     if info.has_attribute("standard::size") {

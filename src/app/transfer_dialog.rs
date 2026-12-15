@@ -482,10 +482,10 @@ impl Dialog {
         self.generation.set(generation);
         let dialog = Rc::downgrade(self);
         glib::timeout_add_local_once(SETTLE, move || {
-            if let Some(dialog) = dialog.upgrade() {
-                if dialog.generation.get() == generation {
-                    dialog.judge_now(generation);
-                }
+            if let Some(dialog) = dialog.upgrade()
+                && dialog.generation.get() == generation
+            {
+                dialog.judge_now(generation);
             }
         });
     }
@@ -526,10 +526,11 @@ impl Dialog {
                 judge(&path, folder_meant, &sources, purpose, relative)
             })
             .await;
-            if let (Some(dialog), Ok(verdict)) = (dialog.upgrade(), verdict) {
-                if dialog.generation.get() == generation && !dialog.going.get() {
-                    dialog.show(&verdict);
-                }
+            if let (Some(dialog), Ok(verdict)) = (dialog.upgrade(), verdict)
+                && dialog.generation.get() == generation
+                && !dialog.going.get()
+            {
+                dialog.show(&verdict);
             }
         });
     }

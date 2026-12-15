@@ -997,12 +997,12 @@ impl FilePanel {
             let text = imp.path_entry.text().to_string();
             let (folder, start) = split(&text);
             let names: Vec<&Candidate> = rows.iter().filter(|row| !row.whole).collect();
-            if let Some(common) = common_start(&names) {
-                if common.chars().count() > start.chars().count() {
-                    imp.path_entry.set_text(&format!("{folder}{common}"));
-                    imp.path_entry.set_position(-1);
-                    return;
-                }
+            if let Some(common) = common_start(&names)
+                && common.chars().count() > start.chars().count()
+            {
+                imp.path_entry.set_text(&format!("{folder}{common}"));
+                imp.path_entry.set_position(-1);
+                return;
             }
         }
 
@@ -1143,10 +1143,10 @@ impl FilePanel {
     }
 
     fn hide_completion(&self) {
-        if let Some(widgets) = self.imp().completion_widgets.get() {
-            if widgets.popover.is_visible() {
-                widgets.popover.popdown();
-            }
+        if let Some(widgets) = self.imp().completion_widgets.get()
+            && widgets.popover.is_visible()
+        {
+            widgets.popover.popdown();
         }
     }
 

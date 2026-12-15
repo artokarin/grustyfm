@@ -526,10 +526,10 @@ impl FilePanel {
         }
         let model = imp.selection_model();
         for position in 0..model.n_items() {
-            if let Some(entry) = model.item(position).and_downcast::<FileEntry>() {
-                if let Some(marked) = decide(&entry, entry.marked()) {
-                    entry.set_marked(marked);
-                }
+            if let Some(entry) = model.item(position).and_downcast::<FileEntry>()
+                && let Some(marked) = decide(&entry, entry.marked())
+            {
+                entry.set_marked(marked);
             }
         }
     }
@@ -539,10 +539,11 @@ impl FilePanel {
         let paths: HashSet<&PathBuf> = paths.iter().collect();
         let model = self.imp().selection_model();
         for position in 0..model.n_items() {
-            if let Some(entry) = model.item(position).and_downcast::<FileEntry>() {
-                if entry.marked() && paths.contains(&entry.path()) {
-                    entry.set_marked(false);
-                }
+            if let Some(entry) = model.item(position).and_downcast::<FileEntry>()
+                && entry.marked()
+                && paths.contains(&entry.path())
+            {
+                entry.set_marked(false);
             }
         }
     }

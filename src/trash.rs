@@ -269,11 +269,11 @@ fn own_trash_of(path: &Path, uid: u32) -> Option<(Trash, &Path)> {
                 let trash = Trash { dir: top.join(name), topdir: Some(top) };
                 return Some((trash, below));
             }
-        } else if name == ".Trash" {
-            if let Ok(below) = rest.strip_prefix(Path::new(&uid).join("files")) {
-                let trash = Trash { dir: top.join(name).join(&uid), topdir: Some(top) };
-                return Some((trash, below));
-            }
+        } else if name == ".Trash"
+            && let Ok(below) = rest.strip_prefix(Path::new(&uid).join("files"))
+        {
+            let trash = Trash { dir: top.join(name).join(&uid), topdir: Some(top) };
+            return Some((trash, below));
         }
         top.push(component);
     }
@@ -406,10 +406,10 @@ pub fn forget(item: &Path) {
     let Some(located) = locate(item).filter(Located::is_item) else { return };
     let Some(top) = &located.top else { return };
     let info = located.trash.info_of(top);
-    if let Err(error) = std::fs::remove_file(&info) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(info = %info.display(), %error, "A trash info stayed");
-        }
+    if let Err(error) = std::fs::remove_file(&info)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(info = %info.display(), %error, "A trash info stayed");
     }
 }
 

@@ -444,14 +444,11 @@ impl Checker {
     /// What is pasted is read for its digest; one of another algorithm switches to it,
     /// through its toggle, so that the header says so.
     fn compare_changed(self: &Rc<Self>) {
-        if let Some((algorithm, _)) = checksum::expected_from(&self.compare.text()) {
-            if algorithm != self.algorithm.get() {
-                if let Some((_, toggle)) =
-                    self.toggles.iter().find(|(choice, _)| *choice == algorithm)
-                {
-                    toggle.set_active(true);
-                }
-            }
+        if let Some((algorithm, _)) = checksum::expected_from(&self.compare.text())
+            && algorithm != self.algorithm.get()
+            && let Some((_, toggle)) = self.toggles.iter().find(|(choice, _)| *choice == algorithm)
+        {
+            toggle.set_active(true);
         }
         self.refresh();
     }

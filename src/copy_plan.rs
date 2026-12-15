@@ -522,14 +522,14 @@ mod tests {
 
         let targets: Vec<_> = plan.items.iter().map(|i| i.target().to_path_buf()).collect();
         for (index, item) in plan.items.iter().enumerate() {
-            if let Some(parent) = item.target().parent() {
-                if let Some(parent_index) = targets.iter().position(|t| t == parent) {
-                    assert!(
-                        parent_index < index,
-                        "{} comes before its parent",
-                        item.target().display()
-                    );
-                }
+            if let Some(parent) = item.target().parent()
+                && let Some(parent_index) = targets.iter().position(|t| t == parent)
+            {
+                assert!(
+                    parent_index < index,
+                    "{} comes before its parent",
+                    item.target().display()
+                );
             }
         }
     }

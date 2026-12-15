@@ -99,11 +99,11 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
                 outcome.failures.push((items[*index].clone(), error.to_string()));
             }
         }
-        if let Some(pace) = pace.as_mut() {
-            if !pace.wait(1, &|| progress.checkpoint()) {
-                outcome.cancelled = true;
-                break;
-            }
+        if let Some(pace) = pace.as_mut()
+            && !pace.wait(1, &|| progress.checkpoint())
+        {
+            outcome.cancelled = true;
+            break;
         }
     }
     outcome

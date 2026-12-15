@@ -446,10 +446,10 @@ pub fn forget_recent(paths: &[PathBuf]) {
     let manager = gtk::RecentManager::default();
     for info in manager.items() {
         let path = gio::File::for_uri(&info.uri()).path();
-        if path.is_some_and(|path| paths.contains(&path)) {
-            if let Err(error) = manager.remove_item(&info.uri()) {
-                warn!(uri = %info.uri(), %error, "A recent file stayed on the list");
-            }
+        if path.is_some_and(|path| paths.contains(&path))
+            && let Err(error) = manager.remove_item(&info.uri())
+        {
+            warn!(uri = %info.uri(), %error, "A recent file stayed on the list");
         }
     }
 }

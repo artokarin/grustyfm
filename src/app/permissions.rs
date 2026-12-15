@@ -236,22 +236,23 @@ pub(super) fn groups(
 
     // Not in an administrator's place: the contents are never walked as root (see
     // `modes::apply_to_contents`).
-    if let [only] = editable.as_slice() {
-        if only.is_dir && !admin::is_admin(&only.path) {
-            let contents = gtk::Button::builder()
-                .label(tr!("To the contents…"))
-                .tooltip_text(tr!("Give the files and folders inside permissions of their own"))
-                .valign(gtk::Align::Center)
-                .build();
-            contents.add_css_class("flat");
-            let weak = Rc::downgrade(&editor);
-            contents.connect_clicked(move |_| {
-                if let Some(editor) = weak.upgrade() {
-                    editor.open_contents_dialog();
-                }
-            });
-            access.set_header_suffix(Some(&contents));
-        }
+    if let [only] = editable.as_slice()
+        && only.is_dir
+        && !admin::is_admin(&only.path)
+    {
+        let contents = gtk::Button::builder()
+            .label(tr!("To the contents…"))
+            .tooltip_text(tr!("Give the files and folders inside permissions of their own"))
+            .valign(gtk::Align::Center)
+            .build();
+        contents.add_css_class("flat");
+        let weak = Rc::downgrade(&editor);
+        contents.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.open_contents_dialog();
+            }
+        });
+        access.set_header_suffix(Some(&contents));
     }
 
     Editor::connect(&editor);
@@ -485,10 +486,10 @@ impl Editor {
                 }
             }
             editor.reload(false);
-            if let (Some(app), Some((first, _))) = (editor.app.upgrade(), editor.paths.first()) {
-                if let Some(parent) = first.parent() {
-                    app.refresh_panels_under(parent);
-                }
+            if let (Some(app), Some((first, _))) = (editor.app.upgrade(), editor.paths.first())
+                && let Some(parent) = first.parent()
+            {
+                app.refresh_panels_under(parent);
             }
         });
     }
@@ -516,10 +517,10 @@ fn fill_combo(
         entries.push((None, tr!("(different)")));
     }
     entries.extend(named.iter().map(|(id, name)| (Some(*id), name.clone())));
-    if let Some(id) = same {
-        if !named.iter().any(|(known, _)| *known == id) {
-            entries.push((Some(id), id.to_string()));
-        }
+    if let Some(id) = same
+        && !named.iter().any(|(known, _)| *known == id)
+    {
+        entries.push((Some(id), id.to_string()));
     }
 
     let names: Vec<&str> = entries.iter().map(|(_, name)| name.as_str()).collect();

@@ -108,10 +108,10 @@ impl Footprint {
         };
         let mut disks = Vec::new();
         for path in paths {
-            if let Some(disk) = disk_of(path) {
-                if !disks.contains(&disk) {
-                    disks.push(disk);
-                }
+            if let Some(disk) = disk_of(path)
+                && !disks.contains(&disk)
+            {
+                disks.push(disk);
             }
         }
         disks
@@ -158,14 +158,14 @@ fn split_dev(dev: u64) -> (u64, u64) {
 /// sysfs does not know: tmpfs, a btrfs subvolume.
 fn whole_disk(sysfs: &Path, device: &str, depth: u32) -> Option<String> {
     let dir = std::fs::canonicalize(sysfs.join(device)).ok()?;
-    if depth < 4 {
-        if let Ok(entries) = std::fs::read_dir(dir.join("slaves")) {
-            let under: Vec<_> = entries.flatten().collect();
-            if let [only] = under.as_slice() {
-                if let Ok(number) = std::fs::read_to_string(only.path().join("dev")) {
-                    return whole_disk(sysfs, number.trim(), depth + 1);
-                }
-            }
+    if depth < 4
+        && let Ok(entries) = std::fs::read_dir(dir.join("slaves"))
+    {
+        let under: Vec<_> = entries.flatten().collect();
+        if let [only] = under.as_slice()
+            && let Ok(number) = std::fs::read_to_string(only.path().join("dev"))
+        {
+            return whole_disk(sysfs, number.trim(), depth + 1);
         }
     }
     if dir.join("partition").exists() {

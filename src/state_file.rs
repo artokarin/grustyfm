@@ -42,11 +42,11 @@ pub fn write(name: &str, text: Option<String>) {
     };
 
     let file = path(name);
-    if let Some(dir) = file.parent() {
-        if let Err(error) = std::fs::create_dir_all(dir) {
-            warn!(dir = %dir.display(), %error, "A state file could not be saved");
-            return;
-        }
+    if let Some(dir) = file.parent()
+        && let Err(error) = std::fs::create_dir_all(dir)
+    {
+        warn!(dir = %dir.display(), %error, "A state file could not be saved");
+        return;
     }
     // Written aside and renamed into place: a crash halfway leaves the old one.
     if let Err(error) = glib::file_set_contents(&file, text.as_bytes()) {

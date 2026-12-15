@@ -257,10 +257,11 @@ fn fill_one(
         ));
     }
 
-    if !item.is_dir && !item.is_broken {
-        if let Some(application) = gio::AppInfo::default_for_type(&content_type_of(item), false) {
-            rows.add(&property(&tr!("Opens with"), &application.name()));
-        }
+    if !item.is_dir
+        && !item.is_broken
+        && let Some(application) = gio::AppInfo::default_for_type(&content_type_of(item), false)
+    {
+        rows.add(&property(&tr!("Opens with"), &application.name()));
     }
     if item.is_dir {
         rows.add(&free_space_row(&item.path, cancellable));
