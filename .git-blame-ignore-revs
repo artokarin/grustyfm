@@ -4,3 +4,6 @@
 
 # rustfmt over the whole crate, at a width of 100 with the Max heuristics
 d0df2bc6242b0a3f529ef18f9d89ab8dc4625430
+
+# The same, in the 2024 edition's style
+5baaafd9e912dc9a5551dba839402d03dcdb6c58

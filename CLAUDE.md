@@ -2666,14 +2666,15 @@ into a GPLv3 program; [deny.toml](deny.toml) lists the ones allowed, and `cargo 
 refuses any other.
 
 **The code is rustfmt's** ([rustfmt.toml](rustfmt.toml): a width of 100, the `Max`
-heuristics, which keep a short call on one line), and CI refuses code it would change:
-run `cargo fmt` before a commit. The commit that formatted everything is in
-[.git-blame-ignore-revs](.git-blame-ignore-revs), which GitHub's blame reads by itself;
-locally, `git config blame.ignoreRevsFile .git-blame-ignore-revs`. **A comment just above
-a `tr!` goes to the translators**: xtr takes the comment on the line right before the line
-the macro is on. rustfmt moves lines, so after a large reformat compare the `#.` notes in
-`po/grustyfm.pot` before and after — it once took a translator's note away and put a code
-comment in.
+heuristics, which keep a short call on one line; the style is the edition's, 2024's, which
+lays out a `tr!` with a long string too, where 2021's left it as written), and CI refuses
+code it would change: run `cargo fmt` before a commit. The commits that formatted
+everything are in [.git-blame-ignore-revs](.git-blame-ignore-revs), which GitHub's blame
+reads by itself; locally, `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+**A comment just above a `tr!` goes to the translators**: xtr takes the comment on the line
+right before the line the macro is on. rustfmt moves lines, so after a large reformat
+compare the `#.` notes in `po/grustyfm.pot` before and after — it once took a translator's
+note away and put a code comment in.
 
 - Main branch is `master`
 - CI: GitHub Actions (`.github/workflows/rust.yml`) — `cargo fmt --check` as a job of
