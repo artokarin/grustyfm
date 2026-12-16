@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 19:25+0300\n"
+"POT-Creation-Date: 2026-12-16 15:20+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -17,15 +17,15 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: data/com.github.grustyfm.desktop.in:4
+#: data/io.github.artokarin.GrustyFM.desktop.in:4
 msgid "GrustyFM"
 msgstr "GrustyFM"
 
-#: data/com.github.grustyfm.desktop.in:5
+#: data/io.github.artokarin.GrustyFM.desktop.in:5
 msgid "Manage files in two panels"
 msgstr "Управление файлами в двух панелях"
 
-#: data/com.github.grustyfm.desktop.in:6
+#: data/io.github.artokarin.GrustyFM.desktop.in:6
 msgid "folder;manager;files;explore;disk;filesystem;two panels;commander;"
 msgstr ""
 "папка;менеджер;файлы;диск;файловая система;две "
@@ -556,7 +556,7 @@ msgid "Copy the path"
 msgstr "Копировать путь"
 
 #: src/app/context_menu.rs:168 src/app/context_menu.rs:268
-#: src/app/preferences.rs:31
+#: src/app/preferences.rs:33
 msgid "Show hidden files"
 msgstr "Показывать скрытые файлы"
 
@@ -1314,7 +1314,7 @@ msgstr "Убрать из истории: {}"
 msgid "Today"
 msgstr "Сегодня"
 
-#: src/app/history_window.rs:644 src/file_panel/columns.rs:219
+#: src/app/history_window.rs:644 src/file_panel/columns.rs:226
 msgid "Yesterday"
 msgstr "Вчера"
 
@@ -1420,19 +1420,19 @@ msgstr "в источнике старше"
 msgid "the same date"
 msgstr "даты одинаковые"
 
-#: src/app/mod.rs:704
+#: src/app/mod.rs:705
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:719
+#: src/app/mod.rs:720
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:809
+#: src/app/mod.rs:810
 msgid "These are the recent files, not a folder"
 msgstr "Это недавние файлы, а не папка"
 
-#: src/app/mod.rs:813
+#: src/app/mod.rs:814
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -1514,6 +1514,10 @@ msgstr "Ничего не перемещено"
 #: src/app/move_ops.rs:1117
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
+
+#: src/app/opening.rs:91
+msgid "Could not show the properties: {}"
+msgstr "Не удалось показать свойства: {}"
 
 #: src/app/operations_view.rs:231
 msgid "File operations are still going on"
@@ -1709,7 +1713,7 @@ msgstr "Нужны права администратора, а бэкенд admi
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:459 src/app/undo.rs:91 src/file_panel/address.rs:339
+#: src/app/permissions.rs:459 src/app/undo.rs:91 src/file_panel/address.rs:389
 #: src/remote.rs:596
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
@@ -1759,71 +1763,91 @@ msgctxt "preferences page"
 msgid "General"
 msgstr "Общие"
 
-#: src/app/preferences.rs:27
+#: src/app/preferences.rs:29
 msgctxt "preferences group"
 msgid "Display"
 msgstr "Отображение"
 
-#: src/app/preferences.rs:32
+#: src/app/preferences.rs:34
 msgid "Files and folders whose name begins with a dot"
 msgstr "Файлы и папки, начинающиеся с точки"
 
-#: src/app/preferences.rs:41
+#: src/app/preferences.rs:43
 msgid "Show the path as buttons"
 msgstr "Показывать путь кнопками"
 
-#: src/app/preferences.rs:42
+#: src/app/preferences.rs:44
 msgid "One button per folder; Ctrl+L switches to typing a path"
 msgstr "По кнопке на папку; Ctrl+L — ввести путь текстом"
 
-#: src/app/preferences.rs:48
+#: src/app/preferences.rs:50
 msgid "Remember where the panels are divided"
 msgstr "Запоминать положение разделителя панелей"
 
-#: src/app/preferences.rs:49
+#: src/app/preferences.rs:51
 msgid "If off, the panels are of equal width at every start"
 msgstr "Если выключено, при каждом запуске панели одинаковой ширины"
 
-#: src/app/preferences.rs:58
+#: src/app/preferences.rs:60
 msgctxt "preferences group"
 msgid "Viewing"
 msgstr "Просмотр"
 
-#: src/app/preferences.rs:61
+#: src/app/preferences.rs:63
 msgid "External previewer"
 msgstr "Внешний просмотрщик"
 
-#: src/app/preferences.rs:62
+#: src/app/preferences.rs:64
 msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 "Использовать GNOME Sushi для предпросмотра изображений, PDF, видео и шрифтов"
 
-#: src/app/preferences.rs:72
+#: src/app/preferences.rs:74
 msgctxt "preferences group"
 msgid "History"
 msgstr "История"
 
-#: src/app/preferences.rs:74
+#: src/app/preferences.rs:76
 msgid "Keep a history"
 msgstr "Сохранять историю"
 
-#: src/app/preferences.rs:76
+#: src/app/preferences.rs:78
 msgid ""
 "The path entry suggests the folders visited; turning it off erases the "
 "history"
 msgstr ""
 "Посещённые папки подсказываются в строке пути; выключение стирает историю"
 
-#: src/app/preferences.rs:119
+#: src/app/preferences.rs:123
+msgid "Default file manager"
+msgstr "Файловый менеджер по умолчанию"
+
+#: src/app/preferences.rs:125
+msgid ""
+"Folders open in GrustyFM, from other programs too, as a browser's \"Show in "
+"folder\""
+msgstr ""
+"Папки открываются в GrustyFM, и из других программ тоже — как «Показать в "
+"папке» в браузере"
+
+#: src/app/preferences.rs:131
+msgid "GrustyFM has to be installed first: sudo make install"
+msgstr "Сначала установите GrustyFM: sudo make install"
+
+#: src/app/preferences.rs:140
+msgid "Could not change it: {}"
+msgstr "Не удалось изменить: {}"
+
+#: src/app/preferences.rs:151
 msgctxt "preferences group"
 msgid "Copying and moving"
 msgstr "Копирование и перемещение"
 
-#: src/app/preferences.rs:122
+#: src/app/preferences.rs:154
 msgid "Copy with F5 at once, without the dialog"
 msgstr "Копировать по F5 сразу, без окна"
 
-#: src/app/preferences.rs:123
+#: src/app/preferences.rs:155
 msgid ""
 "With the dialog's defaults. Shift+F5, and a click on the F5 button with "
 "Shift or Ctrl, open the dialog"
@@ -1831,11 +1855,11 @@ msgstr ""
 "С параметрами окна по умолчанию. Окно открывают Shift+F5 и щелчок по кнопке "
 "F5 с Shift или Ctrl"
 
-#: src/app/preferences.rs:129
+#: src/app/preferences.rs:161
 msgid "Move with F6 at once, without the dialog"
 msgstr "Перемещать по F6 сразу, без окна"
 
-#: src/app/preferences.rs:130
+#: src/app/preferences.rs:162
 msgid ""
 "With the dialog's defaults. Shift+F6, and a click on the F6 button with "
 "Shift or Ctrl, open the dialog"
@@ -1843,11 +1867,11 @@ msgstr ""
 "С параметрами окна по умолчанию. Окно открывают Shift+F6 и щелчок по кнопке "
 "F6 с Shift или Ctrl"
 
-#: src/app/preferences.rs:136 src/app/transfer_dialog.rs:372
+#: src/app/preferences.rs:168 src/app/transfer_dialog.rs:372
 msgid "Copy in the background"
 msgstr "Копировать в фоне"
 
-#: src/app/preferences.rs:137
+#: src/app/preferences.rs:169
 msgid ""
 "Start copying in the background right away. The progress window can be "
 "opened from the background operations menu"
@@ -1855,11 +1879,11 @@ msgstr ""
 "Запускать копирование сразу в фоновом режиме. Окно с прогрессом копирования "
 "можно открыть через меню фоновых операций"
 
-#: src/app/preferences.rs:143 src/app/transfer_dialog.rs:370
+#: src/app/preferences.rs:175 src/app/transfer_dialog.rs:370
 msgid "Move in the background"
 msgstr "Перемещать в фоне"
 
-#: src/app/preferences.rs:144
+#: src/app/preferences.rs:176
 msgid ""
 "Start moving in the background right away. The progress window can be opened "
 "from the background operations menu"
@@ -1867,48 +1891,48 @@ msgstr ""
 "Запускать перемещение сразу в фоновом режиме. Окно с прогрессом перемещения "
 "можно открыть через меню фоновых операций"
 
-#: src/app/preferences.rs:155
+#: src/app/preferences.rs:187
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr "Удаление"
 
-#: src/app/preferences.rs:157
+#: src/app/preferences.rs:189
 msgid "Ask for confirmation before deleting permanently"
 msgstr "Запрашивать подтверждение перед безвозвратным удалением"
 
-#: src/app/preferences.rs:158
+#: src/app/preferences.rs:190
 msgid ""
 "For one file or folder its name is typed, for several how many there are"
 msgstr "Для одного файла или папки вводится его имя, для нескольких — их число"
 
-#: src/app/preferences.rs:171
+#: src/app/preferences.rs:203
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr "Перетаскивание"
 
-#: src/app/preferences.rs:172
+#: src/app/preferences.rs:204
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
 
-#: src/app/preferences.rs:177 src/app/shortcuts.rs:102
+#: src/app/preferences.rs:209 src/app/shortcuts.rs:102
 #: src/app/transfer_dialog.rs:291
 msgid "Copy"
 msgstr "Копировать"
 
-#: src/app/preferences.rs:177
+#: src/app/preferences.rs:209
 msgid "Move within a disk, copy onto another"
 msgstr "Перемещать в пределах диска, на другой — копировать"
 
-#: src/app/preferences.rs:180
+#: src/app/preferences.rs:212
 msgid "Dropping files"
 msgstr "При перетаскивании"
 
-#: src/app/preferences.rs:199
+#: src/app/preferences.rs:231
 msgid "Ask before copying"
 msgstr "Спрашивать перед копированием"
 
-#: src/app/preferences.rs:201
+#: src/app/preferences.rs:233
 msgid ""
 "When copying by dragging, first show the dialog to set the options and "
 "confirm"
@@ -1916,39 +1940,39 @@ msgstr ""
 "При копировании через перетаскивание сначала показывать диалоговое окно для "
 "настройки параметров и подтверждения"
 
-#: src/app/preferences.rs:208
+#: src/app/preferences.rs:240
 msgid "Ask before moving"
 msgstr "Спрашивать перед перемещением"
 
-#: src/app/preferences.rs:210
+#: src/app/preferences.rs:242
 msgid ""
 "When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 "При перемещении через перетаскивание сначала показывать диалоговое окно для "
 "настройки параметров и подтверждения"
 
-#: src/app/preferences.rs:226
+#: src/app/preferences.rs:258
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:228
+#: src/app/preferences.rs:260
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:231
+#: src/app/preferences.rs:263
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:234
+#: src/app/preferences.rs:266
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:245
+#: src/app/preferences.rs:277
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:247
+#: src/app/preferences.rs:279
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -2917,9 +2941,9 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:73 src/file_panel/address.rs:367
-#: src/file_panel/address.rs:389 src/file_panel/address.rs:420
-#: src/file_panel/search.rs:967
+#: src/file_panel/address.rs:73 src/file_panel/address.rs:417
+#: src/file_panel/address.rs:439 src/file_panel/address.rs:472
+#: src/file_panel/search.rs:970
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -3013,22 +3037,22 @@ msgctxt "file list column"
 msgid "Detailed Type"
 msgstr "Подробный тип"
 
-#: src/file_panel/columns.rs:215
+#: src/file_panel/columns.rs:222
 msgctxt "file list date, full"
 msgid "%Y-%m-%d %R"
 msgstr "%d.%m.%Y %R"
 
-#: src/file_panel/columns.rs:217
+#: src/file_panel/columns.rs:224
 msgctxt "file list date, today"
 msgid "%R"
 msgstr "%R"
 
-#: src/file_panel/columns.rs:221
+#: src/file_panel/columns.rs:228
 msgctxt "file list date, this year"
 msgid "%b %-d"
 msgstr "%-d %b"
 
-#: src/file_panel/columns.rs:223
+#: src/file_panel/columns.rs:230
 msgctxt "file list date, an earlier year"
 msgid "%b %-d %Y"
 msgstr "%-d %b %Y"
@@ -3227,20 +3251,20 @@ msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:781
+#: src/file_panel/search.rs:783
 msgid "Recent files: {}"
 msgstr "Недавние файлы: {}"
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:786
+#: src/file_panel/search.rs:788
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:954
+#: src/file_panel/search.rs:957
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:966
+#: src/file_panel/search.rs:969
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
@@ -3379,7 +3403,7 @@ msgstr[0] "В этой папке уже есть {n} из этих имён"
 msgstr[1] "В этой папке уже есть {n} из этих имён"
 msgstr[2] "В этой папке уже есть {n} из этих имён"
 
-#: src/main.rs:63
+#: src/main.rs:64
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 

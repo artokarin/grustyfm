@@ -225,6 +225,9 @@ mod imp {
         /// That row gets the cursor but not the keyboard: the other panel's file, of two
         /// handed over together.
         pub pending_keyboard_stays: Cell<bool>,
+        /// Rows to mark once the listing in flight lands: the other items another program
+        /// asked to be shown in that folder.
+        pub pending_marks: RefCell<Vec<PathBuf>>,
         pub on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         pub on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
@@ -576,6 +579,7 @@ impl FilePanel {
                 // which is exactly what an empty directory looks like.
                 let pending_focus = panel.imp().pending_focus.take();
                 let keyboard_stays = panel.imp().pending_keyboard_stays.replace(false);
+                let pending_marks = panel.imp().pending_marks.take();
                 if let Some(message) = error {
                     match &visit {
                         Some(place) if denied => panel.report_denied(place, &message),
@@ -596,6 +600,9 @@ impl FilePanel {
                     panel.watch_folder(&panel.current_path());
                     if let Some(target) = pending_focus {
                         panel.focus_row_of(&target, !keyboard_stays);
+                    }
+                    if !pending_marks.is_empty() {
+                        panel.mark_paths(&pending_marks);
                     }
                     // The read has taught the titles of the folders on the way, where they
                     // are not their names (Google Drive). Left alone if the user has typed
@@ -848,6 +855,7 @@ impl FilePanel {
         imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
         imp.pending_keyboard_stays.set(false);
+        imp.pending_marks.take();
         self.end_quick_search();
         let results = self.leave_results();
         let previous = imp.current_path.replace(new_path.to_path_buf());

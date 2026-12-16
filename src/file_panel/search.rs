@@ -664,6 +664,7 @@ impl FilePanel {
         imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
         imp.pending_keyboard_stays.set(false);
+        imp.pending_marks.take();
         self.end_quick_search();
         self.leave_results();
         self.stop_watching();

@@ -22,6 +22,8 @@ impl AppWindow {
             .icon_name("preferences-other-symbolic")
             .build();
 
+        page.add(&file_manager_group());
+
         // The "Display" group
         let group =
             adw::PreferencesGroup::builder().title(tr!("preferences group" => "Display")).build();
@@ -111,6 +113,36 @@ impl AppWindow {
             None => mark_previewer_missing(&viewing_group, &previewer_row),
         }
     }
+}
+
+/// Whether this is the desktop's file manager. Not a setting of ours: the default
+/// application for folders, read as the window opens — see [`crate::file_manager`].
+fn file_manager_group() -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::new();
+    let row = adw::SwitchRow::builder()
+        .title(tr!("Default file manager"))
+        .subtitle(tr!(
+            "Folders open in GrustyFM, from other programs too, as a browser's \"Show in folder\""
+        ))
+        .active(crate::file_manager::is_default())
+        .build();
+    if !crate::file_manager::installed() {
+        row.set_sensitive(false);
+        row.set_subtitle(&tr!("GrustyFM has to be installed first: sudo make install"));
+    }
+    row.connect_active_notify(|row| {
+        let on = row.is_active();
+        if on == crate::file_manager::is_default() {
+            return;
+        }
+        if let Err(error) = crate::file_manager::set_default(on) {
+            tracing::warn!(%error, "The default file manager could not be changed");
+            row.set_subtitle(&tr!("Could not change it: {}", error));
+            row.set_active(!on);
+        }
+    });
+    group.add(&row);
+    group
 }
 
 /// Whether F5 and F6 act at once, or open their dialogs first.

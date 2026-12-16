@@ -55,6 +55,7 @@ cursor, so most tests need no marks at all.
 import contextlib
 import glob
 import os
+import pathlib
 import shutil
 import signal
 import subprocess
@@ -324,6 +325,7 @@ class App:
         copy_limit=None,
         delete_pace=None,
         recent=(),
+        file_manager=None,
     ):
         """files is names, each written with its own name for contents, or {name: contents}.
 
@@ -374,6 +376,11 @@ class App:
         An entry may be ``(name, {"mime": …, "private": True})`` instead: written down as of
         that type, or marked private, as an application may.
 
+        file_manager is None, "installed" — the application's own desktop file put in the
+        home's applications, as ``make install`` puts it, which being made the file manager
+        needs — or "default": installed and the default for folders, as the preferences
+        make it. Not by default: GrustyFM would then be among "Open with"'s applications.
+
         The wastebasket is the home's alone (``GRUSTYFM_TEST_TRASH_HOME_ONLY``): the home
         trash is in the temporary home, but a disk's own — ``/media/u/STICK/.Trash-1000``
         — is the developer's, and a test emptying the wastebasket would empty it.
@@ -406,6 +413,8 @@ class App:
         for name, target in (links or {}).items():
             os.symlink(target, os.path.join(self.home, name))
         self._install_apps(apps or {})
+        if file_manager:
+            self._install_self(file_manager == "default")
         for name, members in (archives or {}).items():
             with zipfile.ZipFile(os.path.join(self.home, name), "w") as archive:
                 for member, contents in members.items():
@@ -543,6 +552,54 @@ class App:
             os.makedirs(os.path.join(self.home, ".config"), exist_ok=True)
             with open(os.path.join(self.home, ".config", "mimeapps.list"), "w") as fh:
                 fh.write("[Default Applications]\n" + "\n".join(defaults) + "\n")
+
+    def _install_self(self, default):
+        applications = os.path.join(self.home, ".local", "share", "applications")
+        os.makedirs(applications, exist_ok=True)
+        with open(os.path.join(applications, f"{APP_ID}.desktop"), "w") as fh:
+            fh.write(
+                "[Desktop Entry]\nType=Application\nName=GrustyFM\n"
+                f"Exec={BINARY} %U\nMimeType=inode/directory;\n"
+            )
+        if default:
+            os.makedirs(os.path.join(self.home, ".config"), exist_ok=True)
+            with open(os.path.join(self.home, ".config", "mimeapps.list"), "a") as fh:
+                fh.write(f"[Default Applications]\ninode/directory={APP_ID}.desktop\n")
+
+    def file_manager_service(self):
+        """Where being made the file manager puts the service file that has the bus start
+        the application: the home's data folder, which the tests' bus never reads."""
+        return os.path.join(
+            self.home, ".local", "share", "dbus-1", "services", "org.freedesktop.FileManager1.service"
+        )
+
+    def folders_open_in_it(self):
+        """Whether the home's mimeapps.list makes the application the default for folders."""
+        mimeapps = os.path.join(self.home, ".config", "mimeapps.list")
+        if not os.path.exists(mimeapps):
+            return False
+        with open(mimeapps) as fh:
+            return f"inode/directory={APP_ID}.desktop" in fh.read()
+
+    def file_manager_call(self, method, paths):
+        """Calls org.freedesktop.FileManager1 as a browser's "Show in folder" does."""
+        uris = "[" + ", ".join(repr(pathlib.Path(path).as_uri()) for path in paths) + "]"
+        subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+             "--object-path", "/org/freedesktop/FileManager1",
+             "--method", f"org.freedesktop.FileManager1.{method}", uris, "''"],
+            env=self._env, check=True, capture_output=True, text=True, timeout=30,
+        )
+
+    def bus_name_owner(self, name):
+        """Who holds `name` on the tests' bus, or None."""
+        result = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+             "--object-path", "/org/freedesktop/DBus",
+             "--method", "org.freedesktop.DBus.GetNameOwner", name],
+            env=self._env, capture_output=True, text=True, timeout=30,
+        )
+        return result.stdout.strip() or None if result.returncode == 0 else None
 
     def opened(self, app_id):
         """The file an application from ``apps`` writes the paths it was handed to."""

@@ -534,6 +534,14 @@ impl FilePanel {
         }
     }
 
+    /// Marks the rows of `paths`, leaving the others as they are.
+    pub fn mark_paths(&self, paths: &[PathBuf]) {
+        let paths: HashSet<&PathBuf> = paths.iter().collect();
+        self.change_rows(|entry, _| {
+            (!entry.is_parent() && paths.contains(&entry.path())).then_some(true)
+        });
+    }
+
     /// Takes the marks off the rows of `paths`: what a copy has copied.
     pub fn unmark_paths(&self, paths: &[PathBuf]) {
         let paths: HashSet<&PathBuf> = paths.iter().collect();

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 19:25+0300\n"
+"POT-Creation-Date: 2026-12-16 15:20+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,15 +16,15 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: data/com.github.grustyfm.desktop.in:4
+#: data/io.github.artokarin.GrustyFM.desktop.in:4
 msgid "GrustyFM"
 msgstr ""
 
-#: data/com.github.grustyfm.desktop.in:5
+#: data/io.github.artokarin.GrustyFM.desktop.in:5
 msgid "Manage files in two panels"
 msgstr ""
 
-#: data/com.github.grustyfm.desktop.in:6
+#: data/io.github.artokarin.GrustyFM.desktop.in:6
 msgid "folder;manager;files;explore;disk;filesystem;two panels;commander;"
 msgstr ""
 
@@ -539,7 +539,7 @@ msgid "Copy the path"
 msgstr ""
 
 #: src/app/context_menu.rs:168 src/app/context_menu.rs:268
-#: src/app/preferences.rs:31
+#: src/app/preferences.rs:33
 msgid "Show hidden files"
 msgstr ""
 
@@ -1229,7 +1229,7 @@ msgstr ""
 msgid "Today"
 msgstr ""
 
-#: src/app/history_window.rs:644 src/file_panel/columns.rs:219
+#: src/app/history_window.rs:644 src/file_panel/columns.rs:226
 msgid "Yesterday"
 msgstr ""
 
@@ -1333,19 +1333,19 @@ msgstr ""
 msgid "the same date"
 msgstr ""
 
-#: src/app/mod.rs:704
+#: src/app/mod.rs:705
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:719
+#: src/app/mod.rs:720
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:809
+#: src/app/mod.rs:810
 msgid "These are the recent files, not a folder"
 msgstr ""
 
-#: src/app/mod.rs:813
+#: src/app/mod.rs:814
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1417,6 +1417,10 @@ msgstr ""
 #. Every failure has its own reason, and each is already in the log
 #: src/app/move_ops.rs:1117
 msgid "Moved {} of {}"
+msgstr ""
+
+#: src/app/opening.rs:91
+msgid "Could not show the properties: {}"
 msgstr ""
 
 #: src/app/operations_view.rs:231
@@ -1603,7 +1607,7 @@ msgstr ""
 msgid "\"{}\" cannot be changed here"
 msgstr ""
 
-#: src/app/permissions.rs:459 src/app/undo.rs:91 src/file_panel/address.rs:339
+#: src/app/permissions.rs:459 src/app/undo.rs:91 src/file_panel/address.rs:389
 #: src/remote.rs:596
 msgid "Could not act as the administrator: {}"
 msgstr ""
@@ -1653,181 +1657,199 @@ msgctxt "preferences page"
 msgid "General"
 msgstr ""
 
-#: src/app/preferences.rs:27
+#: src/app/preferences.rs:29
 msgctxt "preferences group"
 msgid "Display"
 msgstr ""
 
-#: src/app/preferences.rs:32
+#: src/app/preferences.rs:34
 msgid "Files and folders whose name begins with a dot"
 msgstr ""
 
-#: src/app/preferences.rs:41
+#: src/app/preferences.rs:43
 msgid "Show the path as buttons"
 msgstr ""
 
-#: src/app/preferences.rs:42
+#: src/app/preferences.rs:44
 msgid "One button per folder; Ctrl+L switches to typing a path"
 msgstr ""
 
-#: src/app/preferences.rs:48
+#: src/app/preferences.rs:50
 msgid "Remember where the panels are divided"
 msgstr ""
 
-#: src/app/preferences.rs:49
+#: src/app/preferences.rs:51
 msgid "If off, the panels are of equal width at every start"
 msgstr ""
 
-#: src/app/preferences.rs:58
+#: src/app/preferences.rs:60
 msgctxt "preferences group"
 msgid "Viewing"
 msgstr ""
 
-#: src/app/preferences.rs:61
+#: src/app/preferences.rs:63
 msgid "External previewer"
 msgstr ""
 
-#: src/app/preferences.rs:62
+#: src/app/preferences.rs:64
 msgid "Use GNOME Sushi to preview images, PDFs, video and fonts"
 msgstr ""
 
-#: src/app/preferences.rs:72
+#: src/app/preferences.rs:74
 msgctxt "preferences group"
 msgid "History"
 msgstr ""
 
-#: src/app/preferences.rs:74
+#: src/app/preferences.rs:76
 msgid "Keep a history"
 msgstr ""
 
-#: src/app/preferences.rs:76
+#: src/app/preferences.rs:78
 msgid ""
 "The path entry suggests the folders visited; turning it off erases the "
 "history"
 msgstr ""
 
-#: src/app/preferences.rs:119
+#: src/app/preferences.rs:123
+msgid "Default file manager"
+msgstr ""
+
+#: src/app/preferences.rs:125
+msgid ""
+"Folders open in GrustyFM, from other programs too, as a browser's \"Show in "
+"folder\""
+msgstr ""
+
+#: src/app/preferences.rs:131
+msgid "GrustyFM has to be installed first: sudo make install"
+msgstr ""
+
+#: src/app/preferences.rs:140
+msgid "Could not change it: {}"
+msgstr ""
+
+#: src/app/preferences.rs:151
 msgctxt "preferences group"
 msgid "Copying and moving"
 msgstr ""
 
-#: src/app/preferences.rs:122
+#: src/app/preferences.rs:154
 msgid "Copy with F5 at once, without the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:123
+#: src/app/preferences.rs:155
 msgid ""
 "With the dialog's defaults. Shift+F5, and a click on the F5 button with "
 "Shift or Ctrl, open the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:129
+#: src/app/preferences.rs:161
 msgid "Move with F6 at once, without the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:130
+#: src/app/preferences.rs:162
 msgid ""
 "With the dialog's defaults. Shift+F6, and a click on the F6 button with "
 "Shift or Ctrl, open the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:136 src/app/transfer_dialog.rs:372
+#: src/app/preferences.rs:168 src/app/transfer_dialog.rs:372
 msgid "Copy in the background"
 msgstr ""
 
-#: src/app/preferences.rs:137
+#: src/app/preferences.rs:169
 msgid ""
 "Start copying in the background right away. The progress window can be "
 "opened from the background operations menu"
 msgstr ""
 
-#: src/app/preferences.rs:143 src/app/transfer_dialog.rs:370
+#: src/app/preferences.rs:175 src/app/transfer_dialog.rs:370
 msgid "Move in the background"
 msgstr ""
 
-#: src/app/preferences.rs:144
+#: src/app/preferences.rs:176
 msgid ""
 "Start moving in the background right away. The progress window can be opened "
 "from the background operations menu"
 msgstr ""
 
-#: src/app/preferences.rs:155
+#: src/app/preferences.rs:187
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr ""
 
-#: src/app/preferences.rs:157
+#: src/app/preferences.rs:189
 msgid "Ask for confirmation before deleting permanently"
 msgstr ""
 
-#: src/app/preferences.rs:158
+#: src/app/preferences.rs:190
 msgid ""
 "For one file or folder its name is typed, for several how many there are"
 msgstr ""
 
-#: src/app/preferences.rs:171
+#: src/app/preferences.rs:203
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr ""
 
-#: src/app/preferences.rs:172
+#: src/app/preferences.rs:204
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
-#: src/app/preferences.rs:177 src/app/shortcuts.rs:102
+#: src/app/preferences.rs:209 src/app/shortcuts.rs:102
 #: src/app/transfer_dialog.rs:291
 msgid "Copy"
 msgstr ""
 
-#: src/app/preferences.rs:177
+#: src/app/preferences.rs:209
 msgid "Move within a disk, copy onto another"
 msgstr ""
 
-#: src/app/preferences.rs:180
+#: src/app/preferences.rs:212
 msgid "Dropping files"
 msgstr ""
 
-#: src/app/preferences.rs:199
+#: src/app/preferences.rs:231
 msgid "Ask before copying"
 msgstr ""
 
-#: src/app/preferences.rs:201
+#: src/app/preferences.rs:233
 msgid ""
 "When copying by dragging, first show the dialog to set the options and "
 "confirm"
 msgstr ""
 
-#: src/app/preferences.rs:208
+#: src/app/preferences.rs:240
 msgid "Ask before moving"
 msgstr ""
 
-#: src/app/preferences.rs:210
+#: src/app/preferences.rs:242
 msgid ""
 "When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 
-#: src/app/preferences.rs:226
+#: src/app/preferences.rs:258
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr ""
 
-#: src/app/preferences.rs:228
+#: src/app/preferences.rs:260
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:231
+#: src/app/preferences.rs:263
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:234
+#: src/app/preferences.rs:266
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:245
+#: src/app/preferences.rs:277
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:247
+#: src/app/preferences.rs:279
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -2746,9 +2768,9 @@ msgstr ""
 msgid "Source and target are the same file: {}"
 msgstr ""
 
-#: src/file_panel/address.rs:73 src/file_panel/address.rs:367
-#: src/file_panel/address.rs:389 src/file_panel/address.rs:420
-#: src/file_panel/search.rs:967
+#: src/file_panel/address.rs:73 src/file_panel/address.rs:417
+#: src/file_panel/address.rs:439 src/file_panel/address.rs:472
+#: src/file_panel/search.rs:970
 msgid "Not found: {}"
 msgstr ""
 
@@ -2842,22 +2864,22 @@ msgctxt "file list column"
 msgid "Detailed Type"
 msgstr ""
 
-#: src/file_panel/columns.rs:215
+#: src/file_panel/columns.rs:222
 msgctxt "file list date, full"
 msgid "%Y-%m-%d %R"
 msgstr ""
 
-#: src/file_panel/columns.rs:217
+#: src/file_panel/columns.rs:224
 msgctxt "file list date, today"
 msgid "%R"
 msgstr ""
 
-#: src/file_panel/columns.rs:221
+#: src/file_panel/columns.rs:228
 msgctxt "file list date, this year"
 msgid "%b %-d"
 msgstr ""
 
-#: src/file_panel/columns.rs:223
+#: src/file_panel/columns.rs:230
 msgctxt "file list date, an earlier year"
 msgid "%b %-d %Y"
 msgstr ""
@@ -3053,20 +3075,20 @@ msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:781
+#: src/file_panel/search.rs:783
 msgid "Recent files: {}"
 msgstr ""
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:786
+#: src/file_panel/search.rs:788
 msgid "{} in {}"
 msgstr ""
 
-#: src/file_panel/search.rs:954
+#: src/file_panel/search.rs:957
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:966
+#: src/file_panel/search.rs:969
 msgid "Not a folder: {}"
 msgstr ""
 
@@ -3199,7 +3221,7 @@ msgid_plural "{n} of these names are already in this folder"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:63
+#: src/main.rs:64
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 

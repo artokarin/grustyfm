@@ -33,6 +33,9 @@ GNOME desktop.
 * **Properties** with the size of a folder, permissions, owner and group, changed at
   once or for everything inside; **checksums** (MD5, SHA-1, SHA-256, SHA-512) computed,
   compared and checked against a list; **symbolic and hard links** from the menu.
+* **The desktop's file manager**, if made so in the preferences: folders opened from
+  other programs, and a browser's "Show in folder", come to it. `grustyfm <path>` points
+  the active panel there.
 * Columns to choose and order, sorting per panel, drag and drop, a terminal in the
   panel's folder (F9), GNOME Sushi for previews. English and Russian.
 

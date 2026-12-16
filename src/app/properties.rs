@@ -68,7 +68,7 @@ impl AppWindow {
         ));
     }
 
-    fn present_properties(&self, items: Vec<EntryData>) {
+    pub(super) fn present_properties(&self, items: Vec<EntryData>) {
         let title = match items.as_slice() {
             [one] => tr!("Properties of \"{}\"", one.name),
             several => tr!("Properties of {n} item" | "Properties of {n} items" % several.len()),

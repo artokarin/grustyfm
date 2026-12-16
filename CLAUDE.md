@@ -74,6 +74,7 @@ src/
     connect.rs       — the network menu and the connect-to-a-server dialog
     handlers.rs, history.rs, bookmarks.rs, mount_state.rs
   file_entry.rs      — FileEntry: a GObject held directly in a gio::ListStore
+  file_manager.rs    — being the desktop's file manager: the default for folders, FileManager1
   errors.rs          — FmError, FmResult, the io_ctx context trait
   open_with.rs       — opening a file in the system app or an editor
   terminal.rs        — opening a terminal in a folder: which one, and started there
@@ -2123,6 +2124,29 @@ share that is already mounted there) does.
   the keyboard where it is** (`keyboard_stays`, `pending_keyboard_stays`): an arrival takes
   it, and so does the cursor put on a file once its listing lands — the second panel's
   arrived last and took the keyboard from the first, as the test of two caught.
+- **It is the desktop's file manager when the user makes it so**
+  ([file_manager.rs](src/file_manager.rs)): a switch on the preferences' first page, which is
+  no setting of ours — it reads the default application for folders (`mimeapps.list`), and
+  every start brings the rest in step with that, whoever changed it since. On, it is three
+  things: the default for `inode/directory` (`set_as_default_for_type`); the name
+  `org.freedesktop.FileManager1` held while it runs, asked for with `RequestName` (allow
+  replacement, replace) — what a browser's "Show in folder" calls (`ShowItems`: the folder in
+  the active panel, the cursor on the first, the others there marked through
+  `pending_marks`; `ShowFolders` as `grustyfm <path>`; `ShowItemProperties` the properties
+  window); and a service file in the user's `$XDG_DATA_HOME/dbus-1/services`, so that the bus
+  starts it, `--gapplication-service`, when it does not run — the bus looks there before the
+  system's directories, where Nautilus's file for the same name is (measured on a bus of its
+  own, as was the whole start: the activated process waits ten seconds for the call, holding
+  no window). The file names the binary running, rewritten at every start, and carries a
+  first line that marks it ours: off, the default goes back to the system's choice
+  (`reset_type_associations`, which drops every choice made for folders), our file is
+  removed and the name released. The switch is greyed where the desktop file is not
+  installed — nothing can be anybody's default without one. **The name is asked of the bus
+  directly**, not through `g_bus_own_name`: gio-rs's handler for a name lost takes the
+  connection as never missing, GLib hands it over missing as the bus goes away, and the
+  application aborted at the end of every session. The tests run it in the temporary home
+  (`App(file_manager="installed" | "default")`), whose service file the tests' bus never
+  reads; the start by the bus is checked by hand, on a bus of its own under Xvfb.
 - **What is started from here is handed an activation token**, or on Wayland its window may
   open behind ours: Enter, F4, "Open with", F9 — every launch goes with the display's
   launch context (`ui::launch_context`). Where GIO launches from a desktop file it asks for

@@ -204,6 +204,26 @@ impl FilePanel {
         }
     }
 
+    /// Shows `item` in the folder it is in with the cursor on it, and marks `beside` there
+    /// too: what another program asked to be shown (`ShowItems`). A folder is shown in the
+    /// one above, not walked into. With `take_keyboard` false the keyboard stays where it
+    /// is, as for [`FilePanel::open_handed_over`].
+    pub(crate) fn show_handed_over(&self, item: &Path, beside: Vec<PathBuf>, take_keyboard: bool) {
+        let Some(folder) = remote::parent_of(item) else {
+            self.navigate_to(item);
+            return;
+        };
+        self.navigate_to(&folder);
+        // After the navigation, which clears them; the read picks them up when it lands.
+        let imp = self.imp();
+        *imp.pending_focus.borrow_mut() = Some(item.to_path_buf());
+        imp.pending_keyboard_stays.set(!take_keyboard);
+        *imp.pending_marks.borrow_mut() = beside;
+        if take_keyboard {
+            self.grab_focus();
+        }
+    }
+
     /// Goes to a file another program handed over — `grustyfm <path>`, "Open with", a
     /// folder's default application — as a path typed in the entry goes: a folder is walked
     /// into, a file shown in its folder with the cursor on it, an address mounted. With

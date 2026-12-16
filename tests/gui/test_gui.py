@@ -3461,6 +3461,53 @@ def test_two_places_handed_over_go_to_the_two_panels_and_the_keyboard_stays_left
         _wait_until(lambda: app.focused_row() == "a.txt", "the keyboard left the left panel")
 
 
+FILE_MANAGER = "org.freedesktop.FileManager1"
+
+
+def test_the_preferences_make_it_the_file_manager_and_give_that_back():
+    """The switch is the default for folders, a service file for the bus to start it by
+    and the name held; and off, all three given back. All of it in the temporary home: the
+    tests' bus never reads the service file, and the developer's own stays as it was."""
+    with App(file_manager="installed") as app:
+        assert app.bus_name_owner(FILE_MANAGER) is None
+        app.activate_action("preferences")
+        window = app.wait_for_dialog("Настройки")
+        switch = app.find("check box", "Файловый менеджер по умолчанию", root=window, depth=40)
+        switch.do_action(0)
+        _wait_until(app.folders_open_in_it, "folders do not open in it")
+        _wait_until(lambda: os.path.exists(app.file_manager_service()), "no service file")
+        with open(app.file_manager_service()) as fh:
+            assert "grustyfm' --gapplication-service" in fh.read()
+        _wait_until(lambda: app.bus_name_owner(FILE_MANAGER) is not None, "the name is not held")
+        switch.do_action(0)
+        _wait_until(lambda: not app.folders_open_in_it(), "folders still open in it")
+        _wait_until(lambda: not os.path.exists(app.file_manager_service()), "the file stayed")
+        _wait_until(lambda: app.bus_name_owner(FILE_MANAGER) is None, "the name is still held")
+
+
+@NEEDS_KEYBOARD
+def test_show_in_folder_shows_the_file_with_the_cursor_and_marks_the_others_beside_it():
+    """A browser's "Show in folder" is FileManager1's ShowItems: the folder in the active
+    panel, the cursor on the first, the others there marked — and no window of its own."""
+    with App(files=["inner/a.txt", "inner/b.txt", "inner/c.txt"], file_manager="default") as app:
+        _wait_until(lambda: app.bus_name_owner(FILE_MANAGER) is not None, "the name is not held")
+        windows = len(app.window_titles())
+        app.file_manager_call("ShowItems", [app.path("inner", "b.txt"), app.path("inner", "c.txt")])
+        _wait_until(lambda: app.panel_path(0) == app.path("inner"), "the panel stayed home")
+        _wait_until(lambda: app.focused_row() == "b.txt", "the cursor is not on the file")
+        _wait_until(lambda: app.marked_rows(0) == ["c.txt"], "the other file is not marked")
+        assert len(app.window_titles()) == windows
+
+
+def test_the_file_managers_show_folders_and_properties_are_served():
+    with App(files=["inner/a.txt"], file_manager="default") as app:
+        _wait_until(lambda: app.bus_name_owner(FILE_MANAGER) is not None, "the name is not held")
+        app.file_manager_call("ShowFolders", [app.path("inner")])
+        _wait_until(lambda: app.panel_path(0) == app.path("inner"), "the panel stayed home")
+        app.file_manager_call("ShowItemProperties", [app.path("inner", "a.txt")])
+        app.wait_for_dialog("Свойства «a.txt»")
+
+
 @NEEDS_KEYBOARD
 def test_ctrl_z_leaves_a_file_that_took_the_new_folders_place(app):
     """Undoing a new folder deletes a folder and nothing else: `g_file_delete` took a file
