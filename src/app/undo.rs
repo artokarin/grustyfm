@@ -269,18 +269,59 @@ fn arrival_back(from: &Path, to: &Path) -> Option<Arrival> {
     Some(Arrival { folder, rename })
 }
 
+/// How a rename is taken back.
+#[derive(Debug, PartialEq)]
+enum WayBack<'a> {
+    /// To the path it had: a name in a folder, as on every disk of this machine.
+    Path { now: &'a Path, before: &'a Path },
+    /// To the title it had, at the path it still has. On Google Drive a path is made of
+    /// ids ([`crate::remote::names_by_id`]) and F2 changes the title alone, so the path
+    /// before and after is one — and renaming back by the path found "something in its
+    /// place already", every time: itself.
+    Title { at: &'a Path, now: &'a str, before: &'a str },
+}
+
+/// What [`rename_back`] does, decided by the journal alone: a rename that kept its path
+/// changed only a title.
+fn way_back(item: &Item) -> Option<WayBack<'_>> {
+    let (Some(old), Some(new)) = (&item.from, &item.to) else { return None };
+    Some(if old == new {
+        WayBack::Title { at: new, now: name_in(&item.to_title), before: name_in(&item.from_title) }
+    } else {
+        WayBack::Path { now: new, before: old }
+    })
+}
+
 /// Renames back. Blocking.
 fn rename_back(item: &Item) -> Result<(), String> {
-    let (Some(old), Some(new)) = (&item.from, &item.to) else {
-        return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
-    };
-    if !crate::gfile::exists(new) {
-        return Err(tr!("\"{}\" is not there any more", name_in(&item.to_title)));
+    let gone = || tr!("\"{}\" is not there any more", name_in(&item.to_title));
+    match way_back(item) {
+        None => Err(tr!("Nothing is known of where \"{}\" went", item.name())),
+        Some(WayBack::Path { now, before }) => {
+            if !crate::gfile::exists(now) {
+                return Err(gone());
+            }
+            if crate::gfile::exists(before) {
+                return Err(tr!("Something called \"{}\" is in its place already", item.name()));
+            }
+            crate::gfile::rename_to(now, before, None).map_err(|error| error.to_string())
+        }
+        Some(WayBack::Title { at, now, before }) => {
+            // Under the title it was given, or what bears it is no longer what was renamed:
+            // renamed again since, and taking that back would undo the later rename.
+            let titled = crate::gfile::file(at)
+                .query_info(
+                    "standard::display-name",
+                    gio::FileQueryInfoFlags::NONE,
+                    gio::Cancellable::NONE,
+                )
+                .is_ok_and(|info| info.display_name() == now);
+            if !titled {
+                return Err(gone());
+            }
+            crate::gfile::rename_in_place(at, before, None).map_err(|error| error.to_string())
+        }
     }
-    if crate::gfile::exists(old) {
-        return Err(tr!("Something called \"{}\" is in its place already", item.name()));
-    }
-    crate::gfile::rename_to(new, old, None).map_err(|error| error.to_string())
 }
 
 /// Deletes a folder the operation created — only while it is a folder, and empty. Blocking.
@@ -443,6 +484,41 @@ mod tests {
         assert!(remove_new_folder(&made).is_err());
         assert!(std::fs::symlink_metadata(&folder).unwrap().file_type().is_symlink());
         assert!(elsewhere.is_dir());
+    }
+
+    /// A rename that kept its path changed a title — Google Drive's F2 — and goes back to
+    /// the title it had; any other goes back to the path. Renaming back by the path found
+    /// the file itself in its own place, and every undo of F2 on Drive failed.
+    #[test]
+    fn a_rename_goes_back_by_its_path_or_where_the_path_stayed_by_its_title() {
+        let drive = Path::new("/run/user/1000/gvfs/google-drive:host=x/0AbC/1AbC");
+        let titled = Item {
+            from_title: "google-drive://x/My Drive/report".to_owned(),
+            to_title: "google-drive://x/My Drive/summary".to_owned(),
+            ..made(drive, drive)
+        };
+        assert_eq!(
+            way_back(&titled),
+            Some(WayBack::Title { at: drive, now: "summary", before: "report" })
+        );
+
+        let (old, new) = (Path::new("/home/u/report"), Path::new("/home/u/summary"));
+        assert_eq!(way_back(&made(old, new)), Some(WayBack::Path { now: new, before: old }));
+        assert_eq!(way_back(&Item::new(Some(old), None, false)), None);
+    }
+
+    #[test]
+    fn a_rename_is_taken_back_on_the_disk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (old, new) = (tmp.path().join("report "), tmp.path().join("summary"));
+        std::fs::write(&new, "data").unwrap();
+        assert_eq!(rename_back(&made(&old, &new)), Ok(()));
+        assert!(old.exists() && !new.exists());
+
+        // Taken since: nothing is renamed over it.
+        std::fs::write(&new, "other").unwrap();
+        assert!(rename_back(&made(&old, &new)).is_err());
+        assert!(new.exists());
     }
 
     #[test]

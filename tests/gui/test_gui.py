@@ -3402,6 +3402,28 @@ def test_ctrl_z_undoes_a_rename(app):
 
 
 @NEEDS_KEYBOARD
+def test_f2_left_alone_renames_nothing_and_an_edit_loses_the_spaces_at_its_ends():
+    """Enter on the name as it came renames nothing: trimmed first, "report " became
+    "report". Edited, it is trimmed, as Nautilus trims it."""
+    with App(files=["report ", "other.txt"]) as app:
+        app.focus_row("report ")
+        app.press("F2")
+        dialog = app.wait_for_dialog("Переименовать файл")
+        app.press("Return")
+        app.wait_for_dialog_closed("Переименовать файл")
+        time.sleep(1)
+        assert app.exists("report "), "the name left alone was trimmed"
+        assert not app.exists("report")
+
+        app.focus_row("other.txt")
+        app.press("F2")
+        dialog = app.wait_for_dialog("Переименовать файл")
+        app.type_into(app.find("text", root=dialog), " notes.txt ")
+        app.press("Return")
+        _wait_until(lambda: app.exists("notes.txt"), "the edited name never arrived trimmed")
+
+
+@NEEDS_KEYBOARD
 def test_ctrl_z_removes_a_new_folder_only_while_it_is_empty(app):
     _create_folder(app, "пустая")
     _undo(app)

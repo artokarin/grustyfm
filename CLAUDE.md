@@ -1345,7 +1345,9 @@ share that is already mounted there) does.
 
   **Undoing** ([undo.rs](src/app/undo.rs)) runs each mechanism backwards, after checking
   the disk, because an old operation may find it changed: a rename renames back unless the
-  new name is gone or the old one taken; a new folder is deleted only while it is a folder
+  new name is gone or the old one taken — on Google Drive, where F2 changes the title and
+  leaves the path of ids as it was, the title goes back, while the file still bears the one
+  it was given; a new folder is deleted only while it is a folder
   and empty (`NotEmpty` is the refusal; `g_file_delete` takes a file as readily, and took
   one that had come to stand under the folder's name since, for good); a move goes back
   through the move itself (`move_each`), with its questions and its progress, each item

@@ -193,7 +193,15 @@ impl AppWindow {
         let entry_clone = entry.clone();
         let dialog_window_for_rename = dialog_window.clone();
         rename_button.connect_clicked(move |button| {
-            let new_name = entry_clone.text().trim().to_string();
+            // The text as it stands first: Enter on a name left alone renames nothing, and
+            // trimmed, "report " left alone became "report". Edited, it is trimmed, as
+            // Nautilus trims it — a space at either end is more likely a slip than a wish.
+            let typed = entry_clone.text();
+            if typed == current_name {
+                dialog_window_for_rename.close();
+                return;
+            }
+            let new_name = typed.trim().to_string();
 
             // Every one of these used to be a `warn!` and nothing else: the button
             // simply did not respond, and the window sat there with no explanation. The
@@ -240,7 +248,7 @@ impl AppWindow {
             let dialog = dialog_window_for_rename.clone();
             glib::spawn_future_local(async move {
                 let began = crate::utils::now();
-                // Titled before: afterwards the old path names nothing.
+                // Asked before: afterwards the old path names nothing.
                 let before = crate::journal::Item::new(Some(&file_path), None, false);
                 let result = crate::gfile::file(&file_path)
                     .set_display_name_future(&new_name, glib::Priority::DEFAULT)
@@ -261,12 +269,17 @@ impl AppWindow {
                             crate::gfile::path_of(&renamed).as_deref(),
                             false,
                         );
+                        // Named by the names the user saw and typed. On Google Drive the
+                        // path ends in an id and stays as it was, and the titles the
+                        // listings taught still had the old one: the history read "a → a".
+                        let folder = file_path.parent();
                         crate::journal::record(crate::journal::Operation::new(
                             crate::journal::Kind::Rename,
                             began,
                             vec![crate::journal::Item {
                                 to: after.to,
-                                to_title: after.to_title,
+                                from_title: titled_in(folder, &current_name),
+                                to_title: titled_in(folder, &new_name),
                                 ..before
                             }],
                             1,
@@ -319,4 +332,12 @@ impl AppWindow {
         entry.grab_focus();
         entry.select_region(0, -1);
     }
+}
+
+/// What the journal calls `name` in `folder`: the folder as the panel shows it, then the
+/// name.
+fn titled_in(folder: Option<&std::path::Path>, name: &str) -> String {
+    let Some(folder) = folder else { return name.to_owned() };
+    let shown = crate::utils::format_path_for_display(folder);
+    if shown.ends_with('/') { format!("{shown}{name}") } else { format!("{shown}/{name}") }
 }

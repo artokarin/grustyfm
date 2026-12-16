@@ -2201,6 +2201,19 @@ mod tests {
         assert!(gfile::exists(&remote.join("renamed.bin")));
         assert!(!gfile::exists(&remote.join("probe.bin")));
 
+        // F2 by the name the listing gives, and back as undoing it goes: on Drive that name
+        // is an id, which F2 leaves as it is, and the title goes back on the same path
+        // (`way_back` in app/undo.rs).
+        let listed = child_titled(&remote, "renamed.bin");
+        crate::gfile::rename_in_place(&listed, "titled.bin", None).unwrap();
+        let titled = child_titled(&remote, "titled.bin");
+        println!(
+            "F2 by the listed name: the path {}",
+            if titled == listed { "stayed" } else { "changed" }
+        );
+        crate::gfile::rename_in_place(&titled, "renamed.bin", None).unwrap();
+        child_titled(&remote, "renamed.bin");
+
         // F6 within the device: a native move into a subfolder, or the fallback. Under the
         // name the listing gives, as `move_ops::moved_name` does: on Drive that is the id,
         // and the title has to survive it.
