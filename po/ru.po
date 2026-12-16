@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 17:25+0300\n"
+"POT-Creation-Date: 2026-12-16 17:33+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1094,73 +1094,45 @@ msgstr "Чтобы подтвердить, введите, сколько эле
 msgid "A two-pane file manager in the Total Commander style"
 msgstr "Двухпанельный файловый менеджер в стиле Total Commander"
 
-#. Through the same formatter the panel uses, so a file inside an archive is
-#. named by the archive rather than by its gvfs mount point.
-#: src/app/dialogs.rs:87
-msgid "View - {}"
-msgstr "Просмотр - {}"
-
-#: src/app/file_view_edit.rs:55
+#: src/app/file_view_edit.rs:57
 msgid "Could not open the external previewer"
 msgstr "Не удалось открыть внешний просмотрщик"
 
-#: src/app/file_view_edit.rs:78
-msgid ""
-"The file \"{}\" is a binary file of type \".{}\".\n"
-"\n"
-"The built-in viewer cannot show its contents.\n"
-"\n"
-"Press F4 to open it in an external application, or double-click it to open "
-"it in the system's default application."
-msgstr ""
-"Файл \"{}\" является бинарным файлом типа \".{}\".\n"
-"\n"
-"Встроенный просмотрщик не может отобразить содержимое этого файла.\n"
-"\n"
-"Используйте F4 для открытия во внешнем приложении или дважды щелкните по "
-"файлу для открытия в системном приложении по умолчанию."
+#. Through the same formatter the panel uses, so a file inside an archive is named by
+#. the archive rather than by its gvfs mount point.
+#: src/app/file_view_edit.rs:120
+msgid "View - {}"
+msgstr "Просмотр - {}"
 
-#. Everything else is tried as text, read off the main thread: on a server every
-#. block is a round trip, and the window stood still until the last. The viewer comes
-#. up at once and says it is reading; closing it calls the reading off.
-#: src/app/file_view_edit.rs:90
+#: src/app/file_view_edit.rs:142
 msgid "Reading…"
 msgstr "Чтение…"
 
-#: src/app/file_view_edit.rs:128
-msgid "The file is too large to view (size: {n} byte)"
-msgid_plural "The file is too large to view (size: {n} bytes)"
-msgstr[0] "Файл слишком большой для просмотра (размер: {n} байт)"
-msgstr[1] "Файл слишком большой для просмотра (размер: {n} байта)"
-msgstr[2] "Файл слишком большой для просмотра (размер: {n} байт)"
+#: src/app/file_view_edit.rs:164
+msgid "Encoding: {}"
+msgstr "Кодировка: {}"
 
-#: src/app/file_view_edit.rs:133
+#: src/app/file_view_edit.rs:168
+msgid "The file is large, only its beginning is shown: {} of {}"
+msgstr "Файл большой, показано только начало: {} из {}"
+
+#: src/app/file_view_edit.rs:175
 msgid "The file is empty"
 msgstr "Файл пуст"
 
-#: src/app/file_view_edit.rs:141
+#: src/app/file_view_edit.rs:177
 msgid ""
-"A binary file (size: {n} byte)\n"
+"\"{}\" is not text: {}, {}.\n"
 "\n"
-"Press F4 to open it in an external application."
-msgid_plural ""
-"A binary file (size: {n} bytes)\n"
+"The built-in viewer shows text only. Press F4 to open the file in another "
+"application, or Enter to open it in the one the system has for it."
+msgstr ""
+"\"{}\" — не текст: {}, {}.\n"
 "\n"
-"Press F4 to open it in an external application."
-msgstr[0] ""
-"Бинарный файл (размер: {n} байт)\n"
-"\n"
-"Используйте F4 для открытия во внешнем приложении."
-msgstr[1] ""
-"Бинарный файл (размер: {n} байта)\n"
-"\n"
-"Используйте F4 для открытия во внешнем приложении."
-msgstr[2] ""
-"Бинарный файл (размер: {n} байт)\n"
-"\n"
-"Используйте F4 для открытия во внешнем приложении."
+"Встроенный просмотр показывает только текст. F4 откроет файл в другой "
+"программе, Enter — в программе, которую для него выбрала система."
 
-#: src/app/file_view_edit.rs:151
+#: src/app/file_view_edit.rs:182
 msgid "Error reading the file: {}"
 msgstr "Ошибка чтения файла: {}"
 
@@ -3438,7 +3410,7 @@ msgstr[0] "В этой папке уже есть {n} из этих имён"
 msgstr[1] "В этой папке уже есть {n} из этих имён"
 msgstr[2] "В этой папке уже есть {n} из этих имён"
 
-#: src/main.rs:64
+#: src/main.rs:65
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 

@@ -80,6 +80,7 @@ src/
   terminal.rs        — opening a terminal in a folder: which one, and started there
   folder_size.rs     — how much there is under a folder: the walk the properties window shows
   checksum.rs        — digests through GChecksum, one pasted read, the lists sha256sum writes
+  decoding.rs        — what the start of a file reads as for the viewer: text in which encoding, or none
   search.rs          — what a search of the tree asks for, and whether a file answers it
   search_history.rs  — the searches asked for lately: what the search dialog offers again
   name_pattern.rs    — what a group is marked by: masks, or a regular expression (a pure function)
@@ -962,7 +963,7 @@ share that is already mounted there) does.
     with no application and no files. Under X11 GTK gives none, and an empty string is
     what Sushi takes for "no token".
   - **Nothing is filtered by type on the way out.** Working out what it can render is
-    Sushi's job; `view_file`'s `binary_extensions` list is the built-in path only.
+    Sushi's job; the built-in viewer's test of the bytes is the built-in path's only.
   - **The window handle is empty.** Sushi wants `"x11:<xid>"` or `"wayland:<token>"`, and
     GTK4 hands out neither from safe Rust — the first needs `gdk4-x11`, the second an
     asynchronous handle export. Sushi logs `Unhandled parent window type` and shows an
@@ -975,9 +976,19 @@ share that is already mounted there) does.
     falls back to the built-in viewer.
 
   The built-in viewer ([file_view_edit.rs](src/app/file_view_edit.rs)) reads a megabyte
-  at most (`read_capped`), off the main thread: its window comes up at once saying it is
+  at most (`read_beginning`), off the main thread: its window comes up at once saying it is
   reading, and closing it cancels the read — on a server the window used to stand still
-  until the last block.
+  until the last block. **A larger file shows its beginning**, in whole lines, under a
+  banner that says how much of how much; it used to be refused. What the bytes are is
+  [decoding.rs](src/decoding.rs), pure but for iconv: the first 64 KB are read first, and
+  a NUL in the first 8 KB (but for UTF-16 with its byte order mark) or control characters
+  in more than one byte in a hundred make it **no text** — named with GIO's description of
+  its type, and nothing more read, so a video of gigabytes costs 64 KB. The list of
+  extensions it used to go by is gone: a PDF named otherwise was shown as text. **Text is
+  UTF-8 if it is**, a character cut by the end of the reading aside, UTF-16 by its mark, and
+  otherwise in the encoding this language's old files were written in by Windows
+  (`legacy_encoding`: Windows-1251 for Russian, 1252 by default), said under the title. No
+  detector, a dependency of its own: KOI8-R and CP866 come out wrong.
 - **An archive is opened as a folder by mounting it with gvfs** ([archive.rs](src/archive.rs)).
   Enter on a `.zip` mounts it through the `archive://` backend and the panel walks into
   the FUSE path that comes back. That path is what the panel holds, which is the whole

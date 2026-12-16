@@ -1426,6 +1426,62 @@ def test_the_built_in_viewer_shows_what_the_file_holds():
         )
 
 
+def _viewed(app, name, content):
+    """Views `name`, written with `content`, and hands back its window and its text once
+    the reading is in."""
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    with open(app.path(name), "wb") as fh:
+        fh.write(content)
+    app.focus_row(name)
+    app.click("F3 Просмотр")
+    viewer = app.wait_for_dialog(f"Просмотр - {app.path(name)}")
+    text = app.find("text", root=viewer)
+    _wait_until(
+        lambda: Atspi.Text.get_text(text, 0, 40) != "Чтение…", "the reading never came in"
+    )
+    return viewer, Atspi.Text.get_text(text, 0, -1)
+
+
+@NEEDS_KEYBOARD
+def test_the_built_in_viewer_reads_text_not_in_utf8_in_the_languages_encoding():
+    """A Russian file from Windows is in Windows-1251; read as UTF-8 it came out as
+    replacement characters. The encoding it was read in is said under the title."""
+    with App() as app:
+        viewer, text = _viewed(app, "old.txt", "Привет, мир\n".encode("cp1251"))
+        assert text == "Привет, мир\n"
+        assert app.find("label", "Кодировка: Windows-1251", root=viewer, depth=DIALOG_DEPTH)
+
+
+@NEEDS_KEYBOARD
+def test_the_built_in_viewer_shows_the_beginning_of_a_large_file_and_says_so():
+    """Over a megabyte it used to show nothing but "too large"; now the first megabyte, in
+    whole lines, with a banner that says how much of how much."""
+    with App() as app:
+        line = b"0123456789 abcdefghij\n"
+        viewer, text = _viewed(app, "big.log", line * (2 * 1024 * 1024 // len(line) + 1))
+        assert text.startswith("0123456789 abcdefghij\n") and text.endswith("\n")
+        assert 1_000_000 < len(text) <= 1024 * 1024
+        banner = "Файл большой, показано только начало: 1,0\xa0МБ из 2,1\xa0МБ"
+        assert app.find("label", banner, root=viewer, depth=DIALOG_DEPTH)
+
+
+@NEEDS_KEYBOARD
+def test_the_built_in_viewer_tells_what_is_not_text_by_its_bytes_and_names_its_type():
+    """A file with no extension at all, and a PNG inside: the list of extensions let it
+    through as text, a NUL past the first kilobyte would have too. It is named with its
+    type, GIO's."""
+    with App() as app:
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + bytes(range(256)) * 8
+        _, text = _viewed(app, "picture", png)
+        assert text.startswith('"picture" — не текст: '), text
+        assert "PNG" in text, text
+        assert "F4" in text
+
+
 @NEEDS_KEYBOARD
 @NEEDS_PREVIEWER
 def test_external_previewer_replaces_the_built_in_viewer():

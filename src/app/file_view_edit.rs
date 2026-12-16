@@ -3,6 +3,8 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, gio, glib};
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::path::Path;
 use tr::tr;
 
@@ -14,7 +16,7 @@ impl AppWindow {
     ///
     /// Nothing is filtered by type on the way to the previewer. Working out what it can
     /// render is its job, and it renders a great deal more than text — which is why
-    /// `view_file`'s extension list stays behind on the built-in path.
+    /// `view_file`'s test of the bytes stays behind on the built-in path.
     ///
     /// The fallback arrives asynchronously: a failed call is only known about after the
     /// round trip, so the built-in viewer can open a moment late. That beats the
@@ -59,47 +61,28 @@ impl AppWindow {
         );
     }
 
+    /// The built-in viewer: the window at once, saying it is reading, and what the file
+    /// holds once it is read — off the main thread: on a server every block is a round
+    /// trip, and the window stood still until the last. Closing it calls the reading off.
+    ///
+    /// Nothing is decided by the name any more: what the bytes are decides
+    /// ([`crate::decoding`]). A list of extensions took a PDF named otherwise for text.
     pub(crate) fn view_file(parent_window: &ApplicationWindow, file_path: &Path) {
-        // The extension is what tells us the type
-        let extension =
-            file_path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_lowercase();
-
-        // Binary extensions that cannot be shown as text
-        let binary_extensions = [
-            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "7z", "tar", "gz",
-            "bz2", "jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp", "mp3", "wav", "flac", "ogg",
-            "mp4", "avi", "mkv", "mov", "exe", "dll", "so", "dmg", "deb", "rpm", "iso", "img",
-            "bin", "db", "sqlite",
-        ];
-
-        // A known binary file: offer to open it in an external application
-        if binary_extensions.contains(&extension.as_str()) {
-            let content = tr!(
-                "The file \"{}\" is a binary file of type \".{}\".\n\nThe built-in viewer cannot show its contents.\n\nPress F4 to open it in an external application, or double-click it to open it in the system's default application.",
-                file_path.file_name().unwrap_or_default().to_string_lossy(),
-                extension
-            );
-
-            Self::show_content_viewer(parent_window, file_path, &content);
-            return;
-        }
-
-        // Everything else is tried as text, read off the main thread: on a server every
-        // block is a round trip, and the window stood still until the last. The viewer comes
-        // up at once and says it is reading; closing it calls the reading off.
-        let (viewer, text) = Self::show_content_viewer(parent_window, file_path, &tr!("Reading…"));
+        let viewer = Viewer::show(parent_window, file_path);
         let cancellable = gio::Cancellable::new();
-        viewer.connect_destroy(glib::clone!(
+        viewer.window.connect_destroy(glib::clone!(
             #[strong]
             cancellable,
             move |_| cancellable.cancel()
         ));
         let path = file_path.to_path_buf();
-        let text = text.downgrade();
+        let legacy = crate::decoding::legacy_encoding_here();
         glib::spawn_future_local(async move {
-            let read = gio::spawn_blocking(move || read_capped(&path, Some(&cancellable))).await;
-            if let (Some(text), Ok(read)) = (text.upgrade(), read) {
-                text.set_text(&shown(read));
+            let read =
+                gio::spawn_blocking(move || read_beginning(&path, legacy, Some(&cancellable)))
+                    .await;
+            if let Ok(read) = read {
+                viewer.fill(read);
             }
         });
     }
@@ -121,65 +104,128 @@ impl AppWindow {
     }
 }
 
-/// What the viewer shows of a file read for it.
-fn shown(read: std::io::Result<Capped>) -> String {
-    match read {
-        Ok(Capped::TooLarge { size }) => {
-            tr!("The file is too large to view (size: {n} byte)"
-                | "The file is too large to view (size: {n} bytes)" % size)
-        }
-        Ok(Capped::Content(bytes)) => {
-            if bytes.is_empty() {
-                tr!("The file is empty")
-            } else {
-                // Null bytes in the first 1024 give a binary file away
-                let sample_size = std::cmp::min(1024, bytes.len());
-                let sample = &bytes[..sample_size];
+/// The viewer's window, and what is filled in once the file is read: the text, a banner
+/// over it for a file shown in part, the encoding under the title for one not in UTF-8.
+struct Viewer {
+    window: adw::Window,
+    title: adw::WindowTitle,
+    banner: adw::Banner,
+    text: glib::WeakRef<gtk::TextBuffer>,
+}
 
-                if sample.contains(&0) {
-                    tr!(
-                        "A binary file (size: {n} byte)\n\nPress F4 to open it in an external application."
-                            | "A binary file (size: {n} bytes)\n\nPress F4 to open it in an external application."
-                                % bytes.len()
-                    )
-                } else {
-                    // Try to make UTF-8 of it
-                    String::from_utf8_lossy(&bytes).to_string()
+impl Viewer {
+    fn show(parent: &ApplicationWindow, file_path: &Path) -> Self {
+        // Through the same formatter the panel uses, so a file inside an archive is named by
+        // the archive rather than by its gvfs mount point.
+        let title_text = tr!("View - {}", crate::utils::format_path_for_display(file_path));
+        let window = adw::Window::builder()
+            .title(&title_text)
+            .default_width(800)
+            .default_height(600)
+            .transient_for(parent)
+            .modal(false)
+            .build();
+        let title = adw::WindowTitle::new(&title_text, "");
+        let header = adw::HeaderBar::new();
+        header.set_title_widget(Some(&title));
+        let banner = adw::Banner::new("");
+
+        let text_view = gtk::TextView::new();
+        text_view.set_editable(false);
+        text_view.set_cursor_visible(false);
+        text_view.set_monospace(true);
+        text_view.set_left_margin(8);
+        text_view.set_right_margin(8);
+        text_view.set_top_margin(6);
+        text_view.set_bottom_margin(6);
+        let text = text_view.buffer();
+        text.set_text(&tr!("Reading…"));
+        let scrolled = gtk::ScrolledWindow::new();
+        scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+        scrolled.set_vexpand(true);
+        scrolled.set_child(Some(&text_view));
+
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&header);
+        toolbar.add_top_bar(&banner);
+        toolbar.set_content(Some(&scrolled));
+        window.set_content(Some(&toolbar));
+        window.present();
+        Self { window, title, banner, text: text.downgrade() }
+    }
+
+    /// Shows what was read; nothing, if the window has gone meanwhile.
+    fn fill(&self, read: std::io::Result<Viewed>) {
+        let Some(text) = self.text.upgrade() else { return };
+        match read {
+            Ok(Viewed::Text { text: shown, cut }) => {
+                text.set_text(&shown.text);
+                if let Some(encoding) = shown.encoding {
+                    self.title.set_subtitle(&tr!("Encoding: {}", encoding));
+                }
+                if let Some(Cut { shown, size }) = cut {
+                    self.banner.set_title(&tr!(
+                        "The file is large, only its beginning is shown: {} of {}",
+                        crate::utils::format_file_size(shown),
+                        crate::utils::format_file_size(size)
+                    ));
+                    self.banner.set_revealed(true);
                 }
             }
+            Ok(Viewed::Empty) => text.set_text(&tr!("The file is empty")),
+            Ok(Viewed::Binary { name, kind, size }) => text.set_text(&tr!(
+                "\"{}\" is not text: {}, {}.\n\nThe built-in viewer shows text only. Press F4 to open the file in another application, or Enter to open it in the one the system has for it.",
+                name,
+                kind,
+                crate::utils::format_file_size(size)
+            )),
+            Err(error) => text.set_text(&tr!("Error reading the file: {}", error)),
         }
-        Err(err) => tr!("Error reading the file: {}", err),
     }
 }
 
-/// What the viewer is prepared to hold in memory at once.
+/// How much of a file the viewer reads and shows: its beginning, for a larger one. It
+/// used to refuse a larger one outright.
 const VIEW_LIMIT: u64 = 1024 * 1024;
 
-/// The outcome of reading a file for the built-in viewer.
-enum Capped {
-    /// The file is within the limit; here is all of it.
-    Content(Vec<u8>),
-    /// The file is over the limit and was not read.
-    TooLarge { size: u64 },
+/// What the viewer shows of a file read for it.
+#[derive(Debug)]
+enum Viewed {
+    /// Text, read whole or `cut` short.
+    Text {
+        text: crate::decoding::Text,
+        cut: Option<Cut>,
+    },
+    Empty,
+    /// No text, by what its beginning holds: named, with what GIO calls its type.
+    Binary {
+        name: String,
+        kind: String,
+        size: u64,
+    },
 }
 
-/// Reads at most [`VIEW_LIMIT`] bytes, and decides by what came back.
-///
-/// The limit used to be applied *after* `read_to_string` had pulled the whole file into
-/// memory — and again after a second full read through `fs::read` when the first failed
-/// to decode. Opening a multi-gigabyte log with F3 therefore asked for that much memory
-/// and blocked the GTK thread while it did. One byte over the limit is read on purpose:
-/// it is what tells "exactly at the limit" apart from "larger than it".
+/// How much of a file larger than the viewer reads was shown, of how much.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Cut {
+    shown: u64,
+    size: u64,
+}
+
+/// Reads the beginning of a file, and decides by it: [`crate::decoding::SAMPLE`] first,
+/// which tells text from what is not, and then, for text, on to [`VIEW_LIMIT`] — so a
+/// video of gigabytes costs 64 KB. Text not in UTF-8 is read in `legacy`.
 ///
 /// Only regular files are opened. A fifo or a device node reports no useful size and
 /// would block the read for as long as nothing writes to it.
 ///
 /// Blocking, and on a server for as long as it takes: run off the main thread, with a
 /// `cancellable` the viewer's closing cancels.
-fn read_capped(
+fn read_beginning(
     file_path: &Path,
+    legacy: crate::decoding::Legacy,
     cancellable: Option<&gio::Cancellable>,
-) -> std::io::Result<Capped> {
+) -> std::io::Result<Viewed> {
     use std::io::Read;
 
     // Through GIO like every other file operation, so a file on a server or a phone is
@@ -188,79 +234,101 @@ fn read_capped(
     if info.kind != crate::gfile::Kind::File {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
     }
-    if info.size > VIEW_LIMIT {
-        return Ok(Capped::TooLarge { size: info.size });
+
+    let mut reader = crate::gfile::read(file_path, cancellable)?;
+    let mut bytes = Vec::new();
+    (&mut reader).take(crate::decoding::SAMPLE as u64).read_to_end(&mut bytes)?;
+    if bytes.is_empty() {
+        return Ok(Viewed::Empty);
+    }
+    if crate::decoding::is_binary(&bytes) {
+        let name = file_path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let (kind, _) = gio::content_type_guess(Some(file_path), Some(&bytes[..]));
+        let kind = gio::content_type_get_description(&kind).to_string();
+        return Ok(Viewed::Binary { name, kind, size: info.size.max(bytes.len() as u64) });
     }
 
-    let mut buffer = Vec::new();
-    crate::gfile::read(file_path, cancellable)?.take(VIEW_LIMIT + 1).read_to_end(&mut buffer)?;
-
-    // The file grew between the stat and the read.
-    if buffer.len() as u64 > VIEW_LIMIT {
-        return Ok(Capped::TooLarge { size: buffer.len() as u64 });
+    // One byte over the limit tells "exactly at the limit" apart from "larger than it".
+    let left = VIEW_LIMIT + 1 - bytes.len() as u64;
+    reader.take(left).read_to_end(&mut bytes)?;
+    let cut = (bytes.len() as u64 > VIEW_LIMIT).then(|| {
+        bytes.truncate(VIEW_LIMIT as usize);
+        // The file may have grown between the look and the read.
+        Cut { shown: VIEW_LIMIT, size: info.size.max(VIEW_LIMIT + 1) }
+    });
+    let mut text = crate::decoding::decode(&bytes, legacy);
+    if cut.is_some() {
+        let whole = crate::decoding::whole_lines(&text.text).len();
+        text.text.truncate(whole);
     }
-
-    Ok(Capped::Content(buffer))
+    Ok(Viewed::Text { text, cut })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn reads_a_small_file_whole() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let file = tmp.path().join("a.txt");
-        std::fs::write(&file, b"hello").unwrap();
+    const LATIN: crate::decoding::Legacy =
+        crate::decoding::Legacy { iconv: "WINDOWS-1252", name: "Windows-1252" };
 
-        match read_capped(&file, None).unwrap() {
-            Capped::Content(bytes) => assert_eq!(bytes, b"hello"),
-            Capped::TooLarge { .. } => panic!("a five-byte file was called too large"),
+    fn read(content: &[u8]) -> Viewed {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a");
+        std::fs::write(&file, content).unwrap();
+        read_beginning(&file, LATIN, None).unwrap()
+    }
+
+    fn text_of(viewed: Viewed) -> (String, Option<Cut>) {
+        match viewed {
+            Viewed::Text { text, cut } => (text.text, cut),
+            other => panic!("not text: {other:?}"),
         }
     }
 
     #[test]
-    fn reads_an_empty_file() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let file = tmp.path().join("empty.txt");
-        std::fs::write(&file, b"").unwrap();
-
-        match read_capped(&file, None).unwrap() {
-            Capped::Content(bytes) => assert!(bytes.is_empty()),
-            Capped::TooLarge { .. } => panic!("an empty file was called too large"),
-        }
+    fn a_small_file_is_read_whole() {
+        assert_eq!(text_of(read(b"hello")), ("hello".to_owned(), None));
+        assert!(matches!(read(b""), Viewed::Empty));
     }
 
     #[test]
-    fn a_file_exactly_at_the_limit_is_still_shown() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let file = tmp.path().join("exact.bin");
-        std::fs::write(&file, vec![b'x'; VIEW_LIMIT as usize]).unwrap();
-
-        match read_capped(&file, None).unwrap() {
-            Capped::Content(bytes) => assert_eq!(bytes.len() as u64, VIEW_LIMIT),
-            Capped::TooLarge { .. } => panic!("a file exactly at the limit was refused"),
-        }
+    fn a_file_exactly_at_the_limit_is_shown_whole() {
+        let (text, cut) = text_of(read(&vec![b'x'; VIEW_LIMIT as usize]));
+        assert_eq!((text.len() as u64, cut), (VIEW_LIMIT, None));
     }
 
-    /// The point of the whole function: an oversized file must be refused without ever
-    /// being read into memory.
+    /// A larger file shows its beginning, in whole lines, and says how much of how much —
+    /// it used to be refused.
     #[test]
-    fn an_oversized_file_is_refused_without_being_read() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let file = tmp.path().join("big.bin");
-        std::fs::write(&file, vec![b'x'; VIEW_LIMIT as usize + 1]).unwrap();
+    fn a_larger_file_shows_its_beginning_in_whole_lines() {
+        let line = b"0123456789abcdef\n";
+        let content: Vec<u8> = line.iter().copied().cycle().take(2 * VIEW_LIMIT as usize).collect();
+        let (text, cut) = text_of(read(&content));
+        assert_eq!(cut, Some(Cut { shown: VIEW_LIMIT, size: 2 * VIEW_LIMIT }));
+        assert!(text.ends_with('\n'));
+        assert!(text.len() as u64 <= VIEW_LIMIT && text.len() as u64 > VIEW_LIMIT - 17);
+    }
 
-        match read_capped(&file, None).unwrap() {
-            Capped::TooLarge { size } => assert_eq!(size, VIEW_LIMIT + 1),
-            Capped::Content(_) => panic!("an oversized file was read whole"),
+    /// Not text by its bytes, whatever its name: only the sample is read.
+    #[test]
+    fn what_is_not_text_is_named_with_its_type() {
+        let mut content = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+        content.extend([0u8; 100]);
+        content.extend(vec![b'x'; 3 * VIEW_LIMIT as usize]);
+        match read(&content) {
+            Viewed::Binary { name, kind, size } => {
+                assert_eq!(name, "a");
+                assert!(!kind.is_empty());
+                assert_eq!(size, content.len() as u64);
+            }
+            other => panic!("taken for text: {other:?}"),
         }
     }
 
     #[test]
     fn a_directory_is_not_read() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(read_capped(tmp.path(), None).is_err());
+        assert!(read_beginning(tmp.path(), LATIN, None).is_err());
     }
 
     /// The viewer closed while the file is still being read calls the reading off: on a
@@ -272,22 +340,6 @@ mod tests {
         std::fs::write(&file, b"hello").unwrap();
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-
-        let error = read_capped(&file, Some(&cancellable)).err().expect("read all the same");
-        assert!(shown(Err(error)).starts_with("Error reading the file"));
-    }
-
-    #[test]
-    fn what_is_read_is_shown_as_text_or_said_to_be_something_else() {
-        assert_eq!(shown(Ok(Capped::Content(b"hello".to_vec()))), "hello");
-        assert_eq!(shown(Ok(Capped::Content(Vec::new()))), "The file is empty");
-        assert!(
-            shown(Ok(Capped::Content(b"a\0b".to_vec())))
-                .starts_with("A binary file (size: 3 bytes)")
-        );
-        assert!(
-            shown(Ok(Capped::TooLarge { size: 2 << 20 }))
-                .starts_with("The file is too large to view")
-        );
+        assert!(read_beginning(&file, LATIN, Some(&cancellable)).is_err());
     }
 }

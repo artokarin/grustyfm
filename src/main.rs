@@ -6,6 +6,7 @@ mod archive;
 mod checksum;
 mod copy_manager;
 mod copy_plan;
+mod decoding;
 mod deletion;
 mod destination;
 mod errors;

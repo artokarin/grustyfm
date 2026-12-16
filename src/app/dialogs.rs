@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use gtk::prelude::*;
-use gtk::{AboutDialog, ApplicationWindow, ScrolledWindow, TextView, Window, gio};
+use gtk::{AboutDialog, ApplicationWindow, gio};
 use tr::tr;
 use tracing::error;
 
@@ -73,45 +73,12 @@ impl AppWindow {
     ) {
         crate::ui::error_dialog(parent_window, title, message);
     }
-
-    /// The viewer's window, showing `content` — and its text, for what is read afterwards.
-    pub(crate) fn show_content_viewer(
-        parent_window: &ApplicationWindow,
-        file_path: &std::path::Path,
-        content: &str,
-    ) -> (Window, gtk::TextBuffer) {
-        // The viewer window
-        let viewer_window = Window::builder()
-            // Through the same formatter the panel uses, so a file inside an archive is
-            // named by the archive rather than by its gvfs mount point.
-            .title(tr!("View - {}", crate::utils::format_path_for_display(file_path)))
-            .default_width(800)
-            .default_height(600)
-            .transient_for(parent_window)
-            .modal(false)
-            .build();
-
-        let text_view = TextView::new();
-        text_view.set_editable(false);
-        text_view.set_cursor_visible(false);
-        text_view.set_monospace(true);
-
-        let text_buffer = text_view.buffer();
-        text_buffer.set_text(content);
-
-        let scrolled = ScrolledWindow::new();
-        scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
-        scrolled.set_child(Some(&text_view));
-
-        viewer_window.set_child(Some(&scrolled));
-        viewer_window.present();
-        (viewer_window, text_buffer)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtk::Window;
 
     #[gtk::test]
     #[ignore = "requires a display; run under Xvfb with GDK_SCALE=1 and GDK_SCALE=2"]
