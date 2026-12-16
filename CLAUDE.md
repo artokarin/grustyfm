@@ -575,10 +575,14 @@ share that is already mounted there) does.
   and an XTEST Enter activates it. So it needs `NEEDS_KEYBOARD`. *Reading* it is
   `panel_path()`. Shift+Tab does **not** get there — tried first, and Enter went elsewhere.
 - **A `GtkListBoxRow` carries no accessible action and no extents either** (0, 0, like
-  everything else here). That is why the network menu is a box of flat **buttons**
-  ([connect.rs](src/file_panel/connect.rs)) and not a `GtkListBox` like the bookmarks: a
-  button has a name and a `click` action, so the menu can be driven. It also removed the
-  row-index bookkeeping — each button holds the address it opens.
+  everything else here). That is why the network menu and the bookmarks are boxes of flat
+  **buttons** ([connect.rs](src/file_panel/connect.rs),
+  [bookmarks.rs](src/file_panel/bookmarks.rs)) and not `GtkListBox`es — the bookmarks were
+  one, and nothing outside could pick a bookmark: a button has a name and a `click` action,
+  so the menu can be driven (`App.open_bookmarks_menu`, `click_bookmark`). It also removed
+  the row-index bookkeeping — each button holds the place it opens. Their labels carry
+  libadwaita's `body` class, the text's weight: a button's label is bold, and a menu's items
+  are not.
 - **A `GtkColumnView` realizes only the rows on screen**, so `panel_files()` sees only
   those. Waiting for a name that sorts far down a long listing waits forever; pick one
   from the top. Reading them is also not free: one `panel_files()` over a list of 10000
@@ -610,8 +614,8 @@ share that is already mounted there) does.
   remembered, all of them run together — which a screen reader would read out as the
   button's name, and which made a test's own lookup match the button instead of the item
   inside it. Fixed by pinning the name in the markup (`accessibility { label: … }`);
-  `test_the_network_menu_offers_connecting_when_nothing_is_remembered` is what caught it,
-  and the bookmarks button escapes only because list rows contribute no label.
+  `test_the_network_menu_offers_connecting_when_nothing_is_remembered` is what caught it.
+  The bookmarks button is pinned too, since its items became buttons.
   **A plain `GtkButton` does the same** once a popover is parented to it: the back button
   came out named after every place in its history menu. Pinned the same way.
 - **The history menus are checked by hand**, because they open on a right click and the
@@ -1417,6 +1421,14 @@ share that is already mounted there) does.
   tick callback**, not from the adjustment's `changed`: that is emitted while the viewport
   is being allocated, before the buttons inside it are, and measured, the last folder was
   left cut off.
+- **The bookmarks are GTK's file** ([bookmarks.rs](src/file_panel/bookmarks.rs)),
+  `gtk-3.0/bookmarks` as Nautilus writes it, after the XDG folders there are — and watched
+  (`GFileMonitor`), so that one added elsewhere shows at once; it was read at startup only.
+  A bookmark whose address has no path, a share not mounted, is shown and mounted when
+  picked, as typing the address does; it used to be left out without a word. A pick goes as
+  a typed path goes (`go_to`): asked off the main thread, and one that leads nowhere says so
+  in a toast — a bookmark on a folder gone did nothing at all. The path entry offers them
+  by name, an address as its location (`bookmark_matches`).
 - **The volumes dropdown is driven by its popup list's activation, not by its
   selection** ([volumes.rs](src/file_panel/volumes.rs)). A pick that lands on the row
   already selected changes no selection and emits no `notify::selected-item`, so picking

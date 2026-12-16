@@ -2448,6 +2448,53 @@ def test_the_network_menu_opens_a_server():
 
 
 @NEEDS_GVFS
+def test_a_bookmark_on_a_share_not_mounted_is_shown_and_mounts_it():
+    """A bookmark whose address has no path yet — the share is not mounted — is in the menu
+    under the name it was given, and picking it mounts the share and goes there. It used
+    to be left out without a word."""
+    with App(bookmarks=[(f"localtest://{tempfile.gettempdir()}", "Общая")]) as app:
+        assert "Общая" in app.open_bookmarks_menu("Общая")
+        app.click_bookmark("Общая")
+        _wait_until(
+            lambda: app.panel_path(0).startswith("localtest://"),
+            f"the share was never reached: {app.panel_path(0)!r}",
+            timeout=30,
+        )
+
+
+def test_a_bookmark_opens_its_folder_and_one_gone_says_so():
+    """Each item of the bookmarks menu is a button that leads where it says — named by the
+    bookmark's own name or else its folder's. One on a folder gone used to do nothing at
+    all when picked; it says so now, as a path typed into the entry does."""
+    with App(dirs=["work"]) as app:
+        work, gone = app.path("work"), app.path("gone")
+        app.write_bookmarks([(f"file://{work}", "Работа"), (f"file://{gone}", None)])
+        assert app.open_bookmarks_menu("gone")[-2:] == ["Работа", "gone"]
+        app.click_bookmark("Работа")
+        _wait_for_path(app, work)
+
+        app.open_bookmarks_menu("gone")
+        app.click_bookmark("gone")
+        assert app.find("label", "Не найдено: " + gone) is not None
+        assert app.panel_files(0, timeout=1), "the panel was emptied"
+
+
+def test_the_bookmarks_menu_follows_the_file():
+    """A bookmark another program adds — Nautilus writes the same file — shows without a
+    restart: the file is watched. It used to be read once, at startup."""
+    with App(dirs=["first", "second"]) as app:
+        app.write_bookmarks([(f"file://{app.path('first')}", None)])
+        assert "first" in app.open_bookmarks_menu("first")
+        app.write_bookmarks(
+            [(f"file://{app.path('first')}", None), (f"file://{app.path('second')}", "Второй")]
+        )
+        _wait_until(
+            lambda: "Второй" in app.open_bookmarks_menu("first"),
+            "the bookmark added was never shown",
+        )
+
+
+@NEEDS_GVFS
 def test_a_share_is_shown_as_its_address(app_on_a_share):
     """The FUSE mount point says nothing to anyone; the address says where you are."""
     app = app_on_a_share

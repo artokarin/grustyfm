@@ -368,25 +368,8 @@ impl FilePanel {
             ));
         }
 
-        // Bookmarks: the MenuButton opens its popover itself, only navigation is left
-        let bookmarks_data = Self::load_bookmarks_into_list(&imp.bookmarks_list);
-        imp.bookmarks.replace(bookmarks_data.clone());
-        imp.bookmarks_list.connect_row_activated(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |_, row| {
-                if let Some((_, path)) = bookmarks_data.get(row.index() as usize) {
-                    // As its address, which mounts `admin:///` first if nothing has yet.
-                    if let Some(address) = crate::admin::uri_of(path) {
-                        panel.imp().bookmarks_button.popdown();
-                        panel.open_location(&address, crate::remote::Landing::Exactly);
-                    } else if path.exists() && path.is_dir() {
-                        panel.navigate_to(path);
-                        panel.imp().bookmarks_button.popdown();
-                    }
-                }
-            }
-        ));
+        // Bookmarks: the MenuButton opens its popover itself; each item leads somewhere.
+        self.connect_bookmarks_menu();
 
         // Alt+arrows navigate the history, and a path can be started from the list
         let key_controller = EventControllerKey::new();

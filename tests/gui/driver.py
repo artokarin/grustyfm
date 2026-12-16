@@ -326,6 +326,7 @@ class App:
         delete_pace=None,
         recent=(),
         file_manager=None,
+        bookmarks=(),
     ):
         """files is names, each written with its own name for contents, or {name: contents}.
 
@@ -380,6 +381,9 @@ class App:
         home's applications, as ``make install`` puts it, which being made the file manager
         needs — or "default": installed and the default for folders, as the preferences
         make it. Not by default: GrustyFM would then be among "Open with"'s applications.
+
+        bookmarks is ``(uri, name)`` each, written to GTK's bookmarks file in the temporary
+        config home; see `write_bookmarks`.
 
         The wastebasket is the home's alone (``GRUSTYFM_TEST_TRASH_HOME_ONLY``): the home
         trash is in the temporary home, but a disk's own — ``/media/u/STICK/.Trash-1000``
@@ -457,6 +461,9 @@ class App:
         env["GRUSTYFM_TEST_TRASH_HOME_ONLY"] = "1"
         if recent:
             self._plant_recent(env["XDG_DATA_HOME"], recent)
+        self._config_home = env["XDG_CONFIG_HOME"]
+        if bookmarks:
+            self.write_bookmarks(bookmarks)
 
         try:
             self._seed_settings(env, dict(DEFAULT_SETTINGS, **(settings or {})))
@@ -1597,6 +1604,47 @@ class App:
             if entry.get_state_set().contains(Atspi.StateType.FOCUSED):
                 return side
         raise AssertionError("Ctrl+L focused neither path entry")
+
+    # --- the bookmarks ---
+
+    BOOKMARKS_BUTTON = "Закладки"
+
+    def write_bookmarks(self, bookmarks):
+        """Writes GTK's bookmarks file in the temporary config home: `(uri, name)` each, a
+        name of None leaving the bookmark to be named by its place. The application watches
+        the file, so this works while it runs as well as before it starts."""
+        folder = os.path.join(self._config_home, "gtk-3.0")
+        os.makedirs(folder, exist_ok=True)
+        lines = [uri if name is None else f"{uri} {name}" for uri, name in bookmarks]
+        with open(os.path.join(folder, "bookmarks"), "w") as fh:
+            fh.write("".join(line + "\n" for line in lines))
+
+    def open_bookmarks_menu(self, expect, side=0):
+        """Opens a panel's bookmarks menu once it holds `expect`, and hands back the labels
+        of its items. The items are buttons in one box — see bookmarks.rs — so they are read
+        from the one asked for; the button is found by its name, pinned in the markup."""
+        buttons = [
+            button
+            for button in self.find_all("toggle button", root=self.main_window())
+            if button.get_name() == self.BOOKMARKS_BUTTON
+        ]
+        if len(buttons) <= side:
+            raise AssertionError(f"panel {side} has no bookmarks button")
+        if not buttons[side].get_state_set().contains(Atspi.StateType.CHECKED):
+            buttons[side].do_action(0)
+        item = self.find(
+            "push button", expect, root=self.app_root(), timeout=ACTION_TIMEOUT,
+            depth=POPOVER_DEPTH,
+        )
+        return [
+            child.get_name()
+            for child in _children(item.get_parent())
+            if role_of(child) == "push button"
+        ]
+
+    def click_bookmark(self, label):
+        """Picks an item of the open bookmarks menu by its label."""
+        self.click(label, root=self.app_root(), depth=POPOVER_DEPTH)
 
     # --- the network menu ---
 

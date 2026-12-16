@@ -6,7 +6,7 @@
 //! were forced by what can be driven from outside the process. A `GtkPopoverMenu` is the
 //! obvious choice and wrong twice over: its items would have to come from a `GMenuModel`,
 //! which cannot carry a list that changes as the user goes about, and in GTK 4.14 they
-//! have no accessible name at all. A `GtkListBox` — what the bookmarks next to this use —
+//! have no accessible name at all. A `GtkListBox` — what the bookmarks next to this used —
 //! is no better for a different reason, measured here: its rows carry **no accessible
 //! action and no coordinates** (extents come back at 0,0, exactly as the volumes dropdown
 //! does), so nothing outside the application could ever activate one.
@@ -125,8 +125,9 @@ impl FilePanel {
         list.append(&connect);
     }
 
-    /// One item of the menu: an icon and a label, in a button that does not look like one.
-    fn menu_button(icon_name: &str, text: &str) -> Button {
+    /// One item of the menu — or of the bookmarks' — an icon and a label, in a button that
+    /// does not look like one.
+    pub(super) fn menu_button(icon_name: &str, text: &str) -> Button {
         let content = Box::new(Orientation::Horizontal, 6);
 
         let icon = Image::from_icon_name(icon_name);
@@ -135,6 +136,8 @@ impl FilePanel {
         let label = Label::new(Some(text));
         label.set_halign(gtk::Align::Start);
         label.set_hexpand(true);
+        // In the text's weight, as a menu's items are: a button's label is bold.
+        label.add_css_class("body");
 
         content.append(&icon);
         content.append(&label);
@@ -148,6 +151,16 @@ impl FilePanel {
         button.update_property(&[gtk::accessible::Property::Label(text)]);
 
         button
+    }
+
+    /// Gives an item of [`Self::menu_button`]'s another label, and the name with it.
+    pub(super) fn name_menu_button(button: &Button, text: &str) {
+        if let Some(label) =
+            button.child().and_then(|content| content.last_child()).and_downcast::<Label>()
+        {
+            label.set_text(text);
+        }
+        button.update_property(&[gtk::accessible::Property::Label(text)]);
     }
 
     /// The button that drops a server from the list.

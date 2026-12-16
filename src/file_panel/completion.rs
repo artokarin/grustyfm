@@ -239,35 +239,39 @@ pub(super) fn server_matches(text: &str, servers: &[String]) -> Vec<Candidate> {
         .collect()
 }
 
-/// The bookmarks whose name begins with the text: `(name, path)` each, and `show` to say
-/// how a path reads in the entry.
+/// The bookmarks whose name begins with the text, and `show` to say how a path reads in
+/// the entry. One on a share not mounted goes by its address, which going there mounts.
 ///
 /// Only while the text is a bare word. Once it has a slash in it, it is a path, and the
 /// folder it names is what to complete from.
 pub(super) fn bookmark_matches(
     text: &str,
-    bookmarks: &[(String, PathBuf)],
+    bookmarks: &[super::bookmarks::Bookmark],
     show: impl Fn(&Path) -> String,
 ) -> Vec<Candidate> {
+    use super::bookmarks::Place;
     if text.is_empty() || text.contains('/') {
         return Vec::new();
     }
     let text_lower = text.to_lowercase();
     bookmarks
         .iter()
-        .filter(|(name, _)| name.to_lowercase().starts_with(&text_lower))
-        .map(|(name, path)| {
-            let shown = show(path);
+        .filter(|bookmark| bookmark.name.to_lowercase().starts_with(&text_lower))
+        .map(|bookmark| {
+            let (shown, path, location) = match &bookmark.place {
+                Place::Path(path) => (show(path), Some(path.clone()), None),
+                Place::Address(uri) => (uri.clone(), None, Some(uri.clone())),
+            };
             Candidate {
-                label: name.clone(),
+                label: bookmark.name.clone(),
                 detail: Some(shown.clone()),
                 emphasis: Emphasis::label_start(text.chars().count()),
                 shown,
-                path: Some(path.clone()),
+                path,
                 is_dir: true,
                 whole: true,
                 icon: "user-bookmarks-symbolic",
-                location: None,
+                location,
             }
         })
         .collect()
@@ -475,8 +479,7 @@ impl FilePanel {
             .single_click_activate(true)
             .can_focus(false)
             .build();
-        // What the bookmarks list wears, and for the same reason: without it a row the
-        // arrows or Tab have picked looks no different from the rest.
+        // Without it a row the arrows or Tab have picked looks no different from the rest.
         view.add_css_class("navigation-sidebar");
         view.connect_activate(glib::clone!(
             #[weak(rename_to = panel)]
@@ -1340,9 +1343,17 @@ mod tests {
 
     #[test]
     fn a_bookmark_is_offered_by_its_name_while_the_text_is_a_word() {
+        use super::super::bookmarks::{Bookmark, Place};
         let bookmarks = [
-            ("Downloads".to_owned(), PathBuf::from("/home/u/Downloads")),
-            ("Work".to_owned(), PathBuf::from("/srv/work")),
+            Bookmark {
+                name: "Downloads".to_owned(),
+                place: Place::Path(PathBuf::from("/home/u/Downloads")),
+            },
+            Bookmark { name: "Work".to_owned(), place: Place::Path(PathBuf::from("/srv/work")) },
+            Bookmark {
+                name: "Storage".to_owned(),
+                place: Place::Address("sftp://example-server/mnt/storage".to_owned()),
+            },
         ];
         let show = |path: &Path| path.display().to_string();
 
@@ -1352,6 +1363,12 @@ mod tests {
         assert_eq!(found[0].label, "Downloads");
         assert_eq!(found[0].detail.as_deref(), Some("/home/u/Downloads"));
         assert_eq!(found[0].emphasis, Emphasis::label_start(3));
+
+        // Not mounted, it goes by its address, which the row's location mounts.
+        let found = bookmark_matches("sto", &bookmarks, show);
+        assert_eq!(found[0].shown, "sftp://example-server/mnt/storage");
+        assert_eq!(found[0].location.as_deref(), Some("sftp://example-server/mnt/storage"));
+        assert_eq!(found[0].path, None);
 
         assert!(bookmark_matches("/home/u/Dow", &bookmarks, show).is_empty());
         assert!(bookmark_matches("", &bookmarks, show).is_empty());

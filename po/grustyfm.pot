@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 15:21+0300\n"
+"POT-Creation-Date: 2026-12-16 17:25+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -160,91 +160,91 @@ msgstr ""
 msgid "File operations"
 msgstr ""
 
-#: src/app/checksum.rs:54
+#: src/app/checksum.rs:60
 msgid "Checksum verification error: {}"
 msgstr ""
 
-#: src/app/checksum.rs:150
+#: src/app/checksum.rs:156
 msgid "Checksum verification was interrupted"
 msgstr ""
 
-#: src/app/checksum.rs:152
+#: src/app/checksum.rs:158
 msgid "Checksum verification result"
 msgstr ""
 
-#: src/app/checksum.rs:170
+#: src/app/checksum.rs:176
 msgid "Checksums match: {n} file"
 msgid_plural "Checksums match: {n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum.rs:171
+#: src/app/checksum.rs:177
 msgid "Show"
 msgstr ""
 
-#: src/app/checksum.rs:216
+#: src/app/checksum.rs:222
 msgid "Verification finished: {n} file copied"
 msgid_plural "Verification finished: {n} files copied"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum.rs:228
+#: src/app/checksum.rs:234
 msgid "Target directory: {}"
 msgstr ""
 
-#: src/app/checksum.rs:235
+#: src/app/checksum.rs:241
 msgid "Items copied: {}"
 msgstr ""
 
-#: src/app/checksum.rs:240
+#: src/app/checksum.rs:246
 msgid "Copy details"
 msgstr ""
 
-#: src/app/checksum.rs:295
+#: src/app/checksum.rs:301
 msgid "Files in total: {}"
 msgstr ""
 
-#: src/app/checksum.rs:296
+#: src/app/checksum.rs:302
 msgid "Verified successfully: {}"
 msgstr ""
 
-#: src/app/checksum.rs:299
+#: src/app/checksum.rs:305
 msgid "Verification failures: {}"
 msgstr ""
 
-#: src/app/checksum.rs:301
+#: src/app/checksum.rs:307
 msgid "Verification failures: none"
 msgstr ""
 
-#: src/app/checksum.rs:307
+#: src/app/checksum.rs:313
 msgid "Technical errors: {}"
 msgstr ""
 
-#: src/app/checksum.rs:309
+#: src/app/checksum.rs:315
 msgid "Technical errors: none"
 msgstr ""
 
-#: src/app/checksum.rs:324
+#: src/app/checksum.rs:330
 msgid "Statistics"
 msgstr ""
 
-#: src/app/checksum.rs:328
+#: src/app/checksum.rs:334
 msgid "Per-file verification details"
 msgstr ""
 
-#: src/app/checksum.rs:384
+#: src/app/checksum.rs:390
 msgid "✓ The checksums match"
 msgstr ""
 
-#: src/app/checksum.rs:396
+#: src/app/checksum.rs:402
 msgid "Source:"
 msgstr ""
 
-#: src/app/checksum.rs:399
+#: src/app/checksum.rs:405
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:448 src/app/permissions.rs:712
+#: src/app/checksum.rs:454 src/app/permissions.rs:712
 #: src/progress_dialog.rs:405
 msgid "Close"
 msgstr ""
@@ -519,7 +519,7 @@ msgstr ""
 msgid "Mark colour"
 msgstr ""
 
-#: src/app/column_chooser.rs:438 src/file_panel/file_panel.blp:296
+#: src/app/column_chooser.rs:438 src/file_panel/file_panel.blp:302
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
@@ -648,7 +648,7 @@ msgstr ""
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:265 src/file_panel/file_panel.blp:270
+#: src/app/context_menu.rs:265 src/file_panel/file_panel.blp:276
 msgid "Empty the Wastebasket…"
 msgstr ""
 
@@ -785,7 +785,7 @@ msgstr ""
 #: src/app/merge_question.rs:84 src/app/merge_question.rs:190
 #: src/app/permissions.rs:611 src/app/replace_dialog.rs:178
 #: src/app/search_dialog.rs:304 src/app/transfer_dialog.rs:288
-#: src/app/undo.rs:229 src/file_panel/connect.rs:276 src/file_panel/dnd.rs:660
+#: src/app/undo.rs:229 src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
 #: src/file_panel/volumes.rs:1054
 msgid "Cancel"
 msgstr ""
@@ -795,8 +795,8 @@ msgid "Create"
 msgstr ""
 
 #: src/app/create_rename.rs:58 src/app/create_rename.rs:65
-#: src/app/create_rename.rs:101 src/app/create_rename.rs:205
-#: src/app/create_rename.rs:222 src/app/create_rename.rs:282
+#: src/app/create_rename.rs:101 src/app/create_rename.rs:213
+#: src/app/create_rename.rs:230 src/app/create_rename.rs:295
 msgid "Error"
 msgstr ""
 
@@ -826,7 +826,7 @@ msgstr ""
 msgid "Folder creation error"
 msgstr ""
 
-#: src/app/create_rename.rs:142 src/app/create_rename.rs:298
+#: src/app/create_rename.rs:142 src/app/create_rename.rs:311
 msgid "Rename error"
 msgstr ""
 
@@ -852,22 +852,22 @@ msgstr ""
 msgid "Rename"
 msgstr ""
 
-#: src/app/create_rename.rs:206
+#: src/app/create_rename.rs:214
 msgid "The name cannot be empty"
 msgstr ""
 
-#: src/app/create_rename.rs:224
+#: src/app/create_rename.rs:232
 msgid ""
 "Invalid characters in the name: {}\n"
 "\n"
 "A name cannot contain / or \\0"
 msgstr ""
 
-#: src/app/create_rename.rs:284
+#: src/app/create_rename.rs:297
 msgid "A file or folder named \"{}\" already exists in this directory"
 msgstr ""
 
-#: src/app/create_rename.rs:299
+#: src/app/create_rename.rs:312
 msgid ""
 "Could not rename \"{}\":\n"
 "\n"
@@ -2294,7 +2294,7 @@ msgstr ""
 msgid "Read the panel's folder again"
 msgstr ""
 
-#: src/app/shortcuts.rs:203 src/file_panel/file_panel.blp:165
+#: src/app/shortcuts.rs:203 src/file_panel/file_panel.blp:171
 msgid "Refresh"
 msgstr ""
 
@@ -2579,45 +2579,45 @@ msgid ""
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:275 src/app/undo.rs:292 src/app/undo.rs:322
-#: src/app/undo.rs:338 src/app/undo.rs:356
-msgid "Nothing is known of where \"{}\" went"
-msgstr ""
-
-#: src/app/undo.rs:278 src/app/undo.rs:299 src/app/undo.rs:309
-#: src/app/undo.rs:330 src/app/undo.rs:342 src/app/undo.rs:359
+#: src/app/undo.rs:297 src/app/undo.rs:340 src/app/undo.rs:350
+#: src/app/undo.rs:371 src/app/undo.rs:383 src/app/undo.rs:400
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:281 src/trash.rs:478
+#: src/app/undo.rs:299 src/app/undo.rs:333 src/app/undo.rs:363
+#: src/app/undo.rs:379 src/app/undo.rs:397
+msgid "Nothing is known of where \"{}\" went"
+msgstr ""
+
+#: src/app/undo.rs:305 src/trash.rs:478
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:297
+#: src/app/undo.rs:338
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:306
+#: src/app/undo.rs:347
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:316
+#: src/app/undo.rs:357
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:329
+#: src/app/undo.rs:370
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:346
+#: src/app/undo.rs:387
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:367
+#: src/app/undo.rs:408
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -2810,32 +2810,32 @@ msgstr ""
 msgid "Only this computer's folders open as the administrator"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:28
+#: src/file_panel/bookmarks.rs:175
 msgctxt "user folder"
 msgid "Documents"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:33
+#: src/file_panel/bookmarks.rs:180
 msgctxt "user folder"
 msgid "Downloads"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:38
+#: src/file_panel/bookmarks.rs:183
 msgctxt "user folder"
 msgid "Music"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:43
+#: src/file_panel/bookmarks.rs:186
 msgctxt "user folder"
 msgid "Pictures"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:48
+#: src/file_panel/bookmarks.rs:189
 msgctxt "user folder"
 msgid "Videos"
 msgstr ""
 
-#: src/file_panel/bookmarks.rs:134
+#: src/file_panel/bookmarks.rs:246
 msgid "Unknown folder"
 msgstr ""
 
@@ -2912,19 +2912,19 @@ msgstr ""
 msgid "Connect to server…"
 msgstr ""
 
-#: src/file_panel/connect.rs:159
+#: src/file_panel/connect.rs:172
 msgid "Forget the server \"{}\""
 msgstr ""
 
-#: src/file_panel/connect.rs:241
+#: src/file_panel/connect.rs:254
 msgid "Connect to a server"
 msgstr ""
 
-#: src/file_panel/connect.rs:252
+#: src/file_panel/connect.rs:265
 msgid "Address of the server:"
 msgstr ""
 
-#: src/file_panel/connect.rs:277
+#: src/file_panel/connect.rs:290
 msgid "Connect"
 msgstr ""
 
@@ -2952,64 +2952,64 @@ msgstr ""
 msgid "Network locations"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:100
+#: src/file_panel/file_panel.blp:100 src/file_panel/file_panel.blp:105
 msgid "Bookmarks"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:124
+#: src/file_panel/file_panel.blp:130
 msgid "Show or hide hidden files (Ctrl+H)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:138 src/file_panel/file_panel.blp:142
+#: src/file_panel/file_panel.blp:144 src/file_panel/file_panel.blp:148
 msgid "Back"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:148 src/file_panel/file_panel.blp:152
+#: src/file_panel/file_panel.blp:154 src/file_panel/file_panel.blp:158
 msgid "Forward"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:161
+#: src/file_panel/file_panel.blp:167
 msgid "Refresh (Ctrl+R)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:225
+#: src/file_panel/file_panel.blp:231
 msgid "Change…"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:226
+#: src/file_panel/file_panel.blp:232
 msgid "Change the search (Ctrl+F)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:231
+#: src/file_panel/file_panel.blp:237
 msgid "Stop"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:232
+#: src/file_panel/file_panel.blp:238
 msgid "Stop searching (Escape)"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:238 src/file_panel/file_panel.blp:242
+#: src/file_panel/file_panel.blp:244 src/file_panel/file_panel.blp:248
 msgid "Close the results"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:265
+#: src/file_panel/file_panel.blp:271
 msgid "Restore"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:266
+#: src/file_panel/file_panel.blp:272
 msgid "Put the marked items back where they were, or the one under the cursor"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:304 src/file_panel/lists.rs:156
+#: src/file_panel/file_panel.blp:310 src/file_panel/lists.rs:156
 msgctxt "file list column"
 msgid "Folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:320
+#: src/file_panel/file_panel.blp:326
 msgid "Reading the folder"
 msgstr ""
 
-#: src/file_panel/file_panel.blp:335
+#: src/file_panel/file_panel.blp:341
 msgid "Quick search"
 msgstr ""
 

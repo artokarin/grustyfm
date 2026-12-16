@@ -70,8 +70,8 @@ mod imp {
     use super::*;
     use gtk::subclass::prelude::*;
     use gtk::{
-        Button, ColumnView, DropDown, Entry, ListBox, MenuButton, MultiSelection,
-        SignalListItemFactory, SingleSelection, TemplateChild,
+        Button, ColumnView, DropDown, Entry, MenuButton, MultiSelection, SignalListItemFactory,
+        SingleSelection, TemplateChild,
     };
     use std::cell::{Cell, OnceCell, RefCell};
     use std::rc::Rc;
@@ -109,7 +109,7 @@ mod imp {
         #[template_child]
         pub bookmarks_button: TemplateChild<MenuButton>,
         #[template_child]
-        pub bookmarks_list: TemplateChild<ListBox>,
+        pub bookmarks_list: TemplateChild<gtk::Box>,
         #[template_child]
         pub hidden_button: TemplateChild<Button>,
         #[template_child]
@@ -242,9 +242,10 @@ mod imp {
         /// The back or forward menu, while it is up — parented to its button by hand, so
         /// it has to be taken off by hand before the panel goes.
         pub history_popover: RefCell<Option<gtk::Popover>>,
-        /// The bookmarks as the menu holds them, `(name, path)`: the path entry offers
-        /// them by name.
-        pub bookmarks: RefCell<Vec<(String, PathBuf)>>,
+        /// The bookmarks as the menu holds them: the path entry offers them by name.
+        pub(in crate::file_panel) bookmarks: RefCell<Vec<super::bookmarks::Bookmark>>,
+        /// What tells the menu GTK's bookmarks file has changed.
+        pub bookmarks_monitor: RefCell<Option<gio::FileMonitor>>,
         pub(in crate::file_panel) completion: RefCell<super::completion::Completion>,
         pub(in crate::file_panel) completion_widgets: OnceCell<super::completion::Widgets>,
         /// Set while the panel itself puts text into the path entry, so that nothing is
