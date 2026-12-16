@@ -57,20 +57,20 @@ pub enum WriteMode {
 ///
 /// `Vec<u8>` promises an alignment of 1, so the vector is over-allocated by one block
 /// and the aligned window inside it is what gets used.
-struct AlignedBuffer {
+pub(crate) struct AlignedBuffer {
     storage: Vec<u8>,
     offset: usize,
     len: usize,
 }
 
 impl AlignedBuffer {
-    fn new(len: usize) -> Self {
+    pub(crate) fn new(len: usize) -> Self {
         let storage = vec![0u8; len + DIRECT_ALIGN];
         let offset = storage.as_ptr().align_offset(DIRECT_ALIGN);
         Self { storage, offset, len }
     }
 
-    fn as_mut_slice(&mut self) -> &mut [u8] {
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
         &mut self.storage[self.offset..self.offset + self.len]
     }
 }
@@ -295,7 +295,7 @@ impl Drop for Destination {
 }
 
 /// Turns `O_DIRECT` on or off on an open descriptor.
-fn set_direct(fd: RawFd, on: bool) -> std::io::Result<()> {
+pub(crate) fn set_direct(fd: RawFd, on: bool) -> std::io::Result<()> {
     // SAFETY: plain fcntl calls on a descriptor the stream owns and keeps open.
     let done = unsafe {
         let flags = libc::fcntl(fd, libc::F_GETFL);

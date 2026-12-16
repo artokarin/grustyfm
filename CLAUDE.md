@@ -1800,7 +1800,13 @@ share that is already mounted there) does.
     signature now. The notification and the inhibition are checked by hand.
   - The MD5 pass is the copy's last part, on the same counters: all matching is a toast
     whose button shows the results, anything else the results window at once — no longer
-    modal.
+    modal. **The copy is read back from the disk, not the page cache**
+    (`checksum::of_file_from_disk`): `O_DIRECT` on the descriptor under the GIO stream, so
+    the kernel writes out what is not on the disk yet and reads the rest from it; where the
+    filesystem refuses the flag, `fdatasync` and `POSIX_FADV_DONTNEED` first. Through the
+    cache the pass read back the pages the copy had just written — it checked the copying,
+    not the disk. A gvfs backend reads as it reads; the disk's own cache may still answer.
+    On a stick the pass now goes at the stick's pace, the writing out included.
 - **The panel says when it is working, after a delay** (`set_loading` and
   `show_loading_after_a_moment` in [mod.rs](src/file_panel/mod.rs)). A `GtkSpinner` sits in
   a `GtkOverlay` over the file list, so the old contents stay put underneath rather than

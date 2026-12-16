@@ -100,11 +100,23 @@ pub(crate) fn digest(
     algorithm: Algorithm,
     done: &AtomicU64,
 ) -> io::Result<String> {
+    digest_through(reader, &mut vec![0u8; BLOCK], false, algorithm, done)
+}
+
+/// [`digest`], reading into `block`. `direct` says the reader is past the page cache: a read
+/// there that comes back short is the end of the file, and is not followed by another, at
+/// an offset `O_DIRECT` would refuse.
+fn digest_through(
+    reader: &mut impl Read,
+    block: &mut [u8],
+    direct: bool,
+    algorithm: Algorithm,
+    done: &AtomicU64,
+) -> io::Result<String> {
     let mut checksum =
         glib::Checksum::new(algorithm.checksum_type()).expect("GLib knows every algorithm offered");
-    let mut block = vec![0u8; BLOCK];
     loop {
-        let read = match reader.read(&mut block) {
+        let read = match reader.read(block) {
             Ok(0) => break,
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -112,6 +124,9 @@ pub(crate) fn digest(
         };
         checksum.update(&block[..read]);
         done.fetch_add(read as u64, Ordering::Relaxed);
+        if direct && read < block.len() {
+            break;
+        }
     }
     Ok(checksum.string().unwrap_or_default())
 }
@@ -126,6 +141,66 @@ pub(crate) fn of_file(
 ) -> io::Result<String> {
     let mut reader = crate::gfile::read(path, cancellable)?;
     digest(&mut reader, algorithm, done)
+}
+
+/// How [`of_file_from_disk`] read a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// Past the page cache (`O_DIRECT`). The kernel first writes out what of the file is
+    /// not on the disk yet, then reads it all from the disk.
+    Direct,
+    /// The filesystem refuses `O_DIRECT` (tmpfs before Linux 6.6): the file is written out
+    /// (`fdatasync`), its pages dropped from the cache (`POSIX_FADV_DONTNEED`), and then read
+    /// as any file is.
+    Dropped,
+    /// By its gvfs backend: there is no page cache of ours between, and what the backend
+    /// reads from is its own affair.
+    Backend,
+}
+
+/// The digest of the file at `path` as the disk holds it, not as the page cache does: what
+/// the MD5 pass after a copy reads the copy by. Through the cache it read back the very
+/// pages the copy had just written, and checked the copying rather than the disk.
+///
+/// The disk's own cache may still answer for it; nothing a program does reaches past that.
+/// The price is the disk's pace: a copy onto a stick is written out before it is read, and
+/// read back as fast as the stick gives it.
+pub(crate) fn of_file_from_disk(
+    path: &Path,
+    algorithm: Algorithm,
+    done: &AtomicU64,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<(String, Reading)> {
+    let mut reader = crate::gfile::read(path, cancellable)?;
+    match reader.descriptor() {
+        Some(fd) => of_descriptor(&mut reader, fd, true, algorithm, done),
+        None => Ok((digest(&mut reader, algorithm, done)?, Reading::Backend)),
+    }
+}
+
+/// [`of_file_from_disk`] for a file of this machine's; `direct` false takes the way a
+/// filesystem that refuses `O_DIRECT` leaves, for the tests.
+fn of_descriptor(
+    reader: &mut impl Read,
+    fd: std::os::fd::RawFd,
+    direct: bool,
+    algorithm: Algorithm,
+    done: &AtomicU64,
+) -> io::Result<(String, Reading)> {
+    if direct && crate::copy_manager::set_direct(fd, true).is_ok() {
+        let mut block = crate::copy_manager::AlignedBuffer::new(BLOCK);
+        let digest = digest_through(reader, block.as_mut_slice(), true, algorithm, done)?;
+        return Ok((digest, Reading::Direct));
+    }
+    // SAFETY: plain calls on a descriptor the stream owns and keeps open. `fdatasync` is
+    // allowed on one opened for reading; a failure there is the disk's, and is said.
+    unsafe {
+        if libc::fdatasync(fd) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED);
+    }
+    Ok((digest(reader, algorithm, done)?, Reading::Dropped))
 }
 
 /// The digest in what was pasted as the expected one: a bare digest, a line of a list in
@@ -409,6 +484,44 @@ mod tests {
         let error =
             of_file(&path, Algorithm::Md5, &AtomicU64::new(0), Some(&cancellable)).unwrap_err();
         assert!(crate::gfile::is_cancelled(&error), "{error:?}");
+    }
+
+    /// Read past the cache, a file comes to the same digest whatever its length — the last
+    /// block short of the buffer and of the 4096 bytes `O_DIRECT` reads in — and so it does
+    /// when the filesystem refuses `O_DIRECT` and the file is dropped from the cache instead.
+    #[test]
+    fn a_file_read_from_the_disk_gives_the_digest_the_cache_gives() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for size in [0, 1, 4096, 4097, BLOCK + 3] {
+            let path = tmp.path().join(format!("{size}.bin"));
+            let content: Vec<u8> = (0..size).map(|i| (i * 7 % 251) as u8).collect();
+            std::fs::write(&path, &content).unwrap();
+            let cached = of_file(&path, Algorithm::Sha256, &AtomicU64::new(0), None).unwrap();
+
+            let done = AtomicU64::new(0);
+            let (direct, reading) =
+                of_file_from_disk(&path, Algorithm::Sha256, &done, None).unwrap();
+            assert_eq!(direct, cached, "{size} bytes, read {reading:?}");
+            // Direct wherever the filesystem takes the flag, as tmpfs does from Linux 6.6.
+            let takes_direct = {
+                use std::os::unix::fs::OpenOptionsExt;
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECT)
+                    .open(&path)
+                    .is_ok()
+            };
+            let expected = if takes_direct { Reading::Direct } else { Reading::Dropped };
+            assert_eq!(reading, expected, "{size} bytes");
+            assert_eq!(done.into_inner(), size as u64);
+
+            let mut reader = crate::gfile::read(&path, None).unwrap();
+            let fd = reader.descriptor().unwrap();
+            let (dropped, reading) =
+                of_descriptor(&mut reader, fd, false, Algorithm::Sha256, &AtomicU64::new(0))
+                    .unwrap();
+            assert_eq!((dropped, reading), (cached, Reading::Dropped), "{size} bytes");
+        }
     }
 
     #[test]

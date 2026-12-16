@@ -322,6 +322,17 @@ impl io::Read for Reader<'_> {
     }
 }
 
+impl Reader<'_> {
+    /// The descriptor under the stream: there for a file of this machine's, `None` for one
+    /// a gvfs backend reads.
+    pub fn descriptor(&self) -> Option<std::os::fd::RawFd> {
+        use std::os::fd::AsRawFd;
+        self.stream
+            .dynamic_cast_ref::<gio_unix::FileDescriptorBased>()
+            .map(|based| based.as_raw_fd())
+    }
+}
+
 pub fn read<'a>(path: &Path, cancellable: Option<&'a gio::Cancellable>) -> io::Result<Reader<'a>> {
     let stream = file(path).read(cancellable).map_err(to_io)?;
     Ok(Reader { stream, cancellable })

@@ -6,7 +6,7 @@ use gtk::{ApplicationWindow, Window};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use tr::tr;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use super::AppWindow;
 
@@ -21,12 +21,18 @@ pub(crate) struct ChecksumResult {
 
 /// Builds the ChecksumResult for one file: the MD5 of the source and of the target.
 pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> ChecksumResult {
-    // Through GIO, so a copy on a phone or a server is read back by its backend.
-    let md5 = |path: &Path| {
-        crate::checksum::of_file(path, crate::checksum::Algorithm::Md5, &AtomicU64::new(0), None)
-    };
-    let source_checksum = md5(source_path);
-    let target_checksum = md5(target_path);
+    // Through GIO, so a copy on a phone or a server is read back by its backend. The copy
+    // from the disk, past the page cache: through it the pass read back the pages the copy
+    // had just written, and checked the copying, not the disk.
+    let md5 = crate::checksum::Algorithm::Md5;
+    let source_checksum = crate::checksum::of_file(source_path, md5, &AtomicU64::new(0), None);
+    let target_checksum =
+        crate::checksum::of_file_from_disk(target_path, md5, &AtomicU64::new(0), None).map(
+            |(digest, reading)| {
+                debug!(path = %target_path.display(), ?reading, "The copy read back");
+                digest
+            },
+        );
 
     match (source_checksum, target_checksum) {
         (Ok(source), Ok(target)) => {
