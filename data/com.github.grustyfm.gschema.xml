@@ -42,6 +42,11 @@
       <summary>Show permissions as numbers</summary>
       <description>Whether the file list shows permissions as chmod takes them, such as 644, rather than as ls writes them, such as -rw-r--r--.</description>
     </key>
+    <key name="binary-sizes" type="b">
+      <default>false</default>
+      <summary>Show sizes in binary units</summary>
+      <description>Whether sizes are counted by 1024 bytes to the kibibyte, such as 1.5 KiB, rather than by 1000 to the kilobyte, such as 1.5 kB, as GNOME counts them.</description>
+    </key>
     <key name="sort-left" type="(sb)">
       <default>('name', false)</default>
       <summary>The left panel's order</summary>

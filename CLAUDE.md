@@ -455,7 +455,9 @@ locale has to be generated on the machine (`sudo locale-gen ru_RU.UTF-8`); the d
 says so outright rather than letting the app fall back to English and the lookups fail
 as "widget not found". `App(lang=C_LOCALE)` gives the untranslated interface, which is
 what `test_interface_is_translated_not_hardcoded` uses to prove the Russian really comes
-from the catalogue and is not baked into the binary.
+from the catalogue and is not baked into the binary. **Sizes come from GLib's catalogue**,
+not ours ("5 байт", "1,5 КБ"), which on Ubuntu is in `language-pack-gnome-ru-base`: without
+it the tests of sizes read English units.
 
 **Why the X11 invocation is that baroque** ([x11-session.sh](tests/gui/x11-session.sh)) —
 every part was measured, do not simplify it:
@@ -537,7 +539,7 @@ share that is already mounted there) does.
   with a toast, so F5 opens nothing. It reads `SENSITIVE`: until the quick search it read
   `ENABLED`, which GTK 4 never sets, so it answered False whatever was selected.
 - **A file-list row's accessible name is every cell's text run together** —
-  `'a.txt text 5 Б 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
+  `'a.txt text 5 байт 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
   which is the name's (`_cells` in the driver; `focused_row` too). The header is a
   `table row` as well, of `filler`s named by the titles rather than column headers, and
   with no action: a header cannot be clicked over AT-SPI. A hidden column is not in it.
@@ -1840,7 +1842,14 @@ share that is already mounted there) does.
   relative by default, as in Nautilus, or in full with `full-dates`; every format is
   translatable, as the order of day and month is the language's. Permissions are `ls`'s
   `-rw-r--r--`, or `chmod`'s `644` with `numeric-permissions` (four digits where a set-id
-  or the sticky bit is set).
+  or the sticky bit is set). **Sizes are GLib's** (`glib::format_size`, Nautilus's): by 1000
+  as GNOME counts, "1,5 КБ" — or by 1024 with `binary-sizes`, "1,5 КиБ" — the units from
+  GLib's catalogue and the decimal comma from the locale; they used to be divided by 1024
+  and called "kB", with a point in every language. The list, the properties ("1,5 КБ
+  (1 536 байт)", GLib's long format), the progress, the operations and the checksums all
+  write sizes so, through `utils::format_file_size`, which reads the setting from an
+  atomic the application keeps (`follow_size_units`, connected at startup before any
+  panel's handler) rather than having it handed down to each.
 
   **The preferences page writes the settings and nothing else**
   ([column_chooser.rs](src/app/column_chooser.rs)); the panels follow them through

@@ -87,6 +87,7 @@ fn main() -> glib::ExitCode {
         places::load(&at_startup);
         journal::load(&at_startup);
         search_history::load(&at_startup);
+        utils::follow_size_units(&at_startup);
     });
     app.connect_activate(move |app| build_ui(app, &settings));
     // The history waits a moment before it is written; at exit there is no moment left.

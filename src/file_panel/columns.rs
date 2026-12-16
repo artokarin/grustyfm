@@ -150,14 +150,26 @@ impl Column {
         }
     }
 
-    /// What the column is measured by: a wide value of the kind it holds. The width is
-    /// fixed, so that it does not change as rows scroll into view and are measured.
-    pub fn sample(self, formats: &Formats) -> String {
+    /// What the column is measured by: the widest values of the kind it holds, of which
+    /// the widest on screen sets the width. The width is fixed, so that it does not change
+    /// as rows scroll into view and are measured.
+    pub fn samples(self, formats: &Formats) -> Vec<String> {
+        match self {
+            // The widest a size gets: "999 bytes" or "999.9 MB" by 1000, "1023 bytes" or
+            // "1023.9 MiB" by 1024. Which is wider is the language's and the font's —
+            // "1023 байта" has as many letters as "1023,9 МиБ" and is narrower.
+            Column::Size => {
+                [999, 1023, 999_900_000, 1_073_636_966].map(crate::utils::format_file_size).into()
+            }
+            _ => vec![self.sample(formats)],
+        }
+    }
+
+    fn sample(self, formats: &Formats) -> String {
         let now = &formats.now;
         match self {
             Column::Type => "opendocument".to_string(),
-            // "1023.9 MB": four digits and a decimal, the widest a size gets.
-            Column::Size => crate::utils::format_file_size(1_073_636_966),
+            Column::Size => crate::utils::format_file_size(999_900_000),
             // The widest date of all: two-digit day and month, and a year that is shown.
             Column::Modified | Column::Accessed | Column::Created => {
                 let sample = glib::DateTime::from_local(now.year() - 1, 12, 28, 23, 58, 0.0)
@@ -386,6 +398,18 @@ impl FilePanel {
                 }
             ),
         );
+        // After the application's own handler, which has the sizes written the new way.
+        settings.connect_changed(
+            Some(crate::utils::BINARY_SIZES_KEY),
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |_, _| {
+                    panel.size_columns();
+                    panel.redraw_columns(|column| column == Column::Size);
+                }
+            ),
+        );
         settings.connect_changed(
             Some(NUMERIC_PERMISSIONS_KEY),
             glib::clone!(
@@ -461,8 +485,10 @@ impl FilePanel {
     /// Gives each column the width of a wide value of its kind, or of its title with the
     /// sort arrow beside it, whichever is wider.
     fn size_columns(&self) {
-        // A cell's padding on either side, and the arrow and its spacing in a header.
-        const CELL_PADDING: i32 = 12;
+        // A cell's padding on either side (Adwaita's 6 px) and the 1 px of border every cell
+        // after the first has; and the arrow and its spacing in a header. Without the border
+        // a value exactly as wide as the widest sample — "1023,9 МиБ" — lost its last letter.
+        const CELL_PADDING: i32 = 13;
         const ARROW: i32 = 22;
 
         let imp = self.imp();
@@ -477,12 +503,16 @@ impl FilePanel {
             label.measure(gtk::Orientation::Horizontal, -1).1
         };
         for (column, view_column) in imp.columns.borrow().iter() {
-            let sample = width_of(&column.sample(&formats), column.style());
+            let samples = column.samples(&formats);
+            let sample = samples.iter().map(|text| width_of(text, column.style())).max();
+            let sample = sample.unwrap_or_default();
             let title = width_of(&column.title(), &[]) + ARROW;
             view_column.set_fixed_width(sample.max(title) + CELL_PADDING);
         }
         // Dates, as wide as the modified column's.
-        let date = width_of(&Column::Modified.sample(&formats), Column::Modified.style());
+        let date = Column::Modified.samples(&formats);
+        let date = date.iter().map(|text| width_of(text, Column::Modified.style())).max();
+        let date = date.unwrap_or_default();
         for view_column in self.list_columns() {
             let title = width_of(&view_column.title().unwrap_or_default(), &[]) + ARROW;
             view_column.set_fixed_width(date.max(title) + CELL_PADDING);

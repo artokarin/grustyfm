@@ -23,6 +23,7 @@ use crate::file_panel::{
     CLICK_CLEARS_MARKS_KEY, MARK_COLOR_KEY, MarkColor, PALETTE, SELECTION_STYLE_KEY,
     SelectionStyle, palette_names, rgb_of, rgba_of, swatch_class,
 };
+use crate::utils;
 
 /// Where a column goes from the menu of its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +117,7 @@ pub(super) fn page(
     page
 }
 
-/// Full dates, numeric permissions, and whether a header click needs Ctrl.
+/// Full dates, numeric permissions, binary sizes, and whether a header click needs Ctrl.
 fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
 
@@ -141,6 +142,18 @@ fn behaviour_group(settings: &gio::Settings) -> adw::PreferencesGroup {
         .build();
     settings.bind(NUMERIC_PERMISSIONS_KEY, &numeric, "active").build();
     group.add(&numeric);
+
+    // The examples are GLib's, in the language of the interface: "1,5 КиБ" and "1,5 КБ".
+    let binary = adw::SwitchRow::builder()
+        .title(tr!("Sizes in binary units"))
+        .subtitle(tr!(
+            "By 1024 bytes, such as {}, rather than by 1000, such as {}",
+            utils::format_size_in(1536, true),
+            utils::format_size_in(1500, false)
+        ))
+        .build();
+    settings.bind(utils::BINARY_SIZES_KEY, &binary, "active").build();
+    group.add(&binary);
 
     let needs_ctrl = adw::SwitchRow::builder()
         .title(tr!("Sort only on Ctrl+click"))

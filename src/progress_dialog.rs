@@ -799,8 +799,8 @@ mod tests {
     /// Unit tests see the msgids — see "Measured, not assumed" in CLAUDE.md.
     #[test]
     fn the_rate_line_names_the_speed_and_the_time_left() {
-        assert_eq!(format_rate_line(2048.0, 4096), "2.0 kB/s · About 0:02 left");
-        assert_eq!(format_rate_line(0.0, 4096), "0 B/s");
+        assert_eq!(format_rate_line(2000.0, 4000), "2.0\u{a0}kB/s · About 0:02 left");
+        assert_eq!(format_rate_line(0.0, 4096), "0 bytes/s");
     }
 
     /// Everything here runs on a detached reporter: plain `Arc`s of `std` types, no GTK,

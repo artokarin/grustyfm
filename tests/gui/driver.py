@@ -1286,7 +1286,7 @@ class App:
         0 is the left panel, 1 the right.
 
         Read cell by cell because a row's own accessible name is every cell's text run
-        together — ``'a.txt text 5 Б 12:02 -rw-r--r--'``. The header is a row too, of
+        together — ``'a.txt text 5 байт 12:02 -rw-r--r--'``. The header is a row too, of
         column headers rather than cells, and is left out.
         """
         for _ in _deadline(timeout):

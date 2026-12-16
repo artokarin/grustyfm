@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use gtk::prelude::*;
+use gtk::{gio, glib};
 use tr::tr;
 
 /// Whether the file is hidden (starts with a dot on Unix).
@@ -148,30 +151,45 @@ pub fn now() -> i64 {
         .map_or(0, |since| since.as_secs() as i64)
 }
 
-/// Formats a size in bytes for display in the UI.
-///
-/// The units are translated one by one rather than held in a constant array, because
-/// a translation is only available at run time. They carry a context: on their own
-/// "B", "kB" and the rest are too short for a translator to place.
+/// The `binary-sizes` setting: sizes by 1024, in KiB and MiB.
+pub const BINARY_SIZES_KEY: &str = "binary-sizes";
+
+/// Whether sizes are written by 1024 rather than by 1000: the setting, as of now. One for
+/// the application — the list, the properties, the progress and the checksums write sizes
+/// one way — and read wherever a size is written rather than handed down to each place.
+static BINARY_SIZES: AtomicBool = AtomicBool::new(false);
+
+/// Has sizes written as the settings say, from now on. Called once, at the application's
+/// startup: its handler is connected before any panel's, so that a panel the change
+/// redraws writes its sizes the new way.
+pub fn follow_size_units(settings: &gio::Settings) {
+    BINARY_SIZES.store(settings.boolean(BINARY_SIZES_KEY), Ordering::Relaxed);
+    settings.connect_changed(Some(BINARY_SIZES_KEY), |settings, key| {
+        BINARY_SIZES.store(settings.boolean(key), Ordering::Relaxed);
+    });
+}
+
+/// A size in bytes as the interface writes it: "5 bytes", "1.5 kB", by 1000 as GNOME
+/// counts — or by 1024 with the setting, "1.5 KiB". GLib's own, as Nautilus's: the units
+/// come from GLib's catalogue and the decimal point from the locale, "1,5 КБ" in Russian.
+/// It used to divide by 1024 and say "kB", with a point in every language.
 pub fn format_file_size(size: u64) -> String {
-    const STEPS: u32 = 4;
-    let mut size = size as f64;
-    let mut unit_index = 0;
+    format_size_in(size, BINARY_SIZES.load(Ordering::Relaxed))
+}
 
-    while size >= 1024.0 && unit_index < STEPS {
-        size /= 1024.0;
-        unit_index += 1;
-    }
+/// A size as the properties give it: as the list writes it, and to the byte —
+/// "1.5 kB (1,500 bytes)", or for a few bytes just "5 bytes".
+pub fn format_file_size_in_full(size: u64) -> String {
+    let flags = glib::FormatSizeFlags::LONG_FORMAT;
+    glib::format_size_full(size, flags | units(BINARY_SIZES.load(Ordering::Relaxed))).into()
+}
 
-    let unit = match unit_index {
-        0 => tr!("file size unit" => "B"),
-        1 => tr!("file size unit" => "kB"),
-        2 => tr!("file size unit" => "MB"),
-        3 => tr!("file size unit" => "GB"),
-        _ => tr!("file size unit" => "TB"),
-    };
+pub fn format_size_in(size: u64, binary: bool) -> String {
+    glib::format_size_full(size, units(binary)).into()
+}
 
-    if unit_index == 0 { format!("{} {}", size as u64, unit) } else { format!("{size:.1} {unit}") }
+fn units(binary: bool) -> glib::FormatSizeFlags {
+    if binary { glib::FormatSizeFlags::IEC_UNITS } else { glib::FormatSizeFlags::DEFAULT }
 }
 
 #[cfg(test)]
@@ -391,41 +409,33 @@ mod tests {
         assert_eq!(format_path_for_display(Path::new("/home/user")), "/home/user");
     }
 
-    // === format_file_size ===
+    // === format_size_in ===
     //
-    // The expected strings are the msgids, i.e. English. A process starts in the "C"
-    // locale and only i18n::init() moves it out of there — that runs from main(), never
-    // under `cargo test` — so gettext returns every msgid unchanged here. Which keeps
-    // these assertions deterministic even on a machine where grustyfm is installed
-    // system-wide with its Russian catalogue.
+    // In English, GLib's own msgids: a process starts in the "C" locale and only GTK's
+    // initialisation moves it out of there, which never runs under `cargo test`. So these
+    // hold on a machine with GLib's Russian catalogue too. GLib puts a no-break space
+    // between the number and the unit.
 
     #[test]
-    fn size_zero_bytes() {
-        assert_eq!(format_file_size(0), "0 B");
+    fn a_few_bytes_are_counted_in_bytes() {
+        assert_eq!(format_size_in(0, false), "0 bytes");
+        assert_eq!(format_size_in(1, false), "1 byte");
+        assert_eq!(format_size_in(999, false), "999 bytes");
+        assert_eq!(format_size_in(1023, true), "1023 bytes");
     }
 
     #[test]
-    fn size_bytes() {
-        assert_eq!(format_file_size(512), "512 B");
+    fn sizes_are_counted_by_1000_as_gnome_counts_them() {
+        assert_eq!(format_size_in(1000, false), "1.0\u{a0}kB");
+        assert_eq!(format_size_in(1024, false), "1.0\u{a0}kB");
+        assert_eq!(format_size_in(1_500_000, false), "1.5\u{a0}MB");
+        assert_eq!(format_size_in(1_073_741_824, false), "1.1\u{a0}GB");
+        assert_eq!(format_size_in(3_000_000_000_000, false), "3.0\u{a0}TB");
     }
 
     #[test]
-    fn size_exact_kb() {
-        assert_eq!(format_file_size(1024), "1.0 kB");
-    }
-
-    #[test]
-    fn size_mb() {
-        assert_eq!(format_file_size(1024 * 1024 + 512 * 1024), "1.5 MB");
-    }
-
-    #[test]
-    fn size_gb() {
-        assert_eq!(format_file_size(1024 * 1024 * 1024), "1.0 GB");
-    }
-
-    #[test]
-    fn size_tb() {
-        assert_eq!(format_file_size(1024u64 * 1024 * 1024 * 1024), "1.0 TB");
+    fn or_by_1024_in_binary_units() {
+        assert_eq!(format_size_in(1536, true), "1.5\u{a0}KiB");
+        assert_eq!(format_size_in(1_073_741_824, true), "1.0\u{a0}GiB");
     }
 }

@@ -3933,7 +3933,7 @@ def test_the_file_list_shows_type_size_date_and_permissions():
         assert app.row_cells("notes.pdf") == [
             "notes.pdf",
             "pdf",
-            "2.0 КБ",
+            "2,0\xa0КБ",
             "2 авг 2024",
             "-rw-r-----",
         ]
@@ -4099,6 +4099,24 @@ def test_numeric_permissions_are_switched_on_in_the_preferences():
             time.sleep(0.25)
         else:
             raise AssertionError(f"the permissions still read {app.row_cells('a.txt')[4]!r}")
+
+
+@NEEDS_KEYBOARD
+def test_sizes_are_counted_by_1000_or_by_1024_as_the_preferences_say():
+    """By 1000 as GNOME counts, with the language's decimal comma, and in the properties to
+    the byte as well; by 1024 with the switch. The units are GLib's, from its catalogue."""
+    with App(files={"a.bin": "x" * 1536}) as app:
+        assert app.row_cells("a.bin")[2] == "1,5\xa0КБ"
+        app.focus_row("a.bin")
+        app.press("Return", mods=["alt"])
+        title = "Свойства «a.bin»"
+        assert _property(app, title, "Размер") == "1,5\xa0КБ (1\u202f536 байт)"
+        app.press("Escape")
+        app.wait_for_dialog_closed(title)
+        window = _open_list_preferences(app)
+        switch = app.find("check box", "Размеры в двоичных единицах", root=window, depth=40)
+        switch.do_action(0)
+        _wait_until(lambda: app.row_cells("a.bin")[2] == "1,5\xa0КиБ", "the size kept its units")
 
 
 @NEEDS_KEYBOARD
@@ -4506,7 +4524,7 @@ def test_alt_enter_shows_the_properties_of_a_file():
         app.focus_row("a.txt")
         app.press("Return", mods=["alt"])
         title = "Свойства «a.txt»"
-        assert _property(app, title, "Размер") == "5 Б (5 байт)"
+        assert _property(app, title, "Размер") == "5 байт"
         assert _property(app, title, "Тип").endswith("(text/plain)")
         # The permissions are the editor's, which shows them as a number too.
         import gi
@@ -4530,7 +4548,7 @@ def test_a_folders_properties_count_what_is_in_it():
         app.click_menu_item("Свойства")
         title = "Свойства «box»"
         _wait_until(
-            lambda: _property(app, title, "Содержимое") == "4 объекта, 6 Б",
+            lambda: _property(app, title, "Содержимое") == "4 объекта, 6 байт",
             f"the count reads {_property(app, title, 'Содержимое')!r}",
         )
 
@@ -4547,7 +4565,7 @@ def test_with_nothing_selected_the_properties_are_the_folders():
         app.click_menu_item("Свойства")
         title = "Свойства «box»"
         _wait_until(
-            lambda: _property(app, title, "Содержимое") == "1 объект, 5 Б",
+            lambda: _property(app, title, "Содержимое") == "1 объект, 5 байт",
             "the folder's own contents were not counted",
         )
 

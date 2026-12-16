@@ -277,9 +277,9 @@ fn fill_several(rows: &adw::PreferencesGroup, items: &[EntryData], cancellable: 
     }
 }
 
-/// "5.6 MB (5 871 234 bytes)": the size as the list shows it, and to the byte.
+/// "5.9 MB (5,871,234 bytes)": the size as the list shows it, and to the byte.
 fn size_with_bytes(size: u64) -> String {
-    format!("{} ({})", utils::format_file_size(size), tr!("{n} byte" | "{n} bytes" % size))
+    utils::format_file_size_in_full(size)
 }
 
 /// What is under `roots`, counted as the window watches. See [`folder_size::count`].
