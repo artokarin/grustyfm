@@ -1,14 +1,215 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! F7 and F2: a name asked for in a question of libadwaita's — the one kind of question
+//! here — judged as it is typed, then made through the backend, asynchronously.
+//!
+//! The line under the field says why the button is grey: no name, a slash in it, or a name
+//! the folder has already (asked of the disk off the main thread, a moment after the
+//! typing rests). It used to be a second dialog over the first, after the button. A
+//! question closes as it is answered, so a name the backend refuses all the same — taken
+//! in between, or not allowed — puts the question up again, with what was typed and why it
+//! failed under it.
+
 use crate::file_panel::FilePanel;
-use crate::ui;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, gio, glib};
-use std::path::Path;
+use libadwaita as adw;
+use libadwaita::prelude::*;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
 use tr::tr;
 use tracing::{error, info, warn};
 
 use super::AppWindow;
+
+/// How long the typing rests before the disk is asked whether the name is taken.
+const LOOK_DELAY: Duration = Duration::from_millis(150);
+
+/// The answer's id: Create or Rename.
+const GO: &str = "go";
+
+/// Says something under the field, `true` for what keeps the answer grey.
+type Say = dyn Fn(&str, bool);
+
+/// What F7 or F2 asks, and what it was answered last.
+#[derive(Clone)]
+struct NameQuestion {
+    heading: String,
+    body: String,
+    go: String,
+    /// The folder the name is in.
+    folder: PathBuf,
+    /// What the field holds as the question comes up.
+    text: String,
+    /// F2's: what is renamed, and the name it is shown by now — which, left as it is, is
+    /// no rename and no name taken.
+    renaming: Option<(PathBuf, String)>,
+    /// Why the last answer could not be carried out, said under the field until the text
+    /// changes.
+    failure: Option<String>,
+}
+
+/// What the text is as a name, before the disk is asked.
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    /// A name, to be looked for in the folder.
+    Name(String),
+    /// F2's name left as it was: the answer renames nothing.
+    Unchanged,
+    /// No name: why.
+    Wrong(String),
+}
+
+/// `text` as a name, `current` being F2's name now. Left as it came — compared before any
+/// trimming, so that Enter on "report " renames nothing — or trimmed back to it, it is no
+/// change; otherwise trimmed, as Nautilus trims it: a space at either end is more likely a
+/// slip than a wish.
+fn judge(text: &str, current: Option<&str>) -> Verdict {
+    if current == Some(text) {
+        return Verdict::Unchanged;
+    }
+    let name = text.trim();
+    if name.is_empty() {
+        return Verdict::Wrong(tr!("The name cannot be empty"));
+    }
+    if name.contains('/') || name.contains('\0') {
+        return Verdict::Wrong(tr!("A name cannot contain \"/\""));
+    }
+    if current == Some(name) {
+        return Verdict::Unchanged;
+    }
+    Verdict::Name(name.to_owned())
+}
+
+impl NameQuestion {
+    /// Puts the question up over `parent`; `answer` gets the name once Create or Rename is
+    /// pressed on one — not for a name left as it was.
+    fn ask(self, parent: &ApplicationWindow, answer: impl Fn(NameQuestion, String) + 'static) {
+        let dialog = adw::AlertDialog::new(Some(&self.heading), Some(&self.body));
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), (GO, &self.go)]);
+        dialog.set_response_appearance(GO, adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some(GO));
+        dialog.set_close_response("cancel");
+
+        let entry = gtk::Entry::new();
+        entry.set_text(&self.text);
+        entry.set_activates_default(true);
+        let verdict = gtk::Label::new(None);
+        verdict.set_halign(gtk::Align::Start);
+        verdict.set_xalign(0.0);
+        verdict.set_wrap(true);
+        verdict.add_css_class("caption");
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        content.append(&entry);
+        content.append(&verdict);
+        dialog.set_extra_child(Some(&content));
+
+        let question = Rc::new(self);
+        let generation = Rc::new(Cell::new(0u64));
+        let say: Rc<Say> = {
+            let (dialog, verdict) = (dialog.downgrade(), verdict.clone());
+            Rc::new(move |text: &str, wrong: bool| {
+                verdict.set_text(text);
+                verdict.set_visible(!text.is_empty());
+                if wrong {
+                    verdict.add_css_class("error");
+                } else {
+                    verdict.remove_css_class("error");
+                }
+                if let Some(dialog) = dialog.upgrade() {
+                    dialog.set_response_enabled(GO, !wrong);
+                }
+            })
+        };
+        entry.connect_changed(glib::clone!(
+            #[strong]
+            question,
+            #[strong]
+            generation,
+            #[strong]
+            say,
+            move |entry| {
+                let now = generation.get().wrapping_add(1);
+                generation.set(now);
+                let current = question.renaming.as_ref().map(|(_, name)| name.as_str());
+                let name = match judge(&entry.text(), current) {
+                    Verdict::Wrong(why) => return say(&why, true),
+                    Verdict::Unchanged => return say("", false),
+                    Verdict::Name(name) => name,
+                };
+                say("", false);
+                // Taken? Asked of the disk once the typing rests, off the main thread: on
+                // a server every look is a round trip.
+                let (question, generation, say) =
+                    (question.clone(), generation.clone(), say.clone());
+                glib::timeout_add_local_once(LOOK_DELAY, move || {
+                    if generation.get() != now {
+                        return;
+                    }
+                    let candidate = question.folder.join(&name);
+                    let itself = question.renaming.as_ref().map(|(path, _)| path.clone());
+                    glib::spawn_future_local(async move {
+                        let taken = gio::spawn_blocking(move || {
+                            crate::gfile::exists(&candidate)
+                                // On a disk that does not tell case apart, "Report" for
+                                // "report" finds the file itself.
+                                && !itself.is_some_and(|itself| {
+                                    crate::gfile::same_file(&candidate, &itself)
+                                })
+                        })
+                        .await
+                        .unwrap_or(false);
+                        if generation.get() == now && taken {
+                            say(&tr!("\"{}\" is already in this folder", name), true);
+                        }
+                    });
+                });
+            }
+        ));
+
+        // What it comes up with is judged as well: F7's "New folder" may be taken already.
+        // A failure is said instead, until the text changes.
+        match &question.failure {
+            Some(failure) => say(failure, true),
+            None => entry.emit_by_name::<()>("changed", &[]),
+        }
+
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[strong]
+                entry,
+                #[strong]
+                question,
+                move |_, response| {
+                    if response != GO {
+                        return;
+                    }
+                    let typed = entry.text().to_string();
+                    let current = question.renaming.as_ref().map(|(_, name)| name.as_str());
+                    if let Verdict::Name(name) = judge(&typed, current) {
+                        let mut again = (*question).clone();
+                        again.text = typed;
+                        again.failure = None;
+                        answer(again, name);
+                    }
+                }
+            ),
+        );
+
+        dialog.present(Some(parent));
+        dialog.set_focus(Some(&entry));
+        entry.select_region(0, -1);
+    }
+
+    /// The same question again, with what was typed and why it could not be done.
+    fn again(mut self, failure: String) -> Self {
+        self.failure = Some(failure);
+        self
+    }
+}
 
 impl AppWindow {
     pub(crate) fn create_directory(
@@ -16,113 +217,61 @@ impl AppWindow {
         current_dir: &std::path::Path,
         active_panel: &FilePanel,
     ) {
-        // The window that asks for the directory name
-        let dialog_window = ui::dialog_window(parent_window, &tr!("Create a new folder"), 400, 150);
-        let main_box = ui::content_box();
+        let question = NameQuestion {
+            heading: tr!("Create a new folder"),
+            body: tr!("Enter a name for the new folder:"),
+            go: tr!("Create"),
+            folder: current_dir.to_path_buf(),
+            text: tr!("default name for a newly created folder" => "New folder"),
+            renaming: None,
+            failure: None,
+        };
+        Self::ask_for_folder(parent_window, active_panel, question);
+    }
 
-        // Label
-        let label = gtk::Label::new(Some(&tr!("Enter a name for the new folder:")));
-        label.set_halign(gtk::Align::Start);
-        main_box.append(&label);
+    fn ask_for_folder(parent: &ApplicationWindow, panel: &FilePanel, question: NameQuestion) {
+        let (parent_for_answer, panel) = (parent.clone(), panel.clone());
+        question.ask(parent, move |question, name| {
+            Self::make_folder(&parent_for_answer, &panel, question, name);
+        });
+    }
 
-        // Entry
-        let entry = gtk::Entry::new();
-        entry.set_text(&tr!("default name for a newly created folder" => "New folder"));
-        entry.set_hexpand(true);
-        main_box.append(&entry);
-
-        // The button container
-        let button_box = ui::button_row();
-
-        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
-        let create_button = gtk::Button::with_label(&tr!("Create"));
-        create_button.add_css_class("suggested-action");
-
-        button_box.append(&cancel_button);
-        button_box.append(&create_button);
-        main_box.append(&button_box);
-
-        dialog_window.set_child(Some(&main_box));
-
-        let current_dir_clone = current_dir.to_path_buf();
-        let active_panel_clone = active_panel.clone();
-        let dialog_window_clone = dialog_window.clone();
-
-        // What the "Create" button does
-        let entry_clone = entry.clone();
-        let dialog_window_for_create = dialog_window.clone();
-        create_button.connect_clicked(move |button| {
-            let folder_name = entry_clone.text().trim().to_string();
-
-            if folder_name.is_empty() {
-                Self::show_error_dialog(&dialog_window_for_create, &tr!("Error"), &tr!("The folder name cannot be empty"));
-                return;
-            }
-
-            // Reject characters a name may not contain
-            if folder_name.contains('/') || folder_name.contains('\0') {
-                let message = tr!("Invalid characters in the folder name: {}\n\nA folder name cannot contain / or \\0", folder_name);
-                Self::show_error_dialog(&dialog_window_for_create, &tr!("Error"), &message);
-                return;
-            }
-
-            let new_dir_path = current_dir_clone.join(&folder_name);
-
-            // Asynchronous, through the backend: on a server this is a round trip, and
-            // the synchronous call over FUSE held the main loop for all of it. No check
-            // for an existing name first — the answer comes back as `Exists`, with no
-            // window for a race and no extra round trip.
-            button.set_sensitive(false);
-            let button = button.clone();
-            let panel = active_panel_clone.clone();
-            let dialog = dialog_window_for_create.clone();
-            glib::spawn_future_local(async move {
-                let began = crate::utils::now();
-                let result = crate::gfile::file(&new_dir_path)
-                    .make_directory_future(glib::Priority::DEFAULT)
-                    .await;
-                button.set_sensitive(true);
-                match result {
-                    Ok(()) => {
-                        info!(path = %new_dir_path.display(), "Directory created");
-                        // A failure is not journalled: the dialog stays up to try again.
-                        crate::journal::record(crate::journal::Operation::new(
-                            crate::journal::Kind::CreateFolder,
-                            began,
-                            vec![crate::journal::Item::new(None, Some(&new_dir_path), false)],
-                            1,
-                            crate::journal::Outcome::Completed,
-                        ));
-                        panel.refresh();
-                        dialog.close();
-                    }
-                    Err(err) if err.matches(gio::IOErrorEnum::Exists) => {
-                        let message = tr!("A folder named \"{}\" already exists in this directory", folder_name);
-                        Self::show_error_dialog(&dialog, &tr!("Error"), &message);
-                    }
-                    Err(err) => {
-                        let message = tr!("Could not create the folder \"{}\":\n\n{}", folder_name, err);
-                        Self::show_error_dialog(&dialog, &tr!("Folder creation error"), &message);
-                    }
+    /// Asynchronous, through the backend: on a server this is a round trip, and the
+    /// synchronous call over FUSE held the main loop for all of it.
+    fn make_folder(
+        parent: &ApplicationWindow,
+        panel: &FilePanel,
+        question: NameQuestion,
+        name: String,
+    ) {
+        let path = question.folder.join(&name);
+        let (parent, panel) = (parent.clone(), panel.clone());
+        glib::spawn_future_local(async move {
+            let began = crate::utils::now();
+            match crate::gfile::file(&path).make_directory_future(glib::Priority::DEFAULT).await {
+                Ok(()) => {
+                    info!(path = %path.display(), "Directory created");
+                    crate::journal::record(crate::journal::Operation::new(
+                        crate::journal::Kind::CreateFolder,
+                        began,
+                        vec![crate::journal::Item::new(None, Some(&path), false)],
+                        1,
+                        crate::journal::Outcome::Completed,
+                    ));
+                    panel.refresh();
                 }
-            });
+                // A failure is not journalled: the question comes up again, to try again.
+                Err(err) => {
+                    let why = if err.matches(gio::IOErrorEnum::Exists) {
+                        tr!("\"{}\" is already in this folder", name)
+                    } else {
+                        error!(path = %path.display(), error = %err, "Could not create the folder");
+                        tr!("Could not create the folder: {}", err)
+                    };
+                    Self::ask_for_folder(&parent, &panel, question.again(why));
+                }
+            }
         });
-
-        // What the "Cancel" button does
-        cancel_button.connect_clicked(move |_| {
-            dialog_window_clone.close();
-        });
-
-        // Enter in the entry field
-        let create_button_clone = create_button.clone();
-        entry.connect_activate(move |_| {
-            create_button_clone.emit_clicked();
-        });
-
-        // Show the window and give it focus
-        dialog_window.present();
-        entry.grab_focus();
-        entry.select_region(0, -1);
     }
 
     /// `current_name` is the name the panel shows, which is what the entry starts with and
@@ -137,7 +286,7 @@ impl AppWindow {
     ) {
         if !crate::utils::path_exists(file_path) {
             warn!(path = %file_path.display(), "File/directory does not exist");
-            ui::error_dialog(
+            crate::ui::error_dialog(
                 parent_window,
                 &tr!("Rename error"),
                 &tr!("The file or directory does not exist:\n{}", file_path.display()),
@@ -145,199 +294,120 @@ impl AppWindow {
             return;
         }
 
-        let current_name = current_name.to_string();
-
-        // A title and a prompt per kind, not a noun slotted into a sentence: the
-        // noun would have to change shape with the verb in most languages.
+        // A title and a prompt per kind, not a noun slotted into a sentence: the noun would
+        // have to change shape with the verb in most languages.
         let is_directory = crate::gfile::leads_to_dir(file_path);
-
-        // The rename dialog
-        let title = if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") };
-        let dialog_window = ui::dialog_window(parent_window, &title, 450, 150);
-        let main_box = ui::content_box();
-
-        // Label
-        let prompt = if is_directory {
-            tr!("Enter a new name for the folder:")
-        } else {
-            tr!("Enter a new name for the file:")
+        let question = NameQuestion {
+            heading: if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") },
+            body: if is_directory {
+                tr!("Enter a new name for the folder:")
+            } else {
+                tr!("Enter a new name for the file:")
+            },
+            go: tr!("Rename"),
+            folder: file_path.parent().map(Path::to_path_buf).unwrap_or_default(),
+            text: current_name.to_owned(),
+            renaming: Some((file_path.to_path_buf(), current_name.to_owned())),
+            failure: None,
         };
-        let label = gtk::Label::new(Some(&prompt));
-        label.set_halign(gtk::Align::Start);
-        main_box.append(&label);
+        Self::ask_for_name(parent_window, active_panel, question);
+    }
 
-        // The entry, pre-filled with the current name
-        let entry = gtk::Entry::new();
-        entry.set_text(&current_name);
-        entry.set_hexpand(true);
-        main_box.append(&entry);
+    fn ask_for_name(parent: &ApplicationWindow, panel: &FilePanel, question: NameQuestion) {
+        let (parent_for_answer, panel) = (parent.clone(), panel.clone());
+        question.ask(parent, move |question, name| {
+            Self::rename(&parent_for_answer, &panel, question, name);
+        });
+    }
 
-        // The button container
-        let button_box = ui::button_row();
-
-        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
-        let rename_button = gtk::Button::with_label(&tr!("Rename"));
-        rename_button.add_css_class("suggested-action");
-
-        button_box.append(&cancel_button);
-        button_box.append(&rename_button);
-        main_box.append(&button_box);
-
-        dialog_window.set_child(Some(&main_box));
-
-        let file_path_clone = file_path.to_path_buf();
-        let active_panel_clone = active_panel.clone();
-        let dialog_window_clone = dialog_window.clone();
-
-        // What the "Rename" button does
-        let entry_clone = entry.clone();
-        let dialog_window_for_rename = dialog_window.clone();
-        rename_button.connect_clicked(move |button| {
-            // The text as it stands first: Enter on a name left alone renames nothing, and
-            // trimmed, "report " left alone became "report". Edited, it is trimmed, as
-            // Nautilus trims it — a space at either end is more likely a slip than a wish.
-            let typed = entry_clone.text();
-            if typed == current_name {
-                dialog_window_for_rename.close();
-                return;
-            }
-            let new_name = typed.trim().to_string();
-
-            // Every one of these used to be a `warn!` and nothing else: the button
-            // simply did not respond, and the window sat there with no explanation. The
-            // folder dialog above has always shown them.
-            if new_name.is_empty() {
-                warn!("New name cannot be empty");
-                ui::error_dialog(
-                    &dialog_window_for_rename,
-                    &tr!("Error"),
-                    &tr!("The name cannot be empty"),
-                );
-                return;
-            }
-
-            if new_name == current_name {
-                // The name did not change; just close the dialog
-                dialog_window_for_rename.close();
-                return;
-            }
-
-            // Reject characters a name may not contain
-            if new_name.contains('/') || new_name.contains('\0') {
-                warn!(name = %new_name, "Invalid characters in name");
-                ui::error_dialog(
-                    &dialog_window_for_rename,
-                    &tr!("Error"),
-                    &tr!(
-                        "Invalid characters in the name: {}\n\nA name cannot contain / or \\0",
-                        new_name
-                    ),
-                );
-                return;
-            }
-
-            // `g_file_set_display_name`, asynchronously. Not a move: on gvfs a rename
-            // through FUSE is `g_file_move`, which mtp refuses within a folder and gphoto2
-            // performs by downloading the file and uploading it again. And not a check for
-            // an existing name first — the answer comes back as `Exists`.
-            button.set_sensitive(false);
-            let button = button.clone();
-            let file_path = file_path_clone.clone();
-            let current_name = current_name.clone();
-            let panel = active_panel_clone.clone();
-            let dialog = dialog_window_for_rename.clone();
-            glib::spawn_future_local(async move {
-                let began = crate::utils::now();
-                // Asked before: afterwards the old path names nothing.
-                let before = crate::journal::Item::new(Some(&file_path), None, false);
-                let result = crate::gfile::file(&file_path)
-                    .set_display_name_future(&new_name, glib::Priority::DEFAULT)
-                    .await;
-                button.set_sensitive(true);
-                match result {
-                    Ok(renamed) => {
-                        info!(
-                            old = %file_path.display(),
-                            new = %renamed.uri(),
-                            "Renamed"
-                        );
-                        // A failure is not journalled: the dialog stays up to try again.
-                        // `path_of`, not `path`: in an administrator's place the renamed
-                        // file has none, and the journal knew of nowhere to undo it from.
-                        let after = crate::journal::Item::new(
-                            None,
-                            crate::gfile::path_of(&renamed).as_deref(),
-                            false,
-                        );
-                        // Named by the names the user saw and typed. On Google Drive the
-                        // path ends in an id and stays as it was, and the titles the
-                        // listings taught still had the old one: the history read "a → a".
-                        let folder = file_path.parent();
-                        crate::journal::record(crate::journal::Operation::new(
-                            crate::journal::Kind::Rename,
-                            began,
-                            vec![crate::journal::Item {
-                                to: after.to,
-                                from_title: titled_in(folder, &current_name),
-                                to_title: titled_in(folder, &new_name),
-                                ..before
-                            }],
-                            1,
-                            crate::journal::Outcome::Completed,
-                        ));
-                        panel.refresh();
-                        dialog.close();
-                    }
-                    Err(err) if err.matches(gio::IOErrorEnum::Exists) => {
-                        warn!(name = %new_name, "File or directory with this name already exists");
-                        ui::error_dialog(
-                            &dialog,
-                            &tr!("Error"),
-                            &tr!(
-                                "A file or folder named \"{}\" already exists in this directory",
-                                new_name
-                            ),
-                        );
-                    }
-                    Err(err) => {
+    /// `g_file_set_display_name`, asynchronously. Not a move: on gvfs a rename through FUSE
+    /// is `g_file_move`, which mtp refuses within a folder and gphoto2 performs by
+    /// downloading the file and uploading it again. And no look for the name first beyond
+    /// the line's: the backend's answer is `Exists`.
+    fn rename(
+        parent: &ApplicationWindow,
+        panel: &FilePanel,
+        question: NameQuestion,
+        new_name: String,
+    ) {
+        let Some((file_path, current_name)) = question.renaming.clone() else { return };
+        let (parent, panel) = (parent.clone(), panel.clone());
+        glib::spawn_future_local(async move {
+            let began = crate::utils::now();
+            // Asked before: afterwards the old path names nothing.
+            let before = crate::journal::Item::new(Some(&file_path), None, false);
+            let result = crate::gfile::file(&file_path)
+                .set_display_name_future(&new_name, glib::Priority::DEFAULT)
+                .await;
+            match result {
+                Ok(renamed) => {
+                    info!(old = %file_path.display(), new = %renamed.uri(), "Renamed");
+                    // `path_of`, not `path`: in an administrator's place the renamed file
+                    // has none, and the journal knew of nowhere to undo it from.
+                    let after = crate::journal::Item::new(
+                        None,
+                        crate::gfile::path_of(&renamed).as_deref(),
+                        false,
+                    );
+                    // Named by the names the user saw and typed. On Google Drive the path
+                    // ends in an id and stays as it was, and the titles the listings taught
+                    // still had the old one: the history read "a → a".
+                    let folder = file_path.parent();
+                    crate::journal::record(crate::journal::Operation::new(
+                        crate::journal::Kind::Rename,
+                        began,
+                        vec![crate::journal::Item {
+                            to: after.to,
+                            from_title: titled_in(folder, &current_name),
+                            to_title: titled_in(folder, &new_name),
+                            ..before
+                        }],
+                        1,
+                        crate::journal::Outcome::Completed,
+                    ));
+                    panel.refresh();
+                }
+                // A failure is not journalled: the question comes up again, to try again.
+                Err(err) => {
+                    let why = if err.matches(gio::IOErrorEnum::Exists) {
+                        tr!("\"{}\" is already in this folder", new_name)
+                    } else {
                         error!(
                             old = %file_path.display(),
                             new = %new_name,
                             error = %err,
                             "Rename failed"
                         );
-                        ui::error_dialog(
-                            &dialog,
-                            &tr!("Rename error"),
-                            &tr!("Could not rename \"{}\":\n\n{}", current_name, err),
-                        );
-                    }
+                        tr!("Could not rename: {}", err)
+                    };
+                    Self::ask_for_name(&parent, &panel, question.again(why));
                 }
-            });
+            }
         });
-
-        // What the "Cancel" button does
-        cancel_button.connect_clicked(move |_| {
-            dialog_window_clone.close();
-        });
-
-        // Enter in the entry field
-        let rename_button_clone = rename_button.clone();
-        entry.connect_activate(move |_| {
-            rename_button_clone.emit_clicked();
-        });
-
-        // Show the window and give it focus
-        dialog_window.present();
-        entry.grab_focus();
-        entry.select_region(0, -1);
     }
 }
 
 /// What the journal calls `name` in `folder`: the folder as the panel shows it, then the
 /// name.
-fn titled_in(folder: Option<&std::path::Path>, name: &str) -> String {
+fn titled_in(folder: Option<&Path>, name: &str) -> String {
     let Some(folder) = folder else { return name.to_owned() };
     let shown = crate::utils::format_path_for_display(folder);
     if shown.ends_with('/') { format!("{shown}{name}") } else { format!("{shown}/{name}") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Left as it came, or trimmed back to it, F2's name is no change: Enter on "report "
+    /// used to rename it "report". Edited, it is trimmed.
+    #[test]
+    fn a_name_is_judged_before_the_disk_is_asked() {
+        assert_eq!(judge("report ", Some("report ")), Verdict::Unchanged);
+        assert_eq!(judge(" report", Some("report")), Verdict::Unchanged);
+        assert_eq!(judge(" notes.txt ", Some("report ")), Verdict::Name("notes.txt".to_owned()));
+        assert_eq!(judge("New folder", None), Verdict::Name("New folder".to_owned()));
+        assert!(matches!(judge("  ", None), Verdict::Wrong(_)));
+        assert!(matches!(judge("a/b", Some("a")), Verdict::Wrong(_)));
+    }
 }

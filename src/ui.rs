@@ -7,8 +7,8 @@
 //! `show_error_dialog` an associated function on the same type, while `app` already
 //! depends on `file_panel` — so a panel could reach neither without inverting the
 //! dependency. That is why [`crate::file_panel::volumes`] and
-//! [`crate::file_panel::connect`] grew `AlertDialog`s of their own. This module is the
-//! one place both layers can reach.
+//! [`crate::file_panel::connect`] grew questions of their own. This module is the one
+//! place both layers can reach.
 //!
 //! It is the first module in the interface layer that is not an `impl AppWindow` block.
 //!
@@ -17,7 +17,9 @@
 //! module nothing declares loses its translations silently.
 
 use gtk::prelude::*;
-use gtk::{AlertDialog, Orientation, gio};
+use gtk::{Orientation, gio};
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::cell::Cell;
 use tr::tr;
 
@@ -41,20 +43,15 @@ const FRAME_MARGIN_HORIZONTAL: i32 = 16;
 
 /// Tells the user that something went wrong, with one button to acknowledge it.
 ///
-/// Generic over the parent so a dialog can parent another dialog: an error raised from
-/// inside the rename window belongs to that window, not to the one behind it.
-pub fn error_dialog(parent: &impl IsA<gtk::Window>, title: &str, message: &str) {
-    let dialog = AlertDialog::builder()
-        .modal(true)
-        .message(title)
-        .detail(message)
-        .buttons(vec![tr!("OK")])
-        .default_button(0)
-        .build();
-
-    dialog.choose(Some(parent), gio::Cancellable::NONE, |_result| {
-        // The dialog closes by itself.
-    });
+/// libadwaita's question, as every question here is: GTK's `AlertDialog` was a third kind
+/// beside it and the hand-built forms. Its parent may be any widget — a dialog's own, so
+/// that an error raised from inside a window belongs to that window, not to the one behind.
+pub fn error_dialog(parent: &impl IsA<gtk::Widget>, title: &str, message: &str) {
+    let dialog = adw::AlertDialog::new(Some(title), Some(message));
+    dialog.add_response("ok", &tr!("OK"));
+    dialog.set_default_response(Some("ok"));
+    dialog.set_close_response("ok");
+    dialog.present(Some(parent));
 }
 
 /// A modal dialog window, transient for `parent`.

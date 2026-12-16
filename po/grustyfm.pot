@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 17:33+0300\n"
+"POT-Creation-Date: 2026-12-16 22:01+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -79,7 +79,7 @@ msgstr ""
 msgid "Invert Marks"
 msgstr ""
 
-#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:42
+#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:43
 msgid "Undo"
 msgstr ""
 
@@ -152,7 +152,7 @@ msgstr ""
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:140 src/app/delete_ops.rs:190
+#: src/app/app_window.blp:140 src/app/delete_ops.rs:189
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -599,12 +599,12 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:229
+#: src/app/shortcuts.rs:108 src/app/undo.rs:230
 msgid "Delete"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/context_menu.rs:232
-#: src/app/context_menu.rs:286 src/app/delete_ops.rs:252
+#: src/app/context_menu.rs:286 src/app/delete_ops.rs:251
 msgid "Delete permanently"
 msgstr ""
 
@@ -730,7 +730,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:426 src/app/create_rename.rs:143 src/app/move_ops.rs:534
+#: src/app/copy_ops.rs:426 src/app/create_rename.rs:292 src/app/move_ops.rs:534
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -765,113 +765,77 @@ msgid_plural "Copying {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/create_rename.rs:20 src/app/shortcuts.rs:104
+#: src/app/create_rename.rs:75
+msgid "The name cannot be empty"
+msgstr ""
+
+#: src/app/create_rename.rs:78
+msgid "A name cannot contain \"/\""
+msgstr ""
+
+#: src/app/create_rename.rs:91 src/app/delete_ops.rs:159
+#: src/app/delete_ops.rs:253 src/app/history_window.rs:396
+#: src/app/mark_group.rs:72 src/app/merge_question.rs:84
+#: src/app/merge_question.rs:190 src/app/permissions.rs:611
+#: src/app/replace_dialog.rs:178 src/app/search_dialog.rs:304
+#: src/app/transfer_dialog.rs:288 src/app/undo.rs:230
+#: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
+#: src/file_panel/volumes.rs:1051
+msgid "Cancel"
+msgstr ""
+
+#: src/app/create_rename.rs:165 src/app/create_rename.rs:266
+#: src/app/create_rename.rs:373 src/links.rs:109
+msgid "\"{}\" is already in this folder"
+msgstr ""
+
+#: src/app/create_rename.rs:221 src/app/shortcuts.rs:104
 msgid "Create a new folder"
 msgstr ""
 
-#. Label
-#: src/app/create_rename.rs:24
+#: src/app/create_rename.rs:222
 msgid "Enter a name for the new folder:"
 msgstr ""
 
-#: src/app/create_rename.rs:30
+#: src/app/create_rename.rs:223 src/app/transfer_dialog.rs:293
+msgid "Create"
+msgstr ""
+
+#: src/app/create_rename.rs:225
 msgctxt "default name for a newly created folder"
 msgid "New folder"
 msgstr ""
 
-#: src/app/create_rename.rs:37 src/app/create_rename.rs:178
-#: src/app/delete_ops.rs:159 src/app/delete_ops.rs:254
-#: src/app/history_window.rs:396 src/app/mark_group.rs:102
-#: src/app/merge_question.rs:84 src/app/merge_question.rs:190
-#: src/app/permissions.rs:611 src/app/replace_dialog.rs:178
-#: src/app/search_dialog.rs:304 src/app/transfer_dialog.rs:288
-#: src/app/undo.rs:229 src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
-#: src/file_panel/volumes.rs:1054
-msgid "Cancel"
+#: src/app/create_rename.rs:269
+msgid "Could not create the folder: {}"
 msgstr ""
 
-#: src/app/create_rename.rs:38 src/app/transfer_dialog.rs:293
-msgid "Create"
-msgstr ""
-
-#: src/app/create_rename.rs:58 src/app/create_rename.rs:65
-#: src/app/create_rename.rs:101 src/app/create_rename.rs:213
-#: src/app/create_rename.rs:230 src/app/create_rename.rs:295
-msgid "Error"
-msgstr ""
-
-#: src/app/create_rename.rs:58
-msgid "The folder name cannot be empty"
-msgstr ""
-
-#: src/app/create_rename.rs:64
-msgid ""
-"Invalid characters in the folder name: {}\n"
-"\n"
-"A folder name cannot contain / or \\0"
-msgstr ""
-
-#: src/app/create_rename.rs:100
-msgid "A folder named \"{}\" already exists in this directory"
-msgstr ""
-
-#: src/app/create_rename.rs:104
-msgid ""
-"Could not create the folder \"{}\":\n"
-"\n"
-"{}"
-msgstr ""
-
-#: src/app/create_rename.rs:105
-msgid "Folder creation error"
-msgstr ""
-
-#: src/app/create_rename.rs:142 src/app/create_rename.rs:311
+#: src/app/create_rename.rs:291
 msgid "Rename error"
 msgstr ""
 
-#. The rename dialog
-#: src/app/create_rename.rs:155
+#: src/app/create_rename.rs:301
 msgid "Rename the file"
 msgstr ""
 
-#. The rename dialog
-#: src/app/create_rename.rs:155
+#: src/app/create_rename.rs:301
 msgid "Rename the folder"
 msgstr ""
 
-#: src/app/create_rename.rs:161
+#: src/app/create_rename.rs:303
 msgid "Enter a new name for the folder:"
 msgstr ""
 
-#: src/app/create_rename.rs:163
+#: src/app/create_rename.rs:305
 msgid "Enter a new name for the file:"
 msgstr ""
 
-#: src/app/create_rename.rs:179 src/app/shortcuts.rs:99
+#: src/app/create_rename.rs:307 src/app/shortcuts.rs:99
 msgid "Rename"
 msgstr ""
 
-#: src/app/create_rename.rs:214
-msgid "The name cannot be empty"
-msgstr ""
-
-#: src/app/create_rename.rs:232
-msgid ""
-"Invalid characters in the name: {}\n"
-"\n"
-"A name cannot contain / or \\0"
-msgstr ""
-
-#: src/app/create_rename.rs:297
-msgid "A file or folder named \"{}\" already exists in this directory"
-msgstr ""
-
-#: src/app/create_rename.rs:312
-msgid ""
-"Could not rename \"{}\":\n"
-"\n"
-"{}"
+#: src/app/create_rename.rs:381
+msgid "Could not rename: {}"
 msgstr ""
 
 #: src/app/delete_ops.rs:150
@@ -888,134 +852,134 @@ msgid_plural "Delete {n} items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:158
+#: src/app/delete_ops.rs:157
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:188
+#: src/app/delete_ops.rs:187
 msgid "Delete permanently, past the wastebasket (Shift+F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:189
+#: src/app/delete_ops.rs:188
 msgid "Delete permanently: there is no wastebasket here (F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:213
+#: src/app/delete_ops.rs:212
 msgid "Empty the wastebasket?"
 msgstr ""
 
-#: src/app/delete_ops.rs:214
+#: src/app/delete_ops.rs:213
 msgid "Delete the folder \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:215
+#: src/app/delete_ops.rs:214
 msgid "Delete the file \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:217
+#: src/app/delete_ops.rs:216
 msgid "Delete {n} item permanently?"
 msgid_plural "Delete {n} items permanently?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:222
+#: src/app/delete_ops.rs:221
 msgid "What is deleted from the wastebasket cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:225
+#: src/app/delete_ops.rs:224
 msgid "{n} item will be deleted permanently, and it cannot be brought back."
 msgid_plural ""
 "All {n} items will be deleted permanently, and they cannot be brought back."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:230
+#: src/app/delete_ops.rs:229
 msgid "It will not go to the wastebasket, and it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:233
+#: src/app/delete_ops.rs:232
 msgid "They will not go to the wastebasket, and they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:236
+#: src/app/delete_ops.rs:235
 msgid "There is no wastebasket here, so it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:239
+#: src/app/delete_ops.rs:238
 msgid "There is no wastebasket here, so they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:250
+#: src/app/delete_ops.rs:249
 msgid "Empty the Wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:521
+#: src/app/delete_ops.rs:520
 msgid "Deletion stopped: {} of {} deleted"
 msgstr ""
 
-#: src/app/delete_ops.rs:536
+#: src/app/delete_ops.rs:535
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:538
+#: src/app/delete_ops.rs:537
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:597 src/app/history_window.rs:116
+#: src/app/delete_ops.rs:596 src/app/history_window.rs:116
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:599 src/app/history_window.rs:112
+#: src/app/delete_ops.rs:598 src/app/history_window.rs:112
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:618
+#: src/app/delete_ops.rs:617
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:620
+#: src/app/delete_ops.rs:619
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:623
+#: src/app/delete_ops.rs:622
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/delete_ops.rs:640
+#: src/app/delete_ops.rs:639
 msgid "Emptying the wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:641
+#: src/app/delete_ops.rs:640
 msgid "Deleting \"{}\""
 msgstr ""
 
-#: src/app/delete_ops.rs:642
+#: src/app/delete_ops.rs:641
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:653
+#: src/app/delete_ops.rs:652
 msgid "To confirm, type the name of the folder:"
 msgstr ""
 
-#: src/app/delete_ops.rs:654
+#: src/app/delete_ops.rs:653
 msgid "To confirm, type the name of the file:"
 msgstr ""
 
-#: src/app/delete_ops.rs:655
+#: src/app/delete_ops.rs:654
 msgid "To confirm, type how many items are deleted:"
 msgstr ""
 
@@ -1202,11 +1166,11 @@ msgstr ""
 msgid "Nothing Found"
 msgstr ""
 
-#: src/app/history_window.rs:392
+#: src/app/history_window.rs:391
 msgid "Clear the history?"
 msgstr ""
 
-#: src/app/history_window.rs:394
+#: src/app/history_window.rs:393
 msgid ""
 "The folders visited, the searches asked for and the file operations done "
 "will be forgotten."
@@ -1250,51 +1214,51 @@ msgstr ""
 msgid "Links not made"
 msgstr ""
 
-#: src/app/mark_group.rs:65
+#: src/app/mark_group.rs:69
 msgid "Mark by Pattern"
 msgstr ""
 
-#: src/app/mark_group.rs:65
+#: src/app/mark_group.rs:69
 msgid "Unmark by Pattern"
 msgstr ""
 
-#: src/app/mark_group.rs:88
-msgid "Regular expression"
-msgstr ""
-
-#: src/app/mark_group.rs:89
-msgid "Match case"
-msgstr ""
-
-#: src/app/mark_group.rs:90
-msgid "Files only"
-msgstr ""
-
-#: src/app/mark_group.rs:103 src/app/shortcuts.rs:145
+#: src/app/mark_group.rs:73 src/app/shortcuts.rs:145
 msgid "Mark"
 msgstr ""
 
-#: src/app/mark_group.rs:103
+#: src/app/mark_group.rs:73
 msgid "Unmark"
 msgstr ""
 
-#: src/app/mark_group.rs:192
+#: src/app/mark_group.rs:99
+msgid "Regular expression"
+msgstr ""
+
+#: src/app/mark_group.rs:100
+msgid "Match case"
+msgstr ""
+
+#: src/app/mark_group.rs:101
+msgid "Files only"
+msgstr ""
+
+#: src/app/mark_group.rs:185
 msgid "Regular expression, found anywhere in the name:"
 msgstr ""
 
-#: src/app/mark_group.rs:194
+#: src/app/mark_group.rs:187
 msgid "Masks, separated by semicolons:"
 msgstr ""
 
-#: src/app/mark_group.rs:203
+#: src/app/mark_group.rs:196
 msgid "Not a valid regular expression: {}"
 msgstr ""
 
-#: src/app/mark_group.rs:211
+#: src/app/mark_group.rs:204
 msgid "No name fits"
 msgstr ""
 
-#: src/app/mark_group.rs:213
+#: src/app/mark_group.rs:206
 msgid "{n} name fits"
 msgid_plural "{n} names fit"
 msgstr[0] ""
@@ -1616,7 +1580,7 @@ msgstr ""
 msgid "\"{}\" cannot be changed here"
 msgstr ""
 
-#: src/app/permissions.rs:459 src/app/undo.rs:91 src/file_panel/address.rs:389
+#: src/app/permissions.rs:459 src/app/undo.rs:92 src/file_panel/address.rs:389
 #: src/remote.rs:596
 msgid "Could not act as the administrator: {}"
 msgstr ""
@@ -2507,45 +2471,45 @@ msgstr ""
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
-#: src/app/undo.rs:59
+#: src/app/undo.rs:60
 msgid "Nothing to undo"
 msgstr ""
 
-#: src/app/undo.rs:98
+#: src/app/undo.rs:99
 msgid "Another undo is still running"
 msgstr ""
 
-#: src/app/undo.rs:102
+#: src/app/undo.rs:103
 msgid "Rename undone"
 msgstr ""
 
-#: src/app/undo.rs:104
+#: src/app/undo.rs:105
 msgid "The new folder is removed"
 msgstr ""
 
-#: src/app/undo.rs:112
+#: src/app/undo.rs:113
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:120
+#: src/app/undo.rs:121
 msgid "{n} item put back into the wastebasket"
 msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:155
+#: src/app/undo.rs:156
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:179
+#: src/app/undo.rs:180
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 
-#: src/app/undo.rs:183
+#: src/app/undo.rs:184
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -2564,45 +2528,45 @@ msgid ""
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:297 src/app/undo.rs:340 src/app/undo.rs:350
-#: src/app/undo.rs:371 src/app/undo.rs:383 src/app/undo.rs:400
+#: src/app/undo.rs:298 src/app/undo.rs:341 src/app/undo.rs:351
+#: src/app/undo.rs:372 src/app/undo.rs:384 src/app/undo.rs:401
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:299 src/app/undo.rs:333 src/app/undo.rs:363
-#: src/app/undo.rs:379 src/app/undo.rs:397
+#: src/app/undo.rs:300 src/app/undo.rs:334 src/app/undo.rs:364
+#: src/app/undo.rs:380 src/app/undo.rs:398
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:305 src/trash.rs:478
+#: src/app/undo.rs:306 src/trash.rs:478
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:338
+#: src/app/undo.rs:339
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:347
+#: src/app/undo.rs:348
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:357
+#: src/app/undo.rs:358
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:370
+#: src/app/undo.rs:371
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:387
+#: src/app/undo.rs:388
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:408
+#: src/app/undo.rs:409
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -3101,64 +3065,60 @@ msgstr ""
 msgid "Not a folder: {}"
 msgstr ""
 
-#: src/file_panel/volumes.rs:33
+#: src/file_panel/volumes.rs:35
 msgid "Recent"
 msgstr ""
 
-#: src/file_panel/volumes.rs:34
+#: src/file_panel/volumes.rs:36
 msgid "Home folder"
 msgstr ""
 
-#: src/file_panel/volumes.rs:35
+#: src/file_panel/volumes.rs:37
 msgid "Desktop"
 msgstr ""
 
-#: src/file_panel/volumes.rs:36 src/trash.rs:331
+#: src/file_panel/volumes.rs:38 src/trash.rs:331
 msgid "Wastebasket"
 msgstr ""
 
 #. "/" over "/" says nothing; the volumes dropdown's name for it does.
-#: src/file_panel/volumes.rs:37 src/places.rs:67
+#: src/file_panel/volumes.rs:39 src/places.rs:67
 msgid "Filesystem root"
 msgstr ""
 
-#: src/file_panel/volumes.rs:760
+#: src/file_panel/volumes.rs:762
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:761 src/progress_dialog.rs:398
+#: src/file_panel/volumes.rs:763 src/progress_dialog.rs:398
 msgid "Error: {}"
 msgstr ""
 
-#: src/file_panel/volumes.rs:762 src/ui.rs:51
-msgid "OK"
-msgstr ""
-
-#: src/file_panel/volumes.rs:955
+#: src/file_panel/volumes.rs:952
 msgid "Disconnect"
 msgstr ""
 
-#: src/file_panel/volumes.rs:957
+#: src/file_panel/volumes.rs:954
 msgid "Eject"
 msgstr ""
 
-#: src/file_panel/volumes.rs:959
+#: src/file_panel/volumes.rs:956
 msgid "Unmount"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1018 src/file_panel/volumes.rs:1081
+#: src/file_panel/volumes.rs:1015 src/file_panel/volumes.rs:1078
 msgid "Could not disconnect \"{}\": {}"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1052
+#: src/file_panel/volumes.rs:1048
 msgid "The volume \"{}\" is in use by applications"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1053
+#: src/file_panel/volumes.rs:1049
 msgid "Do you want to disconnect it by force?"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1054
+#: src/file_panel/volumes.rs:1051
 msgid "Disconnect by force"
 msgstr ""
 
@@ -3218,10 +3178,6 @@ msgstr ""
 msgid ""
 "A link on this computer cannot lead to a server: it would work only while "
 "the server is connected"
-msgstr ""
-
-#: src/links.rs:109
-msgid "\"{}\" is already in this folder"
 msgstr ""
 
 #: src/links.rs:110
@@ -3517,6 +3473,10 @@ msgstr ""
 
 #: src/trash.rs:479
 msgid "\"{}\" could not be put back: {}"
+msgstr ""
+
+#: src/ui.rs:51
+msgid "OK"
 msgstr ""
 
 #: src/utils.rs:102

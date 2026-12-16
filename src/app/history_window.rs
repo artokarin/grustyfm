@@ -387,18 +387,18 @@ fn fill(
 /// Asks before forgetting everything, then does. This session's operations can still be
 /// undone afterwards: the journal keeps them, hidden.
 fn confirm_clearing(window: &adw::Window, refill: impl Fn() + 'static) {
-    let dialog = gtk::AlertDialog::builder()
-        .modal(true)
-        .message(tr!("Clear the history?"))
-        .detail(tr!(
+    let dialog = adw::AlertDialog::new(
+        Some(&tr!("Clear the history?")),
+        Some(&tr!(
             "The folders visited, the searches asked for and the file operations done will be forgotten."
-        ))
-        .buttons(vec![tr!("Cancel"), tr!("Clear")])
-        .cancel_button(0)
-        .default_button(0)
-        .build();
+        )),
+    );
+    dialog.add_responses(&[("cancel", &tr!("Cancel")), ("clear", &tr!("Clear"))]);
+    dialog.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
     dialog.choose(Some(window), gio::Cancellable::NONE, move |answer| {
-        if answer == Ok(1) {
+        if answer == "clear" {
             places::clear();
             journal::clear();
             crate::search_history::clear();

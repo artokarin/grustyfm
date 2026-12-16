@@ -281,9 +281,13 @@ the temporary HOME — scripts that write the paths they are handed to `opened(i
 (`wait_for_opened`) — and the driver pins `XDG_DATA_HOME` and `XDG_CONFIG_HOME` there, so
 GIO finds them and a developer's own applications and defaults stay out.
 
-Dialogs built as `AlertDialog` (delete confirmation) have no window title, so
-`wait_for_dialog` cannot see them — search from `app.app_root()` instead, whose
-children are all open windows.
+Every question is libadwaita's `AlertDialog` — errors, confirmations, F2, F7, Num+ — and
+over the main window it is a window named by its heading, which `wait_for_dialog` finds.
+Over an `AdwWindow` (the history window, the properties) it is drawn *inside* that window
+and has no window of its own: search from `app.app_root()`, whose children are all open
+windows. What a question holds below its text is deeper than `SEARCH_DEPTH` in part — Num+'s
+switches are — so `depth=DIALOG_DEPTH`; and a grey answer cannot be clicked over AT-SPI
+(the driver raises), so a test asks `_sensitive` instead.
 
 **Two displays, one set of tests: the Wayland run and the X11 run.** Everything the tests
 do through AT-SPI is the same on both; what is not — where keys and clicks go, where a
@@ -697,7 +701,8 @@ share that is already mounted there) does.
   and F6 — are skipped there, and were checked by hand on X11 with that offset added.
 - **libadwaita's `AlertDialog` is a window named by its heading** when its parent is no
   `AdwWindow`, as the main window is not: `wait_for_dialog('Удалить файл "a.txt"
-  безвозвратно?')` finds it, unlike GTK's `AlertDialog`, which has no title.
+  безвозвратно?')` finds it. Over an `AdwWindow` it is a sheet inside it, no window at all.
+  GTK's `AlertDialog`, which had no title either way, is no longer used.
 - **An AT-SPI `click` answers before the click is carried out.** The checksum window's copy
   button, clicked so and followed at once by Ctrl+V, pasted what the clipboard held before:
   the test waits for the toast that says it was copied.
@@ -797,6 +802,13 @@ share that is already mounted there) does.
   ([replace_dialog.rs](src/app/replace_dialog.rs)). It dies with the window it belongs
   to. The progress dialog used to need two more — one per completion callback, and one
   for its per-file widget map — and both went with the rework described below.
+- **Two kinds of dialog: a question and a form.** A question is libadwaita's
+  `AlertDialog` — an error (`ui::error_dialog`), a confirmation, and the short ones that ask
+  for a line, F2, F7 and Num+, their fields its extra child; it closes as it is answered,
+  and Escape is its close response. A form is a window of its own built with
+  [ui.rs](src/ui.rs)'s helpers — F5 and F6, the conflict, the progress window, connecting
+  to a server. GTK's `AlertDialog` was a third kind beside them, and went: errors and
+  confirmations looked unlike F8's question.
 - **A dialog whose callback carries an operation must answer when it is closed.** Every
   hand-built `gtk::Window` in here is dismissed by its buttons *and* by the window
   manager's X, and GTK reports the second through `connect_close_request`. Where the
@@ -866,10 +878,14 @@ share that is already mounted there) does.
   that matches the *wrong* handler is silent, which is why
   `test_toolbar_buttons_are_wired` clicks the buttons for real.
 - **F7 and F2 are asynchronous** (`make_directory_future`, `set_display_name_future` in
-  [create_rename.rs](src/app/create_rename.rs)), and ask for no existence check first: the
-  backend answers `Exists`, which is both the message and the absence of a race. They used
-  to be `std::fs` calls on the UI thread, which on a server froze the window for a round
-  trip.
+  [create_rename.rs](src/app/create_rename.rs)). They used to be `std::fs` calls on the UI
+  thread, which on a server froze the window for a round trip. **The line under the name
+  says why the answer is grey** as it is typed: no name, a slash, or a name the folder has
+  (asked off the main thread 150 ms after the typing rests; on a disk blind to case, F2's
+  "Report" for "report" finds the file itself and is no clash). That look is no promise:
+  the backend's `Exists` decides, and since a question closes as it is answered, a refusal
+  puts it up again with the text and the reason under it. F2 left as it came — compared
+  before trimming — renames nothing; edited, the name is trimmed, as Nautilus trims it.
 - **The window comes back as it was closed** ([window_state.rs](src/app/window_state.rs)),
   as the gtk-rs book does it: the close request writes `default_size()` — which GTK keeps
   as the size of the window *not* maximized, so a maximized one is restored to it — and

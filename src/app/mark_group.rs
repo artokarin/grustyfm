@@ -14,7 +14,8 @@ use tr::tr;
 
 use crate::file_panel::FilePanel;
 use crate::name_pattern::Pattern;
-use crate::ui;
+use libadwaita as adw;
+use libadwaita::prelude::*;
 
 use super::AppWindow;
 
@@ -25,8 +26,12 @@ pub const CASE_SENSITIVE_KEY: &str = "mark-pattern-case-sensitive";
 /// Whether a group leaves the folders out — Num* too.
 pub const FILES_ONLY_KEY: &str = "mark-pattern-files-only";
 
+/// The answer's id: Mark or Unmark.
+const GO: &str = "go";
+
 struct Dialog {
-    window: glib::WeakRef<gtk::Window>,
+    /// A question of libadwaita's, as every question here is: it was a window of its own.
+    alert: glib::WeakRef<adw::AlertDialog>,
     /// The panel that was active when the dialog opened: the one it marks in.
     panel: glib::WeakRef<FilePanel>,
     /// Num+ or Num−.
@@ -34,7 +39,6 @@ struct Dialog {
     prompt: gtk::Label,
     entry: gtk::Entry,
     verdict: gtk::Label,
-    go: gtk::Button,
     regex: gtk::Switch,
     case_sensitive: gtk::Switch,
     files_only: gtk::Switch,
@@ -63,8 +67,15 @@ impl AppWindow {
         let Some(settings) = self.imp().settings.get().cloned() else { return };
         let panel = self.active_panel();
         let title = if mark { tr!("Mark by Pattern") } else { tr!("Unmark by Pattern") };
-        let window = ui::dialog_window(self, &title, 420, -1);
-        let content = ui::content_box();
+        let alert = adw::AlertDialog::new(Some(&title), None);
+        alert.add_responses(&[
+            ("cancel", &tr!("Cancel")),
+            (GO, &if mark { tr!("Mark") } else { tr!("Unmark") }),
+        ]);
+        alert.set_response_appearance(GO, adw::ResponseAppearance::Suggested);
+        alert.set_default_response(Some(GO));
+        alert.set_close_response("cancel");
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
 
         let prompt = gtk::Label::new(None);
         prompt.set_halign(gtk::Align::Start);
@@ -98,31 +109,15 @@ impl AppWindow {
             settings.bind(key, switch, "active").build();
         }
 
-        let buttons = ui::button_row();
-        let cancel = gtk::Button::with_label(&tr!("Cancel"));
-        let go = gtk::Button::with_label(&if mark { tr!("Mark") } else { tr!("Unmark") });
-        go.add_css_class("suggested-action");
-        buttons.append(&cancel);
-        buttons.append(&go);
-        content.append(&buttons);
-
-        window.set_child(Some(&content));
-        window.set_default_widget(Some(&go));
-        let escape = gtk::ShortcutController::new();
-        escape.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("Escape"),
-            Some(gtk::NamedAction::new("window.close")),
-        ));
-        window.add_controller(escape);
+        alert.set_extra_child(Some(&content));
 
         let dialog = Rc::new(Dialog {
-            window: window.downgrade(),
+            alert: alert.downgrade(),
             panel: panel.downgrade(),
             mark,
             prompt,
             entry: entry.clone(),
             verdict,
-            go: go.clone(),
             regex: regex.clone(),
             case_sensitive: case_sensitive.clone(),
             files_only: files_only.clone(),
@@ -140,23 +135,21 @@ impl AppWindow {
                 move |_| dialog.show()
             ));
         }
-        go.connect_clicked(glib::clone!(
-            #[weak(rename_to = app_window)]
-            self,
-            #[strong]
-            dialog,
-            move |_| dialog.go(&app_window)
-        ));
-        cancel.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            move |_| window.close()
-        ));
+        alert.connect_response(
+            Some(GO),
+            glib::clone!(
+                #[weak(rename_to = app_window)]
+                self,
+                #[strong]
+                dialog,
+                move |_, _| dialog.go(&app_window)
+            ),
+        );
 
         dialog.show();
-        window.present();
+        alert.present(Some(self));
         // The last pattern selected: typing replaces it, Enter takes it again.
-        entry.grab_focus();
+        alert.set_focus(Some(&entry));
         entry.select_region(0, -1);
     }
 }
@@ -224,17 +217,16 @@ impl Dialog {
             self.verdict.remove_css_class("error");
             self.verdict.add_css_class("dim-label");
         }
-        self.go.set_sensitive(count > 0);
+        if let Some(alert) = self.alert.upgrade() {
+            alert.set_response_enabled(GO, count > 0);
+        }
     }
 
-    /// The button, or Enter: the window closes, and the panel marks the group — the
+    /// The button, or Enter: the question has closed, and the panel marks the group — the
     /// pattern read again, the rows being what they are now.
     fn go(&self, app_window: &AppWindow) {
         let Ok(Some(pattern)) = self.pattern() else { return };
         *app_window.imp().last_mark_pattern.borrow_mut() = self.entry.text().to_string();
-        if let Some(window) = self.window.upgrade() {
-            window.close();
-        }
         if let Some(panel) = self.panel.upgrade() {
             panel.mark_group(&pattern, self.files_only.is_active(), self.mark);
         }

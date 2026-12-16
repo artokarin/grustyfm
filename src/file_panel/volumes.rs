@@ -4,7 +4,9 @@
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{AlertDialog, Box, Button, Image, Label, Orientation, Separator, Spinner};
+use gtk::{Box, Button, Image, Label, Orientation, Separator, Spinner};
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -755,16 +757,11 @@ impl FilePanel {
                         }
                     ));
 
-                    let dialog = AlertDialog::builder()
-                        .modal(true)
-                        .message(tr!("Could not mount the volume \"{}\"", volume_name))
-                        .detail(tr!("Error: {}", error))
-                        .buttons(vec![tr!("OK")])
-                        .default_button(0)
-                        .build();
-
-                    let window = panel.root().and_downcast::<gtk::Window>();
-                    let _ = dialog.choose_future(window.as_ref()).await;
+                    crate::ui::error_dialog(
+                        &panel,
+                        &tr!("Could not mount the volume \"{}\"", volume_name),
+                        &tr!("Error: {}", error),
+                    );
                 }
             }
         });
@@ -1047,14 +1044,14 @@ impl FilePanel {
     }
 
     fn show_force_eject_dialog(&self, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
-        let dialog = AlertDialog::builder()
-            .modal(true)
-            .message(tr!("The volume \"{}\" is in use by applications", volume_name))
-            .detail(tr!("Do you want to disconnect it by force?"))
-            .buttons(vec![tr!("Cancel"), tr!("Disconnect by force")])
-            .cancel_button(0)
-            .default_button(0)
-            .build();
+        let dialog = adw::AlertDialog::new(
+            Some(&tr!("The volume \"{}\" is in use by applications", volume_name)),
+            Some(&tr!("Do you want to disconnect it by force?")),
+        );
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("force", &tr!("Disconnect by force"))]);
+        dialog.set_response_appearance("force", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
 
         let mount = mount.clone();
         let volume_name = volume_name.to_owned();
@@ -1064,7 +1061,7 @@ impl FilePanel {
         panel_for_report.set(Some(self));
 
         glib::spawn_future_local(async move {
-            if let Ok(1) = dialog.choose_future(window.as_ref()).await {
+            if dialog.choose_future(window.as_ref()).await == "force" {
                 match Self::eject_or_unmount(
                     &mount,
                     can_eject,

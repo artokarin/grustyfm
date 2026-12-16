@@ -66,7 +66,7 @@ impl AppWindow {
     /// Kept as a method so the call sites inside `app` read the way the rest of the
     /// module does. The dialog itself lives in [`crate::ui`], where `file_panel` can
     /// reach it too.
-    pub(crate) fn show_error_dialog<W: IsA<gtk::Window>>(
+    pub(crate) fn show_error_dialog<W: IsA<gtk::Widget>>(
         parent_window: &W,
         title: &str,
         message: &str,

@@ -27,6 +27,7 @@ use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use libadwaita::Toast;
+use libadwaita::prelude::*;
 use std::path::{Path, PathBuf};
 use tr::tr;
 
@@ -220,18 +221,18 @@ impl AppWindow {
         }
 
         // There is no wastebasket on a server: ask first, as F8 does.
-        let dialog = gtk::AlertDialog::builder()
-            .modal(true)
-            .message(tr!("Undo the copy?"))
-            .detail(tr!(
+        let dialog = libadwaita::AlertDialog::new(
+            Some(&tr!("Undo the copy?")),
+            Some(&tr!(
                 "The copies are on a server and will be deleted permanently, without going to the wastebasket."
-            ))
-            .buttons(vec![tr!("Cancel"), tr!("Delete")])
-            .cancel_button(0)
-            .default_button(1)
-            .build();
+            )),
+        );
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &tr!("Delete"))]);
+        dialog.set_response_appearance("delete", libadwaita::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("delete"));
+        dialog.set_close_response("cancel");
         dialog.choose(Some(&window.clone()), gio::Cancellable::NONE, move |answer| {
-            if answer != Ok(1) {
+            if answer != "delete" {
                 journal::end_undo(id, None);
                 return;
             }

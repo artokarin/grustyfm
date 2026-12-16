@@ -6,7 +6,7 @@ use crate::journal::{Journalled, Kind};
 use adw::prelude::*;
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{AlertDialog, ApplicationWindow, gio, glib};
+use gtk::{ApplicationWindow, gio, glib};
 use libadwaita as adw;
 use libadwaita::{Toast, ToastOverlay};
 use std::path::PathBuf;
@@ -152,17 +152,16 @@ impl AppWindow {
             _ => tr!("Delete {n} item?" | "Delete {n} items?" % doomed.len()),
         };
 
-        let dialog = AlertDialog::builder()
-            .modal(true)
-            .message(question)
-            .detail(tr!("The files will be moved to the wastebasket."))
-            .buttons(vec![tr!("Cancel"), tr!("Delete")])
-            .cancel_button(0)
-            .default_button(1)
-            .build();
+        let dialog = adw::AlertDialog::new(
+            Some(&question),
+            Some(&tr!("The files will be moved to the wastebasket.")),
+        );
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &tr!("Delete"))]);
+        dialog.set_default_response(Some("delete"));
+        dialog.set_close_response("cancel");
 
-        dialog.choose(Some(parent_window), Some(&gio::Cancellable::new()), move |result| {
-            if !matches!(result, Ok(1)) {
+        dialog.choose(Some(parent_window), gio::Cancellable::NONE, move |answer| {
+            if answer != "delete" {
                 debug!("Delete cancelled");
                 return;
             }

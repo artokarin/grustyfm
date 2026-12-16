@@ -136,23 +136,58 @@ def test_create_directory_cancel_does_nothing(app):
 
 
 def test_empty_name_keeps_dialog_open(app):
-    """An empty name must neither create a directory nor bring the application down.
-
-    The field has to be cleared first: it comes up pre-filled with "Новая папка", so
-    clicking straight through used to create that folder and close the dialog. The
-    assertion below still passed, because the title list is read before the close
-    reaches AT-SPI — the test proved nothing about empty names at all.
-    """
+    """An empty name greys Create and says why, and nothing is created — in particular not
+    under the name the field came filled with, "Новая папка", which clicking straight
+    through once created."""
     app.click("F7 Папка")
     dialog = app.wait_for_dialog("Создать новую папку")
     app.type_into(app.find("text", root=dialog), "")
-    app.click("Создать", root=dialog)
+    _verdict_says(app, dialog, "Имя не может быть пустым")
+    assert not _sensitive(app.find("push button", "Создать", root=dialog))
 
-    # The dialog stayed open — the input was rejected
     assert "Создать новую папку" in app.window_titles()
     assert app.proc.poll() is None, "the application crashed"
-    # Nothing was created — in particular not under the name the field came filled with
     assert not app.exists("Новая папка")
+
+
+def test_a_name_taken_greys_f7_and_the_line_under_it_says_so():
+    """The folder has the name already: the line under the field says so as it comes up —
+    the name offered first is taken here — and Create is grey, until another is typed. It
+    used to be a second dialog, after the button."""
+    with App(dirs=["Новая папка"]) as app:
+        app.click("F7 Папка")
+        dialog = app.wait_for_dialog("Создать новую папку")
+        _verdict_says(app, dialog, 'В этой папке уже есть "Новая папка"')
+        assert not _sensitive(app.find("push button", "Создать", root=dialog))
+
+        app.type_into(app.find("text", root=dialog), "другая")
+        _wait_until(
+            lambda: _sensitive(app.find("push button", "Создать", root=dialog)),
+            "a free name left Create grey",
+        )
+        app.click("Создать", root=dialog)
+        _wait_until(lambda: app.exists("другая"), "the folder was never created")
+
+
+@NEEDS_KEYBOARD
+def test_a_name_taken_greys_f2_but_its_own_name_does_not():
+    with App(files=["a.txt", "b.txt"]) as app:
+        app.focus_row("a.txt")
+        app.press("F2")
+        dialog = app.wait_for_dialog("Переименовать файл")
+        field = app.find("text", root=dialog)
+        app.type_into(field, "b.txt")
+        _verdict_says(app, dialog, 'В этой папке уже есть "b.txt"')
+        assert not _sensitive(app.find("push button", "Переименовать", root=dialog))
+
+        app.type_into(field, "a.txt")
+        _wait_until(
+            lambda: _sensitive(app.find("push button", "Переименовать", root=dialog)),
+            "its own name greyed Rename",
+        )
+        app.press("Escape")
+        app.wait_for_dialog_closed("Переименовать файл")
+        assert app.exists("a.txt") and app.exists("b.txt")
 
 
 @NEEDS_KEYBOARD
@@ -3292,7 +3327,8 @@ def test_clearing_the_history_asks_first():
     with App(history=["/somewhere/visited"]) as app:
         window = _open_history(app)
         app.click("Очистить историю…", root=window, depth=POPOVER_DEPTH)
-        # The question is an AlertDialog: no title, so it is found from the application.
+        # The question is drawn inside the history window, an AdwWindow: it has no window
+        # of its own there, and is found from the application.
         app.click("Очистить", root=app.app_root(), depth=POPOVER_DEPTH)
         _wait_for_labels(
             app, window, lambda labels: "История пуста" in labels, "the history is still there"
@@ -5523,7 +5559,7 @@ def _group_dialog(app, key="KP_Add", title=MARK_GROUP):
 
 
 def _flip(app, dialog, name):
-    app.find("check box", name, root=dialog).do_action(0)
+    app.find("check box", name, root=dialog, depth=DIALOG_DEPTH).do_action(0)
 
 
 def _marked_are(app, names):
@@ -5578,7 +5614,8 @@ def test_num_plus_takes_a_regular_expression_and_says_what_is_wrong_with_one():
         assert app.get_setting("mark-pattern-regex") == "true"
 
         dialog, field = _group_dialog(app)
-        assert _has_state(app.find("check box", "Регулярное выражение", root=dialog), "CHECKED")
+        regex = app.find("check box", "Регулярное выражение", root=dialog, depth=DIALOG_DEPTH)
+        assert _has_state(regex, "CHECKED")
         assert app.field_text(field) == r"^a\d"
         _flip(app, dialog, "Учитывать регистр")
         app.type_into(field, "TXT$")
