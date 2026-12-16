@@ -73,7 +73,7 @@ import display  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "target", "debug", "grustyfm")
-APP_ID = "com.github.grustyfm"
+APP_ID = "io.github.artokarin.GrustyFM"
 SCHEMA_SOURCE = os.path.join(REPO_ROOT, "data", f"{APP_ID}.gschema.xml")
 
 # Settings every test starts with, unless it asks for something else.

@@ -51,7 +51,7 @@ const DOCK_EVERY: Duration = Duration::from_millis(500);
 
 /// The path of the dock's progress on the session bus: any path will do, the dock goes by
 /// the application named in the signal.
-const LAUNCHER_ENTRY_PATH: &str = "/com/github/grustyfm/LauncherEntry";
+const LAUNCHER_ENTRY_PATH: &str = "/io/github/artokarin/GrustyFM/LauncherEntry";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

@@ -29,7 +29,7 @@ impl AppWindow {
     }
 
     fn update_about_logo(about: &AboutDialog) {
-        const LOGO_SVG: &str = include_str!("../../assets/icons/org.github.grustyfm.svg");
+        const LOGO_SVG: &str = include_str!("../../assets/icons/io.github.artokarin.GrustyFM.svg");
         match Self::create_texture_from_svg_string(LOGO_SVG, about.scale_factor()) {
             Ok(texture) => about.set_logo(Some(&texture)),
             Err(e) => {

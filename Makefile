@@ -5,11 +5,14 @@ DESTDIR ?=
 
 BIN_DIR    = $(DESTDIR)$(PREFIX)/bin
 SCHEMA_DIR = $(DESTDIR)$(PREFIX)/share/glib-2.0/schemas
-SCHEMA     = data/com.github.grustyfm.gschema.xml
+APP_ID     = io.github.artokarin.GrustyFM
+SCHEMA     = data/$(APP_ID).gschema.xml
+# The id the application had before, com.github.grustyfm: what an earlier install left
+# under it goes, or the menu would hold two of it.
+OLD_ID     = com.github.grustyfm
 LOCALE_DIR = $(DESTDIR)$(PREFIX)/share/locale
 APPS_DIR   = $(DESTDIR)$(PREFIX)/share/applications
 ICONS_DIR  = $(DESTDIR)$(PREFIX)/share/icons/hicolor
-APP_ID     = com.github.grustyfm
 DOMAIN     = grustyfm
 # The languages with a catalogue. English is absent on purpose: the msgids in the
 # sources are English, so an untranslated lookup already returns the right text.
@@ -55,7 +58,8 @@ install:
 		exit 1; \
 	fi
 	install -Dm755 target/release/grustyfm $(BIN_DIR)/grustyfm
-	install -Dm644 $(SCHEMA) $(SCHEMA_DIR)/com.github.grustyfm.gschema.xml
+	install -Dm644 $(SCHEMA) $(SCHEMA_DIR)/$(APP_ID).gschema.xml
+	rm -f $(SCHEMA_DIR)/$(OLD_ID).gschema.xml
 	@for lang in $(LINGUAS); do \
 		echo "  installing po/$$lang.po"; \
 		install -d $(LOCALE_DIR)/$$lang/LC_MESSAGES; \
@@ -66,8 +70,10 @@ install:
 	@# application by — GNOME Shell matches a window to the desktop file named after the
 	@# application's id.
 	install -Dm644 target/$(APP_ID).desktop $(APPS_DIR)/$(APP_ID).desktop
-	install -Dm644 assets/icons/org.github.grustyfm.svg $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
-	install -Dm644 assets/icons/org.github.grustyfm-symbolic.svg $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
+	install -Dm644 assets/icons/$(APP_ID).svg $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
+	install -Dm644 assets/icons/$(APP_ID)-symbolic.svg $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
+	rm -f $(APPS_DIR)/$(OLD_ID).desktop
+	rm -f $(ICONS_DIR)/scalable/apps/$(OLD_ID).svg $(ICONS_DIR)/symbolic/apps/$(OLD_ID)-symbolic.svg
 	@if [ -z "$(DESTDIR)" ]; then \
 		update-desktop-database -q $(APPS_DIR) || true; \
 		gtk-update-icon-cache -q -t -f $(ICONS_DIR) || true; \
@@ -75,10 +81,11 @@ install:
 
 uninstall:
 	rm -f $(BIN_DIR)/grustyfm
-	rm -f $(SCHEMA_DIR)/com.github.grustyfm.gschema.xml
-	rm -f $(APPS_DIR)/$(APP_ID).desktop
-	rm -f $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
+	rm -f $(SCHEMA_DIR)/$(APP_ID).gschema.xml $(SCHEMA_DIR)/$(OLD_ID).gschema.xml
+	rm -f $(APPS_DIR)/$(APP_ID).desktop $(APPS_DIR)/$(OLD_ID).desktop
+	rm -f $(ICONS_DIR)/scalable/apps/$(APP_ID).svg $(ICONS_DIR)/scalable/apps/$(OLD_ID).svg
 	rm -f $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
+	rm -f $(ICONS_DIR)/symbolic/apps/$(OLD_ID)-symbolic.svg
 	@for lang in $(LINGUAS); do \
 		rm -f $(LOCALE_DIR)/$$lang/LC_MESSAGES/$(DOMAIN).mo; \
 	done

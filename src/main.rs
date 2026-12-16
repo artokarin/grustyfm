@@ -43,7 +43,7 @@ use libadwaita as adw;
 use tr::tr;
 use tracing_subscriber::EnvFilter;
 
-pub(crate) const APP_ID: &str = "com.github.grustyfm";
+pub(crate) const APP_ID: &str = "io.github.artokarin.GrustyFM";
 
 fn main() -> glib::ExitCode {
     // Logging

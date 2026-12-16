@@ -145,6 +145,12 @@ make && sudo make install  # required before running a release build; also puts 
                      # and it refuses a build older than the sources
 ```
 
+**The application's id is `io.github.artokarin.GrustyFM`**, after the repository, as
+Flathub has it; it was `com.github.grustyfm`. The desktop file, the icons, the schema and
+the D-Bus paths go by it. The schema keeps the old **path** in dconf, `/com/github/grustyfm/`,
+so that the settings made before stay; and `make install` removes what an install under the
+old id left — or the menu held two of it.
+
 The GSettings schema is **installed application data**: a release build refuses to
 start without it. `src/settings.rs` looks in the system schema directories for it — and
 a debug build in `OUT_DIR` **first**, so no build path is ever baked into a release
@@ -621,8 +627,8 @@ share that is already mounted there) does.
   `label` with the group's title next to a `list` of the same name. The preferences
   window itself is an ordinary titled `frame`, so `wait_for_dialog` does find it — but
   reaching it needs `org.gtk.Actions.Activate` for `preferences` on
-  `/com/github/grustyfm` (an **application** action, hence that path rather than the
-  window's), because the menu items that would open it have no accessible name. **A page
+  `/io/github/artokarin/GrustyFM` (an **application** action, hence that path rather than
+  the window's), because the menu items that would open it have no accessible name. **A page
   other than the first is not in the tree at all until it is shown**, and its tab — a
   `page tab`, like every view switcher's and the About dialog's — has no action: it is
   reached by pressing Tab until it is `FOCUSED` and then Space
@@ -645,10 +651,10 @@ share that is already mounted there) does.
   `App.menu_items`/`click_menu_item`, and why the context menu could be a real menu. Only
   items that are `SHOWING` count: a submenu's page sits in the tree while the main page is
   up. The menu's actions can also be read off the bus: `gdbus call --session --dest
-  com.github.grustyfm --object-path /com/github/grustyfm/window/1 --method
-  org.gtk.Actions.DescribeAll`. And the application's own actions — `history`,
-  `preferences` — are run with `org.gtk.Actions.Activate` on `/com/github/grustyfm`:
-  `App.activate_action(name)`.
+  io.github.artokarin.GrustyFM --object-path /io/github/artokarin/GrustyFM/window/1
+  --method org.gtk.Actions.DescribeAll`. And the application's own actions — `history`,
+  `preferences` — are run with `org.gtk.Actions.Activate` on
+  `/io/github/artokarin/GrustyFM`: `App.activate_action(name)`.
 - **A `GtkCheckButton` offers no action over AT-SPI in GTK 4.14** ("No action with index
   0"), unlike a `GtkSwitch`; it reports `CHECKED`, and `INDETERMINATE` when half-set. An
   `AdwEntryRow` is a `list item` named by its title twice ("Числом Числом") holding a

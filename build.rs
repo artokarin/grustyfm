@@ -11,11 +11,20 @@ fn main() {
 }
 
 fn compile_schema(out_dir: &Path) {
-    let schema_src = "data/com.github.grustyfm.gschema.xml";
+    const SCHEMA: &str = "io.github.artokarin.GrustyFM.gschema.xml";
+    let schema_src = format!("data/{SCHEMA}");
+
+    // A schema copied here under an earlier id would be compiled alongside: gone first.
+    for entry in std::fs::read_dir(out_dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".gschema.xml") && name != SCHEMA {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 
     // Copy the schema into OUT_DIR
-    std::fs::copy(schema_src, out_dir.join("com.github.grustyfm.gschema.xml"))
-        .expect("Failed to copy schema file");
+    std::fs::copy(&schema_src, out_dir.join(SCHEMA)).expect("Failed to copy schema file");
 
     // Compile the schemas
     let status = Command::new("glib-compile-schemas")

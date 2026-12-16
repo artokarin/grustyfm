@@ -931,7 +931,7 @@ def test_the_dock_hears_how_far_the_copy_is(app):
     hear("the progress", lambda properties: properties.get("progress-visible") is True)
     _finish_big_copy(app)
     hear("the end", lambda properties: properties.get("progress-visible") is False)
-    assert {uri for uri, _ in heard} == {"application://com.github.grustyfm.desktop"}
+    assert {uri for uri, _ in heard} == {"application://io.github.artokarin.GrustyFM.desktop"}
     assert signatures == {"(sa{sv})"}, signatures
 
 

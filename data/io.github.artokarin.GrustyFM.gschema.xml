@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <schemalist>
-  <schema id="com.github.grustyfm" path="/com/github/grustyfm/">
+  <!-- The path is the one the application had under its earlier id, com.github.grustyfm:
+       what is kept in dconf goes by the path, so the settings made before stay. -->
+  <schema id="io.github.artokarin.GrustyFM" path="/com/github/grustyfm/">
     <key name="show-hidden-files" type="b">
       <default>false</default>
       <summary>Show hidden files</summary>
