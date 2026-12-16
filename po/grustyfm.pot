@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 15:20+0300\n"
+"POT-Creation-Date: 2026-12-16 15:21+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,15 +17,39 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #: data/io.github.artokarin.GrustyFM.desktop.in:4
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:11
 msgid "GrustyFM"
 msgstr ""
 
 #: data/io.github.artokarin.GrustyFM.desktop.in:5
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:12
 msgid "Manage files in two panels"
 msgstr ""
 
 #: data/io.github.artokarin.GrustyFM.desktop.in:6
 msgid "folder;manager;files;explore;disk;filesystem;two panels;commander;"
+msgstr ""
+
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:14
+msgid ""
+"GrustyFM is a two-panel file manager for GNOME, in the tradition of Norton "
+"Commander and Total Commander: one folder on the left, another on the right, "
+"and the function keys to copy, move, rename and delete from one to the other."
+msgstr ""
+
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:19
+msgid ""
+"Files are marked as in Total Commander — with Insert, Space, Shift and the "
+"arrows, or by a mask. Copying and moving run in the background, queued by "
+"disk, and can be paused and cancelled; Ctrl+Z undoes them."
+msgstr ""
+
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:24
+msgid ""
+"Servers, phones and archives open as folders, through gvfs: SFTP, SMB, "
+"WebDAV, Google Drive, MTP, zip and tar. The wastebasket, the recent files, a "
+"search of the tree, checksums and the administrator's view are a key or a "
+"click away."
 msgstr ""
 
 #: src/app/administrator.rs:91 src/app/context_menu.rs:186

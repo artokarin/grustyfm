@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- What software centres and Flathub show of the application. Its name, summary and
+     description are translated through po/, as the desktop file's are, and merged back
+     by `make`, with msgfmt in its XML mode. -->
+<component type="desktop-application">
+  <id>io.github.artokarin.GrustyFM</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>GrustyFM</name>
+  <summary>Manage files in two panels</summary>
+  <description>
+    <p>
+      GrustyFM is a two-panel file manager for GNOME, in the tradition of Norton Commander
+      and Total Commander: one folder on the left, another on the right, and the function
+      keys to copy, move, rename and delete from one to the other.
+    </p>
+    <p>
+      Files are marked as in Total Commander — with Insert, Space, Shift and the arrows, or
+      by a mask. Copying and moving run in the background, queued by disk, and can be
+      paused and cancelled; Ctrl+Z undoes them.
+    </p>
+    <p>
+      Servers, phones and archives open as folders, through gvfs: SFTP, SMB, WebDAV,
+      Google Drive, MTP, zip and tar. The wastebasket, the recent files, a search of the
+      tree, checksums and the administrator's view are a key or a click away.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.artokarin.GrustyFM.desktop</launchable>
+  <url type="homepage">https://github.com/artokarin/grustyfm</url>
+  <url type="bugtracker">https://github.com/artokarin/grustyfm/issues</url>
+  <url type="vcs-browser">https://github.com/artokarin/grustyfm</url>
+  <developer id="io.github.artokarin">
+    <name translate="no">artokarin</name>
+  </developer>
+
+  <provides>
+    <binary>grustyfm</binary>
+    <mediatype>inode/directory</mediatype>
+  </provides>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <translation type="gettext">grustyfm</translation>
+
+  <releases>
+    <release version="0.2.0" date="2026-12-10"/>
+  </releases>
+</component>

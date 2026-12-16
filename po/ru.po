@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 15:20+0300\n"
+"POT-Creation-Date: 2026-12-16 11:35+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -18,10 +18,12 @@ msgstr ""
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 #: data/io.github.artokarin.GrustyFM.desktop.in:4
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:11
 msgid "GrustyFM"
 msgstr "GrustyFM"
 
 #: data/io.github.artokarin.GrustyFM.desktop.in:5
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:12
 msgid "Manage files in two panels"
 msgstr "Управление файлами в двух панелях"
 
@@ -30,6 +32,39 @@ msgid "folder;manager;files;explore;disk;filesystem;two panels;commander;"
 msgstr ""
 "папка;менеджер;файлы;диск;файловая система;две "
 "панели;коммандер;folder;manager;files;explore;disk;filesystem;commander;"
+
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:14
+msgid ""
+"GrustyFM is a two-panel file manager for GNOME, in the tradition of Norton "
+"Commander and Total Commander: one folder on the left, another on the right, "
+"and the function keys to copy, move, rename and delete from one to the other."
+msgstr ""
+"GrustyFM — двухпанельный файловый менеджер для GNOME в духе Norton Commander "
+"и Total Commander: одна папка слева, другая справа, и функциональные "
+"клавиши, чтобы копировать, перемещать, переименовывать и удалять из одной в "
+"другую."
+
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:19
+msgid ""
+"Files are marked as in Total Commander — with Insert, Space, Shift and the "
+"arrows, or by a mask. Copying and moving run in the background, queued by "
+"disk, and can be paused and cancelled; Ctrl+Z undoes them."
+msgstr ""
+"Файлы помечаются как в Total Commander — клавишами Insert, Space, Shift со "
+"стрелками или по маске. Копирование и перемещение идут в фоне, в очереди по "
+"дискам, их можно приостановить и отменить; Ctrl+Z отменяет сделанное."
+
+#: data/io.github.artokarin.GrustyFM.metainfo.xml.in:24
+msgid ""
+"Servers, phones and archives open as folders, through gvfs: SFTP, SMB, "
+"WebDAV, Google Drive, MTP, zip and tar. The wastebasket, the recent files, a "
+"search of the tree, checksums and the administrator's view are a key or a "
+"click away."
+msgstr ""
+"Серверы, телефоны и архивы открываются как папки, через gvfs: SFTP, SMB, "
+"WebDAV, Google Drive, MTP, zip и tar. Корзина, недавние файлы, поиск по "
+"дереву, контрольные суммы и вид от имени администратора — в одну клавишу или "
+"один щелчок."
 
 #: src/app/administrator.rs:91 src/app/context_menu.rs:186
 msgid "Open as the administrator"

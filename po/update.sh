@@ -89,7 +89,14 @@ xgettext --language=Desktop --from-code=UTF-8 \
 awk 'body { print } /^$/ { body = 1 }' "$work/desktop.full" > "$work/desktop.body"
 cat "$work/header.pot" "$work/desktop.body" > "$work/desktop.pot"
 
-msgcat --sort-by-file -o "$POT" "$work/rust.pot" "$work/blp.pot" "$work/desktop.pot"
+# The metainfo: its name, summary and description, merged back by `make` with msgfmt's
+# XML mode. gettext's own rules for metainfo (metainfo.its) say what is translated.
+xgettext --from-code=UTF-8 -o "$work/metainfo.full" data/*.metainfo.xml.in
+awk 'body { print } /^$/ { body = 1 }' "$work/metainfo.full" > "$work/metainfo.body"
+cat "$work/header.pot" "$work/metainfo.body" > "$work/metainfo.pot"
+
+msgcat --sort-by-file -o "$POT" \
+    "$work/rust.pot" "$work/blp.pot" "$work/desktop.pot" "$work/metainfo.pot"
 echo "$POT: $(grep -c '^msgid "' "$POT") entries, $(grep -c '^msgid_plural' "$POT") of them plural"
 
 while read -r lang; do

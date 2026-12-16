@@ -140,8 +140,8 @@ sudo make install PREFIX=/usr
 `make install` builds nothing: under `sudo`, cargo would be root's, which may
 have no toolchain at all and would leave root's files in `target/`. It installs
 the binary, `data/io.github.artokarin.GrustyFM.gschema.xml`, the compiled message
-catalogues under `$PREFIX/share/locale`, the desktop file and the icon, then
-recompiles the schema cache. The desktop file is what the dock's progress and
+catalogues under `$PREFIX/share/locale`, the desktop file, the icon and the
+AppStream metainfo, then recompiles the schema cache. The desktop file is what the dock's progress and
 the notifications find the application by. `make uninstall` removes them all.
 
 When building a package, set `DESTDIR`; `glib-compile-schemas` is then left to

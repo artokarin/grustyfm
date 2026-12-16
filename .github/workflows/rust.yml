@@ -33,7 +33,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install deps
-      run: sudo apt update && sudo apt-get install libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext -y
+      run: sudo apt update && sudo apt-get install libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext appstream desktop-file-utils -y
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: "1.94"
@@ -52,6 +52,15 @@ jobs:
         for lang in $(sed 's/#.*//' po/LINGUAS); do
           msgfmt --check --statistics -o /dev/null "po/$lang.po"
         done
+    # What `make` makes of them for the desktop: the desktop file and the metainfo, with
+    # the translations merged in, each checked by its own validator.
+    - name: Check the desktop file and the metainfo
+      run: |
+        id=io.github.artokarin.GrustyFM
+        msgfmt --desktop --template="data/$id.desktop.in" -d po -o "target/$id.desktop"
+        desktop-file-validate "target/$id.desktop"
+        msgfmt --xml --template="data/$id.metainfo.xml.in" -d po -o "target/$id.metainfo.xml"
+        appstreamcli validate --no-net "target/$id.metainfo.xml"
 
   # The dependencies' licences, RustSec's advisories, duplicates and sources: deny.toml.
   # It reads Cargo.lock and builds nothing, so it needs none of the libraries above.

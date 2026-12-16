@@ -108,7 +108,8 @@ src/
   ui.rs              — dialog helpers both `app/` and `file_panel/` can reach
   utils.rs           — helper functions (incl. format_file_size, path_exists)
   i18n.rs            — finding and binding the message catalogue, tr!'s translator
-data/                — GSettings schema, the desktop file (its Name and Comment through po/)
+data/                — GSettings schema, the desktop file and the AppStream metainfo (their text
+                       through po/)
 po/                  — translations: grustyfm.pot, ru.po, LINGUAS, update.sh
 tests/gui/           — GUI tests via AT-SPI (Python)
 assets/icons/        — application SVG icon
@@ -127,6 +128,8 @@ sudo apt install -y build-essential libgtk-4-dev libcairo2-dev \
 
 `gettext` is a build-time dependency too: `build.rs` runs `msgfmt` over `po/*.po`.
 `xtr` (`cargo install xtr`) is needed only to refresh the template — `make pot`.
+`appstreamcli` (the `appstream` package), where it is installed, checks the metainfo
+`make` writes; CI installs it, and `desktop-file-validate`, and runs both.
 
 `blueprint-compiler` is a **build-time** dependency: the `blueprint` feature of
 gtk4 makes `#[derive(CompositeTemplate)]` shell out to it while the macro expands.
@@ -2671,6 +2674,11 @@ name no longer has to be the domain's: `tr`'s backend derived the domain from it
   and the source references then point at a file a translator can open. This imposes one
   rule on the markup: **string literals must use double quotes** — blueprint also accepts
   `'single quotes'`, which the C scanner reads as a character literal.
+- The desktop file and the metainfo (`data/*.metainfo.xml.in`: what software centres
+  and Flathub show) are read by xgettext as what they are — the metainfo by gettext's own
+  ITS rules, which say its name, summary and description are translated — and merged back
+  by `make` with `msgfmt --desktop` and `msgfmt --xml`. XML takes no `--` in a comment, and
+  `msgfmt` refuses the whole file for one.
 - There is no `POTFILES.in`. The Rust side comes from the module graph (a file no `mod`
   reaches is not compiled either) and the blueprint side from a glob, so neither list can
   go stale.

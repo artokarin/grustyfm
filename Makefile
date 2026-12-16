@@ -12,6 +12,7 @@ SCHEMA     = data/$(APP_ID).gschema.xml
 OLD_ID     = com.github.grustyfm
 LOCALE_DIR = $(DESTDIR)$(PREFIX)/share/locale
 APPS_DIR   = $(DESTDIR)$(PREFIX)/share/applications
+METAINFO_DIR = $(DESTDIR)$(PREFIX)/share/metainfo
 ICONS_DIR  = $(DESTDIR)$(PREFIX)/share/icons/hicolor
 DOMAIN     = grustyfm
 # The languages with a catalogue. English is absent on purpose: the msgids in the
@@ -26,6 +27,11 @@ LINGUAS    = $(shell sed 's/#.*//' po/LINGUAS)
 build:
 	cargo build --release
 	msgfmt --desktop --template=data/$(APP_ID).desktop.in -d po -o target/$(APP_ID).desktop
+	msgfmt --xml --template=data/$(APP_ID).metainfo.xml.in -d po -o target/$(APP_ID).metainfo.xml
+	@# What software centres read; checked where the checker is installed (appstream).
+	@if command -v appstreamcli >/dev/null; then \
+		appstreamcli validate --no-net target/$(APP_ID).metainfo.xml; \
+	fi
 
 test:
 	cargo test
@@ -45,7 +51,7 @@ pot:
 #
 # It builds nothing: `make` first, then `sudo make install`.
 install:
-	@for built in target/release/grustyfm target/$(APP_ID).desktop; do \
+	@for built in target/release/grustyfm target/$(APP_ID).desktop target/$(APP_ID).metainfo.xml; do \
 		if [ ! -f "$$built" ]; then \
 			echo "$$built is not built: run \`make\` first, as yourself, then \`sudo make install\`." >&2; \
 			exit 1; \
@@ -70,6 +76,7 @@ install:
 	@# application by — GNOME Shell matches a window to the desktop file named after the
 	@# application's id.
 	install -Dm644 target/$(APP_ID).desktop $(APPS_DIR)/$(APP_ID).desktop
+	install -Dm644 target/$(APP_ID).metainfo.xml $(METAINFO_DIR)/$(APP_ID).metainfo.xml
 	install -Dm644 assets/icons/$(APP_ID).svg $(ICONS_DIR)/scalable/apps/$(APP_ID).svg
 	install -Dm644 assets/icons/$(APP_ID)-symbolic.svg $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
 	rm -f $(APPS_DIR)/$(OLD_ID).desktop
@@ -83,6 +90,7 @@ uninstall:
 	rm -f $(BIN_DIR)/grustyfm
 	rm -f $(SCHEMA_DIR)/$(APP_ID).gschema.xml $(SCHEMA_DIR)/$(OLD_ID).gschema.xml
 	rm -f $(APPS_DIR)/$(APP_ID).desktop $(APPS_DIR)/$(OLD_ID).desktop
+	rm -f $(METAINFO_DIR)/$(APP_ID).metainfo.xml
 	rm -f $(ICONS_DIR)/scalable/apps/$(APP_ID).svg $(ICONS_DIR)/scalable/apps/$(OLD_ID).svg
 	rm -f $(ICONS_DIR)/symbolic/apps/$(APP_ID)-symbolic.svg
 	rm -f $(ICONS_DIR)/symbolic/apps/$(OLD_ID)-symbolic.svg
