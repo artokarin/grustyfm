@@ -3430,6 +3430,37 @@ def test_another_window_keeps_what_ctrl_z_undoes(app):
     _wait_until(lambda: not app.exists("made"), "Ctrl+Z found nothing to undo in the other window")
 
 
+# --- what other programs hand over -------------------------------------------------
+
+
+def test_a_folder_handed_over_opens_in_the_active_panel_of_the_window_there_is():
+    """`grustyfm <folder>`, which "Open with" and a folder's default application run, with
+    the application up: no second window, the active panel goes there."""
+    with App(files=["inner/a.txt"]) as app:
+        windows = len(app.window_titles())
+        app.open_paths(app.path("inner"))
+        _wait_until(lambda: app.panel_path(0) == app.path("inner"), "the panel stayed home")
+        assert app.panel_path(1) == app.home
+        assert len(app.window_titles()) == windows
+
+
+@NEEDS_KEYBOARD
+def test_a_file_handed_over_is_shown_in_its_folder_with_the_cursor_on_it():
+    with App(files=["inner/a.txt", "inner/b.txt"]) as app:
+        app.open_paths(app.path("inner", "b.txt"))
+        _wait_until(lambda: app.panel_path(0) == app.path("inner"), "the panel stayed home")
+        _wait_until(lambda: app.focused_row() == "b.txt", "the cursor is not on the file")
+
+
+@NEEDS_KEYBOARD
+def test_two_places_handed_over_go_to_the_two_panels_and_the_keyboard_stays_left():
+    with App(files=["one/a.txt", "two/b.txt"]) as app:
+        app.open_paths(app.path("one", "a.txt"), app.path("two", "b.txt"))
+        _wait_until(lambda: app.panel_path(1) == app.path("two"), "the right panel stayed")
+        _wait_until(lambda: app.panel_path(0) == app.path("one"), "the left panel stayed")
+        _wait_until(lambda: app.focused_row() == "a.txt", "the keyboard left the left panel")
+
+
 @NEEDS_KEYBOARD
 def test_ctrl_z_leaves_a_file_that_took_the_new_folders_place(app):
     """Undoing a new folder deletes a folder and nothing else: `g_file_delete` took a file

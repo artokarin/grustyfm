@@ -17,6 +17,7 @@ pub(crate) mod link_ops;
 pub(crate) mod mark_group;
 pub(crate) mod merge_question;
 pub(crate) mod move_ops;
+pub(crate) mod opening;
 pub(crate) mod operations_view;
 pub(crate) mod permissions;
 pub(crate) mod preferences;

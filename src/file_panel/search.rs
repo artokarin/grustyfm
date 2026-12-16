@@ -663,6 +663,7 @@ impl FilePanel {
         let imp = self.imp();
         imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
+        imp.pending_keyboard_stays.set(false);
         self.end_quick_search();
         self.leave_results();
         self.stop_watching();
@@ -827,7 +828,8 @@ impl FilePanel {
             .any(|row| !row.is_parent() && row.path() == path);
         if there {
             imp.pending_focus.take();
-            self.focus_row_of(&path);
+            let take_keyboard = !imp.pending_keyboard_stays.replace(false);
+            self.focus_row_of(&path, take_keyboard);
         }
     }
 

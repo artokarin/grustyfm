@@ -204,6 +204,29 @@ impl FilePanel {
         }
     }
 
+    /// Goes to a file another program handed over — `grustyfm <path>`, "Open with", a
+    /// folder's default application — as a path typed in the entry goes: a folder is walked
+    /// into, a file shown in its folder with the cursor on it, an address mounted. With
+    /// `take_keyboard` false the keyboard stays where it is: the other panel, when two
+    /// were handed over together.
+    pub(crate) fn open_handed_over(&self, file: &gio::File, take_keyboard: bool) {
+        match gfile::path_of(file) {
+            Some(path) => {
+                self.set_address_text(&utils::format_path_for_display(&path));
+                self.go_to(Target::Local(path));
+            }
+            // Not mounted yet, so no path: a share's address.
+            None => {
+                let uri = file.uri();
+                self.go_to_location(&uri, &uri);
+            }
+        }
+        if !take_keyboard {
+            let imp = self.imp();
+            imp.keyboard_stays.set(imp.address_generation.get());
+        }
+    }
+
     /// Shows `path` in the folder it is in, with the cursor on it: where an operation from
     /// the history left something.
     pub fn show_item(&self, path: &Path) {
@@ -276,6 +299,13 @@ impl FilePanel {
     ///
     /// Any navigation does the same (`navigate_to_path_no_history`): a path that took its
     /// time to answer must not pull the panel away from wherever the user has gone since.
+    /// The keyboard to the list, unless the arrival of `generation` is to leave it be.
+    fn take_keyboard_after(&self, generation: u64) {
+        if self.imp().keyboard_stays.get() != generation {
+            self.grab_focus();
+        }
+    }
+
     fn next_address_generation(&self) -> u64 {
         let imp = self.imp();
         let generation = imp.address_generation.get().wrapping_add(1);
@@ -381,7 +411,7 @@ impl FilePanel {
         match found {
             Found::Dir(dir) => {
                 self.navigate_to(&dir);
-                self.grab_focus();
+                self.take_keyboard_after(generation);
             }
             Found::File(file) => {
                 let Some(parent) = remote::parent_of(&file) else {
@@ -394,7 +424,9 @@ impl FilePanel {
                 // After the navigation, which clears it; the read it started is still
                 // running, and picks it up when it lands.
                 *self.imp().pending_focus.borrow_mut() = Some(file);
-                self.grab_focus();
+                let keyboard_stays = self.imp().keyboard_stays.get() == generation;
+                self.imp().pending_keyboard_stays.set(keyboard_stays);
+                self.take_keyboard_after(generation);
             }
             Found::InArchive { archive, rest } if archives < MAX_NESTED_ARCHIVES => {
                 crate::archive::open(

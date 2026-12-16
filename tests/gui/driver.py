@@ -490,6 +490,15 @@ class App:
                 return
         raise Timeout("no other window came up")
 
+    def open_paths(self, *paths, timeout=STARTUP_TIMEOUT):
+        """Hands paths to the running application as another program does: `grustyfm
+        <path>` is what "Open with" and a folder's default application run. The second
+        process passes them to this one over D-Bus and exits."""
+        subprocess.run(
+            [BINARY, *paths], env=self._env, cwd=REPO_ROOT, timeout=timeout,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+
     def set_setting(self, key, value):
         """Changes a setting while the application runs, as the preferences window does.
 

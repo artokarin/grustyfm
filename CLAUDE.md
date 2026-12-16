@@ -31,6 +31,7 @@ src/
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded;
                        the links' dialog too
     link_ops.rs      — making links from the menu of files: the dialog's answer, made on the pool
+    opening.rs       — what other programs hand over (`grustyfm <path>`): to the panels there are
     window_state.rs  — the window's size and the divider between the panels, kept between runs
     mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
     operations_view.rs — the header bar's button of the operations, their list, the close question
@@ -2109,6 +2110,19 @@ share that is already mounted there) does.
   themselves, GNOME's first; the preferences say which. A folder on a server opens through
   its gvfs mount, the path the panel holds: a shell on this machine, not an ssh session.
   F9 is the folder the panel stands in; a folder's menu has its own item for that folder.
+- **What other programs hand over goes to the panels there are**
+  ([opening.rs](src/app/opening.rs)): `grustyfm <path>` — which is what "Open with" on a
+  folder and the default application for folders run, `%U` in the desktop file, which
+  declares `inode/directory` — reaches the running application (`HANDLES_OPEN`: a second
+  process hands its files to the first over D-Bus and exits), and the main window used last
+  takes them; with none, a new one. The first place goes to the active panel, a second to
+  the other, the rest nowhere: a two-panel file manager is one window whose panels are
+  pointed where the work is, not a window a folder. Each goes as a path typed into the
+  entry goes (`FilePanel::open_handed_over`, `go_to`): a folder walked into, a file shown in
+  its folder with the cursor on it, an address not mounted yet mounted. **The second keeps
+  the keyboard where it is** (`keyboard_stays`, `pending_keyboard_stays`): an arrival takes
+  it, and so does the cursor put on a file once its listing lands — the second panel's
+  arrived last and took the keyboard from the first, as the test of two caught.
 - **What is started from here is handed an activation token**, or on Wayland its window may
   open behind ours: Enter, F4, "Open with", F9 — every launch goes with the display's
   launch context (`ui::launch_context`). Where GIO launches from a desktop file it asks for

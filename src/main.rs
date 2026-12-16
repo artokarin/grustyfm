@@ -75,8 +75,12 @@ fn main() -> glib::ExitCode {
         }
     };
 
-    // The application
-    let app = Application::builder().application_id(APP_ID).build();
+    // The application. It takes the files it is handed — `grustyfm <path>`, a folder
+    // opened with it from another program — and a second process hands them to the first.
+    let app = Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
 
     // Once for the process, before its first window: the histories and the journal are the
     // application's, not a window's. Read again for each window, a second one put the file
@@ -88,6 +92,12 @@ fn main() -> glib::ExitCode {
         journal::load(&at_startup);
         search_history::load(&at_startup);
         utils::follow_size_units(&at_startup);
+    });
+    let at_open = settings.clone();
+    app.connect_open(move |app, files, _hint| {
+        let window = main_window(app).unwrap_or_else(|| app::AppWindow::new(app, &at_open));
+        window.open_handed_over(files);
+        window.present();
     });
     app.connect_activate(move |app| build_ui(app, &settings));
     // The history waits a moment before it is written; at exit there is no moment left.
@@ -105,4 +115,9 @@ fn main() -> glib::ExitCode {
 fn build_ui(app: &Application, settings: &gio::Settings) {
     let window = app::AppWindow::new(app, settings);
     window.present();
+}
+
+/// The main window last used, if there is one: what is handed over goes to it.
+fn main_window(app: &Application) -> Option<app::AppWindow> {
+    app.windows().into_iter().find_map(|window| window.downcast::<app::AppWindow>().ok())
 }

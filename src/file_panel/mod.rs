@@ -216,9 +216,15 @@ mod imp {
         /// typed path names is found out asynchronously, and an answer that arrives after
         /// the user has gone somewhere else is dropped rather than obeyed.
         pub address_generation: Cell<u64>,
+        /// The generation whose arrival leaves the keyboard where it is: the second of two
+        /// places handed over together, which the other panel goes to (`open_handed_over`).
+        pub keyboard_stays: Cell<u64>,
         /// The row to put the cursor on once the listing in flight lands: a file whose
         /// path was typed, shown in the folder it is in.
         pub pending_focus: RefCell<Option<PathBuf>>,
+        /// That row gets the cursor but not the keyboard: the other panel's file, of two
+        /// handed over together.
+        pub pending_keyboard_stays: Cell<bool>,
         pub on_activate_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         pub on_selection_changed_callback: RefCell<Option<std::boxed::Box<dyn Fn()>>>,
         /// Raises a message the panel itself cannot show: the `ToastOverlay` belongs to
@@ -569,6 +575,7 @@ impl FilePanel {
                 // A directory there was no reading used to come back as an empty one,
                 // which is exactly what an empty directory looks like.
                 let pending_focus = panel.imp().pending_focus.take();
+                let keyboard_stays = panel.imp().pending_keyboard_stays.replace(false);
                 if let Some(message) = error {
                     match &visit {
                         Some(place) if denied => panel.report_denied(place, &message),
@@ -588,7 +595,7 @@ impl FilePanel {
                     // which is where the panel goes back to.
                     panel.watch_folder(&panel.current_path());
                     if let Some(target) = pending_focus {
-                        panel.focus_row_of(&target);
+                        panel.focus_row_of(&target, !keyboard_stays);
                     }
                     // The read has taught the titles of the folders on the way, where they
                     // are not their names (Google Drive). Left alone if the user has typed
@@ -760,7 +767,7 @@ impl FilePanel {
     /// the focus back after the listing has landed, and the keyboard then went to the first
     /// widget that takes it, the volumes dropdown. The scroll puts the list's own focus on
     /// the row all the same, and the grab after it gives the row the window's.
-    fn focus_row_of(&self, path: &Path) {
+    fn focus_row_of(&self, path: &Path, take_keyboard: bool) {
         let imp = self.imp();
         let model = imp.selection_model();
         let position = (0..model.n_items()).find(|&i| {
@@ -770,13 +777,15 @@ impl FilePanel {
                 .is_some_and(|entry| !entry.is_parent() && entry.path() == path)
         });
         if let Some(position) = position {
-            imp.column_view.scroll_to(
-                position,
-                None,
-                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
-                None,
-            );
-            imp.column_view.grab_focus();
+            let flags = if take_keyboard {
+                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT
+            } else {
+                gtk::ListScrollFlags::SELECT
+            };
+            imp.column_view.scroll_to(position, None, flags, None);
+            if take_keyboard {
+                imp.column_view.grab_focus();
+            }
         }
     }
 
@@ -838,6 +847,7 @@ impl FilePanel {
         // Whatever a typed path was still waiting for is no longer wanted.
         imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
         imp.pending_focus.take();
+        imp.pending_keyboard_stays.set(false);
         self.end_quick_search();
         let results = self.leave_results();
         let previous = imp.current_path.replace(new_path.to_path_buf());
