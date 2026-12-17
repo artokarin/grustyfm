@@ -603,6 +603,39 @@ def test_a_move_onto_another_disk_can_write_past_the_cache():
         shutil.rmtree(shm, ignore_errors=True)
 
 
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_a_move_cancelled_says_not_everything_was_moved():
+    """A move onto another disk copies, and stopped its window said "Скопировано не всё" —
+    the copy's words. A sparse 3 GB file costs nothing in /dev/shm, and the pace keeps the
+    move going until it is stopped."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        with open(os.path.join(shm, "big.bin"), "wb") as fh:
+            fh.truncate(BIG)
+        with App(settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
+            app.go_to(shm)
+            app.wait_for_file_in_panel("big.bin")
+            app.focus_row("big.bin")
+            app.press("F6")
+            dialog = app.wait_for_dialog("Переместить файлы")
+            app.type_into(_destination_field(app, dialog), app.home)
+            app.click("Переместить", root=dialog)
+            title = 'Перемещение "big.bin"'
+            window = app.wait_for_dialog(title)
+            app.click("Пауза", root=window)
+            app.close_dialog_gracefully(title)
+            question = app.wait_for_dialog("Отменить перемещение?")
+            app.click("Отменить перемещение", root=question)
+            window = app.wait_for_dialog(title)
+            app.find("label", "Отменено. Перемещено не всё.", root=window, timeout=15)
+            app.close_dialog_gracefully(title)
+            app.wait_for_dialog_closed(title)
+            assert os.path.exists(os.path.join(shm, "big.bin")), "the source went"
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
 def _wait_for_copy_to_close_itself_as(app, name, timeout=30):
     """Like _wait_for_copy_to_close_itself, for a file other than gamma.log."""
     end = time.monotonic() + timeout

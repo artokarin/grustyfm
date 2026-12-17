@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:01+0300\n"
+"POT-Creation-Date: 2026-12-17 12:58+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -245,7 +245,7 @@ msgid "Target:"
 msgstr ""
 
 #: src/app/checksum.rs:454 src/app/permissions.rs:712
-#: src/progress_dialog.rs:405
+#: src/progress_dialog.rs:407
 msgid "Close"
 msgstr ""
 
@@ -291,7 +291,7 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:620 src/progress_dialog.rs:470
+#: src/app/checksum_window.rs:620 src/progress_dialog.rs:472
 msgid "File {} of {}"
 msgstr ""
 
@@ -1443,11 +1443,11 @@ msgid "Details"
 msgstr ""
 
 #: src/app/operations_view.rs:417 src/app/operations_view.rs:533
-#: src/progress_dialog.rs:307 src/progress_dialog.rs:419
+#: src/progress_dialog.rs:307 src/progress_dialog.rs:421
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:425 src/progress_dialog.rs:413
+#: src/app/operations_view.rs:425 src/progress_dialog.rs:415
 msgid "Start now"
 msgstr ""
 
@@ -1464,7 +1464,7 @@ msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:533 src/progress_dialog.rs:419
+#: src/app/operations_view.rs:533 src/progress_dialog.rs:421
 msgid "Resume"
 msgstr ""
 
@@ -1474,7 +1474,7 @@ msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
 #: src/app/operations_view.rs:621 src/operations.rs:350
-#: src/progress_dialog.rs:264 src/progress_dialog.rs:424
+#: src/progress_dialog.rs:264 src/progress_dialog.rs:426
 msgid "Preparing..."
 msgstr ""
 
@@ -3194,7 +3194,7 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/operations.rs:341 src/progress_dialog.rs:411
+#: src/operations.rs:341 src/progress_dialog.rs:413
 msgid "Waiting: the disk is busy"
 msgstr ""
 
@@ -3206,13 +3206,13 @@ msgstr ""
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:346 src/progress_dialog.rs:440
+#: src/operations.rs:346 src/progress_dialog.rs:442
 msgid "Paused"
 msgstr ""
 
 #. Verification reads every byte of both copies over again, so on a
 #. large operation it takes as long as the copy did.
-#: src/operations.rs:348 src/progress_dialog.rs:431
+#: src/operations.rs:348 src/progress_dialog.rs:433
 msgid "Verifying checksums..."
 msgstr ""
 
@@ -3244,8 +3244,10 @@ msgstr ""
 msgid "Deleting failed"
 msgstr ""
 
-#: src/operations.rs:629
-msgid "Files are being copied"
+#. One for every operation unfinished, whatever each is: a move held it as
+#. much as a copy, and was said to be copying.
+#: src/operations.rs:631
+msgid "File operations are under way"
 msgstr ""
 
 #: src/progress_dialog.rs:113
@@ -3291,39 +3293,43 @@ msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:402
+#: src/progress_dialog.rs:403
+msgid "Cancelled. Not everything was moved."
+msgstr ""
+
+#: src/progress_dialog.rs:404
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#: src/progress_dialog.rs:438
+#: src/progress_dialog.rs:440
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:489
+#: src/progress_dialog.rs:491
 msgid "Cancel the Copy"
 msgstr ""
 
-#: src/progress_dialog.rs:489
+#: src/progress_dialog.rs:491
 msgid "Cancel the copy?"
 msgstr ""
 
-#: src/progress_dialog.rs:490
+#: src/progress_dialog.rs:492
 msgid "Cancel the Move"
 msgstr ""
 
-#: src/progress_dialog.rs:490
+#: src/progress_dialog.rs:492
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:496
+#: src/progress_dialog.rs:498
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:499
+#: src/progress_dialog.rs:501
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:500
+#: src/progress_dialog.rs:502
 msgid "Go On in the Background"
 msgstr ""
 

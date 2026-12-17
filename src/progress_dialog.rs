@@ -398,9 +398,11 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
                         overall_status_label.set_text(&tr!("Error: {}", message));
                         overall_status_label.add_css_class("error");
                     }
-                    _ => {
-                        overall_status_label.set_text(&tr!("Cancelled. Not everything was copied."))
-                    }
+                    // Said by what the operation did: a move cancelled used to say "copied".
+                    _ => overall_status_label.set_text(&match operation.kind {
+                        Kind::Move => tr!("Cancelled. Not everything was moved."),
+                        _ => tr!("Cancelled. Not everything was copied."),
+                    }),
                 }
                 cancel_button.set_label(&tr!("Close"));
                 cancel_button.remove_css_class("destructive-action");

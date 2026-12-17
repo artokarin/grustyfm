@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:01+0300\n"
+"POT-Creation-Date: 2026-12-17 12:58+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -261,7 +261,7 @@ msgid "Target:"
 msgstr "Целевой: "
 
 #: src/app/checksum.rs:454 src/app/permissions.rs:712
-#: src/progress_dialog.rs:405
+#: src/progress_dialog.rs:407
 msgid "Close"
 msgstr "Закрыть"
 
@@ -309,7 +309,7 @@ msgstr ""
 msgid "Save…"
 msgstr "Сохранить…"
 
-#: src/app/checksum_window.rs:620 src/progress_dialog.rs:470
+#: src/app/checksum_window.rs:620 src/progress_dialog.rs:472
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
@@ -1535,11 +1535,11 @@ msgid "Details"
 msgstr "Подробнее"
 
 #: src/app/operations_view.rs:417 src/app/operations_view.rs:533
-#: src/progress_dialog.rs:307 src/progress_dialog.rs:419
+#: src/progress_dialog.rs:307 src/progress_dialog.rs:421
 msgid "Pause"
 msgstr "Пауза"
 
-#: src/app/operations_view.rs:425 src/progress_dialog.rs:413
+#: src/app/operations_view.rs:425 src/progress_dialog.rs:415
 msgid "Start now"
 msgstr "Начать сейчас"
 
@@ -1556,7 +1556,7 @@ msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app/operations_view.rs:533 src/progress_dialog.rs:419
+#: src/app/operations_view.rs:533 src/progress_dialog.rs:421
 msgid "Resume"
 msgstr "Продолжить"
 
@@ -1566,7 +1566,7 @@ msgstr "Готово на {}%"
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
 #: src/app/operations_view.rs:621 src/operations.rs:350
-#: src/progress_dialog.rs:264 src/progress_dialog.rs:424
+#: src/progress_dialog.rs:264 src/progress_dialog.rs:426
 msgid "Preparing..."
 msgstr "Подготовка..."
 
@@ -3362,7 +3362,7 @@ msgstr "Не удалось инициализировать libadwaita: {}"
 msgid "No text editor is installed"
 msgstr "Не установлено ни одного текстового редактора"
 
-#: src/operations.rs:341 src/progress_dialog.rs:411
+#: src/operations.rs:341 src/progress_dialog.rs:413
 msgid "Waiting: the disk is busy"
 msgstr "В очереди: диск занят"
 
@@ -3374,13 +3374,13 @@ msgstr "Готово"
 msgid "Cancelling..."
 msgstr "Отмена..."
 
-#: src/operations.rs:346 src/progress_dialog.rs:440
+#: src/operations.rs:346 src/progress_dialog.rs:442
 msgid "Paused"
 msgstr "Приостановлено"
 
 #. Verification reads every byte of both copies over again, so on a
 #. large operation it takes as long as the copy did.
-#: src/operations.rs:348 src/progress_dialog.rs:431
+#: src/operations.rs:348 src/progress_dialog.rs:433
 msgid "Verifying checksums..."
 msgstr "Проверка контрольных сумм..."
 
@@ -3412,9 +3412,11 @@ msgstr "Перемещение не удалось"
 msgid "Deleting failed"
 msgstr "Удаление не удалось"
 
-#: src/operations.rs:629
-msgid "Files are being copied"
-msgstr "Идёт копирование файлов"
+#. One for every operation unfinished, whatever each is: a move held it as
+#. much as a copy, and was said to be copying.
+#: src/operations.rs:631
+msgid "File operations are under way"
+msgstr "Идут операции с файлами"
 
 #: src/progress_dialog.rs:113
 msgid "Waiting for the source... {}"
@@ -3459,39 +3461,43 @@ msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr "Отменить"
 
-#: src/progress_dialog.rs:402
+#: src/progress_dialog.rs:403
+msgid "Cancelled. Not everything was moved."
+msgstr "Отменено. Перемещено не всё."
+
+#: src/progress_dialog.rs:404
 msgid "Cancelled. Not everything was copied."
 msgstr "Отменено. Скопировано не всё."
 
-#: src/progress_dialog.rs:438
+#: src/progress_dialog.rs:440
 msgid "Copied: {} of {}"
 msgstr "Скопировано: {} из {}"
 
-#: src/progress_dialog.rs:489
+#: src/progress_dialog.rs:491
 msgid "Cancel the Copy"
 msgstr "Отменить копирование"
 
-#: src/progress_dialog.rs:489
+#: src/progress_dialog.rs:491
 msgid "Cancel the copy?"
 msgstr "Отменить копирование?"
 
-#: src/progress_dialog.rs:490
+#: src/progress_dialog.rs:492
 msgid "Cancel the Move"
 msgstr "Отменить перемещение"
 
-#: src/progress_dialog.rs:490
+#: src/progress_dialog.rs:492
 msgid "Cancel the move?"
 msgstr "Отменить перемещение?"
 
-#: src/progress_dialog.rs:496
+#: src/progress_dialog.rs:498
 msgid "What is done stays done; the file being written is removed."
 msgstr "Уже сделанное останется, недописанный файл будет удалён."
 
-#: src/progress_dialog.rs:499
+#: src/progress_dialog.rs:501
 msgid "Do Not Cancel"
 msgstr "Не отменять"
 
-#: src/progress_dialog.rs:500
+#: src/progress_dialog.rs:502
 msgid "Go On in the Background"
 msgstr "Продолжить в фоне"
 

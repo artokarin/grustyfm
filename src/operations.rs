@@ -626,7 +626,9 @@ fn sync_unfinished() {
                 let cookie = application.inhibit(
                     application.active_window().as_ref(),
                     gtk::ApplicationInhibitFlags::SUSPEND | gtk::ApplicationInhibitFlags::LOGOUT,
-                    Some(&tr!("Files are being copied")),
+                    // One for every operation unfinished, whatever each is: a move held it as
+                    // much as a copy, and was said to be copying.
+                    Some(&tr!("File operations are under way")),
                 );
                 // Zero is no inhibition: nothing on the bus takes one (a bare session).
                 registry.inhibit = (cookie != 0).then_some(cookie);
