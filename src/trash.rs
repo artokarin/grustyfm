@@ -115,7 +115,7 @@ fn own_trashes(top: &Path, uid: u32) -> [Trash; 2] {
 /// machine's that has one — the far ones (FUSE, the network) are not asked, a `stat` there
 /// waiting on a server. With [`TEST_HOME_ONLY`], the home one alone.
 pub fn all() -> Vec<Trash> {
-    if std::env::var_os(TEST_HOME_ONLY).is_some() {
+    if crate::utils::test_hook(TEST_HOME_ONLY).is_some() {
         return vec![Trash::home()];
     }
     all_from(Trash::home(), &crate::mounts::near(&crate::mounts::table()), uid())

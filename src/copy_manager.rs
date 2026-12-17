@@ -333,8 +333,7 @@ const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_COPY_MBPS";
 fn test_pace() -> Option<u64> {
     static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *PACE.get_or_init(|| {
-        std::env::var(TEST_PACE_VARIABLE)
-            .ok()
+        crate::utils::test_hook(TEST_PACE_VARIABLE)
             .and_then(|value| value.parse::<u64>().ok())
             .filter(|megabytes| *megabytes > 0)
             .map(|megabytes| megabytes * 1_000_000)

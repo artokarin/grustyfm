@@ -440,6 +440,14 @@ mod tests {
     }
 }
 
+/// A variable the GUI tests set to hold the application to a pace, or to the home's
+/// wastebasket (`GRUSTYFM_TEST_*`). Read in a debug build — what the tests run — and in no
+/// other: one left in someone's environment slowed every copy of a release build down, or
+/// hid every disk's wastebasket from it.
+pub fn test_hook(name: &str) -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var(name).ok() } else { None }
+}
+
 /// What the tests of the walks over a tree share: a tree deeper than a walk by recursion
 /// can go, and a thread to walk it on.
 #[cfg(test)]

@@ -406,7 +406,8 @@ reads the trash directories itself ([trash.rs](src/trash.rs)) — `g_file_trash`
 uses, runs in the application and puts things by the application's own `HOME`. And the
 reason the wastebasket's panel reads them itself: a test emptying `trash:///` would have
 emptied the developer's. **The driver pins the wastebasket to the home trash**
-(`GRUSTYFM_TEST_TRASH_HOME_ONLY`, which nothing else sets): a disk's own trash —
+(`GRUSTYFM_TEST_TRASH_HOME_ONLY`, which nothing else sets, and which a release build does
+not read — none of the `GRUSTYFM_TEST_*` are, `utils::test_hook`): a disk's own trash —
 `/media/u/STICK/.Trash-1000`, or one at the top of `/tmp` — is the developer's too, and
 [trash.rs](src/trash.rs) would otherwise list it and empty it. `App.trash_files()` and
 `trash_infos()` say where the home trash is. The **recent files** are GTK's list in the
