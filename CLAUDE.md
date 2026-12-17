@@ -297,6 +297,11 @@ graph from `main.rs`, so a module nothing declares loses its translations in sil
 
 ## Conventions
 
+**No name of a person's or an organisation's own goes into the repository** — a server, a
+login, a home folder, a project or a tool of somebody's work: examples say `example-server`,
+`user@example-server`, `/home/u/projects`. Those that were in it were taken out of the whole
+history, which was written anew for it (2026-12-17).
+
 **Everything in the sources is English.** Comments, doc comments, Python docstrings,
 `tracing` messages, `assert!`/`expect`/test exceptions — and the user-visible strings
 too, which are the msgids. Russian lives in [po/ru.po](po/ru.po) and nowhere else.

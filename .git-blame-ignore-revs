@@ -3,7 +3,7 @@
 # file by itself; locally, `git config blame.ignoreRevsFile .git-blame-ignore-revs`).
 
 # rustfmt over the whole crate, at a width of 100 with the Max heuristics
-d0df2bc6242b0a3f529ef18f9d89ab8dc4625430
+29720a5419e6de7b2e6738e10e5cb5f88520e83e
 
 # The same, in the 2024 edition's style
-5baaafd9e912dc9a5551dba839402d03dcdb6c58
+9e040c55673841b97d00721436bb12c7cafd719a

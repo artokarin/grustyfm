@@ -57,7 +57,7 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
   down the list.
   **A recent file in a far place is never asked after** — every FUSE filesystem, the
   network's, and the runtime directory, where gvfs and the document portal are: its row is
-  what GTK's list says (name, type, when), with no size, and it may have gone. Asked, an
+  what GTK's list says (name, type, when), with no size, and it may have gone. Asked, a
   FUSE mount held four threads of the shared pool in `request_wait_answer` for good and the
   list never came; the reading now has a thread of its own besides, as a search does. The
   line of the results stands in the place of the path ("Recent files: 12"), ".." and
