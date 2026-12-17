@@ -440,15 +440,57 @@ pub fn restore_item(item: &Path) -> Result<PathBuf, RestoreError> {
     if std::fs::symlink_metadata(item).is_err() {
         return Err(RestoreError::NotThere);
     }
+    // Looked at first, so that no folder is made on the way to a place that is taken; the
+    // rename has the last word.
     if std::fs::symlink_metadata(&original).is_ok() {
         return Err(RestoreError::Occupied);
     }
     if let Some(parent) = original.parent() {
         std::fs::create_dir_all(parent).map_err(RestoreError::Io)?;
     }
-    std::fs::rename(item, &original).map_err(RestoreError::Io)?;
+    rename_noreplace(item, &original)?;
     forget(item);
     Ok(original)
+}
+
+/// Renames `from` to `to` unless something is there — in one call, `renameat2` with
+/// `RENAME_NOREPLACE`. A look and then `rename(2)` left a moment between them, and what
+/// turned up at `to` in it was replaced by what was put back: a file saved meanwhile under
+/// the same name, gone for good.
+///
+/// Where the filesystem does not take the flag (`EINVAL`) or the kernel has no such call,
+/// the look and the rename it is, as before.
+fn rename_noreplace(from: &Path, to: &Path) -> Result<(), RestoreError> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = |path: &Path| {
+        std::ffi::CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| RestoreError::Io(std::io::ErrorKind::InvalidInput.into()))
+    };
+    let (from_c, to_c) = (path(from)?, path(to)?);
+    // SAFETY: two NUL-terminated paths that outlive the call; nothing else is handed over.
+    let done = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from_c.as_ptr(),
+            libc::AT_FDCWD,
+            to_c.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
+        return Ok(());
+    }
+    let error = std::io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EEXIST) => Err(RestoreError::Occupied),
+        Some(libc::EINVAL | libc::ENOSYS) => {
+            if std::fs::symlink_metadata(to).is_ok() {
+                return Err(RestoreError::Occupied);
+            }
+            std::fs::rename(from, to).map_err(RestoreError::Io)
+        }
+        _ => Err(RestoreError::Io(error)),
+    }
 }
 
 /// One thing in the wastebasket.
@@ -590,8 +632,7 @@ pub fn restore(original: &Path, began: i64, ended: i64) -> Result<(), RestoreErr
             return Err(RestoreError::Occupied);
         }
         // The same filesystem by construction: that is how the trash directory was chosen.
-        std::fs::rename(trash.join("files").join(&entry.name), original)
-            .map_err(RestoreError::Io)?;
+        rename_noreplace(&trash.join("files").join(&entry.name), original)?;
         let info = trash.join("info").join(format!("{}.trashinfo", entry.name));
         if let Err(error) = std::fs::remove_file(&info) {
             tracing::warn!(info = %info.display(), %error, "A restored file's trash info stayed");
@@ -604,6 +645,32 @@ pub fn restore(original: &Path, began: i64, ended: i64) -> Result<(), RestoreErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is put back never replaces what is there — however late it turned up: the
+    /// rename itself refuses, not only the look before it.
+    #[test]
+    fn putting_back_replaces_nothing_that_is_there() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (item, place) = (tmp.path().join("item"), tmp.path().join("place"));
+        std::fs::write(&item, "deleted").unwrap();
+        std::fs::write(&place, "saved since").unwrap();
+        assert!(matches!(rename_noreplace(&item, &place), Err(RestoreError::Occupied)));
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "saved since");
+        assert!(item.exists());
+
+        std::fs::remove_file(&place).unwrap();
+        assert!(rename_noreplace(&item, &place).is_ok());
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "deleted");
+
+        // A folder too, and a folder in the way of one.
+        let (folder, back) = (tmp.path().join("folder"), tmp.path().join("back"));
+        std::fs::create_dir_all(folder.join("inside")).unwrap();
+        std::fs::create_dir(&back).unwrap();
+        assert!(matches!(rename_noreplace(&folder, &back), Err(RestoreError::Occupied)));
+        std::fs::remove_dir(&back).unwrap();
+        assert!(rename_noreplace(&folder, &back).is_ok());
+        assert!(back.join("inside").is_dir());
+    }
 
     fn at(text: &str) -> i64 {
         glib::DateTime::from_iso8601(text, Some(&glib::TimeZone::local())).unwrap().to_unix()

@@ -2549,7 +2549,8 @@ share that is already mounted there) does.
   `AdwBanner` takes one button, and this has two) says how much it holds, counted afresh,
   and offers "Restore" at the top and "Empty the Wastebasket…". **Putting back** goes where
   the item was, making the folders that have gone since, as Nautilus does, and refuses a
-  place taken — on a thread of its own, journalled as `restore`, undone by trashing again.
+  place taken — refused by the rename itself (`renameat2` with `RENAME_NOREPLACE`; a look
+  and then `rename(2)` replaced what was saved there in between, an empty folder too) — on a thread of its own, journalled as `restore`, undone by trashing again.
   **Emptying** deletes every trash's items — an operation in the list, "Emptying the
   wastebasket" — after the same question with the count, and the infos no
   item answers any more — what is there and the names they had gathered off the main
