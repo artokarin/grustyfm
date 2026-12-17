@@ -34,7 +34,14 @@ unset WAYLAND_DISPLAY
 # The X authority file in the runtime directory too: of its own, xvfb-run makes a folder
 # for it in /tmp, which it removes on its way out — but not when a signal stops it.
 touch "$runtime/Xauthority"
+# A data folder of the run's own, for the bus and so for gvfsd-trash, which D-Bus starts
+# with the bus's environment and which shows the wastebasket (trash:///) from the home trash
+# in it: the developer's otherwise. The driver gives the application the same one
+# (GRUSTYFM_TEST_DATA_HOME), emptied before each test. The trash's folders are there from
+# the start: gvfsd-trash, started before the first test, never noticed them made later.
+mkdir -p "$runtime/data/Trash/files" "$runtime/data/Trash/info"
 # The runtime directory for the session alone, which is how its processes are told apart
 # when they are waited for (runtime-dir.sh).
-XDG_RUNTIME_DIR=$runtime xvfb-run -a -f "$runtime/Xauthority" \
+XDG_RUNTIME_DIR=$runtime XDG_DATA_HOME=$runtime/data GRUSTYFM_TEST_DATA_HOME=$runtime/data \
+    xvfb-run -a -f "$runtime/Xauthority" \
     dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; "$@"' bash "$@"

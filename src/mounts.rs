@@ -2,8 +2,7 @@
 
 //! What `/proc/self/mounts` says: the mount points, and which of them are far away.
 //!
-//! Two walks ask it. A search does not go into a far one unless it starts there; the
-//! wastebasket looks for a filesystem's own trash on the near ones only — a `stat` on a
+//! A search asks it: it does not go into a far one unless it starts there — a `stat` on a
 //! mount whose server has gone waits for it.
 //!
 //! The table is bytes, as paths are: read as text, one mount point not in UTF-8 — a stick
@@ -56,11 +55,6 @@ pub fn far(mounts: &[u8]) -> Vec<PathBuf> {
     points(mounts).filter(|(_, far)| *far).map(|(point, _)| point).collect()
 }
 
-/// The mount points in `mounts` whose files are on this machine.
-pub fn near(mounts: &[u8]) -> Vec<PathBuf> {
-    points(mounts).filter(|(_, far)| !*far).map(|(point, _)| point).collect()
-}
-
 /// A field of `/proc/self/mounts`, where a space, a tab, a newline and a backslash are
 /// written as three octal digits after a backslash.
 fn unescape_field(field: &[u8]) -> Vec<u8> {
@@ -108,11 +102,6 @@ mod tests {
     }
 
     #[test]
-    fn near_mounts_are_the_rest() {
-        assert_eq!(near(MOUNTS), ["/", "/media/u/STICK"].map(PathBuf::from));
-    }
-
-    #[test]
     fn a_mount_field_is_unescaped() {
         assert_eq!(unescape_field(b"/a\\040b\\011c\\134d"), b"/a b\tc\\d");
         assert_eq!(unescape_field(b"/plain"), b"/plain");
@@ -126,7 +115,5 @@ mod tests {
             host:/srv /home/u/server fuse.sshfs rw 0 0\n\
             /dev/nvme0n1p2 / ext4 rw 0 0\n";
         assert_eq!(far(mounts), [PathBuf::from("/home/u/server")]);
-        let stick = PathBuf::from(OsString::from_vec(b"/media/u/\xff\xfe".to_vec()));
-        assert_eq!(near(mounts), [stick, PathBuf::from("/")]);
     }
 }

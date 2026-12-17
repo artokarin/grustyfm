@@ -128,7 +128,10 @@ pub(super) fn read_listing(
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
     // round trip that a dead server never answers.
     let (mut entries, error, sniff, denied) = if crate::trash::is_top(path) {
-        (read_trash_entries(show_hidden), None, true, false)
+        match read_trash_entries(show_hidden) {
+            Ok(entries) => (entries, None, true, false),
+            Err(error) => (Vec::new(), Some(error), false, false),
+        }
     } else if crate::remote::is_remote(path) {
         let (entries, error) = read_remote_entries(path, show_hidden, cancellable);
         // So that the path entry can name the folders on the way by their titles. Not as
@@ -154,34 +157,32 @@ pub(super) fn read_listing(
     DirectoryListing { entries, parent: crate::remote::parent_of(path), error, sniff, denied }
 }
 
-/// What the wastebasket holds, every trash's: each item by the name it had, with where it
-/// was and when it went in. A trash that cannot be read is left out — a stick's, say,
-/// unplugged since — and a hidden item is by the name it had.
-fn read_trash_entries(show_hidden: bool) -> Vec<EntryData> {
+/// What the wastebasket holds, as gvfsd-trash lists it ([`crate::trash::list`]): each item
+/// by the name it had, with where it was and when it went in, its columns read from its
+/// file as any file's are. A hidden item is by the name it had. Without gvfs there is
+/// nothing to list, and the error says so.
+fn read_trash_entries(show_hidden: bool) -> Result<Vec<EntryData>, String> {
+    let items = crate::trash::list(None)
+        .map_err(|error| tr!("The wastebasket cannot be read: {}", error))?;
     let mut owners = Owners::default();
     let mut entries = Vec::new();
-    for trash in crate::trash::all() {
-        let Ok(read_dir) = std::fs::read_dir(trash.files()) else {
+    for item in items {
+        let Ok(mut entry) = read_entry_at(&item.path, &mut owners) else {
             continue;
         };
-        for dir_entry in read_dir.flatten() {
-            let Ok(mut entry) = read_entry(&dir_entry, &mut owners) else {
-                continue;
-            };
-            if let Some((original, deleted)) = trash.origin_of(&dir_entry.file_name()) {
-                if let Some(name) = original.file_name() {
-                    entry.name = name.to_string_lossy().into_owned();
-                    entry.sort_key = sorting::SortKey::of(&entry.name);
-                }
-                entry.details.original = Some(original);
-                entry.details.deleted = Some(deleted);
+        if let Some((original, deleted)) = item.origin {
+            if let Some(name) = original.file_name() {
+                entry.name = name.to_string_lossy().into_owned();
+                entry.sort_key = sorting::SortKey::of(&entry.name);
             }
-            if show_hidden || !entry.name.starts_with('.') {
-                entries.push(entry);
-            }
+            entry.details.original = Some(original);
+            entry.details.deleted = Some(deleted);
+        }
+        if show_hidden || !entry.name.starts_with('.') {
+            entries.push(entry);
         }
     }
-    entries
+    Ok(entries)
 }
 
 /// Reads a directory on this machine: the entries, why there are none if there are none,
@@ -398,9 +399,25 @@ pub(super) fn read_entry(
     owners: &mut Owners,
 ) -> std::io::Result<EntryData> {
     let metadata = entry.metadata()?;
-    let is_symlink = metadata.file_type().is_symlink();
-    let path = entry.path();
     let name = entry.file_name().to_string_lossy().to_string();
+    entry_from(entry.path(), name, metadata, owners)
+}
+
+/// [`read_entry`] for a path rather than a directory's entry.
+fn read_entry_at(path: &Path, owners: &mut Owners) -> std::io::Result<EntryData> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    entry_from(path.to_path_buf(), name, metadata, owners)
+}
+
+/// An entry from what one `lstat` said of `path`.
+fn entry_from(
+    path: PathBuf,
+    name: String,
+    metadata: std::fs::Metadata,
+    owners: &mut Owners,
+) -> std::io::Result<EntryData> {
+    let is_symlink = metadata.file_type().is_symlink();
 
     // What a link points at is what its row stands for, columns included.
     let (is_dir, is_broken, shown) = if is_symlink {

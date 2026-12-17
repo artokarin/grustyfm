@@ -145,9 +145,9 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   its `fresh` items — into the wastebasket, or on a server for good after asking — since
   taking away a copy that
   replaced or merged into something takes that too; a deletion into the wastebasket is put
-  back by [trash.rs](../../src/trash.rs), which reads `info/*.trashinfo` in the home trash and the
-  filesystem's own (`.Trash/$uid`, `.Trash-$uid`) and takes the latest entry of that path
-  deleted while the operation ran (`began`..`at`, a second either side); a permanent
+  back by [trash.rs](../../src/trash.rs), which takes from gvfsd-trash's listing the latest item of
+  that path deleted while the operation ran (`began`..`at`, a second either side) and moves
+  it back through gvfs; a permanent
   deletion cannot be undone, and says so; a symbolic link is deleted while it is still a
   link, and a hard link only while it is still a second name of its file
   (`gfile::same_file`) — with the file deleted or replaced since, the link may be all that

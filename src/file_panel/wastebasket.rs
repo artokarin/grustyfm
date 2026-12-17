@@ -8,7 +8,7 @@
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 use tr::tr;
 
 use super::FilePanel;
@@ -76,7 +76,8 @@ impl FilePanel {
     }
 
     /// Shows the bar while the panel is in the wastebasket, saying how much it holds:
-    /// counted afresh, every trash's — a `readdir` of each, and there are few.
+    /// counted afresh, every trash's — gvfsd-trash's `trash::item-count`, asked without
+    /// waiting, the bar filled in when it answers.
     pub(super) fn sync_wastebasket_bar(&self) {
         let imp = self.imp();
         let inside = self.in_wastebasket();
@@ -84,7 +85,28 @@ impl FilePanel {
         if !inside {
             return;
         }
-        let count = crate::trash::items(&crate::trash::all()).len();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            async move {
+                let asked = gio::File::for_uri(crate::trash::ADDRESS)
+                    .query_info_future(
+                        "trash::item-count",
+                        gio::FileQueryInfoFlags::NONE,
+                        glib::Priority::DEFAULT,
+                    )
+                    .await;
+                let count = asked.map_or(0, |info| info.attribute_uint32("trash::item-count"));
+                if panel.in_wastebasket() {
+                    panel.show_wastebasket_count(count as usize);
+                }
+            }
+        ));
+    }
+
+    /// The bar's line and buttons, for `count` items.
+    fn show_wastebasket_count(&self, count: usize) {
+        let imp = self.imp();
         let text = if count == 0 {
             tr!("The wastebasket is empty")
         } else {

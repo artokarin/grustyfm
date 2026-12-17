@@ -95,9 +95,9 @@ src/
   journal.rs         — the journal of file operations: what each did, for undoing
   links.rs           — links from the menu: where one may be made, what a symbolic one holds
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late, 0600
-  trash.rs           — the wastebasket (freedesktop spec): every trash, a path's place in it,
+  trash.rs           — the wastebasket, gvfs's trash:///: what it holds, a path's place in it,
                        putting back, deleting for good — for its panel and for undoing
-  mounts.rs          — what /proc/self/mounts says: the mount points, near and far
+  mounts.rs          — what /proc/self/mounts says: which mount points are far away
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   merge.rs           — what a merge finds already in the folder it pours into, and does with it

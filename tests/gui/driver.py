@@ -227,6 +227,74 @@ def _schema_dir():
     return max(matches, key=os.path.getmtime)
 
 
+# The data folder the wrappers give the session's bus, where gvfsd-trash looks for the home
+# trash (tests/gui/x11-session.sh, wayland-session.sh): None outside them.
+TEST_DATA_HOME = os.environ.get("GRUSTYFM_TEST_DATA_HOME")
+
+
+def trash_isolated():
+    """Whether the wastebasket the tests see is theirs alone: under the wrappers, and with
+    nothing in `trash:///` from anywhere else. gvfsd-trash lists every mounted disk's own
+    trash besides the home one — a stick's `.Trash-1000` on the developer's machine — and a
+    test that empties the wastebasket would empty that too. Asked once the session is up,
+    while the run's own trash is still empty."""
+    if TEST_DATA_HOME is None:
+        return False
+    try:
+        listed = subprocess.run(
+            ["gio", "list", "-a", "standard::target-uri", "trash:///"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return listed.returncode == 0 and not listed.stdout.strip()
+
+
+def _fresh_data_home(home):
+    """The application's XDG_DATA_HOME for a test, emptied of what an earlier test left.
+
+    Under the wrappers it is the session's own, the bus's: gvfsd-trash, which shows the
+    wastebasket through `trash:///`, is started by D-Bus with the bus's environment, and
+    looks for the home trash in that one folder only — the application's trash has to be
+    there for the wastebasket to show it. A test's own folder would have been the
+    developer's for gvfsd-trash. So it is shared by the tests of a run, one after another,
+    and emptied before each: all of it but gvfs's metadata, which its daemon keeps open,
+    and the trash's own folders, which gvfsd-trash watches — they are emptied instead.
+    Outside the wrappers it is the test's HOME's, as it always was.
+    """
+    if TEST_DATA_HOME is None:
+        return os.path.join(home, ".local", "share")
+    for name in os.listdir(TEST_DATA_HOME):
+        path = os.path.join(TEST_DATA_HOME, name)
+        if name == "gvfs-metadata":
+            continue
+        if name == "Trash":
+            # Each item moved out of the trash whole, then deleted: gvfsd-trash takes an item
+            # going in or out, and warns that its picture of the trash is no longer to be
+            # trusted when something inside one changes — a folder emptied where it lies.
+            scratch = tempfile.mkdtemp(prefix="grustyfm-emptied-")
+            for part in ("files", "info", "expunged"):
+                inner = os.path.join(path, part)
+                for entry in os.listdir(inner) if os.path.isdir(inner) else []:
+                    os.rename(os.path.join(inner, entry), os.path.join(scratch, f"{part}-{entry}"))
+            _remove_tree(scratch)
+            # And gvfsd-trash told to look again, as the application tells it after anything
+            # goes out (trash::settle): until then, an item of a name it had seen go was
+            # not seen to come.
+            subprocess.run(["gio", "list", "trash:///"], capture_output=True, timeout=30)
+            continue
+        _remove_entry(path)
+    return TEST_DATA_HOME
+
+
+def _remove_entry(path):
+    """Removes a file, a link as a link, or a folder with all in it."""
+    if os.path.islink(path) or not os.path.isdir(path):
+        os.unlink(path)
+    else:
+        _remove_tree(path)
+
+
 def _remove_tree(path):
     """Removes a directory a test was given, whatever permissions the test left in it.
 
@@ -385,9 +453,8 @@ class App:
         bookmarks is ``(uri, name)`` each, written to GTK's bookmarks file in the temporary
         config home; see `write_bookmarks`.
 
-        The wastebasket is the home's alone (``GRUSTYFM_TEST_TRASH_HOME_ONLY``): the home
-        trash is in the temporary home, but a disk's own — ``/media/u/STICK/.Trash-1000``
-        — is the developer's, and a test emptying the wastebasket would empty it.
+        The home trash is in the data folder the application is given
+        (`_fresh_data_home`): under the wrappers the run's own, which gvfsd-trash looks in.
         """
         _ensure_atspi()
         _ensure_locale(lang)
@@ -396,6 +463,7 @@ class App:
         # does not turn up in the panels; and set at all, so that a developer's own
         # XDG_STATE_HOME cannot collect the visits the tests make.
         self.state = tempfile.mkdtemp(prefix="grustyfm-state-")
+        self.data_home = _fresh_data_home(self.home)
         if history:
             self._plant_history(history)
         if journal:
@@ -442,7 +510,7 @@ class App:
             GSETTINGS_BACKEND="keyfile",
             # Where GIO looks for applications and for which one opens a type; pinned so
             # that a developer's own cannot leak in, and so that `apps` lands there.
-            XDG_DATA_HOME=os.path.join(self.home, ".local", "share"),
+            XDG_DATA_HOME=self.data_home,
             XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
         )
         if env["GDK_BACKEND"] == "x11":
@@ -458,7 +526,6 @@ class App:
         env.pop("GRUSTYFM_TEST_DELETES_PER_SECOND", None)
         if delete_pace:
             env["GRUSTYFM_TEST_DELETES_PER_SECOND"] = str(delete_pace)
-        env["GRUSTYFM_TEST_TRASH_HOME_ONLY"] = "1"
         if recent:
             self._plant_recent(env["XDG_DATA_HOME"], recent)
         self._config_home = env["XDG_CONFIG_HOME"]
@@ -535,7 +602,7 @@ class App:
         return result.stdout.strip()
 
     def _install_apps(self, apps):
-        applications = os.path.join(self.home, ".local", "share", "applications")
+        applications = os.path.join(self.data_home, "applications")
         defaults = []
         for app_id, spec in apps.items():
             os.makedirs(applications, exist_ok=True)
@@ -561,7 +628,7 @@ class App:
                 fh.write("[Default Applications]\n" + "\n".join(defaults) + "\n")
 
     def _install_self(self, default):
-        applications = os.path.join(self.home, ".local", "share", "applications")
+        applications = os.path.join(self.data_home, "applications")
         os.makedirs(applications, exist_ok=True)
         with open(os.path.join(applications, f"{APP_ID}.desktop"), "w") as fh:
             fh.write(
@@ -577,7 +644,7 @@ class App:
         """Where being made the file manager puts the service file that has the bus start
         the application: the home's data folder, which the tests' bus never reads."""
         return os.path.join(
-            self.home, ".local", "share", "dbus-1", "services", "org.freedesktop.FileManager1.service"
+            self.data_home, "dbus-1", "services", "org.freedesktop.FileManager1.service"
         )
 
     def folders_open_in_it(self):
@@ -670,11 +737,11 @@ class App:
 
     def trash_files(self):
         """The home trash's ``files`` — the wastebasket's, under the tests."""
-        return os.path.join(self.home, ".local", "share", "Trash", "files")
+        return os.path.join(self.data_home, "Trash", "files")
 
     def trash_infos(self):
         """The home trash's ``info``."""
-        return os.path.join(self.home, ".local", "share", "Trash", "info")
+        return os.path.join(self.data_home, "Trash", "info")
 
     def history_file(self):
         """Where the application keeps the history of visited folders."""
@@ -753,6 +820,8 @@ class App:
                 self.proc.wait(timeout=5)
         _remove_tree(self.home)
         _remove_tree(self.state)
+        if self.data_home == TEST_DATA_HOME:
+            _fresh_data_home(self.home)
 
     def close_dialog_gracefully(self, title):
         """Closes one dialog the way its X button does, and leaves the app running.

@@ -21,7 +21,17 @@ import pytest
 
 from driver import (
     App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, has_action, keyboard_supported,
-    role_of, tokens_without_a_desktop_file, widget_points_supported,
+    role_of, tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
+)
+
+
+# The wastebasket is gvfsd-trash's (`trash:///`), and it shows the tests' own only under the
+# wrappers, which give the bus a data folder of its own — and only while no mounted disk has
+# a trash of its own, which it would list, and a test emptying the wastebasket would empty.
+NEEDS_TEST_TRASH = pytest.mark.skipif(
+    not trash_isolated(),
+    reason="the wastebasket would not be the tests' alone: run under tests/gui/wayland-session.sh "
+           "or tests/gui/x11-session.sh, with no disk mounted that has a trash of its own",
 )
 
 
@@ -3807,6 +3817,7 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_ctrl_z_puts_back_from_the_wastebasket(app):
     app.focus_row("alpha.txt")
     app.press("F8")
@@ -3820,6 +3831,7 @@ def test_ctrl_z_puts_back_from_the_wastebasket(app):
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_the_toast_after_a_deletion_undoes_it(app):
     app.focus_row("alpha.txt")
     app.press("F8")
@@ -3831,8 +3843,8 @@ def test_the_toast_after_a_deletion_undoes_it(app):
 
 
 def _trashed(app):
-    """The names in the wastebasket of the test's own HOME."""
-    files = os.path.join(app.home, ".local", "share", "Trash", "files")
+    """The names in the test's wastebasket, the home trash."""
+    files = app.trash_files()
     return sorted(os.listdir(files)) if os.path.isdir(files) else []
 
 
@@ -6299,10 +6311,8 @@ def test_a_folder_the_user_may_not_open_is_offered_to_the_administrator():
 
 # --- the wastebasket and the recent files ---------------------------------------
 #
-# Both are read by the application itself, not by gvfs: under the tests gvfsd-trash would
-# watch the developer's own trash, and a test emptying the wastebasket would empty it. The
-# driver pins the wastebasket to the temporary home's trash
-# (GRUSTYFM_TEST_TRASH_HOME_ONLY), and the recent files are GTK's list in its data folder.
+# The wastebasket is gvfsd-trash's, which under the wrappers looks at the run's own data
+# folder, the application's too (NEEDS_TEST_TRASH); the recent files are GTK's list in it.
 # The volumes dropdown cannot be driven over AT-SPI, so they are reached as an address
 # typed into the path entry, which is what the dropdown's rows lead to.
 
@@ -6351,6 +6361,7 @@ def _bar_says(app, text):
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_what_goes_into_the_wastebasket_is_listed_there_by_its_name():
     with App(files=["alpha.txt"], dirs=["docs"]) as app:
         _delete_into_the_wastebasket(app, "alpha.txt")
@@ -6366,6 +6377,7 @@ def test_what_goes_into_the_wastebasket_is_listed_there_by_its_name():
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_restoring_puts_an_item_back_and_ctrl_z_takes_it_away_again():
     with App(files=["alpha.txt"], dirs=["docs"]) as app:
         _delete_into_the_wastebasket(app, "alpha.txt")
@@ -6385,6 +6397,7 @@ def test_restoring_puts_an_item_back_and_ctrl_z_takes_it_away_again():
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_the_bars_button_restores_and_a_place_taken_is_said():
     with App(files=["alpha.txt", "beta.txt"]) as app:
         _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt")
@@ -6404,6 +6417,7 @@ def test_the_bars_button_restores_and_a_place_taken_is_said():
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_deleting_from_the_wastebasket_is_for_good_and_waits_for_the_number():
     with App(files=["alpha.txt", "beta.txt"], settings=TYPED) as app:
         _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt")
@@ -6428,6 +6442,7 @@ def test_deleting_from_the_wastebasket_is_for_good_and_waits_for_the_number():
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_emptying_the_wastebasket_asks_first():
     with App(files=["alpha.txt", "beta.txt"], dirs=["docs"]) as app:
         _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt", "docs")
@@ -6453,6 +6468,7 @@ def test_emptying_the_wastebasket_asks_first():
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_a_folder_in_the_wastebasket_is_looked_at_only():
     with App(files=["docs/inner.txt"]) as app:
         _delete_into_the_wastebasket(app, "docs")
@@ -6483,6 +6499,7 @@ def test_a_folder_in_the_wastebasket_is_looked_at_only():
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_nothing_is_copied_into_the_wastebasket(app):
     app.press("Tab")
     app.go_to(WASTEBASKET)
@@ -6496,6 +6513,7 @@ def test_nothing_is_copied_into_the_wastebasket(app):
 
 
 @NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_the_recent_files_come_newest_first_and_only_those_still_there():
     """A file of this machine's disks that has gone is left out; one in a far place — the
     runtime directory, as a FUSE mount — is shown as GTK's list has it, never asked after:

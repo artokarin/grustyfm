@@ -135,23 +135,28 @@ impl AppWindow {
     /// Deletes everything in the wastebasket for good, every trash's, after asking — with
     /// the number typed, where the preferences ask for typing.
     ///
-    /// What is there, and the name each had, are gathered off the main thread: a `.trashinfo`
-    /// read and a look apiece, thousands in a wastebasket long unemptied, used to stand the
-    /// window still before the question came up. So are the infos no item answers any more.
+    /// What is there, and the name each had, are gathered off the main thread: gvfsd-trash
+    /// asked, and a `.trashinfo` read apiece, thousands in a wastebasket long unemptied —
+    /// it used to stand the window still before the question came up. One that cannot be
+    /// listed (no gvfs) says so.
     pub(super) fn empty_wastebasket(&self, panel: &FilePanel) {
         let window = self.clone();
         let panel = panel.clone();
         glib::spawn_future_local(async move {
             let gathered = gio::spawn_blocking(|| {
-                let trashes = crate::trash::all();
-                let doomed: Vec<Doomed> = crate::trash::items(&trashes)
-                    .iter()
-                    .map(|item| named_as_it_was(item))
-                    .collect();
-                (trashes, doomed)
+                crate::trash::list(None).map(|items| {
+                    items.iter().map(|item| named_as_it_was(&item.path)).collect::<Vec<Doomed>>()
+                })
             })
             .await;
-            let Ok((trashes, doomed)) = gathered else { return };
+            let Ok(gathered) = gathered else { return };
+            let doomed = match gathered {
+                Ok(doomed) => doomed,
+                Err(error) => {
+                    window.show_toast(&tr!("The wastebasket cannot be read: {}", error));
+                    return;
+                }
+            };
             if doomed.is_empty() {
                 window.refresh_wastebasket();
                 return;
@@ -169,8 +174,6 @@ impl AppWindow {
                     window.upcast_ref(),
                     journal::Journalled::New,
                 );
-                // Not waited for: it takes only what no item answers any more.
-                drop(gio::spawn_blocking(move || crate::trash::forget_strays(&trashes)));
             });
         });
     }

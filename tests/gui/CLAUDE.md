@@ -181,18 +181,21 @@ from its text — GVariant's, with `{home}` and `{now}` filled in; that is how a
 from "a session before" is made, which Ctrl+Z must not reach and the history window's
 button must.
 
-**What went into the wastebasket under the tests is in the temporary `HOME`'s trash**, and
-`trash:///` cannot see it: `gvfsd-trash` is D-Bus activated with the bus daemon's
-environment and watches the *developer's* trash. That is one reason undoing a deletion
-reads the trash directories itself ([trash.rs](../../src/trash.rs)) — `g_file_trash`, which F8
-uses, runs in the application and puts things by the application's own `HOME`. And the
-reason the wastebasket's panel reads them itself: a test emptying `trash:///` would have
-emptied the developer's. **The driver pins the wastebasket to the home trash**
-(`GRUSTYFM_TEST_TRASH_HOME_ONLY`, which nothing else sets, and which a release build does
-not read — none of the `GRUSTYFM_TEST_*` are, `utils::test_hook`): a disk's own trash —
-`/media/u/STICK/.Trash-1000`, or one at the top of `/tmp` — is the developer's too, and
-[trash.rs](../../src/trash.rs) would otherwise list it and empty it. `App.trash_files()` and
-`trash_infos()` say where the home trash is. The **recent files** are GTK's list in the
+**The wastebasket is gvfsd-trash's (`trash:///`), and the tests have one of their own.**
+gvfsd-trash is D-Bus activated with the bus daemon's environment, not the application's, and
+looks for the home trash in its `XDG_DATA_HOME`: with the developer's, it showed the
+developer's trash. So the wrappers give the bus a data folder of the run's own
+(`$runtime/data`, its `Trash/files` and `Trash/info` made at once: gvfsd-trash, up before the
+first test, never noticed them made later) and hand it on in `GRUSTYFM_TEST_DATA_HOME`; the
+driver gives the application that same folder as its `XDG_DATA_HOME` (`_fresh_data_home`),
+emptied before each test — the trash item by item, moved out whole and deleted outside,
+since gvfsd-trash warns its picture can no longer be trusted when something inside an item
+changes, then `gio list trash:///` to have it look again (see `trash::settle`). Outside the
+wrappers it is the test's HOME's, as before. gvfsd-trash also lists every mounted disk's own
+trash — a stick's `.Trash-1000` — and a test that empties the wastebasket would empty it:
+**`NEEDS_TEST_TRASH`** (`trash_isolated`) skips the wastebasket's tests unless under a
+wrapper `trash:///` lists nothing at all as the run begins. CI has no such disk.
+`App.trash_files()` and `trash_infos()` say where the home trash is. The **recent files** are GTK's list in the
 home's data folder (`recently-used.xbel`, read by `GtkRecentManager` in the application),
 which `App(recent=[…])` writes before the start, the last opened first. Neither the
 wastebasket nor the recent files can be picked from the volumes dropdown over AT-SPI, so

@@ -6,45 +6,52 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
 
 - **The wastebasket is a place, as an archive is** ([trash.rs](../../src/trash.rs),
   [file_panel/wastebasket.rs](../../src/file_panel/wastebasket.rs),
-  [app/wastebasket.rs](../../src/app/wastebasket.rs)) — read through the freedesktop.org
-  specification directly, never through gvfs's `trash:///` (see [the GUI tests' notes](../../tests/gui/CLAUDE.md): under the tests
-  `gvfsd-trash` watches the developer's trash). Its top is `$XDG_DATA_HOME/Trash/files`, the
-  home trash's own folder, so that going there, back and forth, refreshing and watching
-  are a folder's; what the listing puts there is every trash's items (`trash::all`: the
-  home one and each near filesystem's `.Trash/$uid` and `.Trash-$uid`, far mounts not
-  asked, a filesystem bound twice counted once — **and a filesystem's own trash only once it
-  passes the specification's checks**, `trash::usable`, as GLib's `g_file_trash` makes them:
-  it, its `files` and its `info` no links (`symlink_metadata`), the user's own, the
-  administrator's `.Trash` sticky. A disk is anyone's to write: a stick made elsewhere with
-  `.Trash-1000/files` a link to `/home`, or another user's `/dev/shm/.Trash-1000`, had the
-  home folders listed as deleted items and emptied through the link; a refused trash is
-  said in the log once a run. A `.trashinfo` whose `Path=` holds a `..` is no place of
-  origin), each by the name it had (`.trashinfo`),
-  with "Original location" (the folder column, retitled) and "Deleted", a column only it
-  has. Where a path is in it is told by the path's shape (`trash::locate`), as an archive's
-  is by the mount's name, and the three funnels ask it first: it is shown `trash:///docs/a`,
-  its crumbs start at the wastebasket's icon, ".." from an item leads to the top and from
-  the top nowhere. `trash:///` typed in the path entry goes there, even before anything has
-  gone in (the folder is not there yet, and the listing does not need it). It is no visit.
-  A folder in it can be walked into and looked at, read-only: F2, F4, F5 and F6 out of it,
-  a drag out of it, links, Ctrl+F, the permissions, and F5, F6, F7 and a drop into it are
-  refused, each with a sentence that says what to do instead (`trash::Block`); F3, Enter
-  and the properties work. **There is no wastebasket in the wastebasket**: F8 and Shift+F8
-  on its items delete them for good, with the `.trashinfo` (`trash::forget`), after
-  `confirm_permanent` — the name or the number typed, as the preferences say — and inside
-  an item nothing is deleted. The bar under the path (a box drawn as the path's field;
-  `AdwBanner` takes one button, and this has two) says how much it holds, counted afresh,
-  and offers "Restore" at the top and "Empty the Wastebasket…". **Putting back** goes where
-  the item was, making the folders that have gone since, as Nautilus does, and refuses a
-  place taken — refused by the rename itself (`renameat2` with `RENAME_NOREPLACE`; a look
-  and then `rename(2)` replaced what was saved there in between, an empty folder too) — on a thread of its own, journalled as `restore`, undone by trashing again.
-  **Emptying** deletes every trash's items — an operation in the list, "Emptying the
-  wastebasket" — after the same question with the count, and the infos no
-  item answers any more — what is there and the names they had gathered off the main
-  thread first, a `.trashinfo` read and a look apiece, which in a wastebasket long
-  unemptied stood the window still before the question came up. A panel standing in the wastebasket is read again when anything
-  goes in, comes out or is deleted there (`refresh_wastebasket`), and one in a folder of it
-  that went goes up to the top: only the home trash is watched.
+  [app/wastebasket.rs](../../src/app/wastebasket.rs)) — **and gvfs's**, `trash:///`, as
+  Nautilus's is. What it holds is gvfsd-trash's listing (`trash::list`): every trash it takes
+  for one, the home one and each disk's own that passes the specification's checks — which
+  are gvfs's to make, as for Nautilus. It used to be read through the specification here,
+  with checks of its own (a disk's `.Trash-1000/files` a link to `/home` had the home
+  emptied through it); they were made by path, and between a check and the deletion that
+  followed was a window (R3 of the review), closed by not keeping a trash of our own. Each
+  item of the listing gives its file (`standard::target-uri`), which is what a row holds:
+  the rows are paths still, and a folder in it is walked into and looked at as before. Where
+  it came from and when are read from its `.trashinfo` (`parse_info`), not taken as gvfs's
+  `trash::orig-path`, a byte string — a path need not be UTF-8; a `Path=` holding a `..` is
+  no place of origin. Its top is `$XDG_DATA_HOME/Trash/files`, the home trash's own folder
+  (`trash::root`), so that going there, back and forth and refreshing are a folder's; the
+  listing there is every trash's items, each by the name it had, with "Original location"
+  (the folder column, retitled) and "Deleted", a column only it has. Where a path is in it is
+  told by the path's shape (`trash::locate`), as an archive's is by the mount's name, and the
+  three funnels ask it first: it is shown `trash:///docs/a`, its crumbs start at the
+  wastebasket's icon, ".." from an item leads to the top and from the top nowhere.
+  `trash:///` typed in the path entry goes there, even before anything has gone in. It is
+  no visit. A folder in it can be walked into and looked at, read-only: F2, F4, F5 and F6
+  out of it, a drag out of it, links, Ctrl+F, the permissions, and F5, F6, F7 and a drop
+  into it are refused, each with a sentence that says what to do instead (`trash::Block`);
+  F3, Enter and the properties work. **There is no wastebasket in the wastebasket**: F8 and
+  Shift+F8 on its items delete them for good, each whole through gvfs with its `.trashinfo`
+  (`trash::delete`; counted by the item, not by what is in it), after `confirm_permanent` —
+  the name or the number typed, as the preferences say — and inside an item nothing is
+  deleted. The bar under the path (a box drawn as the path's field; `AdwBanner` takes one
+  button, and this has two) says how much it holds (`trash::item-count`, asked without
+  waiting) and offers "Restore" at the top and "Empty the Wastebasket…". **Putting back**
+  goes where the item was, making the folders that have gone since, as Nautilus does:
+  `g_file_move` from its `trash:///` file, without `OVERWRITE`, which gvfs refuses with
+  `Exists` where the place is taken — a look and a move, gvfs's, where a rename of our own
+  (`renameat2 NOREPLACE`) had been one step. On a thread of its own, journalled as
+  `restore`, undone by trashing again. **Emptying** deletes every item gvfs lists — an
+  operation in the list, "Emptying the wastebasket" — after the same question with the
+  count, what is there and the names they had gathered off the main thread first. A panel
+  at the top watches `trash:///`, which a disk's trash reaches too; one standing anywhere in
+  it is read again after the application's own operations there (`refresh_wastebasket`),
+  and one in a folder of it that went goes up to the top. **Without gvfs there is no
+  wastebasket to show**, and the panel says so; F8 still trashes — `g_file_trash` is GLib's.
+  **gvfsd-trash is told to look again after anything goes out through it**
+  (`trash::settle`): until something lists the wastebasket, it took no notice of a new item
+  of the name of one put back or deleted — a file put back and deleted again was not in it
+  at all (measured with `gio` alone, gvfs 1.58). And it learns of what goes in a moment
+  after, through inotify: undoing F8 asks again for a couple of seconds before it takes the
+  item to be gone.
 - **The recent files are a list, as a search's results are** (`Run::recent` in
   [search.rs](../../src/file_panel/search.rs)): GTK's list of recently used files, read by
   `GtkRecentManager` in this process — gvfs's `recent:///` would read another's — the

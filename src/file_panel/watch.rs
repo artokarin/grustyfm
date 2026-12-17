@@ -79,8 +79,16 @@ impl FilePanel {
         if path.starts_with(crate::remote::gvfs_root()) {
             return;
         }
-        let monitor = gio::File::for_path(path)
-            .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE);
+        // The wastebasket's top is every trash's, and what tells of all of them is
+        // gvfsd-trash: `trash:///`, which a disk's own trash going in and out reaches too.
+        // A monitor there is a call to that daemon, which is local.
+        let watched = if crate::trash::is_top(path) {
+            gio::File::for_uri(crate::trash::ADDRESS)
+        } else {
+            gio::File::for_path(path)
+        };
+        let monitor =
+            watched.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE);
         match monitor {
             Ok(monitor) => {
                 monitor.connect_changed(glib::clone!(

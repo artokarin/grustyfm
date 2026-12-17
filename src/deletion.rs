@@ -16,6 +16,24 @@ use std::path::{Path, PathBuf};
 use crate::copy_manager::Pace;
 use crate::gfile;
 use crate::progress_dialog::MultiFileProgressReporter;
+use tr::tr;
+
+/// Has gvfsd-trash look at the wastebasket afresh when dropped ([`crate::trash::settle`]).
+struct Settle;
+
+impl Drop for Settle {
+    fn drop(&mut self) {
+        crate::trash::settle();
+    }
+}
+
+/// One step of a permanent deletion.
+enum Step {
+    /// A file, a link or an emptied folder, deleted where it is.
+    Entry(PathBuf),
+    /// An item of the wastebasket, deleted whole through gvfs.
+    Item(crate::trash::Item),
+}
 
 /// How a permanent deletion went.
 #[derive(Debug, Default)]
@@ -41,22 +59,39 @@ pub struct Deleted {
 /// and is named: deleting what could be read of it would leave the rest with no sign that
 /// it was ever half-deleted. The first entry of an item that will not go ends that item, as
 /// `delete_tree` ended it — the folders above could not go either — and the next item goes
-/// on. What goes from the wastebasket takes its `.trashinfo` along
-/// ([`crate::trash::forget`]).
+/// on. An item of the wastebasket is one step, deleted whole through gvfs with its
+/// `.trashinfo` ([`crate::trash::delete`]): counted by the item, not by what is in it.
 ///
 /// The pause and the cancellation are looked at between entries (`progress.checkpoint()`),
 /// and the cancellation reaches the call in flight through `progress.cancellable`: a server
 /// that stopped answering is interrupted too.
 pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Deleted {
     let mut outcome = Deleted::default();
-    // Each entry with the item it is part of, by position.
-    let mut plan: Vec<(usize, PathBuf)> = Vec::new();
+    // Each step with the item it is part of, by position.
+    let mut plan: Vec<(usize, Step)> = Vec::new();
     let mut ended: HashSet<usize> = HashSet::new();
+    // What the wastebasket holds, asked of gvfsd-trash once, if anything is from there.
+    let in_wastebasket = items
+        .iter()
+        .any(|item| crate::trash::is_item(item))
+        .then(|| crate::trash::list(Some(&progress.cancellable)));
 
     for (index, item) in items.iter().enumerate() {
+        if let Some(listed) = &in_wastebasket
+            && crate::trash::is_item(item)
+        {
+            match listed.as_ref().map(|listed| listed.iter().find(|each| each.path == *item)) {
+                Ok(Some(found)) => plan.push((index, Step::Item(found.clone()))),
+                Ok(None) => outcome
+                    .failures
+                    .push((item.clone(), tr!("It is not in the wastebasket any more"))),
+                Err(error) => outcome.failures.push((item.clone(), error.to_string())),
+            }
+            continue;
+        }
         let mut entries = Vec::new();
         match walk(item, &mut entries, progress) {
-            Ok(()) => plan.extend(entries.into_iter().map(|entry| (index, entry))),
+            Ok(()) => plan.extend(entries.into_iter().map(|entry| (index, Step::Entry(entry)))),
             Err(_) if progress.is_cancelled() => {
                 outcome.cancelled = true;
                 return outcome;
@@ -71,7 +106,9 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     progress.set_total(0, outcome.total);
 
     let mut pace = test_pace().map(Pace::new);
-    for (index, entry) in &plan {
+    // Whatever way the loop ends, gvfsd-trash is told to look again once it has.
+    let _settle = in_wastebasket.is_some().then_some(Settle);
+    for (index, step) in &plan {
         if ended.contains(index) {
             continue;
         }
@@ -79,12 +116,17 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             outcome.cancelled = true;
             break;
         }
-        match gfile::delete(entry, Some(&progress.cancellable)) {
+        let (entry, deleted) = match step {
+            Step::Entry(entry) => (entry, gfile::delete(entry, Some(&progress.cancellable))),
+            Step::Item(item) => {
+                (&item.path, crate::trash::delete(item, Some(&progress.cancellable)))
+            }
+        };
+        match deleted {
             Ok(()) => {
                 outcome.done += 1;
                 progress.complete_current_file();
                 if *entry == items[*index] {
-                    crate::trash::forget(entry);
                     tracing::info!(path = %entry.display(), "Deleted permanently");
                     outcome.gone.push(entry.clone());
                 }
