@@ -1536,6 +1536,15 @@ share that is already mounted there) does.
   what counts, and the one that drove the copy held *files only*: empty directories and
   links were silently dropped while the operation reported success. Anything that needs
   to know what a copy will do asks the plan.
+- **No walk over a tree is a call for each folder**: the plan's (`add_to_plan`), the one
+  deletions share (`gfile::contents_first`, behind `delete_tree` and Shift+F8), the folder's
+  size, the permissions given to contents and the count of what a move left are loops over
+  a stack of their own, in the order the recursion had. A tree some thousands of folders
+  deep overflowed the thread's stack, which aborts the application. The tests walk fifteen
+  hundred levels on a thread of 256 KB (`utils::deep`); deleting them is not tested so,
+  because gvfs's metadata module, which GIO calls on every deletion, recurses over the
+  path's parts itself (some 200 bytes a part, more than 256 KB there) and answers over the
+  bus — sixteen seconds for those fifteen hundred.
 - **Every file operation goes through GIO** ([gfile.rs](src/gfile.rs)): the plan's walk,
   copying, moving, F2, F7, F8, F3 and the MD5 pass. Paths stay `PathBuf`s, and
   `gio::File::for_path` decides where each call goes — a `GLocalFile` for a local path, a

@@ -263,13 +263,22 @@ fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
 /// How many files and links are at `path` and under it. Blocking.
 fn files_under(path: &Path) -> usize {
     use crate::gfile::{self, Kind};
-    match gfile::query(path, false, None) {
-        Ok(info) if info.kind == Kind::Dir => gfile::list_children(path, None)
-            .map(|children| children.iter().map(|child| files_under(&path.join(&child.name))).sum())
-            .unwrap_or(0),
-        Ok(_) => 1,
-        Err(_) => 0,
+    // A loop over a stack of its own: a call for each folder overflowed the thread's stack
+    // in a tree some thousands of folders deep.
+    let mut count = 0;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(entry) = stack.pop() {
+        match gfile::query(&entry, false, None) {
+            Ok(info) if info.kind == Kind::Dir => {
+                if let Ok(children) = gfile::list_children(&entry, None) {
+                    stack.extend(children.into_iter().map(|child| entry.join(child.name)));
+                }
+            }
+            Ok(_) => count += 1,
+            Err(_) => {}
+        }
     }
+    count
 }
 
 /// The outcomes of the items moved so far: so that the end shows one toast rather than
@@ -1130,6 +1139,14 @@ impl AppWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_files_of_a_tree_of_any_depth_are_counted() {
+        use crate::utils::deep;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = deep::tree(tmp.path());
+        assert_eq!(deep::on_a_small_stack(move || files_under(&top)), 1);
+    }
 
     #[cfg(unix)]
     #[test]

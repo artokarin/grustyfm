@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::copy_manager::Pace;
-use crate::gfile::{self, Kind};
+use crate::gfile;
 use crate::progress_dialog::MultiFileProgressReporter;
 
 /// How a permanent deletion went.
@@ -109,23 +109,17 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     outcome
 }
 
-/// Puts `path` and everything under it into `entries`, each folder after its contents.
+/// Puts `path` and everything under it into `entries`, each folder after its contents
+/// ([`gfile::contents_first`]), the pause and the cancellation looked at before each.
 /// Links are not followed: a link goes as a link, wherever it leads.
 fn walk(
     path: &Path,
     entries: &mut Vec<PathBuf>,
     progress: &MultiFileProgressReporter,
 ) -> std::io::Result<()> {
-    if progress.checkpoint() {
-        return Err(std::io::Error::other("cancelled"));
-    }
-    let cancellable = Some(&progress.cancellable);
-    if gfile::query(path, false, cancellable)?.kind == Kind::Dir {
-        for child in gfile::list_children(path, cancellable)? {
-            walk(&path.join(&child.name), entries, progress)?;
-        }
-    }
-    entries.push(path.to_path_buf());
+    entries.extend(gfile::contents_first(path, Some(&progress.cancellable), || {
+        !progress.checkpoint()
+    })?);
     Ok(())
 }
 

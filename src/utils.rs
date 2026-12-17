@@ -439,3 +439,36 @@ mod tests {
         assert_eq!(format_size_in(1_073_741_824, true), "1.0\u{a0}GiB");
     }
 }
+
+/// What the tests of the walks over a tree share: a tree deeper than a walk by recursion
+/// can go, and a thread to walk it on.
+#[cfg(test)]
+pub mod deep {
+    use std::path::{Path, PathBuf};
+
+    /// How deep: a walk by recursion overflowed [`on_a_small_stack`]'s stack well before,
+    /// and `a/` this many times keeps the path under `PATH_MAX`.
+    pub const DEPTH: usize = 1500;
+
+    /// A chain of [`DEPTH`] folders `a/a/…/a` under `root`, a file at the bottom; the top
+    /// one is handed back.
+    pub fn tree(root: &Path) -> PathBuf {
+        let mut bottom = root.join("a");
+        for _ in 1..DEPTH {
+            bottom.push("a");
+        }
+        std::fs::create_dir_all(&bottom).unwrap();
+        std::fs::write(bottom.join("leaf.txt"), b"leaf").unwrap();
+        root.join("a")
+    }
+
+    /// Runs `work` on a thread with a stack of 256 KB, and hands back what it gives.
+    pub fn on_a_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(work)
+            .unwrap()
+            .join()
+            .expect("the walk failed on its thread")
+    }
+}

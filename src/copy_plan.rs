@@ -259,10 +259,22 @@ fn name_for_copy(name: &OsStr, titles: &gfile::Titles) -> OsString {
     }
 }
 
-/// Adds one entry, and everything below it, to the plan.
+/// One entry still to be added to the plan, with what [`add_to_plan`] is given for it.
+struct Pending {
+    source: PathBuf,
+    target: PathBuf,
+    display_name: String,
+    title: String,
+}
+
+/// Adds one entry, and everything below it, to the plan: each folder before what is in it,
+/// and what is in it by name.
 ///
 /// `display_name` is the entry's path within the selection, by the names the copies get;
 /// `title` is the entry's own name as the user knows it, for when it is left out.
+///
+/// A loop over a stack of its own, not a call for each folder: a tree some thousands of
+/// folders deep overflowed the thread's stack, which aborts the whole application.
 fn add_to_plan(
     source: &Path,
     target: &Path,
@@ -272,7 +284,28 @@ fn add_to_plan(
     cancellable: Option<&gio::Cancellable>,
     plan: &mut CopyPlan,
 ) -> FmResult<()> {
-    let info = gfile::query(source, false, cancellable)
+    let mut stack = vec![Pending {
+        source: source.to_path_buf(),
+        target: target.to_path_buf(),
+        display_name: display_name.to_owned(),
+        title: title.to_owned(),
+    }];
+    while let Some(entry) = stack.pop() {
+        add_entry(entry, symlink_mode, cancellable, plan, &mut stack)?;
+    }
+    Ok(())
+}
+
+/// Adds one entry to the plan; a folder's contents go onto `stack`, the first on top.
+fn add_entry(
+    entry: Pending,
+    symlink_mode: SymlinkMode,
+    cancellable: Option<&gio::Cancellable>,
+    plan: &mut CopyPlan,
+    stack: &mut Vec<Pending>,
+) -> FmResult<()> {
+    let Pending { source, target, display_name, title } = entry;
+    let info = gfile::query(&source, false, cancellable)
         .io_ctx(|| tr!("Metadata of {}", source.display()))?;
 
     if info.kind == Kind::Symlink {
@@ -285,8 +318,8 @@ fn add_to_plan(
                     )
                 })?;
                 plan.items.push(CopyItem::Symlink {
-                    source: source.to_path_buf(),
-                    target: target.to_path_buf(),
+                    source,
+                    target,
                     link_target,
                     modified: info.modified,
                 });
@@ -298,7 +331,7 @@ fn add_to_plan(
                 // the link. Followed and still a link means it leads nowhere — or round
                 // in a circle — and there is nothing to copy; that is an error, as
                 // reading through it always was.
-                let behind = gfile::query(source, true, cancellable)
+                let behind = gfile::query(&source, true, cancellable)
                     .io_ctx(|| tr!("Metadata of {}", source.display()))?;
                 match behind.kind {
                     // A link to a directory is skipped; that is what guards against cycles.
@@ -310,16 +343,16 @@ fn add_to_plan(
                         ));
                     }
                     Kind::Other => {
-                        plan.skipped.push(skipped_label(display_name, title));
+                        plan.skipped.push(skipped_label(&display_name, &title));
                         return Ok(());
                     }
                     Kind::File => {}
                 }
                 plan.total_bytes += behind.size;
                 plan.items.push(CopyItem::File {
-                    source: source.to_path_buf(),
-                    target: target.to_path_buf(),
-                    display_name: display_name.to_string(),
+                    source,
+                    target,
+                    display_name,
                     size: behind.size,
                     modified: behind.modified,
                 });
@@ -329,44 +362,36 @@ fn add_to_plan(
     }
 
     if info.kind == Kind::Dir {
-        // Pushed before its contents, and pushed even when there are none: an empty
-        // directory is part of what the user asked to copy.
-        plan.items.push(CopyItem::Directory {
-            source: source.to_path_buf(),
-            target: target.to_path_buf(),
-        });
-
         // Sorted, so a plan over one tree is always the same list: the progress dialog
         // shows it, and the tests compare against it.
-        let children = gfile::list_children(source, cancellable)
+        let children = gfile::list_children(&source, cancellable)
             .io_ctx(|| tr!("Reading the directory {}", source.display()))?;
-
-        for child in children {
+        // Reversed onto the stack, so that the first comes off it first.
+        for child in children.into_iter().rev() {
             let arrival = name_for_copy(&child.name, &child.titles);
-            add_to_plan(
-                &source.join(&child.name),
-                &target.join(&arrival),
-                &format!("{display_name}/{}", arrival.to_string_lossy()),
-                &title_shown(&arrival, &child.titles),
-                symlink_mode,
-                cancellable,
-                plan,
-            )?;
+            stack.push(Pending {
+                source: source.join(&child.name),
+                target: target.join(&arrival),
+                display_name: format!("{display_name}/{}", arrival.to_string_lossy()),
+                title: title_shown(&arrival, &child.titles),
+            });
         }
-
+        // Pushed before its contents, and pushed even when there are none: an empty
+        // directory is part of what the user asked to copy.
+        plan.items.push(CopyItem::Directory { source, target });
         return Ok(());
     }
 
     if info.kind == Kind::Other {
-        plan.skipped.push(skipped_label(display_name, title));
+        plan.skipped.push(skipped_label(&display_name, &title));
         return Ok(());
     }
 
     plan.total_bytes += info.size;
     plan.items.push(CopyItem::File {
-        source: source.to_path_buf(),
-        target: target.to_path_buf(),
-        display_name: display_name.to_string(),
+        source,
+        target,
+        display_name,
         size: info.size,
         modified: info.modified,
     });
@@ -377,6 +402,21 @@ fn add_to_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tree deeper than recursion could go on a small stack is planned whole, in order:
+    /// each folder before what is in it.
+    #[test]
+    fn a_tree_of_any_depth_is_planned() {
+        use crate::utils::deep;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = deep::tree(tmp.path());
+        let target = tmp.path().join("copy");
+        std::fs::create_dir(&target).unwrap();
+        let plan = deep::on_a_small_stack(move || {
+            build_copy_plan(&[top], &target, SymlinkMode::Preserve, None).unwrap().items.len()
+        });
+        assert_eq!(plan, deep::DEPTH + 1);
+    }
 
     fn dir(parent: &Path, name: &str) -> PathBuf {
         let p = parent.join(name);

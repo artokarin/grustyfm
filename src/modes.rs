@@ -311,7 +311,60 @@ pub fn apply_to_contents(
     walk.done.store(true, Ordering::Release);
 }
 
-fn walk_folder(dir: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::Cancellable) {
+/// What [`walk_folder`] has still to do: a folder to go through, or a mode to set.
+enum Step {
+    Folder(PathBuf),
+    Mode { path: PathBuf, old: Option<u32>, new: Option<u32> },
+}
+
+/// Goes through `root`'s contents in the order a recursive walk would — each entry in turn,
+/// a folder's contents before its next sibling — but by a loop over a stack of its own: a
+/// call for each folder overflowed the thread's stack in a tree some thousands deep. A
+/// folder's own mode is a step put before or after its contents, as it closes or not.
+fn walk_folder(root: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::Cancellable) {
+    let mut steps = vec![Step::Folder(root.to_path_buf())];
+    while let Some(step) = steps.pop() {
+        if cancellable.is_cancelled() {
+            return;
+        }
+        match step {
+            Step::Mode { path, old, new } => set_mode(&path, old, new, walk, cancellable),
+            Step::Folder(dir) => {
+                // Reversed onto the stack, so that the first comes off it first.
+                for (path, kind, mode) in contents(&dir, walk, cancellable).into_iter().rev() {
+                    match kind {
+                        gio::FileType::Directory => {
+                            let new = mode.map(|mode| modes.folders.apply(mode));
+                            let closes = new.is_some_and(|new| new & 0o500 != 0o500);
+                            let set = Step::Mode { path: path.clone(), old: mode, new };
+                            if closes {
+                                steps.push(set);
+                                steps.push(Step::Folder(path));
+                            } else {
+                                steps.push(Step::Folder(path));
+                                steps.push(set);
+                            }
+                        }
+                        gio::FileType::Regular => {
+                            let new = mode.map(|mode| modes.files.apply(mode));
+                            steps.push(Step::Mode { path, old: mode, new });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What is in `dir`: each entry's path, kind and mode. Listed whole and the listing closed
+/// before anything in it is changed or entered, so a deep tree holds no open directory per
+/// level.
+fn contents(
+    dir: &Path,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) -> Vec<(PathBuf, gio::FileType, Option<u32>)> {
     let children = crate::gfile::file(dir).enumerate_children(
         "standard::name,standard::type,unix::mode",
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
@@ -323,7 +376,7 @@ fn walk_folder(dir: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::C
             if !cancellable.is_cancelled() {
                 walk.fail(dir, &error);
             }
-            return;
+            return Vec::new();
         }
     };
 
@@ -344,30 +397,7 @@ fn walk_folder(dir: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::C
             }
         }
     }
-    drop(children);
-
-    for (path, kind, mode) in entries {
-        if cancellable.is_cancelled() {
-            return;
-        }
-        match kind {
-            gio::FileType::Directory => {
-                let new = mode.map(|mode| modes.folders.apply(mode));
-                let closes = new.is_some_and(|new| new & 0o500 != 0o500);
-                if !closes {
-                    set_mode(&path, mode, new, walk, cancellable);
-                }
-                walk_folder(&path, modes, walk, cancellable);
-                if closes {
-                    set_mode(&path, mode, new, walk, cancellable);
-                }
-            }
-            gio::FileType::Regular => {
-                set_mode(&path, mode, mode.map(|mode| modes.files.apply(mode)), walk, cancellable);
-            }
-            _ => {}
-        }
-    }
+    entries
 }
 
 /// Gives `path` the permissions `new`, where it has any (`old`) and they differ.
@@ -497,6 +527,33 @@ mod tests {
         apply_to_contents(root, modes, &walk, &gio::Cancellable::new());
         assert!(walk.done.load(Ordering::Acquire));
         walk
+    }
+
+    /// A tree deeper than recursion could go on a small stack has every folder and the
+    /// file at its bottom changed — the folders closed after their contents.
+    #[test]
+    fn a_tree_of_any_depth_is_walked() {
+        use crate::utils::deep;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = deep::tree(tmp.path());
+        let root = tmp.path().to_path_buf();
+        let modes = ForContents { folders: exactly(0o300), files: exactly(0o600) };
+        let (changed, failed) = deep::on_a_small_stack(move || {
+            let walk = apply(&root, modes);
+            (walk.changed.into_inner(), walk.failed.into_inner())
+        });
+        // Opened again for the look, deepest first, as they were closed after their contents.
+        let mut folder = top.clone();
+        let mut folders = vec![folder.clone()];
+        for _ in 1..deep::DEPTH {
+            folder.push("a");
+            folders.push(folder.clone());
+        }
+        for folder in folders.iter() {
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        assert_eq!((changed, failed), (deep::DEPTH as u64 + 1, 0));
+        assert_eq!(mode_of(&folder.join("leaf.txt")), 0o600);
     }
 
     #[test]

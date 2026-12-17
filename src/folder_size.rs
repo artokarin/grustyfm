@@ -69,47 +69,45 @@ pub fn count(roots: &[PathBuf], count_roots: bool, tally: &Tally, cancellable: &
     tally.done.store(true, Ordering::Release);
 }
 
-fn walk(dir: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gio::Cancellable) {
-    let enumerator = match crate::gfile::file(dir).enumerate_children(
-        ATTRIBUTES,
-        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-        Some(cancellable),
-    ) {
-        Ok(enumerator) => enumerator,
-        Err(_) => {
-            tally.unreadable.fetch_add(1, Ordering::Relaxed);
-            return;
-        }
-    };
-
-    let mut subfolders = Vec::new();
-    loop {
-        match enumerator.next_file(Some(cancellable)) {
-            Ok(Some(info)) => {
-                if info.file_type() == gio::FileType::Directory {
-                    tally.folders.fetch_add(1, Ordering::Relaxed);
-                    subfolders.push(dir.join(info.name()));
-                } else {
-                    add_item(&info, tally, seen);
-                }
-            }
-            Ok(None) => break,
-            Err(_) => {
-                // Halfway through a listing: what was read is counted, the rest is not.
-                tally.unreadable.fetch_add(1, Ordering::Relaxed);
-                break;
-            }
-        }
-    }
-    // The enumerator is closed before going deeper, so a deep tree does not hold one open
-    // directory per level.
-    drop(enumerator);
-
-    for subfolder in subfolders {
+/// Counts what is under `root`, folder by folder: a loop over a stack of its own, not a
+/// call for each — a tree some thousands of folders deep overflowed the thread's stack.
+fn walk(root: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gio::Cancellable) {
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(dir) = folders.pop() {
         if cancellable.is_cancelled() {
             return;
         }
-        walk(&subfolder, tally, seen, cancellable);
+        let enumerator = match crate::gfile::file(&dir).enumerate_children(
+            ATTRIBUTES,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            Some(cancellable),
+        ) {
+            Ok(enumerator) => enumerator,
+            Err(_) => {
+                tally.unreadable.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        };
+        // Each enumerator is done with before the next folder is opened, so a deep tree
+        // does not hold one open directory per level.
+        loop {
+            match enumerator.next_file(Some(cancellable)) {
+                Ok(Some(info)) => {
+                    if info.file_type() == gio::FileType::Directory {
+                        tally.folders.fetch_add(1, Ordering::Relaxed);
+                        folders.push(dir.join(info.name()));
+                    } else {
+                        add_item(&info, tally, seen);
+                    }
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    // Halfway through a listing: what was read is counted, the rest is not.
+                    tally.unreadable.fetch_add(1, Ordering::Relaxed);
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -136,6 +134,19 @@ fn add_item(info: &gio::FileInfo, tally: &Tally, seen: &mut HashSet<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tree_of_any_depth_is_counted() {
+        use crate::utils::deep;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = deep::tree(tmp.path());
+        let (files, folders) = deep::on_a_small_stack(move || {
+            let tally = Tally::default();
+            count(&[top], false, &tally, &gio::Cancellable::new());
+            (tally.files.into_inner(), tally.folders.into_inner())
+        });
+        assert_eq!((files, folders), (1, deep::DEPTH as u64 - 1));
+    }
     use std::fs;
 
     fn counted(roots: &[PathBuf], count_roots: bool) -> (u64, u64, u64, u64) {

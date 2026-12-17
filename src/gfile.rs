@@ -439,17 +439,48 @@ pub fn delete(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result
     file(path).delete(cancellable).map_err(to_io)
 }
 
-/// Deletes `path` and everything under it, `remove_dir_all` style.
+/// `path` and everything under it, each folder after its contents and those by name — the
+/// order a tree is deleted in, `g_file_delete` refusing a folder that is not empty. A link
+/// is listed as a link and never walked into, wherever it points. `go_on` is asked before
+/// each entry is looked at; `false` ends the walk with an error.
 ///
-/// A link is deleted as a link and never walked into, wherever it points. `g_file_delete`
-/// refuses a directory that is not empty, so the contents go first.
-pub fn delete_tree(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
-    if query(path, false, cancellable)?.kind == Kind::Dir {
-        for child in list_children(path, cancellable)? {
-            delete_tree(&path.join(child.name), cancellable)?;
+/// A loop over a stack of its own: a folder comes off it twice, its contents put on it the
+/// first time — the first on top — and itself listed the second. A call for each folder, as
+/// it was, overflowed the thread's stack in a tree some thousands of folders deep.
+pub fn contents_first(
+    path: &Path,
+    cancellable: Option<&gio::Cancellable>,
+    mut go_on: impl FnMut() -> bool,
+) -> io::Result<Vec<PathBuf>> {
+    let mut entries = Vec::new();
+    let mut stack = vec![(path.to_path_buf(), false)];
+    while let Some((entry, listed)) = stack.pop() {
+        if listed {
+            entries.push(entry);
+            continue;
+        }
+        if !go_on() {
+            return Err(io::Error::other("cancelled"));
+        }
+        if query(&entry, false, cancellable)?.kind == Kind::Dir {
+            let children = list_children(&entry, cancellable)?;
+            stack.push((entry.clone(), true));
+            stack.extend(children.into_iter().rev().map(|child| (entry.join(&child.name), false)));
+        } else {
+            entries.push(entry);
         }
     }
-    delete(path, cancellable)
+    Ok(entries)
+}
+
+/// Deletes `path` and everything under it, `remove_dir_all` style, in the order
+/// [`contents_first`] gives — the whole tree read before anything goes, so that one that
+/// cannot be read is left whole.
+pub fn delete_tree(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    for entry in contents_first(path, cancellable, || true)? {
+        delete(&entry, cancellable)?;
+    }
+    Ok(())
 }
 
 /// Creates a directory and any missing parents; an existing directory is not an error.
@@ -490,6 +521,22 @@ pub fn set_mode(path: &Path, mode: u32, cancellable: Option<&gio::Cancellable>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tree deeper than recursion could go on a small stack is walked whole, each folder
+    /// after its contents. Not deleted here: each deletion asks gvfs's metadata over the bus,
+    /// and fifteen hundred of them took sixteen seconds.
+    #[test]
+    fn a_tree_of_any_depth_is_walked_contents_first() {
+        use crate::utils::deep;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = deep::tree(tmp.path());
+        let walked = top.clone();
+        let entries =
+            deep::on_a_small_stack(move || contents_first(&walked, None, || true).unwrap());
+        assert_eq!(entries.len(), deep::DEPTH + 1);
+        assert!(entries[0].ends_with("leaf.txt"));
+        assert_eq!(entries.last(), Some(&top));
+    }
 
     fn tmp() -> tempfile::TempDir {
         tempfile::TempDir::new().unwrap()
