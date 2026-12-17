@@ -1145,6 +1145,38 @@ class App:
             self.press("Up" if above else "Down")
         raise Timeout(f"could not walk the cursor to {name!r}; it is at {self.focused_row()!r}")
 
+    def keyboard_side(self):
+        """Which panel's list the keyboard is in: 0 the left, 1 the right, None neither."""
+        for side, table in enumerate(self.find_all("tree table")):
+            for row in self.find_all("table row", root=table):
+                if row.get_state_set().contains(Atspi.StateType.FOCUSED):
+                    return side
+        return None
+
+    def enter(self, name, timeout=ACTION_TIMEOUT):
+        """Walks the cursor to `name` and presses Enter — into a folder, or up from one with
+        ".." — and comes back once the panel has read where it leads: its path is another
+        and its rows are the new folder's. Hands back the panel's side.
+
+        In place of a pause after Enter, which was a guess: too short when a run was slow,
+        and time lost on every other."""
+        self.focus_row(name)
+        side = self.keyboard_side()
+        path, rows = self.panel_path(side), self._whole_files(side)
+        self.press("Return")
+        for _ in _deadline(timeout):
+            if self.panel_path(side) != path and self._whole_files(side) != rows:
+                return side
+        raise Timeout(f"Enter on {name!r} led nowhere: panel {side} still says {path!r}")
+
+    def wait_for_new_listing(self, before, side=0, timeout=ACTION_TIMEOUT):
+        """Waits until panel `side` shows rows other than `before` — a folder gone to some
+        other way than by Enter has been read."""
+        for _ in _deadline(timeout):
+            if self._whole_files(side) != before:
+                return
+        raise Timeout(f"panel {side} still shows {before}")
+
     def _cursor_and_rows(self):
         """The name of the row under the cursor and the names of its list's rows on screen,
         in order — `(None, [])` while no list has the keyboard."""

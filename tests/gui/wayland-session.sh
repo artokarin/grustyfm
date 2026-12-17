@@ -63,8 +63,12 @@ EOF
 # run kept it throughout. The shell offers to take it away itself — its notification of
 # unsafe mode has an "Undo" — and it disables extensions when it locks. Neither is wanted
 # in a shell that exists for the tests, so disabling leaves it on too.
+# And the overview is closed once the shell has started: GNOME Shell starts in it, and while
+# it is up it has the keyboard — on a CI machine, where nothing else ever closed it, no
+# window got the keyboard at all (`Main.overview.visible`, `Main.modalCount` 1).
 cat > "$extension/extension.js" <<'EOF'
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 export default class GrustyfmTests extends Extension {
     enable() {
@@ -73,10 +77,19 @@ export default class GrustyfmTests extends Extension {
             if (!global.context.unsafe_mode)
                 global.context.unsafe_mode = true;
         });
+        if (Main.layoutManager._startingUp) {
+            this._started = Main.layoutManager.connect('startup-complete', () => {
+                Main.overview.hide();
+            });
+        } else {
+            Main.overview.hide();
+        }
     }
 
     disable() {
         global.context.disconnect(this._keeping);
+        if (this._started)
+            Main.layoutManager.disconnect(this._started);
     }
 }
 EOF

@@ -183,11 +183,11 @@ to exist on the machine — see "the locale is pinned" below — and generating 
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~26 min → 276 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 296 passed.
 # What a GNOME 50 session is; see "the Wayland run" below.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~26 min → 271 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~26 min → 291 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -268,6 +268,11 @@ with App(files=["a.txt"], dirs=["sub"], links={"broken.link": "/nowhere"}) as ap
     assert app.exists("новая")
 ```
 
+**A test waits for what it expects, never for a time** — `_wait_until`, `App.enter` (Enter
+on a row, back once the panel has read where it leads), `wait_for_new_listing`,
+`wait_for_dialog`. A pause is left only before an assertion that nothing happened; anything
+else was too short on a slow run and time thrown away on every other.
+
 Available: read panel contents (`panel_files`, or `panel_rows`/`row_cells` for every
 column, and `panel_columns` for the headers), find widgets by role/label, click
 buttons, type into entries, send keys (`press`), wait for dialogs by title, assert
@@ -343,6 +348,13 @@ says what each of its parts is for. Measured, not assumed:
   org.freedesktop.login1.Session SetLockedHint b false` puts it right). The wrapper sets
   `org.gnome.desktop.lockdown disable-lock-screen`, which the shield's `lock()` obeys
   whatever asked for it — checked by calling `lock()` through `Eval` with it and without.
+- **The shell starts in its overview, and the overview has the keyboard.** The test
+  extension closes it once the shell has started (`startup-complete`). Locally something
+  closed it in time; on a CI machine nothing did, and no window ever got the keyboard —
+  "it is with None" — `Main.overview.visible` true and `Main.modalCount` 1, read through
+  `Eval`. There the shell also wants logind to know its user, which a job in no login
+  session it is not, until `loginctl enable-linger`; and gnome-shell is installed without
+  what it recommends, gdm3 among it. Found by running the CI jobs in containers first.
 - **The first full run found a real bug.** Picking an operation in the history window left
   the keyboard on the volumes dropdown instead of the found row: the listing landed while
   the main window was not active yet — on Wayland the focus comes back a moment after the
@@ -2839,8 +2851,12 @@ note away and put a code comment in.
   sources — an advisory that is not ours to fix goes into its `ignore` with the reason).
   **The toolchain is pinned to 1.94** in the workflow, so that a new release's lints turn
   nothing red; raise it by hand, with the local one. The workflow reads the repository
-  and nothing more (`permissions: contents: read`). The GUI tests do not run there:
-  they need a display.
+  and nothing more (`permissions: contents: read`). **The build runs on both Ubuntus**,
+  24.04 and 26.04, named: `ubuntu-latest` became 26.04 in the autumn of 2026, and 24.04 was
+  then built nowhere. **The GUI tests run there too**, as the commands above run them: the
+  X11 run on both (`gui-x11`; 24.04's GTK 4.14 is what the suite was written against) and
+  the Wayland run on 26.04 (`gui-wayland`, GNOME 50), its session's logs kept as an
+  artifact when it fails. They are `continue-on-error` until they have been green a while.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, Shift+F5=copy without the dialog (or,
   with `copy-at-once`, through it), F6=Move, Shift+F6=move without the dialog (or, with
   `move-at-once`, through it), F7=Create folder,

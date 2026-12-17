@@ -12,6 +12,15 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # What every job that builds needs, and what the GUI tests need besides: a display, a
+  # window manager, a bus, AT-SPI and Python's bindings to it, gvfs with the archive,
+  # localtest and FUSE parts, and GLib's and GTK's Russian, which the tests read sizes in.
+  BUILD_DEPS: >-
+    libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev
+    libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext
+  GUI_DEPS: >-
+    xvfb xauth openbox dbus-daemon at-spi2-core python3-pytest python3-gi gir1.2-atspi-2.0
+    python3-xlib gvfs-daemons gvfs-backends gvfs-fuse locales language-pack-gnome-ru-base
 
 jobs:
   # Apart from the build, so that a formatting slip fails in seconds and says only that.
@@ -28,12 +37,18 @@ jobs:
     - name: Check the formatting
       run: cargo fmt --check
 
+  # Both Ubuntus the build instructions name: 24.04's GTK 4.14 is the oldest it takes, and
+  # ubuntu-latest has been 26.04 since the autumn of 2026 — 24.04 was not built at all.
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v7
     - name: Install deps
-      run: sudo apt update && sudo apt-get install libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext appstream desktop-file-utils -y
+      run: sudo apt-get update && sudo apt-get install -y ${{ env.BUILD_DEPS }} appstream desktop-file-utils
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: "1.94"
@@ -69,3 +84,65 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The GUI tests, as tests/gui/CLAUDE.md runs them: the X11 run on both Ubuntus — 24.04's
+  # GTK 4.14 and libatspi 2.52 are what the suite was written against — and the Wayland run,
+  # a headless GNOME Shell of its own, on 26.04 alone: it is written for GNOME 50.
+  # Allowed to fail until they have been green for a while; see continue-on-error.
+  gui-x11:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install deps
+      run: sudo apt-get update && sudo apt-get install -y ${{ env.BUILD_DEPS }} ${{ env.GUI_DEPS }}
+    - name: Generate the locale the tests pin
+      run: sudo locale-gen ru_RU.UTF-8
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: "1.94"
+    - uses: Swatinem/rust-cache@v2
+    - name: Build
+      run: cargo build
+    - name: GUI tests on X11
+      run: tests/gui/x11-session.sh python3 -m pytest tests/gui/ -v
+
+  gui-wayland:
+    runs-on: ubuntu-26.04
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    # The shell without what it recommends: gdm3 among it would start a greeter here.
+    - name: Install deps
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ${{ env.BUILD_DEPS }} ${{ env.GUI_DEPS }}
+        sudo apt-get install -y --no-install-recommends gnome-shell mutter pipewire wireplumber
+    - name: Generate the locale the tests pin
+      run: sudo locale-gen ru_RU.UTF-8
+    # The shell asks logind for its user; a job runs in no login session, and a lingering
+    # user is one logind knows all the same.
+    - name: Let logind know the user
+      run: sudo loginctl enable-linger "$USER"
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: "1.94"
+    - uses: Swatinem/rust-cache@v2
+    - name: Build
+      run: cargo build
+    - name: GUI tests on Wayland
+      run: tests/gui/wayland-session.sh python3 -m pytest tests/gui/ -v
+    # The session's logs stay in /tmp when the run fails; the wrapper says where.
+    - name: Keep the session's logs
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: wayland-session-logs
+        path: /tmp/grustyfm-wayland-*
+        if-no-files-found: ignore

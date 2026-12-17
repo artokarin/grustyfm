@@ -4,6 +4,11 @@
 
 Run with: pytest tests/gui/ -v
 Requires a built debug binary and a real display (see driver.py).
+
+A test waits for what it expects — `_wait_until`, `App.enter`, `wait_for_dialog` — and not
+for a time. A pause is left only where what is checked is that nothing happened: Enter
+deleted nothing, a cancelled copy wrote nothing more. There is nothing to wait for then but
+the time it would have taken.
 """
 
 import os
@@ -231,9 +236,7 @@ def test_view_button_disabled_for_directory(app):
 
 @NEEDS_KEYBOARD
 def test_enter_navigates_into_directory(app):
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     assert app.panel_files(0) == [".."], "never entered the empty subdir"
 
 
@@ -252,15 +255,11 @@ def test_the_volumes_dropdown_names_where_the_panel_is(app):
     """
     assert app.volume_label() == "Домашняя папка"
 
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     assert app.volume_label() == "Домашняя папка", "a subdirectory is on the same volume"
 
     for _ in range(2):
-        app.focus_row("..")
-        app.press("Return")
-        time.sleep(1.5)
+        app.enter("..")
     assert app.volume_label() == "Корень файловой системы"
 
     # The other panel stayed at home and its dropdown says so
@@ -272,8 +271,7 @@ def test_ctrl_h_toggles_hidden_files(app):
     """Ctrl+H proves that modifier combinations arrive at all."""
     assert ".hidden" not in app.panel_files(0)
     app.press("h", mods=["ctrl"])
-    time.sleep(1)
-    assert ".hidden" in app.panel_files(0), "Ctrl+H did not reveal the hidden files"
+    _wait_until(lambda: ".hidden" in app.panel_files(0), "Ctrl+H did not reveal the hidden files")
 
 
 @NEEDS_KEYBOARD
@@ -293,7 +291,7 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     assert app.secondary_window_labels() == [], "a second window was open from the start"
 
     app.press("question", mods=["ctrl", "shift"])
-    time.sleep(1.5)
+    _wait_until(lambda: app.secondary_window_labels(), "the shortcuts window never opened")
     labels = app.secondary_window_labels()
 
     assert "Операции с файлами" in labels, f"the groups never arrived: {labels}"
@@ -311,15 +309,16 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     assert "←" in labels, f"<Alt>Left never became a key label: {labels}"
 
     app.press("Escape")
-    time.sleep(1)
-    assert app.secondary_window_labels() == [], "the shortcuts window did not close"
+    _wait_until(lambda: app.secondary_window_labels() == [], "the shortcuts window did not close")
 
     app.press("question", mods=["ctrl", "shift"])
-    time.sleep(1.5)
-    assert "Навигация" in app.secondary_window_labels(), "the window did not open again"
+    _wait_until(
+        lambda: "Навигация" in app.secondary_window_labels(), "the window did not open again"
+    )
     app.press("Escape")
-    time.sleep(1)
-    assert app.secondary_window_labels() == [], "the shortcuts window did not close again"
+    _wait_until(
+        lambda: app.secondary_window_labels() == [], "the shortcuts window did not close again"
+    )
 
 
 @NEEDS_KEYBOARD
@@ -327,9 +326,7 @@ def test_copy_selected_file_to_other_panel(app):
     """Copying end to end: the right panel in subdir, a file from the left -> F5."""
     # The right panel -> subdir
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     assert app.panel_files(1) == [".."], "the right panel never entered subdir"
 
     # Back to the left one, selecting the last file of the list
@@ -341,9 +338,10 @@ def test_copy_selected_file_to_other_panel(app):
     app.click("Копировать", root=dialog)
     app.wait_for_dialog_closed("Копировать файлы")
 
-    time.sleep(2.5)
-    assert os.listdir(app.path("subdir")) == ["gamma.log"], \
-        f"expected gamma.log, got {os.listdir(app.path('subdir'))}"
+    _wait_until(
+        lambda: os.listdir(app.path("subdir")) == ["gamma.log"],
+        f"expected gamma.log, got {os.listdir(app.path('subdir'))}",
+    )
 
 
 def _confirm_move(app):
@@ -356,9 +354,7 @@ def _confirm_move(app):
 def _gamma_bound_for_subdir(app):
     """The right panel in subdir, the left one's cursor on gamma.log."""
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     app.press("Tab")
     app.focus_row("gamma.log")
 
@@ -1158,9 +1154,7 @@ def test_toolbar_buttons_are_wired(app):
     """
     # The right panel in subdir: a transfer into the same folder is refused
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     app.press("Tab")
 
     # Nothing is marked, so the buttons act on the row under the cursor
@@ -1218,6 +1212,7 @@ def test_refreshing_keeps_the_marks_and_the_cursor(app):
         app.mouse_click(app.widget_point(button))
     else:
         assert button.do_action(0)
+    # A refresh that keeps everything shows nothing to wait for: the time its reading takes.
     time.sleep(1)
 
     assert app.marked_rows(0) == ["alpha.txt"]
@@ -1230,9 +1225,7 @@ def test_refreshing_keeps_the_marks_and_the_cursor(app):
 def test_move_reports_result_with_toast(app):
     """When a move finishes, a summary notification is shown."""
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
 
     app.press("Tab")
     app.focus_row("gamma.log")
@@ -1346,9 +1339,7 @@ def test_a_new_name_in_a_folder_still_to_be_made(app):
 @NEEDS_KEYBOARD
 def test_several_cannot_go_onto_a_file(app):
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     app.press("Tab")
     app.focus_row("alpha.txt")
     app.mark_current_row()
@@ -1443,8 +1434,7 @@ def test_broken_symlink_can_be_deleted(app_with_link):
     app.press("F8")
     app.click("Удалить", root=app.app_root())
 
-    time.sleep(2)
-    assert not app.lexists("broken.link"), "the broken link is still on disk"
+    _wait_until(lambda: not app.lexists("broken.link"), "the broken link is still on disk")
 
 
 def _view_the_only_file(app):
@@ -1719,6 +1709,8 @@ def _complaints(output):
         and "xdg-desktop-portal" not in line
         and "dbind-WARNING" not in line
         and "libEGL" not in line
+        # gvfs's own, where no udisks2 runs — a container, a CI machine: nothing of ours.
+        and "GVFS-RemoteVolumeMonitor" not in line
     ]
 
 
@@ -1731,7 +1723,7 @@ def test_closing_the_window_with_the_completion_up_is_clean():
     try:
         app.press("l", mods=["ctrl"])
         app.type_into(app.path_entry(0), "su")
-        time.sleep(1)
+        _wait_for_completion_row(app, "subdir")
         code, output = app.close_window_gracefully()
     finally:
         app.close()
@@ -1773,9 +1765,7 @@ def app_with_tree():
 def _copy_into_dest(app, name):
     """Points the right panel at dest and copies `name` from the left one into it."""
     app.press("Tab")
-    app.focus_row("dest")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("dest")
     app.press("Tab")
     app.focus_row(name)
     app.press("F5")
@@ -1793,10 +1783,10 @@ def test_copying_an_empty_folder_creates_it(app_with_tree):
 
     dialog = _copy_into_dest(app, "empty")
     app.click("Копировать", root=dialog)
-    time.sleep(2.5)
-
-    assert os.path.isdir(app.path("dest", "empty")), \
-        f"dest holds {os.listdir(app.path('dest'))}"
+    _wait_until(
+        lambda: os.path.isdir(app.path("dest", "empty")),
+        f"dest holds {os.listdir(app.path('dest'))}",
+    )
 
 
 @NEEDS_KEYBOARD
@@ -1806,9 +1796,8 @@ def test_copying_a_folder_keeps_links_and_empty_subfolders(app_with_tree):
 
     dialog = _copy_into_dest(app, "tree")
     app.click("Копировать", root=dialog)
-    time.sleep(3)
-
-    assert app.exists("dest", "tree", "inner.txt"), "the ordinary file did not arrive"
+    _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "the ordinary file did not arrive")
+    app.wait_for_operations_done()
     assert os.path.isdir(app.path("dest", "tree", "hollow")), \
         "the empty subfolder was lost"
     assert os.path.islink(app.path("dest", "tree", "link.txt")), \
@@ -1883,9 +1872,7 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
         handle.write("stale")
 
     app.press("Tab")
-    app.focus_row("dest")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("dest")
     app.press("Tab")
     app.focus_row("tree")
     app.press("F6")
@@ -1896,9 +1883,8 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
     assert app.find("push button", "Слить", root=conflict) is not None
     app.click("Заменить", root=conflict)
     app.wait_for_dialog_closed("Конфликт при перемещении")
-    time.sleep(2)
-
-    assert not app.exists("tree"), "the source folder is still where it was"
+    _wait_until(lambda: not app.exists("tree"), "the source folder is still where it was")
+    app.wait_for_operations_done()
     assert app.exists("dest", "tree", "inner.txt"), "the moved folder did not arrive"
     assert not app.exists("dest", "tree", "stale.txt"), "the replaced folder was merged into, not replaced"
 
@@ -1946,9 +1932,7 @@ def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
         },
     ) as app:
         app.press("Tab")
-        app.focus_row("dest")
-        app.press("Return")
-        time.sleep(1.5)
+        app.enter("dest")
         app.press("Tab")
         app.focus_row("d1")
         app.mark_current_row()
@@ -1984,9 +1968,7 @@ def _merge_tree_into_dest(app, operation):
         conflict = app.wait_for_dialog("Конфликт при копировании")
     else:
         app.press("Tab")
-        app.focus_row("dest")
-        app.press("Return")
-        time.sleep(1.5)
+        app.enter("dest")
         app.press("Tab")
         app.focus_row("tree")
         app.press("F6")
@@ -2287,9 +2269,7 @@ def test_moving_onto_a_broken_link_asks_first(app_with_link_in_the_way):
     app = app_with_link_in_the_way
 
     app.press("Tab")
-    app.focus_row("dest")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("dest")
     app.press("Tab")
     app.focus_row("alpha.txt")
     app.press("F6")
@@ -2397,9 +2377,7 @@ def test_leaving_an_archive_returns_to_the_folder_it_lives_in(app_with_archive):
     app = app_with_archive
     _enter_the_archive(app)
 
-    app.focus_row("..")
-    app.press("Return")
-    time.sleep(2)
+    app.enter("..")
 
     files = app.panel_files(0)
     assert "backup.zip" in files, f"did not come back to the archive's folder: {files}"
@@ -2435,9 +2413,8 @@ def test_copying_a_file_out_of_an_archive(app_with_archive):
 
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
-    time.sleep(3)
-
-    assert app.exists("top.txt"), "the file never came out of the archive"
+    _wait_until(lambda: app.exists("top.txt"), "the file never came out of the archive")
+    app.wait_for_operations_done()
     with open(app.path("top.txt")) as fh:
         assert fh.read() == "hello from the archive", "the contents did not survive"
 
@@ -2745,7 +2722,6 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
 
     app.focus_row("alpha.txt")
     app.press("F8")
-    time.sleep(1)
 
     # libadwaita's alert, a window named by its heading.
     dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
@@ -2781,8 +2757,9 @@ def _share_subdir_on_the_left(app, then_switch=True):
     through the localtest backend, not through a local path.
     """
     _open_the_share(app)
+    before = app.panel_files(0)
     _into_the_home_on_the_share(app, "subdir")
-    time.sleep(1.5)
+    app.wait_for_new_listing(before, timeout=20)
     if then_switch:
         app.press("Tab")
 
@@ -2997,10 +2974,12 @@ def test_forgetting_a_server_drops_it_from_the_menu():
         assert app.open_network_menu(0) == ["alpha", "beta", "gamma", app.CONNECT_ITEM]
 
         app.forget_network_server("beta")
-        time.sleep(1)
 
         # The menu stays open, so the row simply goes
-        assert app.network_menu_items() == ["alpha", "gamma", app.CONNECT_ITEM]
+        _wait_until(
+            lambda: app.network_menu_items() == ["alpha", "gamma", app.CONNECT_ITEM],
+            f"the menu holds {app.network_menu_items()}",
+        )
         assert app.open_network_menu(1) == ["alpha", "gamma", app.CONNECT_ITEM]
 
 
@@ -3010,9 +2989,11 @@ def test_forgetting_every_server_leaves_the_menu_usable():
         assert app.open_network_menu(0) == ["only", app.CONNECT_ITEM]
 
         app.forget_network_server("only")
-        time.sleep(1)
 
-        assert app.network_menu_items() == [app.CONNECT_ITEM]
+        _wait_until(
+            lambda: app.network_menu_items() == [app.CONNECT_ITEM],
+            f"the menu holds {app.network_menu_items()}",
+        )
 
 
 def test_the_network_menu_offers_connecting_when_nothing_is_remembered(app):
@@ -3508,9 +3489,7 @@ def _do_the_four_operations(app):
 
     # The right panel into subdir, so that F6 has somewhere to go.
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     app.press("Tab")
     app.focus_row("gamma.log")
     app.press("F6")
@@ -3586,9 +3565,7 @@ def _create_folder(app, name):
 
 def _right_panel_into_subdir(app):
     app.press("Tab")
-    app.focus_row("subdir")
-    app.press("Return")
-    time.sleep(1.5)
+    app.enter("subdir")
     app.press("Tab")
 
 
@@ -4140,8 +4117,7 @@ def test_delete_in_the_path_entry_is_the_entrys(app):
     app.press("l", mods=["ctrl"])
     app.press("Delete")
     app.press("Delete", mods=["shift"])
-    time.sleep(1)
-    assert app.panel_path() != shown, "Delete never reached the path entry"
+    _wait_until(lambda: app.panel_path() != shown, "Delete never reached the path entry")
     assert app.exists("alpha.txt"), "Delete in the path entry deleted a file"
     assert len(app.window_titles()) == 1, "Delete in the path entry asked about deleting"
 
