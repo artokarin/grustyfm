@@ -40,6 +40,7 @@ impl Default for Place {
 
 /// Navigation history over places — folders and searches in the panel, any `P` in the
 /// tests, which need no search to run.
+#[derive(Clone)]
 pub(super) struct NavigationHistory<P = Place> {
     entries: Vec<P>,
     current_index: usize,
@@ -116,6 +117,21 @@ impl<P: Clone + PartialEq> NavigationHistory<P> {
         let place = self.entries.get(index)?.clone();
         self.current_index = index;
         Some(place)
+    }
+
+    /// Leaves out `place` wherever it is but where the history stands: a folder that would
+    /// not open, which back and forward would only lead to again.
+    pub(super) fn forget(&mut self, place: &P) {
+        let mut index = 0;
+        let current = self.current_index;
+        self.entries.retain(|entry| {
+            let keep = index == current || entry != place;
+            if !keep && index < current {
+                self.current_index -= 1;
+            }
+            index += 1;
+            keep
+        });
     }
 
     pub(super) fn can_go_back(&self) -> bool {
@@ -279,6 +295,28 @@ mod tests {
         h.add(PathBuf::from("/new"));
         assert!(h.entries.len() <= MAX_HISTORY_ENTRIES);
         assert_eq!(*h.entries.last().unwrap(), PathBuf::from("/new"));
+    }
+
+    /// A folder that would not open is left out wherever it is, and the history stays
+    /// where it stood — even when the folder is where it stands.
+    #[test]
+    fn a_place_forgotten_goes_and_the_history_stays_where_it_stood() {
+        let path = |name: &str| PathBuf::from(name);
+        let mut h = NavigationHistory::<PathBuf>::new(path("/a"));
+        for name in ["/dead", "/b", "/dead", "/c"] {
+            h.add(path(name));
+        }
+        h.back(); // At the second "/dead".
+        h.back(); // At "/b".
+        h.forget(&path("/dead"));
+        assert_eq!(h.entries().cloned().collect::<Vec<_>>(), [path("/a"), path("/b"), path("/c")]);
+        assert_eq!(h.back(), Some(path("/a")));
+        assert_eq!(h.forward(), Some(path("/b")));
+        assert_eq!(h.forward(), Some(path("/c")));
+
+        h.add(path("/dead"));
+        h.forget(&path("/dead"));
+        assert_eq!(h.entries().count(), 4, "the place it stands at went");
     }
 
     #[test]

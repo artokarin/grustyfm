@@ -195,10 +195,7 @@ impl FilePanel {
                 popover,
                 move |_| {
                     popover.popdown();
-                    let target = panel.imp().history.borrow_mut().jump(offset);
-                    if let Some(place) = target {
-                        panel.go_to_place(place);
-                    }
+                    panel.move_through_history(|history| history.jump(offset));
                 }
             ));
             list.append(&item);

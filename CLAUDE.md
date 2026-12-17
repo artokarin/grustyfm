@@ -867,7 +867,11 @@ share that is already mounted there) does.
   not applied, so the rows already on screen stay: `navigate_to` no longer gates on
   `exists()` and `is_dir()` — two `stat` calls that block the main loop on a hung mount,
   the very freeze the asynchronous read exists to avoid — and instead lets the read
-  answer and puts the panel back where it was if the answer is no.
+  answer and puts the panel back where it was if the answer is no — **and the history of
+  back and forward with it** (`Revert` in [mod.rs](src/file_panel/mod.rs)): a navigation
+  keeps the history as it was, and a folder that would not open is left out of it, wherever
+  it is. It used to stay, and the first Alt+← led to where the panel already stood; a
+  folder gone that back or forward led to stayed a step there for ever.
 - **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
   `clicked => $handle_copy() swapped` and resolved through
   `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by

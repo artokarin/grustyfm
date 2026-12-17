@@ -3109,6 +3109,33 @@ def test_a_typed_path_that_leads_nowhere_stays_and_says_so(app):
 
 
 @NEEDS_KEYBOARD
+def test_a_folder_that_would_not_open_is_not_a_step_back():
+    """The panel goes back from a folder it may not read, and the history with it: Alt+←
+    then leads where the panel was before, at once. The folder stayed in the history, and
+    the first Alt+← led to where the panel already stood."""
+    with App(dirs=["sub", "locked"], modes={"locked": 0o000}) as app:
+        app.focus_row("sub")
+        app.press("Return")
+        _wait_for_path(app, app.path("sub"))
+        app.focus_row("..")
+        app.press("Return")
+        _wait_for_path(app, app.home)
+
+        app.focus_row("locked")
+        app.press("Return")
+        _wait_until(
+            lambda: app.find_all("label", root=app.main_window(), depth=POPOVER_DEPTH)
+            and any("locked" in (label.get_name() or "")
+                    for label in app.find_all("label", root=app.main_window(), depth=POPOVER_DEPTH)),
+            "nothing said the folder would not open",
+        )
+        _wait_for_path(app, app.home)
+
+        app.press("Left", mods=["alt"])
+        _wait_for_path(app, app.path("sub"))
+
+
+@NEEDS_KEYBOARD
 def test_a_slash_in_the_list_starts_a_path(app):
     app.press("slash")
     _wait_for_path(app, "/")

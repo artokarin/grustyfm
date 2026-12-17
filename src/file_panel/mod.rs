@@ -210,8 +210,10 @@ mod imp {
         /// back, should the folder not open — while that read is in flight. A read started
         /// meanwhile with nowhere of its own to go back to (a refresh, the hidden files
         /// switch) calls the navigation's off, and takes this over in its place.
-        pub(in crate::file_panel) reading_reverts_to:
-            RefCell<Option<(PathBuf, Option<Rc<super::search::Run>>)>>,
+        pub(in crate::file_panel) reading_reverts_to: RefCell<Option<super::Revert>>,
+        /// The history as it stood before the navigation about to be read, which moved it:
+        /// put back should the folder not open. Set by the navigations, taken by the read.
+        pub(in crate::file_panel) history_before: RefCell<Option<super::NavigationHistory>>,
         /// Bumped by every navigation, and by every line typed into the path entry. What a
         /// typed path names is found out asynchronously, and an answer that arrives after
         /// the user has gone somewhere else is dropped rather than obeyed.
@@ -403,6 +405,17 @@ mod imp {
     impl BoxImpl for FilePanel {}
 }
 
+/// What a navigation being read goes back to should the folder not open: where the panel
+/// stood, the search it showed there, and the history as it was.
+#[derive(Clone)]
+pub(in crate::file_panel) struct Revert {
+    path: PathBuf,
+    results: Option<std::rc::Rc<search::Run>>,
+    /// Back and forward used to keep a folder that would not open, and a navigation that
+    /// failed cut off everything ahead of it as well.
+    history: Option<NavigationHistory>,
+}
+
 glib::wrapper! {
     pub struct FilePanel(ObjectSubclass<imp::FilePanel>)
         @extends gtk::Box, gtk::Widget,
@@ -521,12 +534,16 @@ impl FilePanel {
     ) {
         let imp = self.imp();
         let in_flight = imp.listing_generation.get() != imp.finished_generation.get();
-        let (revert_to, results) = match imp.reading_reverts_to.take() {
-            Some((previous, then)) if revert_to.is_none() && in_flight => (Some(previous), then),
-            _ => (revert_to, results),
+        let history = imp.history_before.take().filter(|_| revert_to.is_some());
+        let reverting = match imp.reading_reverts_to.take() {
+            Some(reverting) if revert_to.is_none() && in_flight => Some(reverting),
+            _ => revert_to.map(|path| Revert { path, results, history }),
         };
-        imp.reading_reverts_to
-            .replace(revert_to.clone().map(|previous| (previous, results.clone())));
+        imp.reading_reverts_to.replace(reverting.clone());
+        let (revert_to, results) = match reverting {
+            Some(Revert { path, results, .. }) => (Some(path), results),
+            None => (None, None),
+        };
         let generation = imp.listing_generation.get().wrapping_add(1);
         imp.listing_generation.set(generation);
         self.show_loading_after_a_moment(generation);
@@ -573,7 +590,7 @@ impl FilePanel {
                     }
                 }
                 panel.imp().finished_generation.set(generation);
-                panel.imp().reading_reverts_to.take();
+                let history = panel.imp().reading_reverts_to.take().and_then(|r| r.history);
                 panel.set_loading(false);
                 panel.sync_wastebasket_bar();
                 // A directory there was no reading used to come back as an empty one,
@@ -587,6 +604,11 @@ impl FilePanel {
                         _ => panel.report_error(&message),
                     }
                     if let Some(previous) = revert_to {
+                        // The history as it was, less the folder that would not open.
+                        if let (Some(mut history), Some(failed)) = (history, &visit) {
+                            history.forget(&Place::Folder(failed.clone()));
+                            panel.imp().history.replace(history);
+                        }
                         panel.show_where_it_stands(&previous);
                     }
                     if let Some(run) = results.into_inner() {
@@ -811,27 +833,41 @@ impl FilePanel {
     /// as the mount takes to give up — the very freeze the asynchronous read was written
     /// to avoid. The read decides instead, and puts the panel back if the answer is no.
     ///
-    /// The history entry is made either way, as a browser's is: a path that would not open
-    /// is still somewhere the user asked to go, and back and forward stay coherent.
+    /// The history entry is made at once, so that the buttons follow at once, and taken
+    /// back with the panel should the folder not open — the history as it was put back,
+    /// what was ahead of it included. It used to stay: back led to where the panel already
+    /// was, and forward to a folder that would not open.
     pub fn navigate_to(&self, new_path: &Path) {
-        self.imp().history.borrow_mut().add(Place::Folder(new_path.to_path_buf()));
-        self.navigate_to_path_no_history(new_path);
+        self.move_through_history(|history| {
+            history.add(Place::Folder(new_path.to_path_buf()));
+            Some(Place::Folder(new_path.to_path_buf()))
+        });
     }
 
     /// Navigates back through the history.
     pub fn navigate_back(&self) {
-        let previous = self.imp().history.borrow_mut().back();
-        if let Some(place) = previous {
-            self.go_to_place(place);
-        }
+        self.move_through_history(NavigationHistory::back);
     }
 
     /// Navigates forward through the history.
     pub fn navigate_forward(&self) {
-        let next = self.imp().history.borrow_mut().forward();
-        if let Some(place) = next {
-            self.go_to_place(place);
+        self.move_through_history(NavigationHistory::forward);
+    }
+
+    /// Moves the history by `step` and goes where it says — a folder with the history as it
+    /// was kept by, for the read to put back should the folder not open: a folder gone that
+    /// back or forward leads to is then left out, and the history stays where it stood.
+    pub(in crate::file_panel) fn move_through_history(
+        &self,
+        step: impl FnOnce(&mut NavigationHistory) -> Option<Place>,
+    ) {
+        let imp = self.imp();
+        let before = imp.history.borrow().clone();
+        let Some(place) = step(&mut imp.history.borrow_mut()) else { return };
+        if matches!(place, Place::Folder(_)) {
+            imp.history_before.replace(Some(before));
         }
+        self.go_to_place(place);
     }
 
     /// Goes to a place the history already holds: a folder is read again, the results of a
