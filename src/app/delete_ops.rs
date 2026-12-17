@@ -243,7 +243,7 @@ impl AppWindow {
             .heading(heading)
             .body(body)
             .close_response(CANCEL)
-            .default_response(DELETE)
+            .default_response(CANCEL)
             .build();
         let answer_label = if why == Why::Emptying {
             tr!("Empty the Wastebasket")
@@ -261,8 +261,12 @@ impl AppWindow {
             .downcast_ref::<AppWindow>()
             .and_then(|window| window.imp().settings.get())
             .is_some_and(|settings| settings.boolean(CONFIRM_PERMANENT_KEY));
+        // Enter cancels, as Nautilus's does: Shift+F8 and an Enter in passing took files
+        // for good. Typed for, the name or the number is the confirmation, and Enter in the
+        // field deletes once it is right — the answer is grey until then.
         if asks_for_typing {
             let entry = typing_field(&extra, doomed, &dialog);
+            dialog.set_default_response(Some(DELETE));
             dialog.set_focus(Some(&entry));
         }
         if extra.first_child().is_some() {

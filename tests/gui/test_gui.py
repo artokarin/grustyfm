@@ -3917,6 +3917,21 @@ def test_deleting_several_permanently_can_wait_for_their_number():
 
 
 @NEEDS_KEYBOARD
+def test_enter_on_the_question_of_deleting_permanently_deletes_nothing(app):
+    """Enter cancels, as in Nautilus: Shift+F8 and an Enter in passing used to take the file
+    for good. Deleting is the answer's button, picked on purpose."""
+    app.focus_row("alpha.txt")
+    app.press("F8", mods=["shift"])
+    title = 'Удалить файл "alpha.txt" безвозвратно?'
+    app.wait_for_dialog(title)
+    app.press("Return")
+    app.wait_for_dialog_closed(title)
+    time.sleep(0.5)
+    assert app.exists("alpha.txt"), "Enter deleted the file for good"
+    assert _trashed(app) == []
+
+
+@NEEDS_KEYBOARD
 def test_without_the_setting_nothing_is_typed(app):
     app.focus_row("alpha.txt")
     app.press("F8", mods=["shift"])

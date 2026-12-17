@@ -2393,7 +2393,10 @@ share that is already mounted there) does.
   Shift+Delete, a Shift+click on the F8 button and the menu's "Delete permanently"; and
   F8 itself wherever there is no wastebasket — a server, an administrator's place — or the
   wastebasket refuses one. Delete is F8. It always asks, with libadwaita's `AlertDialog`
-  (1.5): a widget fits under its text and its answer is drawn destructive. Several files
+  (1.5): a widget fits under its text and its answer is drawn destructive. **Enter cancels**,
+  as in Nautilus — Shift+F8 and an Enter in passing took files for good — but with the
+  typing below, where what is typed is the confirmation and Enter in the field deletes once
+  it is right; undoing a copy on a server asks the same way. Several files
   are listed there, a `GtkListView` measured on a row beforehand as the checksum window's,
   so that Ctrl+A over thousands builds a screenful. With `confirm-permanent-deletion` (off
   by default, "Deletion" in the preferences) the answer is greyed until what is typed

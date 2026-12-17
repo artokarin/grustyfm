@@ -229,7 +229,8 @@ impl AppWindow {
         );
         dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &tr!("Delete"))]);
         dialog.set_response_appearance("delete", libadwaita::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("delete"));
+        // Enter cancels: the copies go for good, as Shift+F8's do.
+        dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
         dialog.choose(Some(&window.clone()), gio::Cancellable::NONE, move |answer| {
             if answer != "delete" {
