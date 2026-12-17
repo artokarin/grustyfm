@@ -1,0 +1,178 @@
+# Windows, dialogs and keys
+
+*Part of the notes for working on GrustyFM; the index is in [CLAUDE.md](../../CLAUDE.md). Measured, not assumed, as everywhere there.*
+
+The widgets and how they are built and taken down, the two kinds of dialog, the window kept as it was closed, the shortcuts window, and which key controller takes which key.
+
+- **Widgets**: `AppWindow` and `FilePanel` are GObject subclasses of
+  `Gtk.ApplicationWindow` and `Gtk.Box`; their trees live in
+  [app_window.blp](../../src/app/app_window.blp) and
+  [file_panel.blp](../../src/file_panel/file_panel.blp) and reach the code as
+  `#[template_child]` fields on the `imp` struct. The window's template embeds the
+  panels as `$GrustyFmFilePanel`, so `FilePanel::ensure_type()` must run in
+  `class_init` before the template is parsed. Handlers capture the widget with
+  `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
+  the object itself owns. `Rc` appears in one place only: the conflict dialog's `Fn`
+  callback, shared across its five button handlers and its close request
+  ([replace_dialog.rs](../../src/app/replace_dialog.rs)). It dies with the window it belongs
+  to. The progress dialog used to need two more — one per completion callback, and one
+  for its per-file widget map — and both went with the rework described below.
+- **Two kinds of dialog: a question and a form.** A question is libadwaita's
+  `AlertDialog` — an error (`ui::error_dialog`), a confirmation, and the short ones that ask
+  for a line, F2, F7 and Num+, their fields its extra child; it closes as it is answered,
+  and Escape is its close response. A form is a window of its own built with
+  [ui.rs](../../src/ui.rs)'s helpers — F5 and F6, the conflict, the progress window, connecting
+  to a server. GTK's `AlertDialog` was a third kind beside them, and went: errors and
+  confirmations looked unlike F8's question.
+- **A dialog whose callback carries an operation must answer when it is closed.** Every
+  hand-built `gtk::Window` in here is dismissed by its buttons *and* by the window
+  manager's X, and GTK reports the second through `connect_close_request`. Where the
+  callback is the only thing that continues the work, losing it loses the work in
+  silence: closing the conflict dialog used to abandon the whole copy — nothing copied,
+  no toast, not a line in the log. The rule is `ui::answer_once` plus a close request
+  that supplies the default answer; the wrapper is what stops the close firing a second
+  answer behind a button that was already pressed.
+
+  **A modal dialog closes before its answer runs.** The answer may open the progress
+  window, and a completed copy closes that at once. Shown while the previous modal was
+  still up and closed before the compositor had mapped it, it left Mutter (GNOME,
+  Wayland) dimming the main window for good with nothing on top — reproduced on a live
+  session, and cured by the order alone. So the conflict dialog's buttons close the window
+  and *then* answer (the close request, told a button is on its way, stays silent), and
+  the copy dialog closes before it starts the copy. Xvfb and openbox do not show this.
+
+  An operation's window asks what its X means while the operation goes on: stop it, go on
+  in the background, or neither (`ask_before_closing` in
+  [progress_dialog.rs](../../src/progress_dialog.rs)); it used to *be* the operation, its X a
+  Cancel. The main window asks before it closes while operations are unfinished (see
+  "File operations run in the background"). And the
+  connect dialog captures its panel **strongly**: with
+  `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
+  body, navigation included, so the share mounted and the panel never went there.
+- **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
+  `clicked => $handle_copy() swapped` and resolved through
+  `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by
+  `klass.bind_template_instance_callbacks()`. `swapped` is what makes `&self` the
+  first argument; the macro takes only as many signal arguments as the method
+  declares. A name that matches nothing is **fatal at startup** — GTK refuses to
+  build the template (`No function named ...`), so every GUI test catches it. A name
+  that matches the *wrong* handler is silent, which is why
+  `test_toolbar_buttons_are_wired` clicks the buttons for real.
+- **The window comes back as it was closed** ([window_state.rs](../../src/app/window_state.rs)),
+  as the gtk-rs book does it: the close request writes `default_size()` — which GTK keeps
+  as the size of the window *not* maximized, so a maximized one is restored to it — and
+  `is_maximized()` into `window-width`, `window-height` and `window-maximized`, before the
+  question about unfinished operations (a close that question holds off has saved for
+  nothing, harmlessly); `AppWindow::new` sets them back before the window is shown, and
+  the template sets no size. The shutdown calls `gio::Settings::sync`, or the write could
+  still be on its way to dconf as the process ends. **The window cannot be narrower than
+  its toolbar**, about 1142 pixels: a smaller width asked for comes out at that — measured,
+  which is why the GUI tests use 1250, narrower than the X11 run's 1280-pixel screen, which
+  openbox does not let a window pass. The **divider** is `panel-split`, the share of the
+  width the left panel takes, so a window of another size divides in the same proportion;
+  it can only be placed once the panes have a width, so a handler on `notify::max-position`
+  — GtkPaned works that out at its first allocation — places it and disconnects, and from
+  then on GTK keeps the proportion, both panels being resizable. With
+  `remember-panel-split` off ("Display" in the preferences) the panels start even, and
+  turning it off evens them at once; the share is written either way, so turning it on
+  again brings back the last. Driven in the tests through the display
+  (`App.resize_window`, `window_size`) and the title bar's "Развернуть" — **and waited for
+  in the application too** (`app_window_size`, over AT-SPI): the display can know the new
+  size first, and a close in between wrote the old one, one full X11 run in five or so.
+- **Construction order**: `constructed()` only wires signals; anything needing
+  `Application` or GSettings happens in `AppWindow::new` afterwards. Focus is grabbed
+  **after** the panels are pointed at a directory — `grab_focus` on an empty list
+  model leaves no focused row, which the arrow-key GUI test catches.
+- **Disposal differs between the window and the panel.** `FilePanel` (a `GtkBox`) just
+  calls `dispose_template()`. `AppWindow` must **unset `child` and `titlebar` first**:
+  `gtk_widget_dispose_template()` unparents the template's widgets directly, but
+  `GtkWindow` also keeps those two in private fields that `gtk_widget_unparent()` does
+  not clear. Unparenting the child dropped its last reference, and the `GtkWindow`
+  dispose that glib chains up to afterwards freed it a second time —
+  `Gtk-CRITICAL: gtk_widget_unparent: assertion 'GTK_IS_WIDGET (widget)' failed` on
+  every quit. Going through `set_child(None)`/`set_titlebar(None)` clears the private
+  fields too. Reproduce with a real `WM_DELETE_WINDOW`: SIGTERM never runs dispose, so
+  the GUI tests cannot see this class of bug at all.
+- **The shortcuts window is GTK's, built when asked for and destroyed when closed**
+  ([shortcuts.rs](../../src/app/shortcuts.rs)), behind an action of our own named as GTK's
+  help overlay's is, `win.show-help-overlay`; while it is open, the action brings it
+  forward. The accelerator (`<Control>question`) is set on the application, as GNOME
+  applications do. It used to *be* the help overlay
+  (`gtk_application_window_set_help_overlay()`), which keeps the window hidden between
+  openings — and **no window may be kept hidden here**, because of a GTK 4.14 bug that
+  crashes the application under any AT-SPI client, a screen reader as much as the GUI
+  tests. The root's `GetChildAtIndex`, asked for an index past the windows shown, answers
+  with the *last* window in GTK's list, shown or not, and a hidden one has no object path:
+  SIGSEGV in `handle_accessible_method` (gtkatspiroot.c:316, `g_variant_new ("((so))",
+  name, NULL)`). A client that counts two windows and asks for the second as the progress
+  window closes itself does exactly that — after every copy. Found by three GUI tests
+  failing on every run (a commit that had passed them failed them too), caught under gdb
+  with Ubuntu's debuginfod, and confirmed by destroying the overlay: five crashes in five
+  runs before, none after. GTK's `main` answers with an error instead; Ubuntu 24.04 has
+  4.14.5. The "flaky" progress-window test was this all along.
+
+  There used to be ~160 lines of hand-built boxes, frames and monospace labels here;
+  `GtkShortcutsWindow` lays the groups out in columns, renders the accelerators through
+  `GtkShortcutLabel` — `<Alt>Left` becomes "Alt + ←", with the key names in GTK's own
+  translation — and brings its own search.
+  Two things this depends on:
+  - **GTK 4.14, hence the `v4_14` feature.** `gtk_shortcuts_window_add_section()` and
+    its two companions did not exist before it; the only documented way to fill the
+    window in was a `GtkBuilder` file, which no binding could do from code. Building
+    the sections in Rust keeps the strings next to the `tr!` calls that already hold
+    the same wording for the toolbar.
+  - **`add_section`, never `set_child`.** The window keeps its pages in a stack of its
+    own; `set_child` would replace the lot.
+  - **One page, eighteen lines a column** (`max_height`; GTK's default is fifteen, and a
+    group's title counts as a line). A group that does not fit starts the next column, and
+    a third column is a second page. The groups are thirty-five lines: the file operations
+    and the marks seventeen, the rest eighteen. At fifteen the general group already had a
+    second page to itself, and with the marks' group GTK filled two pages in an order of
+    its own, the navigation off the first; twenty made the window a thousand pixels high.
+    So keys that belong together share a line: Ctrl+A and Ctrl+Shift+A, Num+, Num− and
+    Num*, the sorting's two by two — with the marks' fourth line the sorting went to a
+    second page — and Alt+← and Alt+→, which made room for Ctrl+R. Num* on Ctrl+A's line widened the column of keys for both groups in it.
+- **Five key controllers, not one**: the window's ([mod.rs](../../src/app/mod.rs), phase
+  `Capture`, so it runs first) takes F2–F9, `Shift+F5`, `Shift+F6`, `Shift+F8` and
+  `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead of the F-keys, which ignore modifiers, or
+  Ctrl+F5 would copy), Delete and Shift+Delete (let through while typing: a text field's
+  own), `Ctrl+H`,
+  `Ctrl+L`/`Alt+D`, `Ctrl+Z`, `Ctrl+Shift+C` (let through while typing, like Ctrl+Z),
+  `Alt+Enter`/`Ctrl+I`, `Ctrl+F`/`Alt+F7` (ahead of F7), Num+, Num− and Num* (let through
+  while typing: the keypad's plus is a plus in a text field; the same keys elsewhere on
+  the keyboard are the quick search's) and `Tab`; the quick search's
+  ([quick_search.rs](../../src/file_panel/quick_search.rs), `Capture` on the list — the list
+  view takes the arrows and Enter in the bubble phase, before a controller on the column
+  view would see them) takes a character typed in the list, and while a search is on
+  Backspace, ↑, ↓ and Escape; the marks' ([marks.rs](../../src/file_panel/marks.rs), `Capture`
+  on the list too) takes Insert and Space (Space only while no name is being typed),
+  Shift with the keys that move, Ctrl+A and Ctrl+Shift+A, and Ctrl with the keys that move
+  — GTK's would move its focus without the cursor — and in Nautilus's way Insert alone; the
+  panel's ([handlers.rs](../../src/file_panel/handlers.rs)) takes `Alt+←`/`Alt+→` for history,
+  `/` or `~` typed in the list, which start a path (the quick search lets `/` through, and
+  `~` too unless a name is under way), Escape that stops a search of the tree (after the
+  quick search's, which ends the typing first), and the Menu key and Shift+F10 —
+  there and not in the window's, since in the path entry Shift+F10 is the entry's own
+  menu; the path entry's
+  ([address.rs](../../src/file_panel/address.rs), `Capture` on the entry) takes Escape, and
+  Tab, the arrows and Enter for the completion's list. The window's `match` ends in
+  `Propagation::Proceed`, which is what lets the others' keys through it — and **Tab is
+  let through while either path entry has the keyboard**: it completes there, and never
+  switches panels from the middle of a path. A new hotkey goes into whichever owns the
+  state it acts on.
+
+  **A chord is matched with `ui::is_chord`, not by its keyval.** The keyval a controller
+  hands over belongs to the layout in use, so with a Russian one active Ctrl+L arrives as
+  Ctrl+Д and `gdk::Key::l` matches nothing. `gdk_key_event_matches` checks the physical key
+  against every layout, as GTK's own shortcuts do. F-keys and Tab are the same on every
+  layout and need none of this. `Ctrl+Shift+H` is in none of the three: it is the
+  application's accelerator for `app.history`, which is also what puts it next to the item
+  in the menu, and `is_chord(h, CONTROL)` lets it through, the match being exact —
+  `test_ctrl_shift_h_opens_the_history_and_leaves_the_hidden_files_alone` holds it to that.
+
+  **`Ctrl+Z` is *not* an accelerator, for the opposite reason**: it has to lose to a text
+  field. An application accelerator is matched before the focused widget sees the key —
+  measured: with `app.undo` bound to `<Control>z`, Ctrl+Z typed in the path entry undid the
+  last file operation instead of the typing. So the window's controller takes it and lets
+  it through while an `Editable` has the keyboard (`AppWindow::typing`), and the menu item
+  only *shows* it, through the `accel` attribute in the markup.

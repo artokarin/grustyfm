@@ -1,0 +1,495 @@
+# File operations
+
+*Part of the notes for working on GrustyFM; the index is in [CLAUDE.md](../../CLAUDE.md). Measured, not assumed, as everywhere there.*
+
+Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a file is written, replacing and merging, the operations in the background, F5 and F6.
+
+- **Copy buffer**: 1 MB
+- **One plan, one walk**: [copy_plan.rs](../../src/copy_plan.rs) walks the source tree once
+  and produces a `CopyPlan` — directories (empty ones included), symbolic links and
+  files, parents before their contents. That single list feeds the progress dialog, the
+  executor and the MD5 pass. There used to be three walks with three different ideas of
+  what counts, and the one that drove the copy held *files only*: empty directories and
+  links were silently dropped while the operation reported success. Anything that needs
+  to know what a copy will do asks the plan.
+- **No walk over a tree is a call for each folder**: the plan's (`add_to_plan`), the one
+  deletions share (`gfile::contents_first`, behind `delete_tree` and Shift+F8), the folder's
+  size, the permissions given to contents and the count of what a move left are loops over
+  a stack of their own, in the order the recursion had. A tree some thousands of folders
+  deep overflowed the thread's stack, which aborts the application. The tests walk fifteen
+  hundred levels on a thread of 256 KB (`utils::deep`); deleting them is not tested so,
+  because gvfs's metadata module, which GIO calls on every deletion, recurses over the
+  path's parts itself (some 200 bytes a part, more than 256 KB there) and answers over the
+  bus — sixteen seconds for those fifteen hundred.
+- **Every file operation goes through GIO** ([gfile.rs](../../src/gfile.rs)): the plan's walk,
+  copying, moving, F2, F7, F8, F3 and the MD5 pass. Paths stay `PathBuf`s, and
+  `gio::File::for_path` decides where each call goes — a `GLocalFile` for a local path, a
+  `GDaemonFile` (`sftp://…`, `mtp://…`) for one under `$XDG_RUNTIME_DIR/gvfs`, which talks to
+  the backend directly. So there is **one** code path and no "local or remote" branch above
+  that module. (Listing a directory is the exception on purpose: gvfs is listed through
+  GIO already, and local listing stays on `std::fs`, see below.)
+
+  Going through the FUSE mount instead was wrong per backend, measured on a phone with gvfs
+  1.54.4 — and read in its sources:
+  - **mtp**: a FUSE `rename` is `g_file_move` in gvfsd-fuse, which libmtp refuses within one
+    folder ("could not move object", EIO), so every copy that wrote aside and renamed into
+    place failed. `g_file_set_display_name` renames the same file in 0.08 s.
+  - **gphoto2**: a FUSE `write` only `memcpy`s into the daemon's memory (the whole file);
+    the upload happened in the `rename`, which then downloaded the file and uploaded it
+    again — 1.4 s for 20 MB against 0.66 s for `g_file_copy`.
+  - gvfsd-fuse implements neither `fsync` nor `flush`, and a file reaches its backend's
+    `close` only on FUSE `RELEASE`, which the kernel sends after `close(2)` has returned.
+  - `st_dev` is one number for every gvfs mount (they share a FUSE filesystem), so a share
+    and a phone looked like one volume. `gfile::same_filesystem` compares `id::filesystem`
+    instead: `l<dev>` locally, the mount (`sftp:host=…`) on gvfs.
+
+  What the engine does on that phone now, 8 MB through `execute_copy_plan` and the rest of
+  `gfile` (`gvfs_probe`, see "Checking a real device" in [remote-and-archives.md](remote-and-archives.md)): **mtp** — copy 2.9 s cold and 0.32 s warm, rename
+  0.06 s, move into a subfolder 0.23 s natively, recursive delete 0.21 s. **gphoto2** —
+  copy 0.48 s, rename 0.32 s (the backend downloads and re-uploads, its own doing), delete
+  0.52 s, and a move into a subfolder answered `NotSupported`, which is exactly what
+  `falls_back_to_copying` is for.
+
+  Rules that follow. **A rename within a folder is `set_display_name`** (`gfile::rename_to`
+  for our own aside names, F2, `DisplacedDirs`), never a move. **A cancellation reaches
+  GIO**: the reporter carries a `gio::Cancellable`, cancelled by Cancel and by the window's
+  X, so a call stuck in a backend is interrupted too; `io_ctx` turns GIO's `Cancelled` into
+  `FmError::Cancelled`. `gfile::to_io` must **not** map it to `ErrorKind::Interrupted` —
+  `read_full` retries that as EINTR, and a cancelled copy then never stopped (it hung a unit
+  test before it could hang the app). Unit tests run with no session bus (`env -u
+  DBUS_SESSION_BUS_ADDRESS cargo test`): GIO needs none for local files.
+- **Every entry is classified without following links**, top-level selections included
+  (`gfile::query(path, false, …)`). `is_dir()`/`is_file()` resolve the link, which is why a
+  link the user picked directly ignored the chosen `SymlinkMode` and was copied as a plain
+  file.
+- **A file is written with `g_file_replace`** (`Destination` in
+  [copy_manager.rs](../../src/copy_manager.rs), flags `PRIVATE | REPLACE_DESTINATION`). What that
+  does with a file already there is the backend's business and exactly what is wanted:
+  locally the content goes to `.goutputstream-XXXXXX` and replaces the old file only on
+  `close`, so a cancelled or failed copy leaves the previous version as it was; and
+  `REPLACE_DESTINATION` replaces a link rather than writing through it (without it GIO
+  opens what the link points at — checked). A **new** file is written under its own name
+  from the first byte, so `Destination`'s `Drop` deletes it on every way out but success —
+  **and only a file made with `g_file_create` counts as new**, asked where the look
+  (`gfile::absent`: the backend's `NotFound`, not any failed look) found nothing. It used
+  to be `!exists()`, and a look that failed — a server timing out, a `stat` refused — made
+  the file there "new": written over, then deleted when the copy failed. `created` in
+  `copy_async` (what counts as merged into, and `fresh` in the journal) asks `absent` too.
+  **The stream must be closed, never dropped, on a failure**: its finalizer would close it
+  normally and complete the replacement with the partial content. `Drop` closes it with an
+  already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
+  `a_replacement_cancelled_halfway_keeps_the_old_content` is the test). The file is 0600
+  until complete; its permissions are set after `close`, not fatally. Directory modes come
+  last, deepest first: a `0555` directory applied on the way down would refuse its own
+  contents. There used to be a temporary file of our own and a `rename` into place — the
+  mtp failure above.
+
+  **The permissions are `cp`'s for a copy and `mv`'s for a move** (`modes::carried`, told
+  which by `Carry`). A copy — F5, Shift+F5, a drop — takes the source's reading, writing
+  and running less the umask, and never set-user-id, set-group-id or sticky: they were
+  carried over, so a program of the user's copied into an administrator's place ran as
+  root, and a user whose umask keeps their files to themselves got copies anyone could
+  read (`gio copy` keeps all of it — measured, 4755 stays 4755 — `cp` gives 755). A move
+  that copies (`execute_copy_part`) keeps the permissions as they were, the special bits
+  only while the copy has the source's owner and group — asked of the copy only where a
+  source has them; `mv` and `cp -p` drop them where they cannot keep the owner, and a copy
+  here is the owner's who makes it, root's in an administrator's place. A source whose
+  place keeps no permissions (a phone, WebDAV) gives a new file's and a new folder's,
+  `0666` and `0777` less the umask; such a copy used to stay at its 0600. **Only a folder
+  the copy made is given permissions** (`make_directory` says whether it made it): one
+  merged into keeps its own, as `cp` and Nautilus leave it — a folder of 0700 merged with
+  one of 0755 used to be opened to everyone. And a folder a copy makes keeps the
+  set-group-id bit the kernel gave it inside a folder that has one, so that a group's
+  shared folder stays one; a `chmod` to the source's permissions took it away. The umask is
+  read once from `/proc/self/status` (`modes::umask`): `umask(2)` tells it only by setting
+  it, under every other thread's feet.
+- **The window names the call the copy is stuck in** (`Wait` in
+  [progress_dialog.rs](../../src/progress_dialog.rs)). `copy_file_buffered` announces each
+  `read`, `write` and `close` — and, written past the cache, the `fsync` before the
+  `close` — and the speed line shows "Writing cached data to the disk... 0:12" once one has
+  blocked for over a second. A `write` that blocks mid-copy is the kernel throttling once
+  its dirty-page limit is reached; `close` is announced because on gphoto2 it is the whole
+  upload.
+
+  **Through the cache a copy waits for no disk**, as `cp` and Nautilus wait for none: it is
+  done once the kernel holds its data, and ejecting a stick waits for the rest. There used
+  to be an `fsync` at the end of every file, and a thousand small files onto a stick took
+  many times as long as `cp`'s (on this machine's NVMe, a thousand files of 4 KB: 0.01 s
+  without, 1.19 s with — on a stick each one writes the FAT besides). A file replaced is
+  safe all the same: `g_file_replace` syncs the new content itself before its rename over
+  the old (strace, GLib 2.88; a file it creates, it does not), and a move across disks
+  removes its source as `mv` does. **Done meaning on the disk is the copy dialog's "Write
+  directly to the disk"**, below, which keeps the `fsync` at the end of every file
+  (`Destination::waits_for_the_disk`).
+- **"Write directly to the disk" in the copy dialog is `O_DIRECT`** (`WriteMode` in
+  [copy_manager.rs](../../src/copy_manager.rs)), not a periodic `fsync`: the cache is left alone
+  rather than flushed on a timer. It is set with `fcntl` on the descriptor under the GIO
+  stream (`FileDescriptorBased`), so it applies to **local** destinations only — a gvfs
+  stream has no descriptor. The buffer is aligned to 4096 (`AlignedBuffer`) and every block
+  is read in full (`read_full`), because an unaligned write under `O_DIRECT` is refused with
+  `EINVAL` and a network source returns short reads mid-file; the last, short block of a
+  file is written after `fcntl` clears the flag. Where the filesystem refuses it (tmpfs
+  before Linux 6.6) each block is followed by an `fdatasync` — `O_DSYNC` cannot be turned
+  on through `fcntl`. Slower, still honest (exFAT stick, measured: 44.8 MB/s direct,
+  30.6 MB/s dsync). That fallback is **not** exercised by anything here: ext4, exFAT and a
+  7.0 kernel's tmpfs all accept `O_DIRECT`. A move that copies writes as the F6 dialog
+  says (`start_moving`'s `write_mode`); one that asks nothing, through the cache.
+
+  **On FUSE tools other than gvfs the switch reaches only as far as the daemon**, measured
+  on a local-backend `rclone mount` with the user's own flags
+  (`--vfs-cache-mode=full --write-back-cache`): cached writes pile up in the kernel, and the
+  copy is done before they have reached rclone; direct writes skip that and run at the speed
+  of rclone's cache directory (2.6 GB/s on the test machine). Either way the copy ends with the
+  data in rclone's local VFS cache, and the upload starts only after close,
+  `--vfs-write-back` (5 s) later. Nothing in a `write`/`fsync` can see it. For GIO an rclone
+  mount is an ordinary local path.
+
+  **On gvfs the switch is greyed out** (`remote::writes_bypass_the_cache_anyway`) — servers,
+  and mtp, afc and gphoto2 devices: there is no page cache between us and the backend, and
+  no descriptor to set a flag on. What the backend does with the data is its own affair:
+  sftp, mtp and afc write through per call, gphoto2 buffers the whole file and uploads it on
+  `close`.
+- **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
+  copy that follows can still be cancelled, and deleting first would leave neither the
+  old folder nor a complete new one. `Drop` puts it back; only success removes it. Both
+  renames stay in the folder (`gfile::rename_to`), which is what makes this work on a phone.
+  A rename aside that says it failed is believed only once the disk agrees: a folder gone
+  from its place and found under the aside name is put back with the rest, and with the
+  folder still in its place nothing is touched (`DisplacedDirs::displace_with`). **Putting
+  back is two renames before any deletion**: what the stopped copy made goes out of the way
+  under a name of ours, the old folder back, and only then is the unfinished copy deleted —
+  deleted first, as it used to be, it held the old folder hidden for as long as that took.
+  What could not be put back or deleted goes into `left_aside` (`CopyOutcome`, `MoveRun`)
+  and is said, with the name it is under: a toast after an operation that went through, and
+  otherwise the operation fails with it for its reason. It used to go to the log alone.
+  "Merge" and "Replace" are separate answers in the conflict dialog, and **both are
+  offered for a move as well as for a copy**. How one move is carried out is a pure
+  function over a snapshot of the disk (`choose_move_mechanism` in
+  [move_ops.rs](../../src/app/move_ops.rs)), so the whole table is a unit test:
+  - nothing at the destination, or a file over a file, on one filesystem → a native move
+    (`gfile::move_to`, `g_file_move` with `NO_FALLBACK_FOR_MOVE`);
+  - **replacing** a folder on one filesystem → `copy_manager::rename_over`, which
+    displaces the old one first, because a move refuses a destination directory that
+    is not empty. That refusal used to surface as "Nothing was moved" and no reason;
+  - **merging**, anywhere, and anything across filesystems → the copy engine, then
+    `remove_moved_items`.
+
+  A native move the backend refuses falls back to the copy engine
+  (`falls_back_to_copying`): on `NotSupported` anywhere, and on a plain `Failed` off the
+  local disk — that is how libmtp says it cannot move an object. `rename_over` has put back
+  whatever it displaced by then, so the copy starts from the state the move found.
+
+  So merging a folder on one filesystem is **not instant**: a move can replace a
+  directory but it cannot pour into one. It costs a full read and write, shows a progress
+  dialog, and loses what a move keeps for free — mtimes and ownership are not carried
+  over, hard links become separate files, sparse files are filled in, and the operation can
+  fail or be cancelled halfway. Replacing stays instant and keeps all of it. Avoiding this
+  would take a recursive per-entry move walk, which is a second engine with its own
+  conflict policy, progress and undo.
+
+  Mismatched kinds — a folder onto a file or a link, a file onto a folder — are refused
+  before the question is asked, **for a copy as for a move** (`KindClash` in
+  [copy_ops.rs](../../src/app/copy_ops.rs)), with a sentence that names a way out, all of them
+  in one window when the walk is over. A move answers ENOTDIR and EISDIR there, and
+  neither answer in the dialog describes anything that could happen; a copy did worse: its
+  dialog called the folder a file, and "Replace" moved the whole folder aside and deleted
+  it once the one file had arrived. The engine holds to it too: only a folder that the plan
+  puts a folder in place of is ever displaced (`displaceable`). **"Replace all" answers for
+  one kind**, the one it was pressed on — "Replace all files", "Replace all folders"
+  (`ReplaceAll`): pressed on a file, it used to take later folders away with no question.
+- **A move never rolls back the copy.** If the source cannot be removed after a
+  successful copy, the copy stays and the user is told. Deleting a tree is not atomic —
+  it can empty a directory and still fail to unlink it — so deleting the destination on
+  that path destroyed the last surviving copy of the data. The decision is a free
+  function (`remove_moved_items`) precisely so the awkward cases are unit tests. **It
+  takes away only what the copy took**: each file and link of the plan while it is still
+  what the plan found (size and time; a link still a link), then each folder of the plan,
+  deepest first, once empty. It used to delete the whole source tree — with it what a
+  merge kept, what changed or turned up while the copy ran, and the special files and
+  online documents the plan leaves out, none of which existed anywhere else. What stays is
+  counted and said in a toast; the move counts as done.
+- **A merge asks once about what is there already**
+  ([merge_question.rs](../../src/app/merge_question.rs), [merge.rs](../../src/merge.rs)). "Merge" used
+  to overwrite every file of the same name inside the folder, in silence — an older copy of
+  a project merged in from a stick took the newer edits away. Once the conflict dialog has
+  its answers, the folders merged into are looked at off the main thread (`merge::look`:
+  one query per item of the plan inside them, no link followed), a toast with "Cancel"
+  saying so after half a second; with nothing there already nothing is asked. Otherwise
+  one `AdwAlertDialog` lists the files (the shared `ui::short_list`, each row saying which
+  of the two is newer) and takes "Keep" (the default), "Replace older", "Replace all" or
+  "Cancel" — the last, and closing it, calls the whole operation off. The answer
+  (`ExistingFiles`, in `CopyOptions`) is applied on the operation's thread as it starts
+  (`merge::settle`), so a file that turned up in between is kept too: what it keeps leaves
+  the plan, and so the bar, the journal and the MD5 pass; a folder of the merge where a
+  file or a link is, and a file where a folder is, leave it with everything under them, and
+  are named at the end in one window. **A link in the way is never walked into** — a
+  folder merged onto a link to a folder used to pour into wherever it led — and the engine
+  holds to that whatever settled the plan (`make_directory`: a directory of the plan takes
+  only a real one in its place).
+- **An operation is told how it ended** (`OperationOutcome`, `operations::end`), rather
+  than inferring it from `copied >= total`. That guess left a cancelled or failed
+  operation with a window that never closed and a timer that ran for the life of the
+  process. A completed one leaves the list, and its detailed window closes itself; a
+  failed one stays in the list with its reason, and its window turns its button into
+  "Close". The window has no fixed height: it takes the height of its contents.
+- **The detailed window holds no file list at all.** It shows overall progress, the file
+  in flight with its own bar, and "File N of M". There used to be a row per file — three
+  widgets — built into a plain `GtkBox`, which virtualizes nothing, and walked in full by
+  the 100 ms refresh: ten thousand files meant thirty thousand widgets built on the main
+  thread and then touched ten times a second, freezing the window at exactly the moment
+  the tree walk had been moved off the main thread to keep it responsive.
+
+  What the worker publishes through the reporter is the byte total, the file count, the
+  current file and its size — all plain `Arc<Atomic*>`. Two consequences worth knowing:
+  `get_reporter()` has **no ordering constraint** any more (it used to snapshot the rows'
+  counters, so it had to be called after they existed), and `copy_async` is therefore two
+  hops rather than three — the middle one existed only to build those rows on the main
+  thread. The tree walk is still off the main thread, because `copy_async` builds the plan
+  on the operation's thread.
+- **File operations run in the background** ([operations.rs](../../src/operations.rs),
+  [operations_view.rs](../../src/app/operations_view.rs)): a copy, a move, the MD5 pass after
+  a copy and a deletion past the wastebasket — F5, F6, a drop, an undo's move back,
+  Shift+F8, the wastebasket emptied — go into a queue, one for the application
+  (a `thread_local!`: `activate` may build a second window), and a button in the header
+  bar shows them: a ring of how far they are together, opening a list with a row per
+  operation — its bar, what it is doing, Pause, Cancel, "Details" (which brings it back in
+  front, in its window) and, while it waits, "Start now". Nautilus's operations button,
+  with a queue and a pause. What it rests on:
+  - **The background is a choice, and not the default.** `copy-in-background` and
+    `move-in-background` (off; "Copying and moving" in the preferences) are what F5's and
+    F6's dialogs start their switch from — folded with the other options, and for that
+    one transfer only — and what a transfer without the dialog takes (Shift+F5, a drop,
+    an undo; `AppWindow::transfer_options`). Not in the background, an operation still
+    runs on its thread and in the queue; its window comes up in front, modal, as the
+    progress window always did (`present_in_front`) — half a second in, so that a rename
+    flashes nothing — with "Copy in the Background" to send it there and "Start now"
+    while it waits for its disk. **An operation is in the background with no window, or
+    in front with this one, and nothing in between**: "Details" brings it back to the very
+    same window, modal, with the button and the question on its X. It used to open a view
+    instead — not modal, with neither — and the one operation's window behaved two ways
+    (reported, with the two side by side).
+  - **A deletion past the wastebasket is a row and nothing more**
+    ([deletion.rs](../../src/deletion.rs)): always in the background, with no window and so no
+    "Details" — no file is in flight worth one. It walks first ("Preparing..."), then
+    counts by the entry, not the byte — "Deleted 1200 of 3401 · About 0:12 left" — since a
+    file of gigabytes goes as fast as one of a few bytes (`Operation::units`); the ring and
+    the dock go by bytes while anything is copied or moved, and by entries while only
+    deletions run (`combined`). It writes no data and takes no turn (`Footprint::Delete`).
+    An item whose walk fails is left whole and named, rather than deleted as far as it
+    could be read; stopped, it says in a toast how far it got — what went is gone.
+  - **The queue goes by disks.** Two copies onto one stick or one spinning disk take
+    longer side by side than one after the other. An operation names the disks it reads
+    and writes (`Footprint`), worked out off the main thread, and starts once none is
+    busy — or wanted by one queued before it, or a later one would overtake it
+    (`startable`, pure). A disk is the whole device behind a filesystem (`disk_of`: sysfs
+    leads a partition to its disk, a dm-crypt or LVM volume on one device to what is under
+    it), or the filesystem itself where there is no device — a gvfs mount, tmpfs. A move
+    that only renames writes no data and takes no turn.
+  - **The questions come first.** A copy always asked about names taken before it began; a
+    move used to ask item by item as it went, which in the background would have put a
+    question up in the middle of whatever the user had gone on to do. Now it asks them all,
+    then plans what it copies — one bar for the whole move — then moves on its thread.
+  - **The button never opens by itself**, and comes up only once something has been going
+    for half a second — an instant rename does not flash it; it shows a tick for three
+    seconds after the last, and a warning while a failure is in the list. Closed, the list
+    gives the keyboard back to the panel, not to its button: found by a GUI test, which
+    pressed Escape and then had nowhere to type. A failure also says so in a toast whose
+    button opens the list. The rows are built again only when the operations or the
+    buttons a row needs change (`row_kind`); an operation merely starting changes neither,
+    and rows rebuilt under an open list took the keyboard out of it.
+  - **The last window asks before it closes** while anything is unfinished: "Stop and
+    Close" cancels everything and closes once each has cleaned up what it was writing —
+    a tick at a time, decided by `stopping` in
+    [operations_view.rs](../../src/app/operations_view.rs). Still stopping after five seconds, it
+    asks: "Wait" (the default) or "Close Anyway". A copy waiting on a flush to a stick, or
+    on a server, cannot be interrupted, and the window used to close after five seconds
+    whatever was left — a folder being replaced hidden under a name of ours. One that
+    failed on the way (a folder it could not put back) keeps the window open on the list,
+    which says why. The window is never hidden instead (see the shortcuts window: a
+    hidden window crashes GTK 4.14 under AT-SPI). Another window of the application keeps
+    the operations going, and an operation that began in a window since closed reports to
+    another (`reporting_window`).
+  - **Sleep and logging out are held off** while anything is unfinished
+    (`Application::inhibit`), as Nautilus does. Under the tests' own bus there is no
+    session manager, and the portal's fallback says "Inhibiting other than idle not
+    supported" in the log: harmless.
+  - **A notification** when an operation ends and no window of the application is active;
+    its click is `app.show-operations`, which brings the window back with the list open —
+    plain activation would build a second window. **The dock** shows the progress through
+    Unity's `com.canonical.Unity.LauncherEntry.Update` signal, which Ubuntu Dock and Dash to
+    Dock listen for from anyone on the session bus, no more than twice a second. Both find
+    the application by the desktop file named after its id, which `make install` puts in
+    place with the icon — GNOME Shell matches a window to it by the id, so after an install
+    the debug binary has them too. The signal is `(sa{sv})`, its tuple built element by
+    element (`launcher_entry_update`): a Rust tuple of a `String` and a `Variant` boxes the
+    dictionary into a `v`, which the dock reads with GJS's `deep_unpack` — that leaves a
+    `v` closed, and the dock threw `TypeError` in the shell's journal and showed nothing.
+    PyGObject's `unpack` opens it, so the GUI test passed all the same; it checks the
+    signature now. The notification and the inhibition are checked by hand.
+  - The MD5 pass is the copy's last part, on the same counters: all matching is a toast
+    whose button shows the results, anything else the results window at once — no longer
+    modal. **The copy is read back from the disk, not the page cache**
+    (`checksum::of_file_from_disk`): `O_DIRECT` on the descriptor under the GIO stream, so
+    the kernel writes out what is not on the disk yet and reads the rest from it; where the
+    filesystem refuses the flag, `fdatasync` and `POSIX_FADV_DONTNEED` first. Through the
+    cache the pass read back the pages the copy had just written — it checked the copying,
+    not the disk. A gvfs backend reads as it reads; the disk's own cache may still answer.
+    On a stick the pass now goes at the stick's pace, the writing out included.
+- **Checksums have a window of their own** ([checksum_window.rs](../../src/app/checksum_window.rs)),
+  opened by "Checksum…" in the menu of files — any number, no folders — with the digests
+  computed by [checksum.rs](../../src/checksum.rs) through `GChecksum`: MD5, SHA-1, SHA-256 and
+  SHA-512 with no crate of hashes (the copy's MD5 pass uses it as well, and the `md5` crate
+  went). The algorithm is a row of linked toggles in the header — libadwaita 1.5 has no
+  toggle group — the last one picked kept in `checksum-algorithm`. The reading is **a
+  thread of its own**, not the shared pool: the window is not modal, several can be open,
+  and an image on a server takes minutes; its `Cancellable` is cancelled by the window
+  going and by another algorithm, and what it finds is drained from a `Mutex` ten times a
+  second, kept by file and algorithm so that going back to one is instant. Every file is
+  asked about first (`gfile::query`, links followed): a folder, a link that leads nowhere
+  and whatever is not a regular file get a word instead of a read — a FIFO would hold the
+  reading for ever. Measured, not assumed:
+  - **The rows are a `GtkListView`** of snapshots (`RowView`) replaced where they change,
+    for Ctrl+A over thousands of files. **Its height is a row measured beforehand**
+    (`fit_list`, up to six rows, then it scrolls): a list view's natural height is a guess
+    made before any row exists, and the window took its size from it — a row's worth of
+    blank under one file, the fourth of four cut off. libadwaita styles `boxed-list` on a
+    `GtkListBox` only, so the list is a `card` with the view's own separators.
+  - **A digest is 64 characters wide, at least and at most**, so a SHA-256 takes a line and
+    a SHA-512 two whatever else is in the row: a mark appearing beside one wrapped it past
+    the bottom of its row. Pango's hyphen at a break between characters is turned off
+    (`insert_hyphens`) — it read as a character of the digest.
+  - **"Compare with"** has the keyboard from the start, for Ctrl+V. What is pasted is read
+    by `expected_from` — bare, a line of a list in either form, `sha256:…` — and a digest of
+    another length switches the toggle. Of several files only the one it matches is marked.
+  - **"Save…"** asks where with `gtk::FileDialog` (beside the files; out of an archive, by
+    the archive), offers `<file>.sha256` or `<folder>.sha256`, and writes coreutils' own
+    form, its escapes included — a unit test runs `sha256sum` on such names and compares.
+    Greyed while a file has no digest: a list without it would pass a check.
+  - **"Verify the checksums"** is offered for one file named as a list is
+    (`is_list_name`: `SHA256SUMS`, `*.sha256`, Fedora's `*-CHECKSUM`, …). GNU's form and
+    BSD's, each line in its own algorithm, names relative to the list's folder as
+    `sha256sum -c` takes them, a clearsigned list's armour skipped; non-UTF-8 names survive,
+    the list being read as bytes. The same window, with the list's algorithm under its
+    title, and below the rows a line per kind of outcome, each in its colour — all of it red
+    made "1 file matches" read as trouble.
+- **Deleting past the wastebasket** ([delete_ops.rs](../../src/app/delete_ops.rs)) is Shift+F8,
+  Shift+Delete, a Shift+click on the F8 button and the menu's "Delete permanently"; and
+  F8 itself wherever there is no wastebasket — a server, an administrator's place — or the
+  wastebasket refuses one. Delete is F8. It always asks, with libadwaita's `AlertDialog`
+  (1.5): a widget fits under its text and its answer is drawn destructive. **Enter cancels**,
+  as in Nautilus — Shift+F8 and an Enter in passing took files for good — but with the
+  typing below, where what is typed is the confirmation and Enter in the field deletes once
+  it is right; undoing a copy on a server asks the same way. Several files
+  are listed there, a `GtkListView` measured on a row beforehand as the checksum window's,
+  so that Ctrl+A over thousands builds a screenful. With `confirm-permanent-deletion` (off
+  by default, "Deletion" in the preferences) the answer is greyed until what is typed
+  matches: one file's or folder's name to the letter, or the number of several — it
+  changes from one deletion to the next, so no habit types it unseen, and it is what tells
+  marks scrolled out of sight from the row the user had in mind. The name is shown
+  selectable, since a name not in UTF-8 shows a character no keyboard has. The deletion
+  itself is an operation in the list, with its count, Pause and Cancel (see "File
+  operations run in the background"). Measured, not assumed:
+  - **Shift swaps the menu's item, and the menu has to be told.** "Delete" and "Delete
+    permanently" are both in the menu, each `hidden-when` its action is disabled, and
+    Shift decides which action is enabled (`sync_delete_items`): `GtkPopoverMenu` takes the
+    change while it is open, on both displays. While it is up the menu has the keyboard,
+    so a key controller on the panel's popover passes Shift on. A right click starts from
+    the click's own state; the Menu key and Shift+F10 start unshifted — Shift+F10's Shift
+    is the key's, and taken for the deletion's it would offer "permanently" until let go.
+    In an archive both items are greyed, and so both shown: hidden while disabled, neither
+    would be.
+  - **Shift is told by its key, not by the state the event carries**: a modifier's own
+    event carries the state from before it.
+  - **On Wayland the main window stops being active while its own context menu is up.**
+    Forgetting Shift when the window went inactive forgot the Shift held for that menu; so
+    nothing is forgotten on the way out, and on the way back the keyboard is asked what is
+    held (`gdk::Device::modifier_state`) — a Shift let go in another window never reaches
+    this one.
+  - **The F8 button cannot tell a Shift+click from `clicked`**, so a capture-phase gesture
+    on it, claiming nothing, notes the press's modifiers. Its tooltip follows Shift and the
+    place: "permanently" with Shift, and where there is no wastebasket without.
+  - **A wastebasket that refuses says "not supported"** — GLib's word (`g_file_trash`) for a
+    system mount such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no
+    trash folder can be made. For a deletion of the user's that is answered by offering to
+    delete those files past it, as Nautilus does, with what did go into the wastebasket
+    said after the answer; any other refusal is an error, as before. The GUI test deletes
+    in `/dev/shm`.
+- **F5 and F6 can do without their dialogs** (`copy_targets` and `move_targets` in
+  [mod.rs](../../src/app/mod.rs)): Shift+F5 and Shift+F6, and a Shift+click or Ctrl+click on
+  their buttons — noted by a capture-phase gesture, as on F8 — act at once with what the
+  dialog opens with, `CopyOptions::default()`, which a drop that does not ask takes too and
+  the dialog sets its switches from. Ctrl+F5 and Ctrl+F6 stay Total Commander's sorting.
+  `copy-at-once` and `move-at-once` (off by default, "Copying and moving" in the
+  preferences) turn it round: the key acts at once and Shift with it opens the dialog. The
+  question about a name already taken is asked either way — it is not the dialog's, and
+  without it a copy would replace. What says so follows the settings: a menu item loses
+  its ellipsis, which promises a dialog; the buttons' tooltips follow Shift as F8's does
+  (Shift only — it names the key); the shortcuts window's lines are built with them.
+
+  **The F6 dialog is F5's, with only what applies to a move**
+  ([transfer_dialog.rs](../../src/app/transfer_dialog.rs)): where to, what, and writing past the
+  cache. No MD5 pass — the source is gone before it could be compared — and no choice about
+  links: one skipped by a move would be deleted with its source. The switch is greyed on
+  gvfs, as F5's is, and where every source is on the destination's filesystem
+  (`id::filesystem`, `gfile::same_filesystem`; a folder still to be made by the nearest one
+  above it): a move there renames and writes nothing. Merging a folder into one already
+  there copies even so, and then through the cache. The GUI test turns it on for a move
+  out of `/dev/shm`, a tmpfs. The options are a `GtkExpander`, folded every time — most
+  transfers take the defaults; over AT-SPI it is a push button with an `activate` action.
+
+  **Where to is a path to edit, taken as Total Commander takes it**
+  ([destination.rs](../../src/destination.rs), `resolve`, a pure function of what the disk
+  says): a folder that is there takes the items, one as well; a path ending in `/` is a
+  folder, made with any missing above it; for several, any path is a folder, made if it is
+  not there; for one item a path where nothing is — or, for a file, where a file is, and
+  then the question about replacing it follows — ends in the name it takes, in the folder
+  above, made if need be. The text is read by the panel the files go to
+  (`FilePanel::interpret_typed`), so `~`, a path relative to its folder, a share's address
+  as its entry shows it and a server not mounted yet all mean what they mean in its path
+  entry; an address is mounted when the button is pressed (`remote::open`), never while
+  typing. The engine takes the new name as `Arrival::rename` (`build_copy_plan_named`,
+  `copy_async`, the move's continuation); a move that falls back to copying passes on only
+  a name the user gave — the walk's own may be a Drive id, which a copy would turn into the
+  title. Folders made on the way are not taken back by undoing, as in Nautilus.
+
+  **The line under the path says what will happen**, 150 ms after the typing rests, judged
+  off the main thread with a generation number (`Facts::look`, `resolve`, `check`): a
+  folder to be made, a new name, a server to connect to first — or in red why not, and
+  the button greyed. `check` holds the result to the refusals every transfer has — into
+  the items' own folder, into a folder being transferred, into an archive — except that
+  one item may go into its own folder under another name: a copy beside it, as Total
+  Commander's Shift+F5 makes one. So F5 and F6 open the dialog even when the other panel
+  shows the same folder, and it waits for another name; only what no destination can put
+  right is refused before it, with a toast — a move out of an archive, search results as
+  the target — and Shift+F5, Shift+F6 and a drop keep refusing with a toast, there being
+  no path to edit. The button judges again rather than trusting the line: the disk may
+  have changed. The panel read again afterwards is the one showing the destination.
+
+  **Links are made through the same dialog** ([links.rs](../../src/links.rs),
+  [link_ops.rs](../../src/app/link_ops.rs)): "Make a symbolic link…" and "Make a hard link…" in
+  the menu of files, after the move — the hard one with no folder among the rows, the
+  kernel making none. The path is where a copy would go (`resolve`, then `check`, so one
+  item beside itself under another name is a link beside it), and `links::block`, a pure
+  function of where things are, adds the rules of links. **Nothing is replaced**: a name
+  taken refuses the link, in the line under the path, since a link in a file's place would
+  lose the file. **No archive**, either way: nothing is written inside one, and a link into
+  one leads through a FUSE path that goes with the mount. **A hard link is `link(2)`** —
+  GIO has no call for one — so it is made on this computer's own disks only, not on gvfs
+  nor in an administrator's place (its menu item is greyed there), and within one
+  filesystem (`same_filesystem`; the GUI test refuses `/dev/shm`). **A symbolic link on a
+  mount leads within that mount**, and one on this computer leads onto none: it would lead
+  through the runtime directory, there only while the mount is. Several links are refused
+  together, the line naming the first name taken or counting them.
+
+  What a symbolic link holds (`links::link_text`) is the target's path as the panel shows
+  it, or with the dialog's "Relative path" — a switch bound to `link-relative`, kept as
+  soon as it is flipped — the way from the link's folder: counted between the **real**
+  folders (`canonicalize`, the nearest one there for a folder still to be made), since
+  through a folder that is a link `..` leads up from where it points. The target itself is
+  not resolved: a link to a link leads to that link, as `ln -s` makes it. On a mount the
+  path is always the way, counted between the mount's paths — a path of ours means nothing
+  to the server — and the switch is greyed with a word on why; an administrator's place is
+  written as the path it stands for. For one symbolic link the line under the path says
+  what it will hold ("Path in the link: ../docs/a.txt") and follows the switch. The links
+  are made on the pool, journalled as `symlink` or `hard-link`, take the marks off what
+  they lead to as a copy does, and a failure is a toast, or for several an error window.
