@@ -389,7 +389,12 @@ share that is already mounted there) does.
   that goes between being listed and being read — a row its list has just replaced —
   raises another code, 1 ("no interface Accessible on the object"), which failed a walk
   of the tree one full run in a few on either display; the walks skip such a node and
-  what was under it (`_gone` in the driver), and still raise the application's.
+  what was under it (`_gone` in the driver), and still raise the application's. **GTK 4.14
+  says code 0 of every node in a window that is closing**: a search from `app_root()` begun
+  at once after the F5 dialog's "Копировать" went into that dialog, every time on 24.04 —
+  two tests failed so in their first CI run. Below a walk's root code 0 is therefore skipped
+  too; at the root it is still raised, and a polling search meets a crash there at its next
+  look.
 - **A `GtkSpinner` does not appear in the AT-SPI tree at all**, visible or not — during a
   read the only node that shows up is the scroll bar. So the busy spinner has **no GUI
   test**; it was verified by recording the screen with `ffmpeg -f x11grab` while a slow

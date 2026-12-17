@@ -1636,9 +1636,12 @@ def test_closing_the_window_is_clean():
 
 # --- the window's size and the divider between the panels ------------------------------
 
-# A size both runs can give: wider than the toolbar lets the window be (about 1142 pixels
-# across), narrower than the X11 run's screen (1280), which openbox does not let it pass.
+# A size both runs can give: wider than the toolbar lets the window be, narrower than the
+# X11 run's screen (1280), which openbox does not let it pass. How wide the toolbar is
+# goes by the font: about 1142 pixels in Ubuntu's, 1203 to 1209 in DejaVu Sans or
+# Nimbus Sans, which a CI machine has instead — and a resize below that stopped there.
 WINDOW_SIZED = {"window-width": "1250", "window-height": "700"}
+WINDOW_RESIZED = (1270, 760)
 WINDOW_KEYS = ("window-width", "window-height", "window-maximized")
 
 
@@ -1660,16 +1663,34 @@ def _wait_for_window(app, fits, what):
     _wait_until(lambda: all(fits(size) for size in _sizes(app)), f"{what}: {_sizes(app)}")
 
 
+def _resize_window(app, size):
+    """Resizes the window as a hand would, and again until both the display and the
+    application have the size. On a CI machine's Wayland run the one resize asked for as
+    the window had just come up was not taken at all: both still had the size it opened
+    at, ten seconds on. The cause is not known; a hand would drag again, once a second."""
+    asked = [time.monotonic()]
+
+    def taken():
+        if all(had == size for had in _sizes(app)):
+            return True
+        if time.monotonic() - asked[0] > 1:
+            app.resize_window(*size)
+            asked[0] = time.monotonic()
+        return False
+
+    app.resize_window(*size)
+    _wait_until(taken, f"the window is not {size[0]}×{size[1]}: {_sizes(app)}")
+
+
 def test_the_window_opens_at_the_size_it_was_closed_at():
     """Seeded as a close leaves it, the size is the window's from the start; resized as a
     hand would, the new one is what the close writes — and GTK says nothing about it."""
     with App(files=["alpha.txt"], settings=WINDOW_SIZED) as app:
         _wait_for_window(app, lambda size: size == (1250, 700), "the window is not 1250×700")
-        app.resize_window(1180, 760)
-        _wait_for_window(app, lambda size: size == (1180, 760), "the window is not 1180×760")
+        _resize_window(app, WINDOW_RESIZED)
         code, output = app.close_window_gracefully()
         assert code == 0 and not _complaints(output), output
-        assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1180", "760", "false"]
+        assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1270", "760", "false"]
 
 
 def test_a_maximized_window_comes_back_maximized_and_keeps_its_own_size():
@@ -1688,21 +1709,25 @@ def test_a_maximized_window_comes_back_maximized_and_keeps_its_own_size():
 @NEEDS_KEYBOARD
 def test_the_divider_comes_back_where_it_was_unless_the_preferences_say_not_to():
     """Kept as a share of the width; turned off in the preferences, the panels go even at
-    once, and start even."""
-    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.3"}) as app:
-        _wait_until(lambda: _left_share(app) < 0.36, f"the lists are {app.panel_widths()}")
-        app.close_window_gracefully()
-        assert abs(float(app.get_setting("panel-split")) - 0.3) < 0.01
+    once, and start even.
 
-    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.3"}) as app:
-        _wait_until(lambda: _left_share(app) < 0.36, f"the lists are {app.panel_widths()}")
+    The share is one a panel can have with any font: 0.3 of the window was narrower than
+    a panel goes with DejaVu Sans, which a CI machine has, and the divider stopped at 0.33.
+    """
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.4"}) as app:
+        _wait_until(lambda: _left_share(app) < 0.45, f"the lists are {app.panel_widths()}")
+        app.close_window_gracefully()
+        assert abs(float(app.get_setting("panel-split")) - 0.4) < 0.01
+
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.4"}) as app:
+        _wait_until(lambda: _left_share(app) < 0.45, f"the lists are {app.panel_widths()}")
         app.activate_action("preferences")
         window = app.wait_for_dialog("Настройки")
         app.find("check box", "Запоминать положение разделителя панелей", root=window, depth=40).do_action(0)
         _wait_until(lambda: app.get_setting("remember-panel-split") == "false", "the switch was not kept")
         _wait_until(lambda: abs(_left_share(app) - 0.5) < 0.01, f"the lists are {app.panel_widths()}")
 
-    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.3", "remember-panel-split": "false"}) as app:
+    with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.4", "remember-panel-split": "false"}) as app:
         _wait_until(lambda: abs(_left_share(app) - 0.5) < 0.01, f"the lists are {app.panel_widths()}")
 
 

@@ -1811,12 +1811,18 @@ class App:
 
         items = []
         for child in _children(connect.get_parent()):
-            if role_of(child) == "push button":
-                items.append(child.get_name())
-                continue
-            buttons = [c for c in _children(child) if role_of(c) == "push button"]
-            if buttons:
-                items.append(buttons[0].get_name())
+            # The row of a server just forgotten goes while it is read: a CI run on Wayland
+            # met it. It is no item any more, and the next look finds the menu settled.
+            try:
+                if role_of(child) == "push button":
+                    items.append(child.get_name())
+                    continue
+                buttons = [c for c in _children(child) if role_of(c) == "push button"]
+                if buttons:
+                    items.append(buttons[0].get_name())
+            except GLib.Error as error:
+                if not _gone(error, below_root=True):
+                    raise
         return items
 
     def click_network_item(self, label):
@@ -1930,16 +1936,24 @@ def _children(node):
 
 # libatspi's error codes, which its introspection data does not carry (AtspiError):
 # 0 is the application gone, 1 a call that failed — for a node, one that is gone.
+_ATSPI_APPLICATION = 0
 _ATSPI_IPC = 1
 
 
-def _gone(error):
+def _gone(error, below_root=False):
     """Whether an AT-SPI error says the node itself is gone: a row its list replaced, or
     any widget destroyed, between being listed and being read — "no interface Accessible
     on the object". It failed a walk of the tree one run in a few, on X11 and on Wayland
-    alike. The application gone is not this: that is a crash, or a window closing, and
-    is left to the caller."""
-    return error.domain == "atspi_error" and error.code == _ATSPI_IPC
+    alike.
+
+    "The application no longer exists" is that too for a node `below_root` of a walk: a
+    window closing while it is walked. GTK 4.14 says so of every node in it, and a search
+    begun at once after the F5 dialog's "Копировать" went into that dialog — on 24.04 every
+    time, failing two tests in CI. The root of a walk saying it is the application gone, a
+    crash, and is left to the caller; a search that polls meets it there at its next look."""
+    if error.domain != "atspi_error":
+        return False
+    return error.code == _ATSPI_IPC or (below_root and error.code == _ATSPI_APPLICATION)
 
 
 def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
@@ -1948,7 +1962,7 @@ def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
             return node
         children = _children(node) if depth < limit else []
     except GLib.Error as error:
-        if not _gone(error):
+        if not _gone(error, below_root=depth > 0):
             raise
         return None
     for child in children:
@@ -1995,7 +2009,7 @@ def _collect_roles(node, roles, out, depth=0, limit=SEARCH_DEPTH):
         matches = role_of(node) in roles
         children = _children(node) if depth < limit else []
     except GLib.Error as error:
-        if not _gone(error):
+        if not _gone(error, below_root=depth > 0):
             raise
         return
     if matches:
