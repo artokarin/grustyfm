@@ -345,7 +345,7 @@ note away and put a code comment in.
   then built nowhere. **The GUI tests run there too**, as the commands above run them: the
   X11 run on both (`gui-x11`; 24.04's GTK 4.14 is what the suite was written against) and
   the Wayland run on 26.04 (`gui-wayland`, GNOME 50), its session's logs kept as an
-  artifact when it fails. They are `continue-on-error` until they have been green a while.
+  artifact when it fails. A test that fails there fails CI, as the build does.
 - Hotkeys: F2=Rename, F3=View, F4=Edit, F5=Copy, Shift+F5=copy without the dialog (or,
   with `copy-at-once`, through it), F6=Move, Shift+F6=move without the dialog (or, with
   `move-at-once`, through it), F7=Create folder,
