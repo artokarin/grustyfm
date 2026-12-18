@@ -36,6 +36,12 @@ impl FmError {
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled)
     }
+
+    /// Whether the error is something already being where a new file, folder or link was
+    /// to be made: `AlreadyExists`.
+    pub fn is_already_there(&self) -> bool {
+        matches!(self, Self::Io { source, .. } if source.kind() == std::io::ErrorKind::AlreadyExists)
+    }
 }
 
 /// Convenience trait for attaching context to an `io::Result`.

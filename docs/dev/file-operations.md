@@ -226,6 +226,33 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   folder merged onto a link to a folder used to pour into wherever it led — and the engine
   holds to that whatever settled the plan (`make_directory`: a directory of the plan takes
   only a real one in its place).
+- **Nothing is written over where nobody answered about it.** The conflict questions are
+  asked once, before the operation starts, about what is there then. Two things went over
+  what nobody had been asked about, and the first lost data for good: two files of one name
+  in one operation — out of a search's results, the recent files, a drop — moved into one
+  folder, the second renamed over the first (`g_file_move` with `OVERWRITE`, the way
+  chosen for both before either moved); and an operation that waited for its disk behind
+  another, which wrote over what that one had put in a place that had been free at its
+  question — two camera cards moved onto one stick. Now:
+  - **one name, one item**: the questions keep the places taken
+    (`ConflictResolution::taken`, `Decisions::claimed`), and a later item going to one is
+    left out, said with the other refusals once the questions are over, once for each name
+    (`duplicate_message`). Only what was taken claims a place: an item skipped leaves it to
+    the next of its name, which is asked about what is in the folder as the first was;
+  - **a free place is taken only as new** (`Fresh` in
+    [copy_manager.rs](../../src/copy_manager.rs); `free` on `ApprovedSource` and `Planned`):
+    a file by `g_file_create` with no `replace` after it (`Destination::open_new`), a
+    folder by `g_file_make_directory`, a link made where nothing is, a move by `g_file_move`
+    without `OVERWRITE` (`gfile::move_new`); a move whose place is taken by the time its
+    turn comes is not tried (`Step::Arrived`). What turned up is left as it is, with
+    everything the plan put under it — a folder too, which is no folder anyone agreed to
+    merge into, so `merged` leaves the free places out — and for a move the source stays.
+    It is named at the end in the window of what could not be done
+    (`merge::Clash::Arrived`), and taken out of `created`, so undoing the copy does not
+    take it away, and out of the plan, so its checksum is not compared with the source's.
+    A place answered "Replace", "Replace all" or "Merge" is written over as before. A
+    backend that cannot `create` is given `replace` where a look finds nothing; GIO's move
+    looks before it renames, so the window left is that of one call.
 - **An operation is told how it ended** (`OperationOutcome`, `operations::end`), rather
   than inferring it from `copied >= total`. That guess left a cancelled or failed
   operation with a window that never closed and a timer that ran for the life of the

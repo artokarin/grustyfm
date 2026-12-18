@@ -51,7 +51,8 @@ pub struct Meeting {
     pub newer: Option<Ordering>,
 }
 
-/// One kind meeting another under one name, inside a merge.
+/// Why something cannot be put where a copy or a move puts it: one kind meeting another
+/// under one name, inside a merge — or, at the top, anything at all in a place that was free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clash {
     /// A folder of the merge where a file is.
@@ -60,9 +61,13 @@ pub enum Clash {
     FolderOntoLink,
     /// A file, or a link, of the merge where a folder is.
     FileOntoFolder,
+    /// Something turned up, after the question, in a place at the top that was free when it
+    /// was asked — another operation's, waiting for the same disk, or another program's.
+    /// Nobody answered about it, so it is left as it is ([`crate::copy_manager`]).
+    Arrived,
 }
 
-/// What a merge cannot do, and leaves out with everything under it.
+/// What cannot be done, and is left out with everything under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mismatch {
     pub target: PathBuf,

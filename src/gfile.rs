@@ -435,6 +435,27 @@ pub fn move_to(
         .map_err(to_io)
 }
 
+/// Moves `source` to `target` only where nothing is there, never following a link: what
+/// is there is not replaced, and the move fails with `AlreadyExists` — [`move_to`] without
+/// its `OVERWRITE`. What a move goes by where nobody answered about anything in its place.
+///
+/// GIO looks before it renames, locally an `lstat`, so something that turns up between the
+/// two is not seen; the window is that of one call, where it used to be the whole move.
+pub fn move_new(
+    source: &Path,
+    target: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<()> {
+    file(source)
+        .move_(
+            &file(target),
+            gio::FileCopyFlags::NOFOLLOW_SYMLINKS | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE,
+            cancellable,
+            None,
+        )
+        .map_err(to_io)
+}
+
 pub fn delete(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
     file(path).delete(cancellable).map_err(to_io)
 }
@@ -496,6 +517,12 @@ pub fn make_dir_all(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::
         }
         Err(error) => Err(to_io(error)),
     }
+}
+
+/// Makes the folder `path`, which must not be there yet — its parent must: anything
+/// already in its place, a folder too, fails with `AlreadyExists` (`g_file_make_directory`).
+pub fn make_dir(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
+    file(path).make_directory(cancellable).map_err(to_io)
 }
 
 pub fn make_symlink(

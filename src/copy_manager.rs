@@ -16,7 +16,7 @@ use std::io::Read;
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use tr::tr;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
 
@@ -134,9 +134,38 @@ impl Destination {
     fn open(
         path: &Path,
         mode: WriteMode,
+        fresh: bool,
         cancellable: Option<&gio::Cancellable>,
     ) -> FmResult<Self> {
+        if fresh {
+            return Self::open_new(path, mode, cancellable);
+        }
         Self::open_after_looking(path, gfile::absent(path, cancellable), mode, cancellable)
+    }
+
+    /// [`Self::open`] in a place at the top nothing was in when it was asked about
+    /// ([`Fresh`]): made only as a new file, `g_file_create`, and never by `replace`. What has
+    /// turned up there since fails with `AlreadyExists` and is left as it is — a copy waiting
+    /// for its disk behind another one used to write over what that one had put there. A
+    /// backend that cannot create at all is given `replace`, where a look finds nothing.
+    fn open_new(
+        path: &Path,
+        mode: WriteMode,
+        cancellable: Option<&gio::Cancellable>,
+    ) -> FmResult<Self> {
+        let context = || tr!("Creating {}", path.display());
+        let (stream, created) = match gfile::create(path, cancellable) {
+            Ok(stream) => (stream, true),
+            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                if !gfile::absent(path, cancellable) {
+                    let there = std::io::Error::new(std::io::ErrorKind::AlreadyExists, error);
+                    return Err(FmError::io(there, context()));
+                }
+                (gfile::replace(path, cancellable).io_ctx(context)?, false)
+            }
+            Err(error) => return Err(FmError::io(error, context())),
+        };
+        Self::opened(path, stream, created, mode)
     }
 
     /// [`Self::open`], once looking at `path` has answered whether nothing is there —
@@ -160,9 +189,10 @@ impl Destination {
         let (stream, created) = if absent {
             match gfile::create(path, cancellable) {
                 Ok(stream) => (stream, true),
-                // Something arrived after the look — another program's: replaced as any
-                // file there is, and never deleted. A backend that cannot create but can
-                // replace is given the same answer.
+                // Something arrived after the look, in a place a merge or an answer lets the
+                // copy go over — another program's: replaced as any file there is, and
+                // never deleted. A backend that cannot create but can replace is given the
+                // same answer. A place nobody answered about is `open_new`'s.
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -176,6 +206,17 @@ impl Destination {
         } else {
             (replace()?, false)
         };
+        Self::opened(path, stream, created, mode)
+    }
+
+    /// The destination around a stream just opened at `path`: `O_DIRECT` set where `mode`
+    /// asks for it.
+    fn opened(
+        path: &Path,
+        stream: gio::FileOutputStream,
+        created: bool,
+        mode: WriteMode,
+    ) -> FmResult<Self> {
         let fd = stream
             .dynamic_cast_ref::<gio_unix::FileDescriptorBased>()
             .map(|based| based.as_raw_fd());
@@ -377,11 +418,8 @@ impl Pace {
     }
 }
 
-/// Copies one file block by block, checking for cancellation and reporting progress.
-/// `is_cancelled` reads the cancellation flag.
-/// `on_bytes_copied` is called after every block is written.
-/// `carry` says what of the source's permissions the copy is given.
-/// `cancellable` goes to every GIO call, so a cancellation interrupts the call in flight.
+/// [`copy_file`] where whatever is at `target_path` may be written over.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn copy_file_buffered(
     source_path: &Path,
@@ -392,6 +430,41 @@ fn copy_file_buffered(
     on_wait: impl Fn(Option<Wait>),
     mode: WriteMode,
     carry: Carry,
+    cancellable: Option<&gio::Cancellable>,
+) -> FmResult<()> {
+    let fresh = false;
+    copy_file(
+        source_path,
+        target_path,
+        buffer,
+        is_cancelled,
+        on_bytes_copied,
+        on_wait,
+        mode,
+        carry,
+        fresh,
+        cancellable,
+    )
+}
+
+/// Copies one file block by block, checking for cancellation and reporting progress.
+/// `is_cancelled` reads the cancellation flag.
+/// `on_bytes_copied` is called after every block is written.
+/// `carry` says what of the source's permissions the copy is given.
+/// `fresh`: nothing was at `target_path` when it was asked about, so nothing there may be
+/// written over ([`Fresh`]); what is there fails the file with `AlreadyExists`.
+/// `cancellable` goes to every GIO call, so a cancellation interrupts the call in flight.
+#[allow(clippy::too_many_arguments)]
+fn copy_file(
+    source_path: &Path,
+    target_path: &Path,
+    buffer: &mut [u8],
+    is_cancelled: impl Fn() -> bool,
+    on_bytes_copied: impl Fn(u64),
+    on_wait: impl Fn(Option<Wait>),
+    mode: WriteMode,
+    carry: Carry,
+    fresh: bool,
     cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<()> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
@@ -407,7 +480,7 @@ fn copy_file_buffered(
     let mut reader = gfile::read(source_path, cancellable)
         .io_ctx(|| tr!("Opening {}", source_path.display()))?;
 
-    let mut destination = Destination::open(target_path, mode, cancellable)?;
+    let mut destination = Destination::open(target_path, mode, fresh, cancellable)?;
     let mut pace = test_pace().map(Pace::new);
 
     loop {
@@ -494,13 +567,52 @@ fn same_owner(source: &gfile::Info, target: &Path, cancellable: Option<&gio::Can
 /// modes are applied afterwards, deepest first.
 ///
 /// A copy, F5's: the permissions are given as `cp` gives them ([`Carry::Copy`]).
+/// The places at the top a copy goes to that were free when the user was asked about them,
+/// and what it found in them all the same.
+///
+/// Nobody answered what to do with anything there, so nothing there is written over: each
+/// is made only as new — `g_file_create`, `g_file_make_directory`, a link made without
+/// one swapped in. What has turned up in one by the time the copy comes to it is left as
+/// it is, with everything the plan puts under it, and named at the end
+/// ([`crate::merge::Clash::Arrived`]). The question is asked once, before the copy starts;
+/// a copy that waited for its disk behind another one wrote over what that one had put
+/// there — a move from a second camera card over the first card's photos, which the first
+/// move had already taken off it.
+#[derive(Debug, Default)]
+pub struct Fresh {
+    /// The places, as the plan names them.
+    pub places: std::collections::HashSet<PathBuf>,
+    /// Those in which something had turned up: left out, with what is under them.
+    pub arrived: Vec<PathBuf>,
+}
+
+impl Fresh {
+    /// The places the plan's items at the top of `folder` go to, for those of `sources`.
+    pub fn of(plan: &CopyPlan, folder: &Path, sources: &[PathBuf]) -> Self {
+        let places = plan
+            .items
+            .iter()
+            .filter(|item| item.target().parent() == Some(folder))
+            .filter(|item| sources.iter().any(|source| source == item.source()))
+            .map(|item| item.target().to_path_buf())
+            .collect();
+        Fresh { places, arrived: Vec::new() }
+    }
+
+    /// Whether `target` is left out with a place something turned up in.
+    fn left_out(&self, target: &Path) -> bool {
+        self.arrived.iter().any(|place| target.starts_with(place))
+    }
+}
+
 pub fn execute_copy_plan(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
+    fresh: &mut Fresh,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
-    execute_copy_items(plan, reporter, mode, Carry::Copy)
+    execute_copy_items(plan, reporter, mode, Carry::Copy, fresh)
 }
 
 /// Carries out a plan that is one part of a larger operation — a move of several items,
@@ -514,9 +626,10 @@ pub fn execute_copy_part(
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
     left_aside: &mut Vec<String>,
+    fresh: &mut Fresh,
 ) -> FmResult<()> {
     DisplacedDirs::displace(&displaceable(plan, replace_dirs), left_aside).and_then(|displaced| {
-        let result = execute_copy_items(plan, reporter, mode, Carry::Move);
+        let result = execute_copy_items(plan, reporter, mode, Carry::Move, fresh);
         if result.is_ok() {
             displaced.commit();
         }
@@ -530,6 +643,7 @@ fn execute_copy_items(
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
     carry: Carry,
+    fresh: &mut Fresh,
 ) -> FmResult<()> {
     let cancellable = Some(&reporter.cancellable);
     // The folders this copy made, as against those it merged into: only these are given
@@ -545,22 +659,38 @@ fn execute_copy_items(
         if reporter.checkpoint() {
             return Err(FmError::Cancelled);
         }
+        if fresh.left_out(item.target()) {
+            continue;
+        }
+        let free = fresh.places.contains(item.target());
 
-        match item {
+        let done = match item {
+            CopyItem::Directory { target, .. } if free => {
+                let made_here = gfile::make_dir(target, cancellable);
+                if made_here.is_ok() {
+                    made.insert(target.as_path());
+                }
+                made_here.io_ctx(|| tr!("Creating the directory {}", target.display()))
+            }
             CopyItem::Directory { target, .. } => {
                 if make_directory(target, cancellable)? {
                     made.insert(target.as_path());
                 }
+                Ok(())
+            }
+            CopyItem::Symlink { target, link_target, .. } if free => {
+                gfile::make_symlink(target, link_target, cancellable)
+                    .io_ctx(|| tr!("Creating the symbolic link {}", target.display()))
             }
             CopyItem::Symlink { target, link_target, .. } => {
-                create_symlink(link_target, target, cancellable)?;
+                create_symlink(link_target, target, cancellable)
             }
             CopyItem::File { source, target, display_name, size, .. } => {
                 // The size comes straight off the plan, which measured it during the one
                 // walk. It used to be announced by a pass over every item before the
                 // loop, into a counter per file held in a map.
                 reporter.begin_file(display_name, *size);
-                let result = copy_file_buffered(
+                let result = copy_file(
                     source,
                     target,
                     buffer,
@@ -569,13 +699,22 @@ fn execute_copy_items(
                     |wait| reporter.set_waiting(wait),
                     mode,
                     carry,
+                    free,
                     cancellable,
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
                 // does not leave it spinning.
                 reporter.complete_current_file();
-                result?;
+                result
             }
+        };
+        match done {
+            // Something turned up in a free place: left as it is ([`Fresh`]).
+            Err(error) if free && error.is_already_there() => {
+                info!(path = %item.target().display(), "Something turned up where the copy was to go; left as it is");
+                fresh.arrived.push(item.target().to_path_buf());
+            }
+            done => done?,
         }
     }
 
@@ -894,13 +1033,19 @@ pub(crate) fn rename_over(
     target: &Path,
     replace_dirs: &[PathBuf],
     left_aside: &mut Vec<String>,
+    overwrite: bool,
 ) -> FmResult<()> {
     let displaced = DisplacedDirs::displace(replace_dirs, left_aside)?;
 
     // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
-    // old directory back.
-    gfile::move_to(source, target, None)
-        .io_ctx(|| tr!("Moving {} to {}", source.display(), target.display()))?;
+    // old directory back. Without `overwrite` — nobody answered about anything at
+    // `target` — what is there fails the move with `AlreadyExists` ([`Fresh`]).
+    let moved = if overwrite {
+        gfile::move_to(source, target, None)
+    } else {
+        gfile::move_new(source, target, None)
+    };
+    moved.io_ctx(|| tr!("Moving {} to {}", source.display(), target.display()))?;
 
     displaced.commit();
     Ok(())
@@ -967,6 +1112,7 @@ pub fn copy_async<C>(
     rename: Option<std::ffi::OsString>,
     symlink_mode: crate::copy_plan::SymlinkMode,
     replace_dirs: Vec<PathBuf>,
+    free_sources: Vec<PathBuf>,
     write_mode: WriteMode,
     existing_files: crate::merge::ExistingFiles,
     reporter: MultiFileProgressReporter,
@@ -1007,9 +1153,12 @@ pub fn copy_async<C>(
             .map(Path::to_path_buf)
             .collect();
         let replace_dirs = displaceable(&plan, &replace_dirs);
+        let mut fresh = Fresh::of(&plan, &target_dir, &free_sources);
 
         // The folders poured into: a folder of the plan at the top whose place was taken
-        // already, by a folder that is not to be replaced. What is in them already is
+        // already, by a folder that is not to be replaced — and was taken when the user was
+        // asked: one that has turned up since in a free place is no folder anyone agreed
+        // to merge into, and is left as it is ([`Fresh`]). What is in them already is
         // settled by the answer about it before anything is copied.
         let merged: Vec<PathBuf> = plan
             .items
@@ -1018,7 +1167,8 @@ pub fn copy_async<C>(
                 CopyItem::Directory { target, .. }
                     if target.parent() == Some(target_dir.as_path())
                         && !created.contains(target)
-                        && !replace_dirs.contains(target) =>
+                        && !replace_dirs.contains(target)
+                        && !fresh.places.contains(target) =>
                 {
                     Some(target.clone())
                 }
@@ -1041,7 +1191,7 @@ pub fn copy_async<C>(
         let mut left_aside = Vec::new();
         let result =
             DisplacedDirs::displace(&replace_dirs, &mut left_aside).and_then(|displaced| {
-                let result = execute_copy_plan(&settled.plan, &reporter, write_mode);
+                let result = execute_copy_plan(&settled.plan, &reporter, write_mode, &mut fresh);
                 if result.is_ok() {
                     displaced.commit();
                 }
@@ -1049,13 +1199,27 @@ pub fn copy_async<C>(
                 result
             });
 
+        // What turned up in a free place is not the copy's: undoing the copy must not take
+        // it away, nor its checksums be compared with the source's.
+        let mut created = created;
+        created.retain(|target| !fresh.arrived.contains(target));
+        let mut plan = settled.plan;
+        plan.items.retain(|item| !fresh.left_out(item.target()));
+        let mut mismatches = settled.mismatches;
+        mismatches.extend(
+            fresh.arrived.into_iter().map(|target| crate::merge::Mismatch {
+                target,
+                clash: crate::merge::Clash::Arrived,
+            }),
+        );
+
         glib::idle_add_once(move || {
             on_complete(CopyOutcome {
-                plan: settled.plan,
+                plan,
                 result,
                 created,
                 kept: settled.kept,
-                mismatches: settled.mismatches,
+                mismatches,
                 left_aside,
             });
         });
@@ -1339,7 +1503,7 @@ mod tests {
         let dst = tmp.path().join("dst.bin");
 
         {
-            let mut destination = Destination::open(&dst, WriteMode::Cached, None).unwrap();
+            let mut destination = Destination::open(&dst, WriteMode::Cached, false, None).unwrap();
             destination.write_block(&[7u8; 100], None).unwrap();
         }
 
@@ -1644,7 +1808,97 @@ mod tests {
         mode: SymlinkMode,
     ) -> FmResult<()> {
         let plan = crate::copy_plan::build_copy_plan(sources, target_dir, mode, None)?;
-        execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
+        execute_copy_plan(
+            &plan,
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut Fresh::default(),
+        )
+    }
+
+    /// Builds a plan of `sources` into `target_dir`, every one of them going into a place
+    /// that was free when it was asked about, and carries it out: what turned up meanwhile.
+    fn copy_into_free_places(sources: &[PathBuf], target_dir: &Path) -> (FmResult<()>, Fresh) {
+        let plan =
+            crate::copy_plan::build_copy_plan(sources, target_dir, SymlinkMode::Preserve, None)
+                .unwrap();
+        let mut fresh = Fresh::of(&plan, target_dir, sources);
+        let result = execute_copy_plan(
+            &plan,
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut fresh,
+        );
+        (result, fresh)
+    }
+
+    /// A copy waiting for its disk behind another one wrote over what that one had put in
+    /// the place that was free at the question. Now what turned up is left as it is, and
+    /// the rest of the copy goes on.
+    #[test]
+    fn a_file_that_turned_up_in_a_free_place_is_left_as_it_is() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "src");
+        let a = make_temp_file(&src, "a.jpg", b"second card");
+        let b = make_temp_file(&src, "b.jpg", b"b");
+        let dst = make_temp_dir(tmp.path(), "dst");
+        make_temp_file(&dst, "a.jpg", b"first card");
+
+        let (result, fresh) = copy_into_free_places(&[a, b], &dst);
+
+        result.unwrap();
+        assert_eq!(fresh.arrived, vec![dst.join("a.jpg")]);
+        assert_eq!(std::fs::read_to_string(dst.join("a.jpg")).unwrap(), "first card");
+        assert_eq!(std::fs::read_to_string(dst.join("b.jpg")).unwrap(), "b");
+    }
+
+    /// A folder that turned up is no folder anyone agreed to merge into: nothing goes into
+    /// it, and nothing in it is touched.
+    #[test]
+    fn a_folder_that_turned_up_in_a_free_place_is_not_poured_into() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "photos");
+        make_temp_file(&src, "a.jpg", b"second card");
+        make_temp_file(&make_temp_dir(&src, "sub"), "b.jpg", b"b");
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let there = make_temp_dir(&dst, "photos");
+        make_temp_file(&there, "a.jpg", b"first card");
+
+        let (result, fresh) = copy_into_free_places(std::slice::from_ref(&src), &dst);
+
+        result.unwrap();
+        assert_eq!(fresh.arrived, vec![there.clone()]);
+        assert_eq!(std::fs::read_to_string(there.join("a.jpg")).unwrap(), "first card");
+        assert_eq!(entries(&there), vec!["a.jpg"]);
+    }
+
+    /// A link is made only where nothing is, as a file is: not swapped in over what is there.
+    #[test]
+    fn a_link_into_a_free_place_does_not_replace_what_turned_up() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink("/nowhere", &link).unwrap();
+        let dst = make_temp_dir(tmp.path(), "dst");
+        make_temp_file(&dst, "link", b"a file of that name");
+
+        let (result, fresh) = copy_into_free_places(std::slice::from_ref(&link), &dst);
+
+        result.unwrap();
+        assert_eq!(fresh.arrived, vec![dst.join("link")]);
+        assert_eq!(std::fs::read_to_string(dst.join("link")).unwrap(), "a file of that name");
+    }
+
+    /// What was answered "Replace" — no free place — is written over as before.
+    #[test]
+    fn a_place_that_was_answered_about_is_written_over() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let a = make_temp_file(tmp.path(), "a.txt", b"new");
+        let dst = make_temp_dir(tmp.path(), "dst");
+        make_temp_file(&dst, "a.txt", b"old");
+
+        copy_through_plan(&[a], &dst, SymlinkMode::Preserve).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "new");
     }
 
     /// Copying an empty folder used to report success and create nothing at all: the
@@ -1872,6 +2126,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Vec::new(),
+            &mut Fresh::default(),
         )
         .unwrap();
 
@@ -1907,6 +2162,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Vec::new(),
+            &mut Fresh::default(),
         )
         .unwrap();
         assert_eq!(mode_of(&private), 0o700, "merged by a move");
@@ -2134,6 +2390,7 @@ mod tests {
             &plan,
             &MultiFileProgressReporter::detached_cancelled(),
             WriteMode::Cached,
+            &mut Fresh::default(),
         )
         .unwrap_err();
 
@@ -2179,8 +2436,13 @@ mod tests {
             )
             .unwrap();
             let started = Instant::now();
-            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
-                .unwrap();
+            execute_copy_plan(
+                &plan,
+                &MultiFileProgressReporter::detached(),
+                WriteMode::Cached,
+                &mut Fresh::default(),
+            )
+            .unwrap();
             println!("{what}: {:?}", started.elapsed());
         };
 
@@ -2246,8 +2508,13 @@ mod tests {
                 None,
             )
             .unwrap();
-            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
-                .unwrap();
+            execute_copy_plan(
+                &plan,
+                &MultiFileProgressReporter::detached(),
+                WriteMode::Cached,
+                &mut Fresh::default(),
+            )
+            .unwrap();
         };
         let started = Instant::now();
         copy_tree();
@@ -2286,8 +2553,13 @@ mod tests {
             None,
         )
         .unwrap();
-        execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
-            .unwrap();
+        execute_copy_plan(
+            &plan,
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut Fresh::default(),
+        )
+        .unwrap();
         println!("copy of the folder tree back: {:?}", started.elapsed());
         assert_eq!(std::fs::read(back.join("tree/a.txt")).unwrap(), b"aaa");
         assert_eq!(std::fs::read(back.join("tree/sub/b.txt")).unwrap(), b"bbb");
@@ -2353,7 +2625,8 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        rename_over(&source, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap();
+        rename_over(&source, &target, std::slice::from_ref(&target), &mut Vec::new(), true)
+            .unwrap();
 
         assert!(!source.exists(), "the source was left where it was");
         assert!(target.join("new.txt").exists());
@@ -2371,7 +2644,8 @@ mod tests {
         make_temp_file(&target, "precious.txt", b"precious");
 
         let missing = tmp.path().join("no_such_source");
-        rename_over(&missing, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap_err();
+        rename_over(&missing, &target, std::slice::from_ref(&target), &mut Vec::new(), true)
+            .unwrap_err();
 
         assert!(target.is_dir(), "the replaced folder was not put back");
         assert_eq!(std::fs::read_to_string(target.join("precious.txt")).unwrap(), "precious");
@@ -2383,10 +2657,26 @@ mod tests {
         let source = make_temp_file(tmp.path(), "a.txt", b"data");
         let target = tmp.path().join("b.txt");
 
-        rename_over(&source, &target, &[], &mut Vec::new()).unwrap();
+        rename_over(&source, &target, &[], &mut Vec::new(), false).unwrap();
 
         assert!(!source.exists());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "data");
+    }
+
+    /// Where nobody answered about anything at the target, the move does not go over what
+    /// has turned up there: two files of one name moved into one folder went one over the
+    /// other, and the first was gone for good.
+    #[test]
+    fn renaming_into_a_free_place_leaves_what_turned_up_there() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_file(tmp.path(), "a.txt", b"second");
+        let target = make_temp_file(tmp.path(), "b.txt", b"first");
+
+        let error = rename_over(&source, &target, &[], &mut Vec::new(), false).unwrap_err();
+
+        assert!(error.is_already_there(), "{error}");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "second");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "first");
     }
 
     #[test]
@@ -2396,7 +2686,8 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        rename_over(&source, &target, std::slice::from_ref(&target), &mut Vec::new()).unwrap();
+        rename_over(&source, &target, std::slice::from_ref(&target), &mut Vec::new(), true)
+            .unwrap();
 
         assert_eq!(entries(tmp.path()), vec!["target"]);
     }
@@ -2424,7 +2715,7 @@ mod tests {
         .unwrap();
         let reporter = MultiFileProgressReporter::detached();
 
-        execute_copy_plan(&plan, &reporter, WriteMode::Cached).unwrap();
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut Fresh::default()).unwrap();
 
         assert_eq!(reporter.file_count.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert_eq!(reporter.files_done.load(std::sync::atomic::Ordering::Relaxed), 2);
@@ -2458,6 +2749,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Vec::new(),
+            &mut Fresh::default(),
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(kept.join("precious.txt")).unwrap(), b"keep");
@@ -2480,8 +2772,13 @@ mod tests {
         let plan = crate::copy_plan::build_copy_plan(&[source], &dest, SymlinkMode::Preserve, None)
             .unwrap();
         assert!(
-            execute_copy_plan(&plan, &MultiFileProgressReporter::detached(), WriteMode::Cached)
-                .is_err()
+            execute_copy_plan(
+                &plan,
+                &MultiFileProgressReporter::detached(),
+                WriteMode::Cached,
+                &mut Fresh::default(),
+            )
+            .is_err()
         );
         assert_eq!(std::fs::read(elsewhere.join("a.txt")).unwrap(), b"elsewhere");
     }

@@ -39,6 +39,9 @@ enum MoveOutcome {
     },
     /// Failed, with the sentence that says why.
     Failed(String),
+    /// Something turned up, after the question, in its free place at the destination —
+    /// this one: left as it is, and nothing moved ([`crate::copy_manager::Fresh`]).
+    Arrived(PathBuf),
     /// The user stopped the operation. Unlike a failure, that is an answer about the whole
     /// of it, so the items after this one are not tried.
     Cancelled,
@@ -313,6 +316,9 @@ struct Planned {
     /// is planned into and named by.
     arrival: Arrival,
     existing_dir: ExistingDir,
+    /// Nothing was at `target` when it was asked about, so nobody answered what to do with
+    /// anything there: it goes only where nothing is still ([`crate::copy_manager::Fresh`]).
+    free: bool,
 }
 
 /// What the questions before a move came to.
@@ -328,6 +334,30 @@ struct Decisions {
     cancelled: bool,
     /// The items answered "Merge": what is in their folders already is asked about next.
     merges: Vec<super::merge_question::Pour>,
+    /// The places the items planned so far go to: a later item of the same name is left
+    /// out, as [`super::copy_ops::ConflictResolution::taken`] has it for a copy.
+    claimed: std::collections::HashSet<PathBuf>,
+    /// The places whose items of one name have been said to be left out: once a name.
+    said: std::collections::HashSet<PathBuf>,
+}
+
+impl Decisions {
+    /// Takes `planned` into the move, and its place with it.
+    fn plan(&mut self, planned: Planned) {
+        self.claimed.insert(planned.target.clone());
+        self.planned.push(planned);
+    }
+
+    /// Leaves out an item whose place an earlier one has taken — two files of one name out
+    /// of a search's results, moved into one folder, went one over the other, and the first
+    /// was gone for good. Counted as refused; said once for each name.
+    fn refuse_duplicate(&mut self, target: &Path) {
+        self.refused += 1;
+        if self.said.insert(target.to_path_buf()) {
+            let name = target.file_name().unwrap_or_default().to_string_lossy();
+            self.messages.push(super::copy_ops::duplicate_message(&name, ConflictOperation::Move));
+        }
+    }
 }
 
 /// The questions' walk over the items, carried from one answer to the next: the conflict
@@ -359,6 +389,8 @@ enum Step {
         merging: bool,
     },
     Refused(String),
+    /// Free when it was asked about, its place is taken now ([`MoveOutcome::Arrived`]).
+    Arrived,
 }
 
 /// What the operation's thread hands back.
@@ -550,14 +582,19 @@ impl AppWindow {
                 continue;
             };
             let target = target_dir.join(file_name);
+            if asking.decisions.claimed.contains(&target) {
+                asking.decisions.refuse_duplicate(&target);
+                continue;
+            }
             if !crate::utils::path_exists(&target) {
                 // Nothing in the way, so the answer about an existing directory is never
                 // consulted.
-                asking.decisions.planned.push(Planned {
+                asking.decisions.plan(Planned {
                     source,
                     target,
                     arrival,
                     existing_dir: ExistingDir::default(),
+                    free: true,
                 });
                 continue;
             }
@@ -579,11 +616,12 @@ impl AppWindow {
             if asking.replace_all.covers(folder) {
                 // "Replace all" carries the replacing answer to every item of its kind it
                 // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
-                asking.decisions.planned.push(Planned {
+                asking.decisions.plan(Planned {
                     source,
                     target,
                     arrival,
                     existing_dir: ExistingDir::Replace,
+                    free: false,
                 });
                 continue;
             }
@@ -602,11 +640,12 @@ impl AppWindow {
                     // An Fn callback, so the state is cloned on every call
                     let mut asking = asking.clone();
                     let mut plan = |existing_dir| {
-                        asking.decisions.planned.push(Planned {
+                        asking.decisions.plan(Planned {
                             source: source.clone(),
                             target: target.clone(),
                             arrival: arrival.clone(),
                             existing_dir,
+                            free: false,
                         });
                     };
                     match decision {
@@ -768,6 +807,13 @@ impl AppWindow {
                 &item.arrival.folder,
                 item.existing_dir,
             );
+            // Free when it was asked about, and taken since — by a move that went first,
+            // waiting for the same disk, or by another program: nobody answered about what
+            // is there, so it is left as it is.
+            if item.free && situation.target_exists {
+                steps.push(Step::Arrived);
+                continue;
+            }
             steps.push(match choose_move_mechanism(situation) {
                 MoveMechanism::Rename { replace_existing_dir } => {
                     Step::Rename { replace_existing_dir }
@@ -806,6 +852,7 @@ impl AppWindow {
             let merged = matches!(step, Step::Copy { merging: true, .. });
             let outcome = match step {
                 Step::Refused(message) => MoveOutcome::Failed(message),
+                Step::Arrived => MoveOutcome::Arrived(item.target.clone()),
                 Step::Copy { settled, replace_existing_dir, .. } => Self::move_by_copying(
                     item,
                     settled,
@@ -825,10 +872,15 @@ impl AppWindow {
                         &item.target,
                         &replace_dirs,
                         &mut run.left_aside,
+                        !item.free,
                     ) {
                         Ok(()) => {
                             info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
                             MoveOutcome::Moved
+                        }
+                        // Turned up between the look and the move.
+                        Err(error) if item.free && error.is_already_there() => {
+                            MoveOutcome::Arrived(item.target.clone())
                         }
                         Err(error) => {
                             let code = match &error {
@@ -893,6 +945,17 @@ impl AppWindow {
                     tally.failed += 1;
                     tally.first_error.get_or_insert(message);
                 }
+                MoveOutcome::Arrived(target) => {
+                    let name = target.file_name().unwrap_or_default().to_string_lossy();
+                    tally.failed += 1;
+                    tally.first_error.get_or_insert_with(|| {
+                        super::copy_ops::arrived_message(&name, ConflictOperation::Move)
+                    });
+                    run.mismatches.push(crate::merge::Mismatch {
+                        target,
+                        clash: crate::merge::Clash::Arrived,
+                    });
+                }
                 MoveOutcome::SourceLeftBehind { source, error } => {
                     tally.failed += 1;
                     tally.first_error.get_or_insert(error.clone());
@@ -919,14 +982,28 @@ impl AppWindow {
             if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
         let plan = &settled.plan;
         run.mismatches.extend(settled.mismatches.iter().cloned());
+        let mut fresh = if item.free {
+            crate::copy_manager::Fresh::of(
+                plan,
+                &item.arrival.folder,
+                std::slice::from_ref(&item.source),
+            )
+        } else {
+            crate::copy_manager::Fresh::default()
+        };
         let result = crate::copy_manager::execute_copy_part(
             plan,
             &replace_dirs,
             progress,
             write_mode,
             &mut run.left_aside,
+            &mut fresh,
         );
         let source = &item.source;
+        // Its place taken while it waited: nothing was copied, so nothing goes from the source.
+        if let Some(place) = fresh.arrived.pop() {
+            return MoveOutcome::Arrived(place);
+        }
         match result {
             // Nothing at all was copied — the selection was one Google document. That is
             // a move that did not happen, not a copy left beside its source.
@@ -1419,6 +1496,78 @@ mod tests {
     // === remove_moved_items ===
 
     /// The plan of moving `source` into a folder beside it: what is removed afterwards.
+    /// Carries out the move of `sources` into `dest`, each planned as the questions plan an
+    /// item whose place was free.
+    fn move_into_free_places(sources: &[PathBuf], dest: &Path) -> MoveRun {
+        let planned: Vec<Planned> = sources
+            .iter()
+            .map(|source| Planned {
+                source: source.clone(),
+                target: dest.join(source.file_name().unwrap()),
+                arrival: Arrival::into(dest),
+                existing_dir: ExistingDir::default(),
+                free: true,
+            })
+            .collect();
+        AppWindow::carry_out_moves(
+            &planned,
+            MoveTally::default(),
+            &crate::progress_dialog::MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            crate::merge::ExistingFiles::default(),
+        )
+    }
+
+    /// Two files of one name out of a search's results, both moved into one folder whose
+    /// place for them was free: the second was renamed over the first, and the first was
+    /// gone for good. Should the second get past the questions, it now stays where it is.
+    #[test]
+    fn a_second_item_into_one_free_place_does_not_go_over_the_first() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let one = tmp.path().join("2023/a.jpg");
+        let two = tmp.path().join("2024/a.jpg");
+        for (path, content) in [(&one, "2023"), (&two, "2024")] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let dest = tmp.path().join("all");
+        std::fs::create_dir(&dest).unwrap();
+
+        let run = move_into_free_places(&[one.clone(), two.clone()], &dest);
+
+        assert_eq!(std::fs::read_to_string(dest.join("a.jpg")).unwrap(), "2023");
+        assert_eq!(std::fs::read_to_string(&two).unwrap(), "2024");
+        assert!(!one.exists());
+        assert_eq!((run.tally.moved, run.tally.failed), (1, 1));
+        assert_eq!(
+            run.mismatches,
+            vec![crate::merge::Mismatch {
+                target: dest.join("a.jpg"),
+                clash: crate::merge::Clash::Arrived,
+            }]
+        );
+    }
+
+    /// A move waiting for its disk behind another one: the place free at its question is
+    /// taken by the time its turn comes. What is there stays, and so does the source.
+    #[test]
+    fn what_turned_up_in_a_free_place_before_the_move_is_left_and_the_source_kept() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = tmp.path().join("card/a.jpg");
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, "second card").unwrap();
+        let dest = tmp.path().join("stick");
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::write(dest.join("a.jpg"), "first card").unwrap();
+
+        let run = move_into_free_places(std::slice::from_ref(&source), &dest);
+
+        assert_eq!(std::fs::read_to_string(dest.join("a.jpg")).unwrap(), "first card");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "second card");
+        assert_eq!((run.tally.moved, run.tally.failed), (0, 1));
+        assert_eq!(run.mismatches.len(), 1);
+    }
+
     fn plan_of(source: &Path) -> CopyPlan {
         let dest = source.parent().unwrap().join("dest");
         std::fs::create_dir_all(&dest).unwrap();

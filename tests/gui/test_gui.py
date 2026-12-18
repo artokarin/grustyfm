@@ -3817,6 +3817,73 @@ def test_ctrl_z_puts_what_was_moved_out_of_the_results_back_into_each_folder():
         assert not app.exists("dest", "b.txt")
 
 
+def _one_name_from_the_results(app, key, button, title):
+    """Two files called a.txt, out of a search's results, marked both and sent into dest by
+    `key` — F5 or F6 — through its dialog: what the window of refusals then says."""
+    app.press("Tab")
+    app.focus_row("dest")
+    app.press("Return")
+    _wait_for_path(app, app.path("dest"), side=1)
+    app.press("Tab")
+    app.search("*.txt")
+    app.focus_row("a.txt")
+    app.mark_current_row()
+    app.mark_current_row()
+    app.press(key)
+    dialog = app.wait_for_dialog(title)
+    app.click(button, root=dialog)
+    return app.wait_for_dialog("Ошибка перемещения" if key == "F6" else "Ошибка копирования")
+
+
+def _read(app, *parts):
+    """What the file holds, or None while it is not there."""
+    try:
+        with open(app.path(*parts)) as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
+
+
+@NEEDS_KEYBOARD
+def test_two_files_of_one_name_out_of_the_results_are_not_moved_one_over_the_other():
+    """Two files of one name, from two folders, moved into one: the second was renamed over
+    the first, and the first was gone for good. The first goes, the other stays, and the
+    window of refusals says why before the move."""
+    with App(files={"one/a.txt": "one", "two/a.txt": "two"}, dirs=["dest"]) as app:
+        refusal = _one_name_from_the_results(app, "F6", "Переместить", "Переместить файлы")
+        reason = (
+            'Несколько выбранных элементов называются "a.txt", а в папке назначения может '
+            "быть только один с таким именем: перемещается первый из них, остальные "
+            "остаются на месте. Сначала переименуйте их или переместите в другую папку."
+        )
+        assert app.find("label", reason, root=refusal) is not None
+
+        _wait_until(lambda: _read(app, "dest", "a.txt") in ("one", "two"), "nothing was moved")
+        moved = _read(app, "dest", "a.txt")
+        stayed = "two" if moved == "one" else "one"
+        assert not app.exists(moved, "a.txt")
+        assert _read(app, stayed, "a.txt") == stayed
+
+
+@NEEDS_KEYBOARD
+def test_two_files_of_one_name_out_of_the_results_are_not_copied_one_over_the_other():
+    """The same with F5: the copy of the second went over the copy of the first, and the
+    journal counted both."""
+    with App(files={"one/a.txt": "one", "two/a.txt": "two"}, dirs=["dest"]) as app:
+        refusal = _one_name_from_the_results(app, "F5", "Копировать", "Копировать файлы")
+        reason = (
+            'Несколько выбранных элементов называются "a.txt", а в папке назначения может '
+            "быть только один с таким именем: копируется первый из них, остальные — нет. "
+            "Сначала переименуйте их или скопируйте в другую папку."
+        )
+        assert app.find("label", reason, root=refusal) is not None
+
+        _wait_until(lambda: _read(app, "dest", "a.txt") in ("one", "two"), "nothing was copied")
+        app.wait_for_operations_done()
+        assert os.listdir(app.path("dest")) == ["a.txt"]
+        assert (_read(app, "one", "a.txt"), _read(app, "two", "a.txt")) == ("one", "two")
+
+
 @NEEDS_KEYBOARD
 def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
     """The fresh copy goes; the file the copy replaced stays, with what the copy put there."""
