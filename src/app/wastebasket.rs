@@ -58,8 +58,9 @@ impl AppWindow {
     }
 
     /// Puts the targets of `panel` back where they were — the items of the wastebasket
-    /// among them; what is inside one goes back with it. On a thread of its own, then
-    /// journalled: Ctrl+Z puts them in again.
+    /// among them; what is inside one goes back with it. An operation, as a permanent
+    /// deletion is: in the operations' list, counted by the item, paused and stopped there
+    /// ([`crate::trash::restore_items`]); then journalled, and Ctrl+Z puts them in again.
     pub(super) fn restore_from_wastebasket(&self, panel: &FilePanel) {
         let items: Vec<(PathBuf, String)> = panel
             .targets()
@@ -70,59 +71,103 @@ impl AppWindow {
         if items.is_empty() {
             return;
         }
-        let window = glib::thread_guard::ThreadGuard::new(self.clone());
-        let began = crate::utils::now();
-        crate::thread_pool::spawn_own("restore", move || {
-            let mut restored = Vec::new();
-            let mut failures = Vec::new();
-            for (item, name) in &items {
-                match crate::trash::restore_item(item) {
-                    Ok(original) => restored.push((item.clone(), name.clone(), original)),
-                    Err(error) => failures.push(error.message(name)),
-                }
-            }
-            glib::idle_add_once(move || {
-                window.into_inner().report_restored(began, items.len(), restored, failures);
-            });
-        });
+        let title = match items.as_slice() {
+            [(_, name)] => tr!("Restoring \"{}\"", name),
+            many => tr!("Restoring {n} item" | "Restoring {n} items" % many.len()),
+        };
+        let window = self.clone();
+        crate::operations::begin(
+            crate::operations::Kind::Restore,
+            title,
+            crate::operations::Footprint::Restore,
+            move |id, progress| {
+                let window = glib::thread_guard::ThreadGuard::new(window);
+                let began = crate::utils::now();
+                crate::thread_pool::spawn_own("operation", move || {
+                    let paths: Vec<PathBuf> = items.iter().map(|(path, _)| path.clone()).collect();
+                    let restored = crate::trash::restore_items(&paths, &progress);
+                    glib::idle_add_once(move || {
+                        window.into_inner().report_restored(id, began, &items, restored);
+                    });
+                });
+            },
+        );
     }
 
-    /// Journals what was put back, reads again where it went, and says so.
+    /// Ends the operation, journals what was put back, reads again where it went, and says
+    /// so — and how far it got, stopped.
     fn report_restored(
         &self,
+        id: crate::operations::Id,
         began: i64,
-        asked: usize,
-        restored: Vec<(PathBuf, String, PathBuf)>,
-        failures: Vec<String>,
+        items: &[(PathBuf, String)],
+        outcome: crate::trash::Restored,
     ) {
-        let records: Vec<Item> = restored
+        let name_of = |path: &Path| {
+            items
+                .iter()
+                .find(|(item, _)| item == path)
+                .map_or_else(String::new, |(_, name)| name.clone())
+        };
+        let failures: Vec<String> =
+            outcome.failures.iter().map(|(item, error)| error.message(&name_of(item))).collect();
+        let records: Vec<Item> = outcome
+            .restored
             .iter()
-            .map(|(item, name, original)| {
+            .map(|(item, original)| {
                 let mut record = Item::new(Some(item), Some(original), false);
                 // Where it was in the wastebasket, by the name it has: its trash info is gone.
-                record.from_title = format!("{}{}", crate::trash::ADDRESS, name);
+                record.from_title = format!("{}{}", crate::trash::ADDRESS, name_of(item));
                 record
             })
             .collect();
-        let outcome = match failures.first() {
-            None => Outcome::Completed,
-            Some(error) => Outcome::Failed(error.clone()),
+        let journalled = match (failures.first(), outcome.cancelled) {
+            (_, true) => Outcome::Cancelled,
+            (None, false) => Outcome::Completed,
+            (Some(error), false) => Outcome::Failed(error.clone()),
         };
-        let id =
-            journal::record(Operation::new(journal::Kind::Restore, began, records, asked, outcome));
+        let journal_id = (!records.is_empty()).then(|| {
+            journal::record(Operation::new(
+                journal::Kind::Restore,
+                began,
+                records,
+                items.len(),
+                journalled,
+            ))
+        });
+        crate::operations::end(
+            id,
+            match failures.first() {
+                _ if outcome.cancelled => crate::progress_dialog::OperationOutcome::Cancelled,
+                None => crate::progress_dialog::OperationOutcome::Completed,
+                Some(error) => crate::progress_dialog::OperationOutcome::Failed(error.clone()),
+            },
+        );
 
         self.refresh_wastebasket();
-        for (_, _, original) in &restored {
+        for (_, original) in &outcome.restored {
             if let Some(folder) = original.parent() {
                 self.refresh_showing(folder);
             }
         }
+        if outcome.cancelled {
+            self.show_toast(&tr!(
+                "Restoring stopped: {} of {} restored",
+                outcome.done,
+                outcome.total
+            ));
+        }
         match failures.as_slice() {
-            [] => self.show_toast_with_undo(
-                &tr!("{n} item restored from the wastebasket"
-                    | "{n} items restored from the wastebasket" % restored.len()),
-                id,
-            ),
+            [] if outcome.cancelled => {}
+            [] => {
+                if let Some(journal_id) = journal_id {
+                    self.show_toast_with_undo(
+                        &tr!("{n} item restored from the wastebasket"
+                            | "{n} items restored from the wastebasket" % outcome.restored.len()),
+                        journal_id,
+                    );
+                }
+            }
             [one] => self.show_toast(one),
             many => Self::show_error_dialog(
                 self.upcast_ref::<gtk::ApplicationWindow>(),

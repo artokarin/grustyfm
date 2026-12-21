@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.parse
 
 import pytest
 
@@ -6617,6 +6618,71 @@ def test_the_bars_button_restores_and_a_place_taken_is_said():
         assert _trashed(app) == ["beta.txt"], "the file whose place was taken left the wastebasket"
         with open(app.path("beta.txt")) as fh:
             assert fh.read() == "another"
+
+
+def _plant_in_the_wastebasket(app, names):
+    """Puts files named `names` into the test's wastebasket as F8 would have, deleted from
+    the home a while ago — their `.trashinfo` first, then the file — and has gvfsd-trash
+    look again, as the application does (trash::settle)."""
+    os.makedirs(app.trash_infos(), exist_ok=True)
+    os.makedirs(app.trash_files(), exist_ok=True)
+    for name in names:
+        with open(os.path.join(app.trash_infos(), name + ".trashinfo"), "w") as fh:
+            fh.write("[Trash Info]\n"
+                     f"Path={urllib.parse.quote(app.path(name))}\n"
+                     "DeletionDate=2026-12-01T10:00:00\n")
+        with open(os.path.join(app.trash_files(), name), "w") as fh:
+            fh.write(name)
+    subprocess.run(["gio", "list", "trash:///"], capture_output=True, timeout=30)
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
+def test_restoring_is_an_operation_that_pauses_and_stops():
+    """Restore from the wastebasket in the operations' list, as a permanent deletion goes:
+    counted by the item while it goes, held by "Пауза", stopped by "Отменить" — what it did
+    not reach stays in the wastebasket, and a toast says how far it got.
+
+    It read the whole wastebasket again for every item it put back, twice, with nothing on
+    screen and no way to stop it: thousands of items took tens of minutes.
+    """
+    names = [f"f{number:02}.txt" for number in range(60)]
+    with App(restore_pace=10) as app:
+        _plant_in_the_wastebasket(app, names)
+        app.go_to(WASTEBASKET)
+        _wait_until(lambda: any(name in app.panel_files(0) for name in names),
+                    "the planted items are not in the wastebasket")
+        app.press("a", mods=["ctrl"])
+        app.click("Восстановить")
+
+        buttons = app.open_operations()
+        assert "Отменить: Восстановление 60 элементов" in buttons, buttons
+        assert not any(name.startswith("Подробнее:") for name in buttons), buttons
+        _wait_until(
+            lambda: any(text.startswith("Восстановлено ") and " из 60" in text
+                        for text in _labels_in_the_list(app)),
+            "the list does not count what is restored",
+        )
+
+        def back():
+            return sum(app.exists(name) for name in names)
+
+        app.click_operation("Пауза", "Восстановление 60 элементов")
+        time.sleep(0.5)
+        held = back()
+        time.sleep(1.5)
+        assert back() == held, "the restore went on through the pause"
+
+        app.click_operation("Отменить", "Восстановление 60 элементов")
+        app.wait_for_operations_done()
+        restored = back()
+        assert 0 < restored < 60, f"{restored} of the 60 came back"
+        assert len(_trashed(app)) == 60 - restored, "what was not reached left the wastebasket"
+        _wait_until(
+            lambda: any(text.startswith("Восстановление остановлено: восстановлено ")
+                        for text in _labels_in_the_list(app)),
+            "no toast said how far the restore got",
+        )
 
 
 @NEEDS_KEYBOARD

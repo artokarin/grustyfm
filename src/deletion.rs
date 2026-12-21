@@ -18,15 +18,6 @@ use crate::gfile;
 use crate::progress_dialog::MultiFileProgressReporter;
 use tr::tr;
 
-/// Has gvfsd-trash look at the wastebasket afresh when dropped ([`crate::trash::settle`]).
-struct Settle;
-
-impl Drop for Settle {
-    fn drop(&mut self) {
-        crate::trash::settle();
-    }
-}
-
 /// One step of a permanent deletion.
 enum Step {
     /// A file, a link or an emptied folder, deleted where it is.
@@ -107,7 +98,7 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
 
     let mut pace = test_pace().map(Pace::new);
     // Whatever way the loop ends, gvfsd-trash is told to look again once it has.
-    let _settle = in_wastebasket.is_some().then_some(Settle);
+    let _settle = in_wastebasket.is_some().then_some(crate::trash::Settle);
     for (index, step) in &plan {
         if ended.contains(index) {
             continue;

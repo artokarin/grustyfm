@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 19:18+0300\n"
+"POT-Creation-Date: 2026-12-21 21:10+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -296,7 +296,7 @@ msgid "File {} of {}"
 msgstr ""
 
 #: src/app/checksum_window.rs:622 src/app/properties.rs:391
-#: src/operations.rs:355
+#: src/operations.rs:372
 msgid "{} of {}"
 msgstr ""
 
@@ -599,7 +599,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:334
+#: src/app/shortcuts.rs:108 src/app/undo.rs:345
 msgid "Delete"
 msgstr ""
 
@@ -806,7 +806,7 @@ msgstr ""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:152 src/app/permissions.rs:611
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:304
-#: src/app/transfer_dialog.rs:288 src/app/undo.rs:335
+#: src/app/transfer_dialog.rs:288 src/app/undo.rs:346
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
@@ -1149,7 +1149,7 @@ msgstr[1] ""
 msgid "\"{}\" restored from the wastebasket"
 msgstr ""
 
-#: src/app/history_window.rs:133 src/app/wastebasket.rs:122
+#: src/app/history_window.rs:133 src/app/wastebasket.rs:165
 msgid "{n} item restored from the wastebasket"
 msgid_plural "{n} items restored from the wastebasket"
 msgstr[0] ""
@@ -1163,7 +1163,7 @@ msgstr ""
 msgid "Undone in part"
 msgstr ""
 
-#: src/app/history_window.rs:158 src/operations.rs:343
+#: src/app/history_window.rs:158 src/operations.rs:360
 msgid "Cancelled"
 msgstr ""
 
@@ -1243,11 +1243,11 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
-#: src/app/link_ops.rs:90
+#: src/app/link_ops.rs:92
 msgid "Could not make the link \"{}\": {}"
 msgstr ""
 
-#: src/app/link_ops.rs:128
+#: src/app/link_ops.rs:130
 msgid "Links not made"
 msgstr ""
 
@@ -1475,51 +1475,51 @@ msgstr ""
 msgid "Wait"
 msgstr ""
 
-#: src/app/operations_view.rs:340 src/app/operations_view.rs:404
+#: src/app/operations_view.rs:340 src/app/operations_view.rs:405
 msgid "Details"
 msgstr ""
 
-#: src/app/operations_view.rs:417 src/app/operations_view.rs:533
+#: src/app/operations_view.rs:418 src/app/operations_view.rs:534
 #: src/progress_dialog.rs:307 src/progress_dialog.rs:421
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:425 src/progress_dialog.rs:415
+#: src/app/operations_view.rs:426 src/progress_dialog.rs:415
 msgid "Start now"
 msgstr ""
 
-#: src/app/operations_view.rs:433
+#: src/app/operations_view.rs:434
 msgid "Cancel the operation"
 msgstr ""
 
-#: src/app/operations_view.rs:441
+#: src/app/operations_view.rs:442
 msgid "Remove from the list"
 msgstr ""
 
-#: src/app/operations_view.rs:495 src/app/operations_view.rs:536
+#: src/app/operations_view.rs:496 src/app/operations_view.rs:537
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:533 src/progress_dialog.rs:421
+#: src/app/operations_view.rs:534 src/progress_dialog.rs:421
 msgid "Resume"
 msgstr ""
 
-#: src/app/operations_view.rs:620
+#: src/app/operations_view.rs:621
 msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:621 src/operations.rs:350
+#: src/app/operations_view.rs:622 src/operations.rs:367
 #: src/progress_dialog.rs:264 src/progress_dialog.rs:426
 msgid "Preparing..."
 msgstr ""
 
-#: src/app/operations_view.rs:623
+#: src/app/operations_view.rs:624
 msgid "All operations are done"
 msgstr ""
 
-#: src/app/operations_view.rs:624
+#: src/app/operations_view.rs:625
 msgid "An operation failed"
 msgstr ""
 
@@ -2536,17 +2536,17 @@ msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:157 src/app/undo.rs:288
+#: src/app/undo.rs:168 src/app/undo.rs:299
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:181
+#: src/app/undo.rs:192
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 
-#: src/app/undo.rs:185
+#: src/app/undo.rs:196
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -2555,110 +2555,124 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:262
+#: src/app/undo.rs:273
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr ""
 
-#: src/app/undo.rs:266
+#: src/app/undo.rs:277
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr ""
 
-#: src/app/undo.rs:270
+#: src/app/undo.rs:281
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:280
+#: src/app/undo.rs:291
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 
-#: src/app/undo.rs:299
+#: src/app/undo.rs:310
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:303
+#: src/app/undo.rs:314
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:324
+#: src/app/undo.rs:335
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:327
+#: src/app/undo.rs:338
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
 "permanently, without going to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:330
+#: src/app/undo.rs:341
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:333
+#: src/app/undo.rs:344
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:334
+#: src/app/undo.rs:345
 msgid "Move to Wastebasket"
 msgstr ""
 
-#: src/app/undo.rs:457 src/app/undo.rs:500 src/app/undo.rs:510
-#: src/app/undo.rs:531 src/app/undo.rs:543 src/app/undo.rs:560
+#: src/app/undo.rs:468 src/app/undo.rs:511 src/app/undo.rs:521
+#: src/app/undo.rs:542 src/app/undo.rs:554 src/app/undo.rs:571
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:459 src/app/undo.rs:493 src/app/undo.rs:523
-#: src/app/undo.rs:539 src/app/undo.rs:557
+#: src/app/undo.rs:470 src/app/undo.rs:504 src/app/undo.rs:534
+#: src/app/undo.rs:550 src/app/undo.rs:568
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:465 src/trash.rs:403
+#: src/app/undo.rs:476 src/trash.rs:578
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:498
+#: src/app/undo.rs:509
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:507
+#: src/app/undo.rs:518
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:517
+#: src/app/undo.rs:528
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:530
+#: src/app/undo.rs:541
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:547
+#: src/app/undo.rs:558
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:568
+#: src/app/undo.rs:589
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
-#: src/app/wastebasket.rs:129
+#: src/app/wastebasket.rs:75
+msgid "Restoring \"{}\""
+msgstr ""
+
+#: src/app/wastebasket.rs:76
+msgid "Restoring {n} item"
+msgid_plural "Restoring {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/wastebasket.rs:155
+msgid "Restoring stopped: {} of {} restored"
+msgstr ""
+
+#: src/app/wastebasket.rs:174
 msgid "Not everything was restored"
 msgstr ""
 
-#: src/app/wastebasket.rs:156 src/file_panel/directory.rs:166
+#: src/app/wastebasket.rs:201 src/file_panel/directory.rs:166
 msgid "The wastebasket cannot be read: {}"
 msgstr ""
 
@@ -2799,7 +2813,7 @@ msgstr ""
 msgid "Reading the directory {}"
 msgstr ""
 
-#: src/deletion.rs:87
+#: src/deletion.rs:78
 msgid "It is not in the wastebasket any more"
 msgstr ""
 
@@ -2852,7 +2866,7 @@ msgstr ""
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:417
 #: src/file_panel/address.rs:439 src/file_panel/address.rs:472
-#: src/file_panel/search.rs:973
+#: src/file_panel/search.rs:994
 msgid "Not found: {}"
 msgstr ""
 
@@ -3131,50 +3145,50 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""
 
-#: src/file_panel/search.rs:333
+#: src/file_panel/search.rs:338
 msgid "Recent files"
 msgstr ""
 
-#: src/file_panel/search.rs:333
+#: src/file_panel/search.rs:338
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:485
+#: src/file_panel/search.rs:490
 msgid "Found: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:487
+#: src/file_panel/search.rs:492
 msgid "searching in {}…"
 msgstr ""
 
-#: src/file_panel/search.rs:487
+#: src/file_panel/search.rs:492
 msgid "searching…"
 msgstr ""
 
-#: src/file_panel/search.rs:489
+#: src/file_panel/search.rs:494
 msgid "stopped"
 msgstr ""
 
-#: src/file_panel/search.rs:493
+#: src/file_panel/search.rs:498
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:786
+#: src/file_panel/search.rs:791
 msgid "Recent files: {}"
 msgstr ""
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:791
+#: src/file_panel/search.rs:796
 msgid "{} in {}"
 msgstr ""
 
-#: src/file_panel/search.rs:960
+#: src/file_panel/search.rs:981
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:972
+#: src/file_panel/search.rs:993
 msgid "Not a folder: {}"
 msgstr ""
 
@@ -3311,59 +3325,71 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/operations.rs:341 src/progress_dialog.rs:413
+#: src/operations.rs:358 src/progress_dialog.rs:413
 msgid "Waiting: the disk is busy"
 msgstr ""
 
-#: src/operations.rs:344
+#: src/operations.rs:361
 msgid "Done"
 msgstr ""
 
-#: src/operations.rs:345
+#: src/operations.rs:362
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:346 src/progress_dialog.rs:442
+#: src/operations.rs:363 src/progress_dialog.rs:442
 msgid "Paused"
 msgstr ""
 
 #. Verification reads every byte of both copies over again, so on a
 #. large operation it takes as long as the copy did.
-#: src/operations.rs:348 src/progress_dialog.rs:433
+#: src/operations.rs:365 src/progress_dialog.rs:433
 msgid "Verifying checksums..."
 msgstr ""
 
-#: src/operations.rs:359
+#: src/operations.rs:376
 msgid "Deleted {} of {}"
 msgstr ""
 
-#: src/operations.rs:493
+#: src/operations.rs:377
+msgid "Restored {} of {}"
+msgstr ""
+
+#: src/operations.rs:511
 msgid "Copying is done"
 msgstr ""
 
-#: src/operations.rs:496
+#: src/operations.rs:514
 msgid "Moving is done"
 msgstr ""
 
-#: src/operations.rs:499
+#: src/operations.rs:517
 msgid "Deleting is done"
 msgstr ""
 
-#: src/operations.rs:501
+#: src/operations.rs:520
+msgid "Restoring is done"
+msgstr ""
+
+#: src/operations.rs:522
 msgid "Copying failed"
 msgstr ""
 
-#: src/operations.rs:502
+#: src/operations.rs:523
 msgid "Moving failed"
 msgstr ""
 
-#: src/operations.rs:504
+#: src/operations.rs:525
 msgid "Deleting failed"
+msgstr ""
+
+#: src/operations.rs:528
+msgid "Restoring failed"
 msgstr ""
 
 #. One for every operation unfinished, whatever each is: a move held it as
 #. much as a copy, and was said to be copying.
-#: src/operations.rs:631
+#: src/operations.rs:655
 msgid "File operations are under way"
 msgstr ""
 
@@ -3438,15 +3464,15 @@ msgstr ""
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:498
+#: src/progress_dialog.rs:499
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:501
+#: src/progress_dialog.rs:502
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:502
+#: src/progress_dialog.rs:503
 msgid "Go On in the Background"
 msgstr ""
 
@@ -3590,11 +3616,11 @@ msgstr ""
 msgid "The wastebasket cannot be searched"
 msgstr ""
 
-#: src/trash.rs:402
+#: src/trash.rs:577
 msgid "\"{}\" is not in the wastebasket any more"
 msgstr ""
 
-#: src/trash.rs:404
+#: src/trash.rs:579
 msgid "\"{}\" could not be put back: {}"
 msgstr ""
 

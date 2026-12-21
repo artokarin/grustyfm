@@ -61,6 +61,18 @@ pub enum Kind {
     /// Counted by the entry, not the byte, and with no window of its own — its row in the
     /// list is all of it.
     Delete,
+    /// Putting back from the wastebasket: counted by the item, as a deletion by the entry,
+    /// and with no window of its own either.
+    Restore,
+}
+
+impl Kind {
+    /// Whether it carries data, counted by the byte and with a window of its own — a copy
+    /// or a move — or goes by the entry with its row in the list all of it: a deletion, a
+    /// putting back from the wastebasket.
+    pub fn carries_data(self) -> bool {
+        matches!(self, Kind::Copy | Kind::Move)
+    }
 }
 
 /// A disk operations take turns on.
@@ -85,6 +97,9 @@ pub enum Footprint {
     Move { moves: Vec<(PathBuf, PathBuf)>, merges: bool },
     /// A deletion: it writes no data, and takes no turn — as a move that only renames.
     Delete,
+    /// Putting back from the wastebasket: a rename out of a trash into its own disk, which
+    /// takes no turn either.
+    Restore,
 }
 
 impl Footprint {
@@ -104,7 +119,7 @@ impl Footprint {
                     .flat_map(|(source, folder)| [source.as_path(), folder.as_path()])
                     .collect()
             }
-            Footprint::Delete => return Vec::new(),
+            Footprint::Delete | Footprint::Restore => return Vec::new(),
         };
         let mut disks = Vec::new();
         for path in paths {
@@ -293,7 +308,9 @@ impl Operation {
         let progress = &self.progress;
         match self.kind {
             Kind::Copy | Kind::Move => (progress.get_copied(), progress.total_bytes.load(Relaxed)),
-            Kind::Delete => (progress.files_done.load(Relaxed), progress.file_count.load(Relaxed)),
+            Kind::Delete | Kind::Restore => {
+                (progress.files_done.load(Relaxed), progress.file_count.load(Relaxed))
+            }
         }
     }
 
@@ -329,7 +346,7 @@ impl Operation {
                 match self.kind {
                     Kind::Copy | Kind::Move => Some(format_rate_line(rate, remaining)),
                     // Entries a second say nothing worth reading; the time left does.
-                    Kind::Delete => format_time_left(rate, remaining),
+                    Kind::Delete | Kind::Restore => format_time_left(rate, remaining),
                 }
             })
             .unwrap_or_default()
@@ -357,6 +374,7 @@ impl Operation {
                         crate::utils::format_file_size(total)
                     ),
                     Kind::Delete => tr!("Deleted {} of {}", done, total),
+                    Kind::Restore => tr!("Restored {} of {}", done, total),
                 };
                 let rate = self.rate_line();
                 if rate.is_empty() {
@@ -498,10 +516,16 @@ fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
         (Kind::Delete, OperationOutcome::Completed) => {
             (tr!("Deleting is done"), operation.title.clone())
         }
+        (Kind::Restore, OperationOutcome::Completed) => {
+            (tr!("Restoring is done"), operation.title.clone())
+        }
         (Kind::Copy, OperationOutcome::Failed(message)) => (tr!("Copying failed"), message.clone()),
         (Kind::Move, OperationOutcome::Failed(message)) => (tr!("Moving failed"), message.clone()),
         (Kind::Delete, OperationOutcome::Failed(message)) => {
             (tr!("Deleting failed"), message.clone())
+        }
+        (Kind::Restore, OperationOutcome::Failed(message)) => {
+            (tr!("Restoring failed"), message.clone())
         }
     };
     let notification = gio::Notification::new(&title);
@@ -676,11 +700,10 @@ fn combined(parts: &[(Kind, Option<(u64, u64)>)]) -> Option<f64> {
     if parts.is_empty() {
         return None;
     }
-    let carrying = parts.iter().any(|(kind, _)| *kind != Kind::Delete);
+    let carrying = parts.iter().any(|(kind, _)| kind.carries_data());
     let (mut done, mut total) = (0u64, 0u64);
     for (kind, units) in parts {
-        if let (true, Some((part_done, part_total))) = ((*kind != Kind::Delete) == carrying, units)
-        {
+        if let (true, Some((part_done, part_total))) = (kind.carries_data() == carrying, units) {
             total += part_total;
             done += (*part_done).min(*part_total);
         }

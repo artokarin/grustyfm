@@ -392,6 +392,7 @@ class App:
         apps=None,
         copy_limit=None,
         delete_pace=None,
+        restore_pace=None,
         recent=(),
         file_manager=None,
         bookmarks=(),
@@ -439,6 +440,9 @@ class App:
         a second (``GRUSTYFM_TEST_DELETES_PER_SECOND``, which nothing but the tests sets): for
         a test whose deletion has to be still going when it is paused. On this machine a
         thousand files go in a few hundredths of a second.
+
+        restore_pace does the same for putting back from the wastebasket, by the item
+        (``GRUSTYFM_TEST_RESTORES_PER_SECOND``).
 
         recent is names in the home, or whole paths, the last opened first, put on GTK's list of recent
         files (``recently-used.xbel`` in the home's data folder) as opened a minute apart.
@@ -526,6 +530,9 @@ class App:
         env.pop("GRUSTYFM_TEST_DELETES_PER_SECOND", None)
         if delete_pace:
             env["GRUSTYFM_TEST_DELETES_PER_SECOND"] = str(delete_pace)
+        env.pop("GRUSTYFM_TEST_RESTORES_PER_SECOND", None)
+        if restore_pace:
+            env["GRUSTYFM_TEST_RESTORES_PER_SECOND"] = str(restore_pace)
         if recent:
             self._plant_recent(env["XDG_DATA_HOME"], recent)
         self._config_home = env["XDG_CONFIG_HOME"]

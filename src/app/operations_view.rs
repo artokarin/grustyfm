@@ -395,8 +395,9 @@ impl View {
         let waiting = matches!(state, State::Waiting);
         let failed = matches!(state, State::Ended(OperationOutcome::Failed(_)));
 
-        // A deletion has no window to bring back: this row is all of it.
-        let details = (operation.kind != operations::Kind::Delete).then(|| {
+        // A deletion has no window to bring back, nor a putting back from the wastebasket:
+        // this row is all of it.
+        let details = operation.kind.carries_data().then(|| {
             let window = self.window.clone();
             self.action_button(
                 operation,

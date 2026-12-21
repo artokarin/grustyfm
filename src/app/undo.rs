@@ -107,9 +107,9 @@ impl AppWindow {
             }
             Kind::Trash => {
                 let (began, ended) = (op.began, op.at);
-                self.undo_each_item(
+                self.undo_items(
                     op,
-                    move |item| put_back(item, began, ended),
+                    move |items| put_back_all(items, began, ended),
                     |count| {
                         tr!("{n} item put back from the wastebasket"
                             | "{n} items put back from the wastebasket" % count)
@@ -140,10 +140,21 @@ impl AppWindow {
         work: impl Fn(&Item) -> Result<(), String> + Send + 'static,
         done: fn(usize) -> String,
     ) {
+        self.undo_items(op, move |items| items.iter().map(&work).collect(), done);
+    }
+
+    /// [`Self::undo_each_item`] with one piece of work for all the items, which answers for
+    /// each in their order: what reads the wastebasket once for them all.
+    fn undo_items(
+        &self,
+        op: Operation,
+        work: impl FnOnce(&[Item]) -> Vec<Result<(), String>> + Send + 'static,
+        done: fn(usize) -> String,
+    ) {
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
         crate::thread_pool::spawn_own("undo", move || {
             let failures: Vec<String> =
-                op.items.iter().filter_map(|item| work(item).err()).collect();
+                work(&op.items).into_iter().filter_map(Result::err).collect();
             glib::idle_add_once(move || {
                 let window = window.into_inner();
                 let undone = op.items.len() - failures.len();
@@ -563,11 +574,26 @@ fn trash_again(item: &Item) -> Result<(), String> {
 }
 
 /// Puts back what went into the wastebasket between `began` and `ended`. Blocking.
-fn put_back(item: &Item, began: i64, ended: i64) -> Result<(), String> {
-    let Some(original) = &item.from else {
-        return Err(tr!("Nothing is known of where \"{}\" was", item.name()));
-    };
-    crate::trash::restore(original, began, ended).map_err(|error| error.message(&item.name()))
+/// Puts back what F8 put into the wastebasket between `began` and `ended`, each where it
+/// was: the wastebasket read once for all of them ([`crate::trash::restore_all`]).
+fn put_back_all(items: &[Item], began: i64, ended: i64) -> Vec<Result<(), String>> {
+    let known: Vec<(usize, PathBuf)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| Some((index, item.from.clone()?)))
+        .collect();
+    let originals: Vec<PathBuf> = known.iter().map(|(_, original)| original.clone()).collect();
+    let mut answers = crate::trash::restore_all(&originals, began, ended).into_iter();
+    let mut results: Vec<Result<(), String>> = items
+        .iter()
+        .map(|item| Err(tr!("Nothing is known of where \"{}\" was", item.name())))
+        .collect();
+    for (index, _) in &known {
+        if let Some(answer) = answers.next() {
+            results[*index] = answer.map_err(|error| error.message(&items[*index].name()));
+        }
+    }
+    results
 }
 
 #[cfg(test)]

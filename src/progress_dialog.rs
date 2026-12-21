@@ -235,7 +235,7 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
     let background_label = match operation.kind {
         Kind::Copy => tr!("Copy in the Background"),
         Kind::Move => tr!("Move in the Background"),
-        Kind::Delete => return,
+        Kind::Delete | Kind::Restore => return,
     };
     if let Some(window) = operation.window.borrow().as_ref().and_then(|window| window.upgrade()) {
         window.present();
@@ -490,8 +490,9 @@ fn ask_before_closing(
     let (heading, stop) = match operation.kind {
         Kind::Copy => (tr!("Cancel the copy?"), tr!("Cancel the Copy")),
         Kind::Move => (tr!("Cancel the move?"), tr!("Cancel the Move")),
-        // Never: a deletion has no window to close (`present_operation_window`).
-        Kind::Delete => return,
+        // Never: a deletion has no window to close (`present_operation_window`), nor has a
+        // putting back from the wastebasket.
+        Kind::Delete | Kind::Restore => return,
     };
     let dialog = adw::AlertDialog::new(
         Some(&heading),

@@ -560,8 +560,11 @@ share that is already mounted there) does.
   megabyte waits nanoseconds, and the tests of small copies are not held. A permanent
   deletion is held the same way, by the entry (`App(delete_pace=…)`, through
   `GRUSTYFM_TEST_DELETES_PER_SECOND`): three hundred files here go in a few hundredths of
-  a second. `App.request_close()` asks the window to close
-  without waiting for the process, for the question it puts up first.
+  a second. Putting back from the wastebasket likewise, by the item (`App(restore_pace=…)`,
+  `GRUSTYFM_TEST_RESTORES_PER_SECOND`); its test plants the items straight into the test's
+  trash, a `.trashinfo` and a file each, and lists `trash:///` for gvfsd-trash to see them.
+  `App.request_close()` asks the window to close without waiting for the process, for the
+  question it puts up first.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents

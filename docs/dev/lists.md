@@ -38,8 +38,11 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
   goes where the item was, making the folders that have gone since, as Nautilus does:
   `g_file_move` from its `trash:///` file, without `OVERWRITE`, which gvfs refuses with
   `Exists` where the place is taken — a look and a move, gvfs's, where a rename of our own
-  (`renameat2 NOREPLACE`) had been one step. On a thread of its own, journalled as
-  `restore`, undone by trashing again. **Emptying** deletes every item gvfs lists — an
+  (`renameat2 NOREPLACE`) had been one step. An operation in the list, counted by the item
+  and stopped there (`trash::restore_items`), journalled as `restore`, undone by trashing
+  again. **The wastebasket is read once for all that is put back** (`trash::Contents`: by
+  path, and by where each item came from), and gvfsd-trash told to look again once, at the
+  end (`trash::Settle`): each item used to read it all again, twice. **Emptying** deletes every item gvfs lists — an
   operation in the list, "Emptying the wastebasket" — after the same question with the
   count, what is there and the names they had gathered off the main thread first. A panel
   at the top watches `trash:///`, which a disk's trash reaches too; one standing anywhere in
@@ -51,7 +54,9 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
   of the name of one put back or deleted — a file put back and deleted again was not in it
   at all (measured with `gio` alone, gvfs 1.58). And it learns of what goes in a moment
   after, through inotify: undoing F8 asks again for a couple of seconds before it takes the
-  item to be gone.
+  item to be gone — once for the whole undo, and only for an F8 of a moment ago
+  (`trash::restore_all`). It used to wait so for each item, whatever the F8's age: an old
+  one of 500 files undone after the wastebasket was emptied waited 500 times two seconds.
 - **The recent files are a list, as a search's results are** (`Run::recent` in
   [search.rs](../../src/file_panel/search.rs)): GTK's list of recently used files, read by
   `GtkRecentManager` in this process — gvfs's `recent:///` would read another's — the

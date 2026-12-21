@@ -302,6 +302,12 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     file of gigabytes goes as fast as one of a few bytes (`Operation::units`); the ring and
     the dock go by bytes while anything is copied or moved, and by entries while only
     deletions run (`combined`). It writes no data and takes no turn (`Footprint::Delete`).
+    **Putting back from the wastebasket is one too** (`Kind::Restore`, `trash::restore_items`):
+    the wastebasket read once ("Preparing..."), then "Restored 12 of 5000", paused and
+    stopped between items, a toast saying how far a stopped one got. It used to run with
+    nothing on screen, reading the whole wastebasket again for each item it put back, and
+    once more after it. Neither has a window: `Kind::carries_data` tells them from a copy
+    and a move.
     An item whose walk fails is left whole and named, rather than deleted as far as it
     could be read; stopped, it says in a toast how far it got — what went is gone.
   - **The queue goes by disks.** Two copies onto one stick or one spinning disk take

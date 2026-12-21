@@ -306,54 +306,229 @@ pub fn list(cancellable: Option<&gio::Cancellable>) -> std::io::Result<Vec<Item>
     Ok(items)
 }
 
-/// Puts the item at `item` back where it came from, making the folders on the way that
-/// have gone since, as Nautilus does. Where it went, or why it could not. Blocking.
-pub fn restore_item(item: &Path) -> Result<PathBuf, RestoreError> {
-    let items = list(None).map_err(RestoreError::Io)?;
-    let found = items.iter().find(|each| each.path == item).ok_or(RestoreError::NotThere)?;
-    let (original, _) = found.origin.clone().ok_or(RestoreError::NotThere)?;
-    put_back(found, &original)?;
-    Ok(original)
+/// What the wastebasket held when it was read: its items, found by where each is and by
+/// where each came from. Read once for a whole operation — putting back several items,
+/// undoing an F8 — and looked up from then on.
+///
+/// Each put back used to read it all again: `trash:///` listed and every item's
+/// `.trashinfo` read, for every item put back, and once more after it ([`settle`]) — 5000
+/// items restored were ten thousand listings and tens of millions of reads, with nothing on
+/// screen.
+pub struct Contents {
+    items: Vec<Item>,
+    by_path: std::collections::HashMap<PathBuf, usize>,
+    by_origin: std::collections::HashMap<PathBuf, Vec<usize>>,
 }
 
-/// Puts `original` back where it was, from the wastebasket it went into between `began`
-/// and `ended` — undoing F8. Blocking.
+impl Contents {
+    /// What gvfsd-trash lists: [`list`]. Blocking.
+    pub fn read(cancellable: Option<&gio::Cancellable>) -> std::io::Result<Self> {
+        list(cancellable).map(Self::of)
+    }
+
+    /// `items`, looked up by path and by origin.
+    pub fn of(items: Vec<Item>) -> Self {
+        let mut by_path = std::collections::HashMap::new();
+        let mut by_origin: std::collections::HashMap<PathBuf, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (index, item) in items.iter().enumerate() {
+            by_path.insert(item.path.clone(), index);
+            if let Some((from, _)) = &item.origin {
+                by_origin.entry(from.clone()).or_default().push(index);
+            }
+        }
+        Contents { items, by_path, by_origin }
+    }
+
+    /// The item whose file is at `path`.
+    pub fn at(&self, path: &Path) -> Option<&Item> {
+        self.by_path.get(path).map(|&index| &self.items[index])
+    }
+
+    /// The item `original` became when it was deleted between `began` and `ended`: see
+    /// [`choose`].
+    pub fn chosen(&self, original: &Path, began: i64, ended: i64) -> Option<&Item> {
+        let candidates: Vec<Item> =
+            self.by_origin.get(original)?.iter().map(|&index| self.items[index].clone()).collect();
+        let chosen = choose(&candidates, original, began, ended)?;
+        self.at(&chosen.path)
+    }
+}
+
+/// Has gvfsd-trash look at the wastebasket afresh when dropped ([`settle`]): once, after
+/// the last of several items put back or deleted, whatever way the loop over them ended.
+pub struct Settle;
+
+impl Drop for Settle {
+    fn drop(&mut self) {
+        settle();
+    }
+}
+
+/// How putting back from the wastebasket went ([`restore_items`]).
+#[derive(Debug, Default)]
+pub struct Restored {
+    /// Each item put back — where it was in the wastebasket — and where it went.
+    pub restored: Vec<(PathBuf, PathBuf)>,
+    /// Each item that was not, and why.
+    pub failures: Vec<(PathBuf, RestoreError)>,
+    /// Stopped by the user before the end: what is in neither list was not reached.
+    pub cancelled: bool,
+    /// How many were put back, and how many were asked: what the operations' list counted.
+    pub done: u64,
+    pub total: u64,
+}
+
+/// Puts the items at `items` back where they came from, making the folders on the way that
+/// have gone since, as Nautilus does — as an operation: the wastebasket read once
+/// ("Preparing..." in the operations' list), then each item counted, the pause and the
+/// cancellation looked at before each, and the cancellation reaching the move in flight.
+/// Blocking: on the operation's thread of its own.
+pub fn restore_items(
+    items: &[PathBuf],
+    progress: &crate::progress_dialog::MultiFileProgressReporter,
+) -> Restored {
+    let mut outcome = Restored::default();
+    let contents = match Contents::read(Some(&progress.cancellable)) {
+        Ok(contents) => contents,
+        Err(_) if progress.is_cancelled() => {
+            outcome.cancelled = true;
+            return outcome;
+        }
+        Err(error) => {
+            let message = error.to_string();
+            outcome.failures = items
+                .iter()
+                .map(|item| {
+                    (item.clone(), RestoreError::Io(std::io::Error::other(message.clone())))
+                })
+                .collect();
+            return outcome;
+        }
+    };
+    outcome.total = items.len() as u64;
+    progress.set_total(0, outcome.total);
+
+    let mut pace = test_pace().map(crate::copy_manager::Pace::new);
+    let _settle = Settle;
+    for path in items {
+        if progress.checkpoint() {
+            outcome.cancelled = true;
+            break;
+        }
+        let result = contents.at(path).ok_or(RestoreError::NotThere).and_then(|item| {
+            let (original, _) = item.origin.clone().ok_or(RestoreError::NotThere)?;
+            put_back(item, &original, Some(&progress.cancellable)).map(|()| original)
+        });
+        match result {
+            Ok(original) => {
+                outcome.done += 1;
+                progress.complete_current_file();
+                outcome.restored.push((path.clone(), original));
+            }
+            Err(RestoreError::Io(error)) if progress.is_cancelled() => {
+                tracing::debug!(%error, "Putting back called off");
+                outcome.cancelled = true;
+                break;
+            }
+            Err(error) => outcome.failures.push((path.clone(), error)),
+        }
+        if let Some(pace) = pace.as_mut()
+            && !pace.wait(1, &|| progress.checkpoint())
+        {
+            outcome.cancelled = true;
+            break;
+        }
+    }
+    outcome
+}
+
+/// How long after an F8 gvfsd-trash may not yet list what it put in: it learns of a new
+/// item through inotify, a moment after. A toast's "Undo" pressed at once found nothing.
+const JUST_DELETED: i64 = 5;
+
+/// Puts each of `originals` back where it was, from the wastebasket it went into between
+/// `began` and `ended` — undoing F8 — and says how each went, in the same order. Blocking.
 ///
-/// gvfsd-trash learns of what went in through inotify, a moment after: a toast's "Undo"
-/// pressed at once found nothing. So it is asked again, for a couple of seconds, before
-/// the item is taken to be gone.
-pub fn restore(original: &Path, began: i64, ended: i64) -> Result<(), RestoreError> {
+/// The wastebasket is read once. What is not in it is looked for again, for a couple of
+/// seconds, only where the F8 ended a moment ago: gvfsd-trash may not list it yet. An F8 of
+/// long ago whose items have gone since — the wastebasket emptied — is told so at once; it
+/// used to wait two seconds an item, reading the wastebasket twenty times for each.
+pub fn restore_all(originals: &[PathBuf], began: i64, ended: i64) -> Vec<Result<(), RestoreError>> {
+    let mut results: Vec<Option<Result<(), RestoreError>>> =
+        originals.iter().map(|_| None).collect();
+    let _settle = Settle;
     let mut tries = 0;
     loop {
-        let items = list(None).map_err(RestoreError::Io)?;
-        if let Some(found) = choose(&items, original, began, ended) {
-            return put_back(found, original);
+        let contents = match Contents::read(None) {
+            Ok(contents) => contents,
+            Err(error) => {
+                let message = error.to_string();
+                return results
+                    .into_iter()
+                    .map(|result| {
+                        result.unwrap_or_else(|| {
+                            Err(RestoreError::Io(std::io::Error::other(message.clone())))
+                        })
+                    })
+                    .collect();
+            }
+        };
+        for (original, result) in originals.iter().zip(results.iter_mut()) {
+            if result.is_some() {
+                continue;
+            }
+            if let Some(item) = contents.chosen(original, began, ended) {
+                *result = Some(put_back(item, original, None));
+            }
         }
         tries += 1;
-        if tries == 20 {
-            return Err(RestoreError::NotThere);
+        let missing = results.iter().any(Option::is_none);
+        let recent = crate::utils::now() <= ended + JUST_DELETED;
+        if !missing || !recent || tries == 20 {
+            break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    results.into_iter().map(|result| result.unwrap_or(Err(RestoreError::NotThere))).collect()
+}
+
+/// The environment variable that holds putting back from the wastebasket to so many items a
+/// second — for the GUI tests, and nothing else sets it: a restore paused in a test has to
+/// be still going when the pause arrives.
+const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_RESTORES_PER_SECOND";
+
+/// The pace the tests ask for, in items a second; `None` everywhere else.
+fn test_pace() -> Option<u64> {
+    static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *PACE.get_or_init(|| {
+        crate::utils::test_hook(TEST_PACE_VARIABLE)
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|per_second| *per_second > 0)
+    })
 }
 
 /// Moves `item` out of the wastebasket to `original`, through gvfs: `g_file_move` from its
 /// `trash:///` file, which takes its `.trashinfo` along. Never over what is there — no
 /// `OVERWRITE`, and the backend answers `Exists`; that look and the move are gvfs's, two
 /// steps as in Nautilus, where a rename of our own was one (`renameat2`) before the
-/// wastebasket went to gvfs.
-fn put_back(item: &Item, original: &Path) -> Result<(), RestoreError> {
+/// wastebasket went to gvfs. gvfsd-trash is to look again afterwards: the caller's
+/// [`Settle`], once for all it puts back.
+fn put_back(
+    item: &Item,
+    original: &Path,
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<(), RestoreError> {
     use gio::prelude::*;
     if let Some(parent) = original.parent() {
-        crate::gfile::make_dir_all(parent, None).map_err(RestoreError::Io)?;
+        crate::gfile::make_dir_all(parent, cancellable).map_err(RestoreError::Io)?;
     }
     let moved = gio::File::for_uri(&item.uri).move_(
         &gio::File::for_path(original),
         gio::FileCopyFlags::NOFOLLOW_SYMLINKS,
-        gio::Cancellable::NONE,
+        cancellable,
         None,
     );
-    settle();
     moved.map_err(|error| {
         if error.matches(gio::IOErrorEnum::Exists) {
             RestoreError::Occupied
@@ -457,6 +632,42 @@ pub fn choose<'a>(items: &'a [Item], original: &Path, began: i64, ended: i64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn item(path: &str, from: Option<&str>, deleted: i64) -> Item {
+        Item {
+            path: PathBuf::from(path),
+            uri: format!("trash:///{}", Path::new(path).file_name().unwrap().to_string_lossy()),
+            origin: from.map(|from| (PathBuf::from(from), deleted)),
+        }
+    }
+
+    /// The wastebasket read once answers every look after: an item by where its file is,
+    /// and what F8 made of a path — the latest of those deleted in the time asked about,
+    /// none from another path and none outside it.
+    #[test]
+    fn the_wastebasket_read_once_is_looked_up_by_path_and_by_origin() {
+        let contents = Contents::of(vec![
+            item("/t/files/a.txt", Some("/home/u/a.txt"), 100),
+            item("/t/files/a.2.txt", Some("/home/u/a.txt"), 200),
+            item("/t/files/b.txt", Some("/home/u/b.txt"), 150),
+            item("/t/files/lost", None, 0),
+        ]);
+
+        assert_eq!(
+            contents.at(Path::new("/t/files/b.txt")).map(|found| found.uri.as_str()),
+            Some("trash:///b.txt")
+        );
+        assert!(contents.at(Path::new("/t/files/lost")).is_some());
+        assert!(contents.at(Path::new("/t/files/none")).is_none());
+
+        let chosen = |original: &str, began, ended| {
+            contents.chosen(Path::new(original), began, ended).map(|found| found.path.clone())
+        };
+        assert_eq!(chosen("/home/u/a.txt", 90, 250), Some(PathBuf::from("/t/files/a.2.txt")));
+        assert_eq!(chosen("/home/u/a.txt", 90, 120), Some(PathBuf::from("/t/files/a.txt")));
+        assert_eq!(chosen("/home/u/a.txt", 300, 400), None);
+        assert_eq!(chosen("/home/u/c.txt", 0, 1000), None);
+    }
 
     fn at(text: &str) -> i64 {
         glib::DateTime::from_iso8601(text, Some(&glib::TimeZone::local())).unwrap().to_unix()
