@@ -24,7 +24,9 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   **So no operation is in it at all**: a copy, a move, the MD5 pass and a deletion past the
   wastebasket each have a thread of their own (`thread_pool::spawn_own`), and so do the walks
   of unknown size outside the queue — a folder counted for its properties, what is put back
-  from the wastebasket, an undo item by item: each is a call to its backend, and a server
+  from the wastebasket, an undo item by item, the reading again of a search's results, the
+  links made from the menu, the look at the items before F5 and F6: each is a call to its
+  backend, and a server
   that stops answering held a thread of the pool for as long as it liked. A permanent
   deletion used to be a walk on the pool, with nothing on screen and no way to stop it. A
   paused operation parks its thread

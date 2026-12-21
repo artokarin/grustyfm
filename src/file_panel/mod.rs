@@ -314,6 +314,9 @@ mod imp {
         pub(in crate::file_panel) results_taken: Cell<usize>,
         /// Takes what the search finds into the list while it goes on.
         pub(in crate::file_panel) results_timer: RefCell<Option<glib::SourceId>>,
+        /// Calls off the reading again of the results' folders under way, if one is: the
+        /// next one does, a new search and leaving the results.
+        pub(in crate::file_panel) results_refresh: RefCell<Option<gio::Cancellable>>,
         /// Which list the panel shows: a folder's, or one with columns of its own.
         pub(in crate::file_panel) listing: Cell<super::lists::Listing>,
         /// "Deleted" and "Last opened": the wastebasket's and the recent files' own.

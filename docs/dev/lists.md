@@ -134,6 +134,12 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
     answer as the folder's watch does (`merge_entries`, the rows of other folders left out
     of it), so the marks and the cursor stay: what F8 and F6 took goes, what F2 renamed stays if it
     still answers; a file known to hold the text is not read again while it is as it was.
+    **It has a thread of its own and a cancellable of its own** (`results_refresh`), which
+    the next refresh calls off, and a new search, and leaving the results; one called off
+    merges nothing, since what it found is no answer for the folders it did not come to. It
+    was a task of the shared pool with a cancellable nobody held: on a server that stopped
+    answering, every F8 and Ctrl+R in the results held a thread of the pool for good, and a
+    few left no folder in either panel to be read.
   - **The results are a step of the panel's history** (`history::Place::Results`, beside
     `Folder`): Alt+← from a folder opened out of them shows them again as they were —
     nothing searched again — with the cursor on that folder, once the rows hold it

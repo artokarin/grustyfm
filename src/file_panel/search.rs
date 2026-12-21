@@ -254,6 +254,8 @@ fn walk(query: &Query, progress: &Progress, cancellable: &gio::Cancellable) {
 }
 
 /// Looks through `folders` again, each on its own and none below it: a refresh of results.
+/// Called off, it stops before the next folder; what it found by then is no answer for the
+/// folders it did not come to, and the caller drops it.
 fn search_again(
     query: &Query,
     folders: &[PathBuf],
@@ -263,6 +265,9 @@ fn search_again(
     let mut walk = Walk::new(query, cancellable, Some(known));
     let mut found = Vec::new();
     for folder in folders {
+        if cancellable.is_cancelled() {
+            break;
+        }
         walk.folder(folder, &mut |entry| found.push(entry));
     }
     found
@@ -846,6 +851,9 @@ impl FilePanel {
         if let Some(timer) = imp.results_timer.take() {
             timer.remove();
         }
+        if let Some(refresh) = imp.results_refresh.take() {
+            refresh.cancel();
+        }
         self.sync_listing();
         self.set_loading(false);
         // The path back in its place first: a stack whose page is hidden picks another
@@ -882,11 +890,23 @@ impl FilePanel {
         let query = run.query.clone();
         let panel = glib::thread_guard::ThreadGuard::new(self.clone());
         let weak = glib::thread_guard::ThreadGuard::new(Rc::downgrade(&run));
+        // Not the run's cancellable: a search the user stopped is still refreshed. One of
+        // its own, which the next refresh calls off, and a new search, and leaving the
+        // results: a refresh nobody waits for any more is not left reading a server.
+        let cancellable = gio::Cancellable::new();
+        if let Some(previous) = imp.results_refresh.replace(Some(cancellable.clone())) {
+            previous.cancel();
+        }
 
-        crate::thread_pool::spawn(move || {
+        // A thread of its own, not the pool's: on a server that stopped answering, each
+        // refresh — after every F8 in the results, every Ctrl+R — held a thread of the pool
+        // for good, and a few of them left no folder anywhere to be read.
+        crate::thread_pool::spawn_own("search", move || {
             let folders: Vec<PathBuf> = folders.into_iter().collect();
-            // Not the run's cancellable: a search the user stopped is still refreshed.
-            let fresh = search_again(&query, &folders, &known, &gio::Cancellable::new());
+            let fresh = search_again(&query, &folders, &known, &cancellable);
+            if cancellable.is_cancelled() {
+                return;
+            }
             glib::idle_add_once(move || {
                 let panel = panel.get_ref();
                 let shown = panel.imp().results.borrow().clone();
@@ -894,7 +914,8 @@ impl FilePanel {
                     (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run),
                     _ => false,
                 };
-                if !still {
+                // Called off since: a newer refresh brings the answer.
+                if !still || cancellable.is_cancelled() {
                     return;
                 }
                 let read: BTreeSet<PathBuf> = folders.into_iter().collect();
@@ -1169,6 +1190,21 @@ mod tests {
         let mut names: Vec<String> = again.iter().map(|entry| entry.name.clone()).collect();
         names.sort();
         assert_eq!(names, ["deep", "lib.rs"]);
+    }
+
+    /// A refresh called off reads no further folder: the next one brings the answer.
+    #[test]
+    fn searching_again_called_off_reads_nothing_more() {
+        let tmp = tree();
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+        let again = search_again(
+            &query(tmp.path(), named("*")),
+            &[tmp.path().join("src")],
+            &HashMap::new(),
+            &cancellable,
+        );
+        assert!(again.is_empty(), "{again:?}");
     }
 
     #[test]

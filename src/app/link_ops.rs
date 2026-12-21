@@ -60,7 +60,9 @@ impl AppWindow {
         );
     }
 
-    /// Makes the links on the pool, then journals what was made and says what was not.
+    /// Makes the links on a thread of their own, then journals what was made and says what
+    /// was not. Not on the pool: in a folder on a server each link is a round trip or two,
+    /// and one that stopped answering held a thread of the pool for good.
     fn create_links(
         &self,
         kind: LinkKind,
@@ -70,7 +72,7 @@ impl AppWindow {
     ) {
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
         let began = crate::utils::now();
-        crate::thread_pool::spawn(move || {
+        crate::thread_pool::spawn_own("links", move || {
             let mut made = Vec::new();
             let mut failures = Vec::new();
             for source in &sources {
