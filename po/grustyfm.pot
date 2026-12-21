@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 23:58+0300\n"
+"POT-Creation-Date: 2026-12-22 01:27+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1059,7 +1059,13 @@ msgid ""
 "application, or Enter to open it in the one the system has for it."
 msgstr ""
 
-#: src/app/file_view_edit.rs:182
+#: src/app/file_view_edit.rs:183
+msgid ""
+"\"{}\" is an online document or a special file: there are no contents in it "
+"to show."
+msgstr ""
+
+#: src/app/file_view_edit.rs:186
 msgid "Error reading the file: {}"
 msgstr ""
 
@@ -2686,7 +2692,7 @@ msgstr ""
 msgid "Not everything was restored"
 msgstr ""
 
-#: src/app/wastebasket.rs:201 src/file_panel/directory.rs:166
+#: src/app/wastebasket.rs:201 src/file_panel/directory.rs:175
 msgid "The wastebasket cannot be read: {}"
 msgstr ""
 
@@ -3014,11 +3020,11 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:198 src/file_panel/directory.rs:284
+#: src/file_panel/directory.rs:208 src/file_panel/directory.rs:294
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/file_panel/directory.rs:333
+#: src/file_panel/directory.rs:343
 msgid "Could not read the whole folder: {}"
 msgstr ""
 

@@ -1543,13 +1543,20 @@ def test_the_built_in_viewer_shows_what_the_file_holds():
 def _viewed(app, name, content):
     """Views `name`, written with `content`, and hands back its window and its text once
     the reading is in."""
+    with open(app.path(name), "wb") as fh:
+        fh.write(content)
+    return _view(app, name)
+
+
+def _view(app, name):
+    """Views `name`, already there, and hands back its window and its text once the
+    reading is in."""
     import gi
 
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi
 
-    with open(app.path(name), "wb") as fh:
-        fh.write(content)
+    app.wait_for_file_in_panel(name)
     app.focus_row(name)
     app.click("F3 Просмотр")
     viewer = app.wait_for_dialog(f"Просмотр - {app.path(name)}")
@@ -1594,6 +1601,16 @@ def test_the_built_in_viewer_tells_what_is_not_text_by_its_bytes_and_names_its_t
         assert text.startswith('"picture" — не текст: '), text
         assert "PNG" in text, text
         assert "F4" in text
+
+
+@NEEDS_KEYBOARD
+def test_the_built_in_viewer_says_a_pipe_has_nothing_to_show():
+    """A FIFO is not opened — it would wait for a writer — and the viewer says why there is
+    nothing, in a sentence of its own: it used to be "not a regular file", in English."""
+    with App() as app:
+        os.mkfifo(app.path("pipe"))
+        _, text = _view(app, "pipe")
+        assert text == '"pipe" — онлайн-документ или специальный файл: показывать в нём нечего.'
 
 
 @NEEDS_KEYBOARD

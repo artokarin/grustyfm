@@ -179,6 +179,10 @@ impl Viewer {
                 kind,
                 crate::utils::format_file_size(size)
             )),
+            Ok(Viewed::NoContents { name }) => text.set_text(&tr!(
+                "\"{}\" is an online document or a special file: there are no contents in it to show.",
+                name
+            )),
             Err(error) => text.set_text(&tr!("Error reading the file: {}", error)),
         }
     }
@@ -202,6 +206,11 @@ enum Viewed {
         name: String,
         kind: String,
         size: u64,
+    },
+    /// No file with contents of its own: a pipe, a socket, a device, or a Google document
+    /// online — named. It used to be an error in English, "not a regular file".
+    NoContents {
+        name: String,
     },
 }
 
@@ -231,8 +240,9 @@ fn read_beginning(
     // Through GIO like every other file operation, so a file on a server or a phone is
     // read by its backend. Followed, as opening the file follows a link.
     let info = crate::gfile::query(file_path, true, cancellable)?;
+    let name = || file_path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if info.kind != crate::gfile::Kind::File {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+        return Ok(Viewed::NoContents { name: name() });
     }
 
     let mut reader = crate::gfile::read(file_path, cancellable)?;
@@ -242,7 +252,7 @@ fn read_beginning(
         return Ok(Viewed::Empty);
     }
     if crate::decoding::is_binary(&bytes) {
-        let name = file_path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = name();
         let (kind, _) = gio::content_type_guess(Some(file_path), Some(&bytes[..]));
         let kind = gio::content_type_get_description(&kind).to_string();
         return Ok(Viewed::Binary { name, kind, size: info.size.max(bytes.len() as u64) });
@@ -325,10 +335,23 @@ mod tests {
         }
     }
 
+    /// What is not a file is not opened — a FIFO would wait for a writer for good — and is
+    /// named, not an error.
     #[test]
-    fn a_directory_is_not_read() {
+    fn what_has_no_contents_is_not_opened_but_named() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(read_beginning(tmp.path(), LATIN, None).is_err());
+        let fifo = tmp.path().join("pipe");
+        let name = std::ffi::CString::new(fifo.clone().into_os_string().into_encoded_bytes());
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(name.unwrap().as_ptr(), 0o600) }, 0);
+        for path in [fifo.as_path(), tmp.path()] {
+            match read_beginning(path, LATIN, None) {
+                Ok(Viewed::NoContents { name }) => {
+                    assert_eq!(name, path.file_name().unwrap().to_string_lossy());
+                }
+                other => panic!("{} read as {other:?}", path.display()),
+            }
+        }
     }
 
     /// The viewer closed while the file is still being read calls the reading off: on a
