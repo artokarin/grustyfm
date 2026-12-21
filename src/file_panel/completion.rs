@@ -354,15 +354,17 @@ fn sort(candidates: &mut [Candidate]) {
 
 /// Lists a folder for completion.
 async fn list(folder: gio::File) -> Listing {
-    let enumerator = match folder
-        .enumerate_children_future(
-            ATTRIBUTES,
-            gio::FileQueryInfoFlags::NONE,
-            glib::Priority::DEFAULT,
-        )
-        .await
+    // A name no file can have — an archive's `..` — is not offered: the listing passes it
+    // over.
+    let mut listing = match crate::gfile::listing_future(
+        &folder,
+        ATTRIBUTES,
+        gio::FileQueryInfoFlags::NONE,
+        glib::Priority::DEFAULT,
+    )
+    .await
     {
-        Ok(enumerator) => enumerator,
+        Ok(listing) => listing,
         Err(error)
             if error.matches(gio::IOErrorEnum::NotFound)
                 || error.matches(gio::IOErrorEnum::NotDirectory) =>
@@ -374,7 +376,7 @@ async fn list(folder: gio::File) -> Listing {
 
     let mut candidates = Vec::new();
     while candidates.len() < MAX_CANDIDATES {
-        let Ok(batch) = enumerator.next_files_future(BATCH, glib::Priority::DEFAULT).await else {
+        let Ok(batch) = listing.next_files(BATCH, glib::Priority::DEFAULT).await else {
             break;
         };
         if batch.is_empty() {

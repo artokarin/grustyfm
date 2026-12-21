@@ -739,9 +739,15 @@ impl AppWindow {
 
                         // Said whatever the outcome: a copy that failed later on had still left
                         // these out, and what reports the failure does not list them.
-                        if let Some(message) = outcome.plan.skipped_message() {
-                            info!(skipped = ?outcome.plan.skipped, "Left out of the copy");
-                            if let Some(window) = window {
+                        if outcome.plan.leaves_out() {
+                            info!(
+                                skipped = ?outcome.plan.skipped,
+                                misnamed = ?outcome.plan.misnamed,
+                                "Left out of the copy"
+                            );
+                        }
+                        if let Some(window) = window {
+                            for message in outcome.plan.left_out_messages() {
                                 window.show_toast(&message);
                             }
                         }

@@ -162,12 +162,13 @@ impl<'a> Walk<'a> {
     /// link to a folder is not walked into; a link that answers by name is asked again,
     /// following, for what it stands for — one round trip, for a match only.
     fn remote_folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Vec<PathBuf> {
-        let enumerator = match crate::gfile::file(dir).enumerate_children(
+        let mut listing = match crate::gfile::listing(
+            &crate::gfile::file(dir),
             directory::REMOTE_ATTRIBUTES,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             Some(self.cancellable),
         ) {
-            Ok(enumerator) => enumerator,
+            Ok(listing) => listing,
             Err(_) => {
                 self.unreadable += 1;
                 return Vec::new();
@@ -175,10 +176,9 @@ impl<'a> Walk<'a> {
         };
         let mut subfolders = Vec::new();
         let mut titles = Vec::new();
-        loop {
-            let info = match enumerator.next_file(Some(self.cancellable)) {
-                Ok(Some(info)) => info,
-                Ok(None) => break,
+        for info in &mut listing {
+            let info = match info {
+                Ok(info) => info,
                 Err(_) => {
                     self.unreadable += 1;
                     break;
@@ -211,6 +211,9 @@ impl<'a> Walk<'a> {
                 found(entry);
             }
         }
+        // An archive's `..` is not walked into, nor is anything else no file could be
+        // called: it is counted with what could not be read.
+        self.unreadable += listing.passed_over().len() as u64;
         crate::remote::learn_titles(titles);
         subfolders
     }

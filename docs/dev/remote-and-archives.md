@@ -52,6 +52,22 @@ Places reached through gvfs: an archive as a folder, servers and Google Drive, a
     `archive://archive%253A%252F%252Ffile%…` with no special handling.
   - **Symbolic links inside an archive are flattened** into ordinary files by the backend
     (it logs `FIXME: follow symlinks`), so `SymlinkMode` does not apply in there.
+  - **An archive may list a folder named `..`**, and no listing lets it through. A zip
+    holding `../evil.txt` and `dir/../../evil2.txt` is listed by `gio list` with a folder
+    `..` in its root and another in `dir` (measured, gvfs 1.60; `./dot.txt` comes out as
+    `dot.txt`, and the FUSE path hides both, its own `..` in front). A walk went into
+    `dir.join("..")`, which GIO makes the archive's root, and that root's `..` gvfs's folder
+    of every mount: F5 on `dir` walked round the session's mounts, its paths longer every
+    time, for as long as memory lasted; the properties' count did the same, and with the
+    hidden files shown a second ".." row led to gvfs's folder. So every listing through GIO
+    goes through `gfile::listing` (or `listing_future`), which passes over any name no file
+    can have — empty, `.`, `..`, or with a `/` (`gfile::can_be_a_name`) — logs it, and keeps
+    it for whoever has to say so: a copy and a move name it at the end as they name a
+    special file, and keep the source; the properties and the search count it with what
+    could not be read; the permissions' walk lists it with its failures; the panel and the
+    completion only leave it out. **`clippy.toml` refuses `enumerate_children` anywhere
+    else**, so a new walk cannot forget. A local folder needs none of it: `read_dir` never
+    gives `.` or `..`.
 - **A server is reached the same way an archive is** ([remote.rs](../../src/remote.rs)): gvfs
   mounts `sftp://`, `smb://`, `dav://`, `ftp://` and the rest, `gvfsd-fuse` shows the
   result as a POSIX directory, and the panel holds that path. Operations on it do **not**

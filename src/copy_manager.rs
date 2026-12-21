@@ -2630,6 +2630,7 @@ mod tests {
         child_titled(&remote, "tree");
         let titles: Vec<String> = gfile::list_children(&remote, None)
             .unwrap()
+            .entries
             .into_iter()
             .map(|child| title_of(&child))
             .collect();
@@ -2704,6 +2705,7 @@ mod tests {
         eventually(&format!("\"{title}\" in {}", dir.display()), || {
             gfile::list_children(dir, None)
                 .unwrap()
+                .entries
                 .into_iter()
                 .find(|child| title_of(child) == title)
                 .map(|child| dir.join(&child.name))

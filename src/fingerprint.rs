@@ -103,12 +103,20 @@ fn info(
 }
 
 /// What is in `dir`, links not followed, volatile ones excepted.
+///
+/// A name no file can have — an archive's `..` — is passed over ([`gfile::listing`]): the
+/// copy never had it, and nothing walks into it.
 fn list(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Vec<gio::FileInfo>> {
-    let enumerator = gfile::file(dir)
-        .enumerate_children(ATTRIBUTES, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancellable)
-        .map_err(gfile::to_io)?;
+    let listing = gfile::listing(
+        &gfile::file(dir),
+        ATTRIBUTES,
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        cancellable,
+    )
+    .map_err(gfile::to_io)?;
     let mut children = Vec::new();
-    while let Some(child) = enumerator.next_file(cancellable).map_err(gfile::to_io)? {
+    for child in listing {
+        let child = child.map_err(gfile::to_io)?;
         let path = dir.join(child.name());
         children.push(info(&path, Some(child), cancellable)?);
     }

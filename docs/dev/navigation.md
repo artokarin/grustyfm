@@ -35,8 +35,8 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   **Completion** ([completion.rs](../../src/file_panel/completion.rs)) splits the text at its
   last slash and reads the folder part through the same `interpret`, so it completes
   whatever Enter would go to — relative, `~`, an address on a mounted share. The folder is
-  listed once, with `enumerate_children_future` (Gio's own pool locally, D-Bus on gvfs, so
-  nothing of ours is held), and each keystroke within it only filters; a newer folder
+  listed once, with `gfile::listing_future` — GIO's `enumerate_children_future` (Gio's own
+  pool locally, D-Bus on gvfs, so nothing of ours is held), names no file can have left out, and each keystroke within it only filters; a newer folder
   aborts the read's `JoinHandle`, which drops the GIO futures and cancels them. **An
   address that is not mounted is never listed** — mounting is what Enter does, not what a
   letter does. The list is a `Popover` parented to the entry by hand (unparented in the

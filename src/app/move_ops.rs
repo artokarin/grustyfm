@@ -245,7 +245,8 @@ fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
         let CopyItem::Directory { source: folder, .. } = item else { continue };
         if let Err(error) = gfile::delete(folder, None) {
             // Not empty is what a folder with something left in it says — each backend in
-            // words of its own, so it is asked rather than read off the error.
+            // words of its own, so it is asked rather than read off the error. Something
+            // passed over for its name counts.
             let holds_something =
                 gfile::list_children(folder, None).is_ok_and(|children| !children.is_empty());
             if !holds_something && error.kind() != std::io::ErrorKind::NotFound {
@@ -274,7 +275,9 @@ fn files_under(path: &Path) -> usize {
         match gfile::query(&entry, false, None) {
             Ok(info) if info.kind == Kind::Dir => {
                 if let Ok(children) = gfile::list_children(&entry, None) {
-                    stack.extend(children.into_iter().map(|child| entry.join(child.name)));
+                    // What no name could reach stays as well, and is counted with the rest.
+                    count += children.passed_over.len();
+                    stack.extend(children.entries.into_iter().map(|child| entry.join(child.name)));
                 }
             }
             Ok(_) => count += 1,
@@ -1009,14 +1012,13 @@ impl AppWindow {
             // a move that did not happen, not a copy left beside its source.
             Ok(()) if plan.items.is_empty() && !plan.skipped.is_empty() => {
                 warn!(source = %source.display(), "Nothing to move: no contents");
-                MoveOutcome::Failed(plan.skipped_message().unwrap_or_default())
+                MoveOutcome::Failed(plan.left_out_messages().join(" "))
             }
             // What was copied goes from the source, and only that: what the copy left out
-            // — a Google document has no copy anywhere else — stays, and is said.
+            // — a Google document has no copy anywhere else, an archive's `..` no name to
+            // reach it by — stays, and is said.
             Ok(()) => {
-                if let Some(message) = plan.skipped_message() {
-                    run.skipped.push(message);
-                }
+                run.skipped.extend(plan.left_out_messages());
                 match remove_moved_items(plan, source) {
                     SourceRemoval::Removed => {
                         info!(source = %source.display(), target = %item.target.display(), "Moved by copying");

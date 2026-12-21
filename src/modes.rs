@@ -11,6 +11,7 @@ use gio::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use tr::tr;
 
 /// The permission bits, set-id and sticky included; the rest of `st_mode` is the kind.
 pub const PERMISSION_BITS: u32 = 0o7777;
@@ -365,12 +366,13 @@ fn contents(
     walk: &Walk,
     cancellable: &gio::Cancellable,
 ) -> Vec<(PathBuf, gio::FileType, Option<u32>)> {
-    let children = crate::gfile::file(dir).enumerate_children(
-        "standard::name,standard::type,unix::mode",
+    let children = crate::gfile::listing(
+        &crate::gfile::file(dir),
+        "standard::type,unix::mode",
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         Some(cancellable),
     );
-    let children = match children {
+    let mut children = match children {
         Ok(children) => children,
         Err(error) => {
             if !cancellable.is_cancelled() {
@@ -381,14 +383,13 @@ fn contents(
     };
 
     let mut entries = Vec::new();
-    loop {
-        match children.next_file(Some(cancellable)) {
-            Ok(Some(info)) => {
+    for info in &mut children {
+        match info {
+            Ok(info) => {
                 let mode =
                     info.has_attribute("unix::mode").then(|| info.attribute_uint32("unix::mode"));
                 entries.push((dir.join(info.name()), info.file_type(), mode));
             }
-            Ok(None) => break,
             Err(error) => {
                 if !cancellable.is_cancelled() {
                     walk.fail(dir, &error);
@@ -396,6 +397,15 @@ fn contents(
                 break;
             }
         }
+    }
+    // An archive's `..`, or anything else no file could be called, is no way into what it
+    // stands for: it keeps its permissions, and that is said with the failures.
+    for name in children.passed_over() {
+        let error = glib::Error::new(
+            gio::IOErrorEnum::InvalidFilename,
+            &tr!("No file can have this name; it was left as it was"),
+        );
+        walk.fail(&dir.join(name), &error);
     }
     entries
 }

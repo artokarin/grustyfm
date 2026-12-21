@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 10:35+0300\n"
+"POT-Creation-Date: 2026-12-21 17:09+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -150,7 +150,7 @@ msgstr "Копировать файл (F5)"
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:437
+#: src/app/app_window.blp:124 src/app/move_ops.rs:440
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
@@ -811,7 +811,7 @@ msgstr "Копировать сразу, без окна (F5)"
 msgid "Open the copy dialog (Shift+F5)"
 msgstr "Открыть окно копирования (Shift+F5)"
 
-#: src/app/copy_ops.rs:527 src/app/create_rename.rs:292 src/app/move_ops.rs:575
+#: src/app/copy_ops.rs:527 src/app/create_rename.rs:292 src/app/move_ops.rs:578
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -823,7 +823,7 @@ msgstr ""
 msgid "Copy error"
 msgstr "Ошибка копирования"
 
-#: src/app/copy_ops.rs:753
+#: src/app/copy_ops.rs:759
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
@@ -831,19 +831,19 @@ msgstr[0] "{n} файл не заменён: он уже был в папке н
 msgstr[1] "{n} файла не заменены: они уже были в папке назначения"
 msgstr[2] "{n} файлов не заменены: они уже были в папке назначения"
 
-#: src/app/copy_ops.rs:761
+#: src/app/copy_ops.rs:767
 msgid "Not everything was copied"
 msgstr "Не всё скопировано"
 
-#: src/app/copy_ops.rs:829
+#: src/app/copy_ops.rs:835
 msgid "Copying failed: {}"
 msgstr "Копирование не удалось: {}"
 
-#: src/app/copy_ops.rs:848
+#: src/app/copy_ops.rs:854
 msgid "Copying \"{}\""
 msgstr "Копирование \"{}\""
 
-#: src/app/copy_ops.rs:851
+#: src/app/copy_ops.rs:857
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] "Копирование {n} объекта"
@@ -1435,34 +1435,34 @@ msgstr "Это недавние файлы, а не папка"
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
-#: src/app/move_ops.rs:438
+#: src/app/move_ops.rs:441
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr "Переместить сразу, без окна (Shift+F6)"
 
-#: src/app/move_ops.rs:439
+#: src/app/move_ops.rs:442
 msgid "Move at once, without the dialog (F6)"
 msgstr "Переместить сразу, без окна (F6)"
 
-#: src/app/move_ops.rs:440
+#: src/app/move_ops.rs:443
 msgid "Open the move dialog (Shift+F6)"
 msgstr "Открыть окно перемещения (Shift+F6)"
 
-#: src/app/move_ops.rs:685 src/app/move_ops.rs:1105
+#: src/app/move_ops.rs:688 src/app/move_ops.rs:1107
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
-#: src/app/move_ops.rs:724
+#: src/app/move_ops.rs:727
 msgid "Moving \"{}\""
 msgstr "Перемещение \"{}\""
 
-#: src/app/move_ops.rs:727
+#: src/app/move_ops.rs:730
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:1100
+#: src/app/move_ops.rs:1102
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1476,41 +1476,41 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:1116
+#: src/app/move_ops.rs:1118
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] "{n} файл остался в \"{}\""
 msgstr[1] "{n} файла остались в \"{}\""
 msgstr[2] "{n} файлов остались в \"{}\""
 
-#: src/app/move_ops.rs:1131
+#: src/app/move_ops.rs:1133
 msgid "Not everything was moved"
 msgstr "Не всё перемещено"
 
-#: src/app/move_ops.rs:1163
+#: src/app/move_ops.rs:1165
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:1165
+#: src/app/move_ops.rs:1167
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:1198
+#: src/app/move_ops.rs:1200
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:1200
+#: src/app/move_ops.rs:1202
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1203
+#: src/app/move_ops.rs:1205
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
@@ -2854,8 +2854,8 @@ msgstr "Для работы с архивами нужен пакет gvfs-fuse"
 msgid "Creating {}"
 msgstr "Создание {}"
 
-#: src/copy_manager.rs:479 src/copy_manager.rs:823 src/copy_plan.rs:309
-#: src/copy_plan.rs:335 src/copy_plan.rs:342 src/merge.rs:137
+#: src/copy_manager.rs:479 src/copy_manager.rs:823 src/copy_plan.rs:332
+#: src/copy_plan.rs:358 src/copy_plan.rs:365 src/merge.rs:137
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
@@ -2919,7 +2919,7 @@ msgstr ""
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 
-#: src/copy_plan.rs:100
+#: src/copy_plan.rs:105
 msgid ""
 "\"{}\" was not copied: it is an online document or a special file, with no "
 "contents to copy"
@@ -2927,7 +2927,7 @@ msgstr ""
 "\"{}\" не скопирован: это онлайн-документ или специальный файл, копировать в "
 "нём нечего"
 
-#: src/copy_plan.rs:104
+#: src/copy_plan.rs:109
 msgid ""
 "{n} item was not copied: online documents and special files have no contents "
 "to copy"
@@ -2944,11 +2944,36 @@ msgstr[2] ""
 "Не скопировано {n} элементов: в онлайн-документах и специальных файлах "
 "нечего копировать"
 
-#: src/copy_plan.rs:317
+#: src/copy_plan.rs:117
+msgid ""
+"\"{}\" was not copied: the archive or the server gave it a name no file can "
+"have"
+msgstr ""
+"\"{}\" не скопировано: архив или сервер дал ему имя, какого у файла быть не "
+"может"
+
+#: src/copy_plan.rs:121
+msgid ""
+"{n} item was not copied: the archive or the server gave it a name no file "
+"can have"
+msgid_plural ""
+"{n} items were not copied: the archive or the server gave them names no file "
+"can have"
+msgstr[0] ""
+"{n} элемент не скопирован: архив или сервер дал ему имя, какого у файла быть "
+"не может"
+msgstr[1] ""
+"{n} элемента не скопированы: архив или сервер дал им имена, каких у файлов "
+"быть не может"
+msgstr[2] ""
+"{n} элементов не скопировано: архив или сервер дал им имена, каких у файлов "
+"быть не может"
+
+#: src/copy_plan.rs:340
 msgid "Reading the symbolic link {}"
 msgstr "Чтение симлинка {}"
 
-#: src/copy_plan.rs:368
+#: src/copy_plan.rs:391
 msgid "Reading the directory {}"
 msgstr "Чтение директории {}"
 
@@ -3005,7 +3030,7 @@ msgstr "Источник и цель — один и тот же файл: {}"
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:417
 #: src/file_panel/address.rs:439 src/file_panel/address.rs:472
-#: src/file_panel/search.rs:970
+#: src/file_panel/search.rs:973
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -3139,7 +3164,7 @@ msgstr "Адрес сервера:"
 msgid "Connect"
 msgstr "Подключиться"
 
-#: src/file_panel/directory.rs:198 src/file_panel/directory.rs:286
+#: src/file_panel/directory.rs:198 src/file_panel/directory.rs:287
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
@@ -3282,51 +3307,51 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr "помечен"
 
-#: src/file_panel/search.rs:330
+#: src/file_panel/search.rs:333
 msgid "Recent files"
 msgstr "Недавние файлы"
 
-#: src/file_panel/search.rs:330
+#: src/file_panel/search.rs:333
 msgid "Search: {}"
 msgstr "Поиск: {}"
 
-#: src/file_panel/search.rs:482
+#: src/file_panel/search.rs:485
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:484
+#: src/file_panel/search.rs:487
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:484
+#: src/file_panel/search.rs:487
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:486
+#: src/file_panel/search.rs:489
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:490
+#: src/file_panel/search.rs:493
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:783
+#: src/file_panel/search.rs:786
 msgid "Recent files: {}"
 msgstr "Недавние файлы: {}"
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:788
+#: src/file_panel/search.rs:791
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:957
+#: src/file_panel/search.rs:960
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:969
+#: src/file_panel/search.rs:972
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
@@ -3460,6 +3485,10 @@ msgstr[2] "В этой папке уже есть {n} из этих имён"
 #: src/main.rs:66
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
+
+#: src/modes.rs:406
+msgid "No file can have this name; it was left as it was"
+msgstr "Такого имени у файла быть не может; оставлено как есть"
 
 #: src/open_with.rs:202
 msgid "No text editor is installed"

@@ -77,22 +77,23 @@ fn walk(root: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gi
         if cancellable.is_cancelled() {
             return;
         }
-        let enumerator = match crate::gfile::file(&dir).enumerate_children(
+        let mut listing = match crate::gfile::listing(
+            &crate::gfile::file(&dir),
             ATTRIBUTES,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             Some(cancellable),
         ) {
-            Ok(enumerator) => enumerator,
+            Ok(listing) => listing,
             Err(_) => {
                 tally.unreadable.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
         };
-        // Each enumerator is done with before the next folder is opened, so a deep tree
-        // does not hold one open directory per level.
-        loop {
-            match enumerator.next_file(Some(cancellable)) {
-                Ok(Some(info)) => {
+        // Each listing is done with before the next folder is opened, so a deep tree does
+        // not hold one open directory per level.
+        for info in &mut listing {
+            match info {
+                Ok(info) => {
                     if info.file_type() == gio::FileType::Directory {
                         tally.folders.fetch_add(1, Ordering::Relaxed);
                         folders.push(dir.join(info.name()));
@@ -100,7 +101,6 @@ fn walk(root: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gi
                         add_item(&info, tally, seen);
                     }
                 }
-                Ok(None) => break,
                 Err(_) => {
                     // Halfway through a listing: what was read is counted, the rest is not.
                     tally.unreadable.fetch_add(1, Ordering::Relaxed);
@@ -108,6 +108,10 @@ fn walk(root: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gi
                 }
             }
         }
+        // A name no file can have — an archive's `..` — is something there that could not
+        // be read either.
+        let passed_over = listing.passed_over().len() as u64;
+        tally.unreadable.fetch_add(passed_over, Ordering::Relaxed);
     }
 }
 

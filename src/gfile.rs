@@ -273,22 +273,181 @@ pub struct Titles {
 
 const TITLE_ATTRIBUTES: &str = "standard::copy-name,standard::display-name";
 
-/// What is in a directory, sorted by name, links not followed.
-pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Vec<Child>> {
-    let enumerator = file(dir)
-        .enumerate_children(
-            &format!("standard::name,{TITLE_ATTRIBUTES}"),
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            cancellable,
-        )
-        .map_err(to_io)?;
+/// Whether a name a backend lists can be a file's: not empty, not `.` or `..`, no `/` in it.
+///
+/// A backend hands its names on as it has them, and a walk goes into `dir.join(name)`. An
+/// archive gvfs opens lists its entries' paths as they were written into it, and a zip
+/// holding `../evil.txt` lists a folder named `..` in its root (measured): a copy of a
+/// folder from it went to the archive's root, from there to gvfs's, which holds every
+/// mount of the session, and round again, its paths longer every time, for as long as
+/// memory lasted. `.` and an empty name are the same folder again; a `/` makes another path,
+/// and one at the start makes `Path::join` drop the folder altogether.
+pub fn can_be_a_name(name: &std::ffi::OsStr) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = name.as_bytes();
+    !matches!(bytes, b"" | b"." | b"..") && !bytes.contains(&b'/')
+}
 
-    let mut children = Vec::new();
-    while let Some(info) = enumerator.next_file(cancellable).map_err(to_io)? {
-        children.push(Child { name: info.name().into_os_string(), titles: titles_of(&info) });
+/// A folder's entries as its backend lists them, but none whose name no file can have
+/// ([`can_be_a_name`]): those are passed over, noted in the log and kept in
+/// [`Self::passed_over`] for whoever has to say that something was left out.
+///
+/// The one way into a listing through GIO: `clippy.toml` refuses `enumerate_children`
+/// anywhere else, so that no walk can meet such a name.
+pub struct Listing {
+    enumerator: gio::FileEnumerator,
+    cancellable: Option<gio::Cancellable>,
+    passed_over: Vec<OsString>,
+}
+
+/// Lists `dir` with `attributes` — `standard::name` among them whatever is asked. The
+/// cancellable reaches each entry's read too, which gio-rs's own iterator does not pass on.
+#[allow(clippy::disallowed_methods)]
+pub fn listing(
+    dir: &gio::File,
+    attributes: &str,
+    flags: gio::FileQueryInfoFlags,
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<Listing, glib::Error> {
+    let enumerator = dir.enumerate_children(&with_name(attributes), flags, cancellable)?;
+    Ok(Listing { enumerator, cancellable: cancellable.cloned(), passed_over: Vec::new() })
+}
+
+impl Listing {
+    /// The names passed over so far.
+    pub fn passed_over(&self) -> &[OsString] {
+        &self.passed_over
     }
-    children.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(children)
+
+    /// The file an entry of this listing is.
+    pub fn child(&self, info: &gio::FileInfo) -> gio::File {
+        self.enumerator.child(info)
+    }
+}
+
+/// Each entry, or the error that ends the listing — after which there is nothing more to
+/// ask: a cancelled read answers the same error again every time.
+impl Iterator for Listing {
+    type Item = Result<gio::FileInfo, glib::Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            match self.enumerator.next_file(self.cancellable.as_ref()) {
+                Ok(Some(info)) => {
+                    if admitted(&self.enumerator, &info, &mut self.passed_over) {
+                        return Some(Ok(info));
+                    }
+                }
+                Ok(None) => return None,
+                Err(error) => return Some(Err(error)),
+            }
+        }
+    }
+}
+
+/// A [`Listing`] read on the main loop, a batch at a time.
+pub struct ListingFuture {
+    enumerator: gio::FileEnumerator,
+    passed_over: Vec<OsString>,
+}
+
+/// [`listing`], asked on the main loop.
+#[allow(clippy::disallowed_methods)]
+pub async fn listing_future(
+    dir: &gio::File,
+    attributes: &str,
+    flags: gio::FileQueryInfoFlags,
+    priority: glib::Priority,
+) -> Result<ListingFuture, glib::Error> {
+    let enumerator = dir.enumerate_children_future(&with_name(attributes), flags, priority).await?;
+    Ok(ListingFuture { enumerator, passed_over: Vec::new() })
+}
+
+impl ListingFuture {
+    /// Up to `count` entries more; none only at the end — a batch that held nothing but
+    /// names passed over is followed by the next.
+    pub async fn next_files(
+        &mut self,
+        count: i32,
+        priority: glib::Priority,
+    ) -> Result<Vec<gio::FileInfo>, glib::Error> {
+        loop {
+            let batch = self.enumerator.next_files_future(count, priority).await?;
+            if batch.is_empty() {
+                return Ok(batch);
+            }
+            let admitted: Vec<_> = batch
+                .into_iter()
+                .filter(|info| admitted(&self.enumerator, info, &mut self.passed_over))
+                .collect();
+            if !admitted.is_empty() {
+                return Ok(admitted);
+            }
+        }
+    }
+}
+
+/// `attributes` and `standard::name`, which a listing's check reads.
+fn with_name(attributes: &str) -> String {
+    if attributes.is_empty() {
+        "standard::name".to_string()
+    } else {
+        format!("standard::name,{attributes}")
+    }
+}
+
+/// Whether an entry is let through, its name noted if not.
+fn admitted(
+    enumerator: &gio::FileEnumerator,
+    info: &gio::FileInfo,
+    passed_over: &mut Vec<OsString>,
+) -> bool {
+    let name = info.name();
+    if can_be_a_name(name.as_os_str()) {
+        return true;
+    }
+    tracing::warn!(
+        folder = %enumerator.container().uri(),
+        name = ?name,
+        "Passed over an entry whose name no file can have"
+    );
+    passed_over.push(name.into_os_string());
+    false
+}
+
+/// What is in a directory, as [`list_children`] gives it.
+#[derive(Debug, Default)]
+pub struct Children {
+    /// Sorted by name.
+    pub entries: Vec<Child>,
+    /// What was passed over: see [`Listing`].
+    pub passed_over: Vec<OsString>,
+}
+
+impl Children {
+    /// Whether the directory holds nothing at all, what was passed over included.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.passed_over.is_empty()
+    }
+}
+
+/// What is in a directory, sorted by name, links not followed.
+pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Children> {
+    let mut listing = listing(
+        &file(dir),
+        TITLE_ATTRIBUTES,
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        cancellable,
+    )
+    .map_err(to_io)?;
+
+    let mut entries = Vec::new();
+    for info in &mut listing {
+        let info = info.map_err(to_io)?;
+        entries.push(Child { name: info.name().into_os_string(), titles: titles_of(&info) });
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Children { entries, passed_over: listing.passed_over })
 }
 
 /// The [`Titles`] of one path.
@@ -484,7 +643,9 @@ pub fn contents_first(
             return Err(io::Error::other("cancelled"));
         }
         if query(&entry, false, cancellable)?.kind == Kind::Dir {
-            let children = list_children(&entry, cancellable)?;
+            // What was passed over stays, and so does the folder: `g_file_delete` refuses
+            // one that is not empty, and says so.
+            let children = list_children(&entry, cancellable)?.entries;
             stack.push((entry.clone(), true));
             stack.extend(children.into_iter().rev().map(|child| (entry.join(&child.name), false)));
         } else {
@@ -641,9 +802,22 @@ mod tests {
         for name in ["b", "a", "c"] {
             std::fs::write(dir.path().join(name), b"").unwrap();
         }
-        let names: Vec<_> =
-            list_children(dir.path(), None).unwrap().into_iter().map(|child| child.name).collect();
+        let children = list_children(dir.path(), None).unwrap();
+        let names: Vec<_> = children.entries.into_iter().map(|child| child.name).collect();
         assert_eq!(names, vec!["a", "b", "c"]);
+        assert!(children.passed_over.is_empty());
+    }
+
+    /// A name an archive or a server may list and no file can have is not one; anything
+    /// else is, dots and all.
+    #[test]
+    fn a_name_that_would_lead_elsewhere_is_no_name() {
+        for name in ["a", ".hidden", "..a", "a..", "...", "a b", "naïve", "a\\b"] {
+            assert!(can_be_a_name(std::ffi::OsStr::new(name)), "{name:?} was refused");
+        }
+        for name in ["", ".", "..", "a/b", "/etc", "dir/", "../x"] {
+            assert!(!can_be_a_name(std::ffi::OsStr::new(name)), "{name:?} was let through");
+        }
     }
 
     /// A link inside the tree to a folder outside it: the link goes, the folder stays.

@@ -86,15 +86,20 @@ pub struct CopyPlan {
     /// is a FIFO, a socket or a device, and a FIFO was worse: opening it for reading waits
     /// for a writer, and the copy hung for good.
     ///
-    /// Skipping is not silent — [`Self::skipped_message`] — and a move that skipped
+    /// Skipping is not silent — [`Self::left_out_messages`] — and a move that skipped
     /// anything keeps its source, which would otherwise take these with it.
     pub skipped: Vec<String>,
+    /// What a folder was listed as holding under a name no file can have — an archive's
+    /// `..` — by the folder's display name and that name: never walked into, and said as
+    /// [`Self::skipped`] is. See [`gfile::can_be_a_name`].
+    pub misnamed: Vec<String>,
 }
 
 impl CopyPlan {
-    /// What to tell the user about [`Self::skipped`], when there is anything.
-    pub fn skipped_message(&self) -> Option<String> {
-        match self.skipped.as_slice() {
+    /// What to tell the user about what the plan leaves out — [`Self::skipped`] and
+    /// [`Self::misnamed`], a sentence for each that holds anything.
+    pub fn left_out_messages(&self) -> Vec<String> {
+        let skipped = match self.skipped.as_slice() {
             [] => None,
             [name] => Some(tr!(
                 "\"{}\" was not copied: it is an online document or a special file, with no contents to copy",
@@ -105,7 +110,25 @@ impl CopyPlan {
                     | "{n} items were not copied: online documents and special files have no contents to copy"
                         % names.len()
             )),
-        }
+        };
+        let misnamed = match self.misnamed.as_slice() {
+            [] => None,
+            [name] => Some(tr!(
+                "\"{}\" was not copied: the archive or the server gave it a name no file can have",
+                name
+            )),
+            names => Some(tr!(
+                "{n} item was not copied: the archive or the server gave it a name no file can have"
+                    | "{n} items were not copied: the archive or the server gave them names no file can have"
+                        % names.len()
+            )),
+        };
+        skipped.into_iter().chain(misnamed).collect()
+    }
+
+    /// Whether the plan leaves anything out: see [`Self::left_out_messages`].
+    pub fn leaves_out(&self) -> bool {
+        !self.skipped.is_empty() || !self.misnamed.is_empty()
     }
 
     /// How many files the plan holds.
@@ -366,8 +389,14 @@ fn add_entry(
         // shows it, and the tests compare against it.
         let children = gfile::list_children(&source, cancellable)
             .io_ctx(|| tr!("Reading the directory {}", source.display()))?;
+        plan.misnamed.extend(
+            children
+                .passed_over
+                .iter()
+                .map(|name| format!("{display_name}/{}", name.to_string_lossy())),
+        );
         // Reversed onto the stack, so that the first comes off it first.
-        for child in children.into_iter().rev() {
+        for child in children.entries.into_iter().rev() {
             let arrival = name_for_copy(&child.name, &child.titles);
             stack.push(Pending {
                 source: source.join(&child.name),
@@ -720,7 +749,9 @@ mod tests {
 
         assert_eq!(files_of(&plan), vec!["tree/a.txt"]);
         assert_eq!(plan.skipped, vec!["tree/socket"]);
-        assert!(plan.skipped_message().unwrap().contains("tree/socket"));
+        let messages = plan.left_out_messages();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains("tree/socket"));
     }
 
     #[test]
@@ -730,8 +761,30 @@ mod tests {
         let dst = dir(tmp.path(), "dst");
 
         let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
-        assert!(plan.skipped.is_empty());
-        assert_eq!(plan.skipped_message(), None);
+        assert!(plan.skipped.is_empty() && plan.misnamed.is_empty());
+        assert!(!plan.leaves_out());
+        assert!(plan.left_out_messages().is_empty());
+    }
+
+    /// Each kind of what was left out is said in a sentence of its own: one name, or how
+    /// many.
+    #[test]
+    fn what_was_left_out_is_said_by_its_kind() {
+        let plan = CopyPlan { misnamed: vec!["dir/..".to_string()], ..CopyPlan::default() };
+        let messages = plan.left_out_messages();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains("\"dir/..\""), "{messages:?}");
+        assert!(plan.leaves_out());
+
+        let plan = CopyPlan {
+            skipped: vec!["tree/socket".to_string()],
+            misnamed: vec!["dir/..".to_string(), "dir/sub/..".to_string()],
+            ..CopyPlan::default()
+        };
+        let messages = plan.left_out_messages();
+        assert_eq!(messages.len(), 2);
+        assert!(messages[0].contains("tree/socket"), "{messages:?}");
+        assert!(messages[1].starts_with('2'), "{messages:?}");
     }
 
     fn titles(copy_name: Option<&str>, display_name: Option<&str>) -> gfile::Titles {

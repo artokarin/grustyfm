@@ -2473,6 +2473,70 @@ def test_moving_a_file_out_of_an_archive_is_refused(app_with_archive):
     assert not app.exists("top.txt"), "the file was moved out despite the refusal"
 
 
+@pytest.fixture
+def app_with_a_crafted_archive():
+    """A zip whose members climb out of it: gvfs lists a folder named `..` in its root and
+    in `dir`, which a walk went into — to the archive's root, then to gvfs's, round and
+    round."""
+    instance = App(
+        archives={
+            "crafted.zip": {
+                "top.txt": "hello from the archive",
+                ".hidden.txt": "hidden",
+                "dir/a.txt": "a",
+                "../evil.txt": "evil",
+                "dir/../../evil2.txt": "evil2",
+            }
+        },
+    )
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_an_archives_own_dot_dot_is_not_listed(app_with_a_crafted_archive):
+    """With the hidden files shown, the archive's root has one ".." — the panel's own,
+    which leads back to the archive's folder — and not the archive's, which led to gvfs's
+    folder of every mount."""
+    app = app_with_a_crafted_archive
+    app.focus_row("crafted.zip")
+    app.press("Return")
+    _wait_until(lambda: "top.txt" in app.panel_files(0), "never entered the archive")
+
+    app.press("h", mods=["ctrl"])
+    _wait_until(
+        lambda: ".hidden.txt" in app.panel_files(0), "Ctrl+H did not reveal the hidden files"
+    )
+    files = app.panel_files(0)
+    assert files.count("..") == 1, f"the archive's own '..' is listed: {files}"
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_copying_a_folder_whose_archive_lists_dot_dot_ends(app_with_a_crafted_archive):
+    """F5 on a folder holding the archive's `..` copies what it really holds and names what
+    it left out — the copy used to walk round the mounts for as long as memory lasted."""
+    app = app_with_a_crafted_archive
+    app.focus_row("crafted.zip")
+    app.press("Return")
+    _wait_until(lambda: "top.txt" in app.panel_files(0), "never entered the archive")
+
+    app.focus_row("dir")
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    app.click("Копировать", root=dialog)
+
+    said = '"dir/.." не скопировано: архив или сервер дал ему имя, какого у файла быть не может'
+    _wait_until(lambda: app.find("label", said) is not None, "nothing named what was left out")
+    app.wait_for_operations_done()
+    assert sorted(os.listdir(app.path("dir"))) == ["a.txt"]
+    with open(app.path("dir", "a.txt")) as fh:
+        assert fh.read() == "a"
+
+
 # --- network locations --------------------------------------------------------
 #
 # A share is mounted with gvfs and walked into through the FUSE path that comes back,

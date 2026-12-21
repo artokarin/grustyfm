@@ -268,12 +268,13 @@ fn read_remote_entries(
     // `for_path` maps the FUSE path back to its `sftp://` URI, so the enumeration goes
     // straight to gvfs. Cheap: 4.4 µs, measured. An administrator's place has no FUSE path,
     // and `gfile` makes its `admin://` file instead.
-    let enumerator = match crate::gfile::file(path).enumerate_children(
+    let mut listing = match crate::gfile::listing(
+        &crate::gfile::file(path),
         REMOTE_ATTRIBUTES,
         gio::FileQueryInfoFlags::NONE,
         cancellable,
     ) {
-        Ok(enumerator) => enumerator,
+        Ok(listing) => listing,
         Err(error) => {
             // A read the panel has walked away from is not a failure to report: the
             // listing is simply no longer wanted, and the thread is what was being
@@ -287,12 +288,22 @@ fn read_remote_entries(
         }
     };
 
-    for info in enumerator {
+    // An archive's `..`, or anything else no file could be called, is not listed: the
+    // listing passes it over and the log says so. Shown, it was a second ".." row, and Enter
+    // on it led to gvfs's own folder of every mount.
+    for info in &mut listing {
         let info = match info {
             Ok(info) => info,
+            // The cancellable reaches each entry's read now, not only the first answer — and
+            // a cancelled read gives the same error again every time, so nothing more is
+            // asked after one.
+            Err(error) if error.matches(gio::IOErrorEnum::Cancelled) => {
+                debug!(path = %path.display(), "The listing was cancelled");
+                return (Vec::new(), None);
+            }
             Err(error) => {
                 warn!(path = %path.display(), %error, "Failed to read an entry from the server");
-                continue;
+                break;
             }
         };
 

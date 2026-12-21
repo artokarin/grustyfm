@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 10:35+0300\n"
+"POT-Creation-Date: 2026-12-21 17:09+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -136,7 +136,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:437
+#: src/app/app_window.blp:124 src/app/move_ops.rs:440
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -758,7 +758,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:527 src/app/create_rename.rs:292 src/app/move_ops.rs:575
+#: src/app/copy_ops.rs:527 src/app/create_rename.rs:292 src/app/move_ops.rs:578
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -768,26 +768,26 @@ msgstr ""
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:753
+#: src/app/copy_ops.rs:759
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:761
+#: src/app/copy_ops.rs:767
 msgid "Not everything was copied"
 msgstr ""
 
-#: src/app/copy_ops.rs:829
+#: src/app/copy_ops.rs:835
 msgid "Copying failed: {}"
 msgstr ""
 
-#: src/app/copy_ops.rs:848
+#: src/app/copy_ops.rs:854
 msgid "Copying \"{}\""
 msgstr ""
 
-#: src/app/copy_ops.rs:851
+#: src/app/copy_ops.rs:857
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] ""
@@ -1350,33 +1350,33 @@ msgstr ""
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:438
+#: src/app/move_ops.rs:441
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:439
+#: src/app/move_ops.rs:442
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:440
+#: src/app/move_ops.rs:443
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:685 src/app/move_ops.rs:1105
+#: src/app/move_ops.rs:688 src/app/move_ops.rs:1107
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:724
+#: src/app/move_ops.rs:727
 msgid "Moving \"{}\""
 msgstr ""
 
-#: src/app/move_ops.rs:727
+#: src/app/move_ops.rs:730
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1100
+#: src/app/move_ops.rs:1102
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1385,38 +1385,38 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:1116
+#: src/app/move_ops.rs:1118
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1131
+#: src/app/move_ops.rs:1133
 msgid "Not everything was moved"
 msgstr ""
 
-#: src/app/move_ops.rs:1163
+#: src/app/move_ops.rs:1165
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:1165
+#: src/app/move_ops.rs:1167
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1198
+#: src/app/move_ops.rs:1200
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1200
+#: src/app/move_ops.rs:1202
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1203
+#: src/app/move_ops.rs:1205
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -2691,8 +2691,8 @@ msgstr ""
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:479 src/copy_manager.rs:823 src/copy_plan.rs:309
-#: src/copy_plan.rs:335 src/copy_plan.rs:342 src/merge.rs:137
+#: src/copy_manager.rs:479 src/copy_manager.rs:823 src/copy_plan.rs:332
+#: src/copy_plan.rs:358 src/copy_plan.rs:365 src/merge.rs:137
 msgid "Metadata of {}"
 msgstr ""
 
@@ -2750,13 +2750,13 @@ msgstr ""
 msgid "Moving {} to {}"
 msgstr ""
 
-#: src/copy_plan.rs:100
+#: src/copy_plan.rs:105
 msgid ""
 "\"{}\" was not copied: it is an online document or a special file, with no "
 "contents to copy"
 msgstr ""
 
-#: src/copy_plan.rs:104
+#: src/copy_plan.rs:109
 msgid ""
 "{n} item was not copied: online documents and special files have no contents "
 "to copy"
@@ -2766,11 +2766,27 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:317
+#: src/copy_plan.rs:117
+msgid ""
+"\"{}\" was not copied: the archive or the server gave it a name no file can "
+"have"
+msgstr ""
+
+#: src/copy_plan.rs:121
+msgid ""
+"{n} item was not copied: the archive or the server gave it a name no file "
+"can have"
+msgid_plural ""
+"{n} items were not copied: the archive or the server gave them names no file "
+"can have"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/copy_plan.rs:340
 msgid "Reading the symbolic link {}"
 msgstr ""
 
-#: src/copy_plan.rs:368
+#: src/copy_plan.rs:391
 msgid "Reading the directory {}"
 msgstr ""
 
@@ -2827,7 +2843,7 @@ msgstr ""
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:417
 #: src/file_panel/address.rs:439 src/file_panel/address.rs:472
-#: src/file_panel/search.rs:970
+#: src/file_panel/search.rs:973
 msgid "Not found: {}"
 msgstr ""
 
@@ -2961,7 +2977,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:198 src/file_panel/directory.rs:286
+#: src/file_panel/directory.rs:198 src/file_panel/directory.rs:287
 msgid "Could not open the folder: {}"
 msgstr ""
 
@@ -3102,50 +3118,50 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""
 
-#: src/file_panel/search.rs:330
+#: src/file_panel/search.rs:333
 msgid "Recent files"
 msgstr ""
 
-#: src/file_panel/search.rs:330
+#: src/file_panel/search.rs:333
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:482
+#: src/file_panel/search.rs:485
 msgid "Found: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:484
+#: src/file_panel/search.rs:487
 msgid "searching in {}…"
 msgstr ""
 
-#: src/file_panel/search.rs:484
+#: src/file_panel/search.rs:487
 msgid "searching…"
 msgstr ""
 
-#: src/file_panel/search.rs:486
+#: src/file_panel/search.rs:489
 msgid "stopped"
 msgstr ""
 
-#: src/file_panel/search.rs:490
+#: src/file_panel/search.rs:493
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:783
+#: src/file_panel/search.rs:786
 msgid "Recent files: {}"
 msgstr ""
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:788
+#: src/file_panel/search.rs:791
 msgid "{} in {}"
 msgstr ""
 
-#: src/file_panel/search.rs:957
+#: src/file_panel/search.rs:960
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:969
+#: src/file_panel/search.rs:972
 msgid "Not a folder: {}"
 msgstr ""
 
@@ -3272,6 +3288,10 @@ msgstr[1] ""
 
 #: src/main.rs:66
 msgid "Failed to initialise libadwaita: {}"
+msgstr ""
+
+#: src/modes.rs:406
+msgid "No file can have this name; it was left as it was"
 msgstr ""
 
 #: src/open_with.rs:202

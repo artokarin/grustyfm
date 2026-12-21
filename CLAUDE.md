@@ -145,6 +145,7 @@ cargo run            # run (debug picks the schema and catalogues up from the bu
 cargo test           # unit tests
 cargo fmt            # format (rustfmt.toml); CI runs `cargo fmt --check`
 cargo clippy --all-targets -- -D warnings   # lints, as CI runs them: none may be left
+                     # (clippy.toml adds a rule of ours: see "What holds everywhere")
 make pot             # refresh po/grustyfm.pot, merge it into po/*.po (needs xtr)
 make && sudo make install  # required before running a release build; also puts the
                      # desktop file and the icon in place, which the dock's progress and
@@ -257,6 +258,10 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
   closes before its answer runs. See [Windows, dialogs and keys](docs/dev/windows-and-dialogs.md).
 - **No window is kept hidden**: GTK 4.14 crashes under any AT-SPI client with one about.
 - **No walk over a tree is recursion**: a deep tree overflowed the thread's stack.
+- **Every listing of a folder through GIO goes through `gfile::listing`**, which passes over
+  the names no file can have: an archive's `..` walked a copy round gvfs's mounts for as long
+  as memory lasted. `clippy.toml` refuses `enumerate_children` anywhere else. See
+  [Archives, servers and the administrator](docs/dev/remote-and-archives.md).
 - **Nothing is decided from translated text**, and a module nothing declares in `main.rs`
   loses its translations (see Internationalisation below).
 

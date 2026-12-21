@@ -282,15 +282,15 @@ pub struct Item {
 pub fn list(cancellable: Option<&gio::Cancellable>) -> std::io::Result<Vec<Item>> {
     use gio::prelude::*;
     let top = gio::File::for_uri(ADDRESS);
-    let children = top
-        .enumerate_children(
-            "standard::name,standard::target-uri",
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            cancellable,
-        )
-        .map_err(crate::gfile::to_io)?;
+    let mut children = crate::gfile::listing(
+        &top,
+        "standard::target-uri",
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        cancellable,
+    )
+    .map_err(crate::gfile::to_io)?;
     let mut items = Vec::new();
-    while let Some(info) = children.next_file(cancellable).map_err(crate::gfile::to_io)? {
+    while let Some(info) = children.next().transpose().map_err(crate::gfile::to_io)? {
         let Some(path) = info
             .attribute_string("standard::target-uri")
             .and_then(|uri| gio::File::for_uri(&uri).path())
@@ -371,9 +371,9 @@ fn put_back(item: &Item, original: &Path) -> Result<(), RestoreError> {
 /// the wastebasket at all (measured, gvfs 1.58 — `gio list` in between, and it was). Errors
 /// are of no matter here. Blocking.
 pub fn settle() {
-    use gio::prelude::*;
-    let _ = gio::File::for_uri(ADDRESS).enumerate_children(
-        "standard::name",
+    let _ = crate::gfile::listing(
+        &gio::File::for_uri(ADDRESS),
+        "",
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         gio::Cancellable::NONE,
     );
