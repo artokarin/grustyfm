@@ -4,7 +4,6 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU64;
 use tr::tr;
 use tracing::{debug, error, info, warn};
 
@@ -17,22 +16,64 @@ pub(crate) struct ChecksumResult {
     pub target_checksum: Option<String>,
     pub checksums_match: bool,
     pub error_message: Option<String>,
+    /// Stopped while it was read — the pass cancelled in the middle of it: neither a match
+    /// nor a failure, and said so.
+    pub interrupted: bool,
 }
 
-/// Builds the ChecksumResult for one file: the MD5 of the source and of the target.
-pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> ChecksumResult {
+impl ChecksumResult {
+    fn interrupted(source_path: &Path) -> Self {
+        ChecksumResult {
+            source_path: source_path.to_path_buf(),
+            source_checksum: None,
+            target_checksum: None,
+            checksums_match: false,
+            error_message: None,
+            interrupted: true,
+        }
+    }
+}
+
+/// Builds the ChecksumResult for one file: the MD5 of the source and of the target, as part
+/// of the operation `progress` counts — its bytes into the pass's counter, the pause parked
+/// and the cancellation taken after every block, and the cancellation handed to every read
+/// as well, so that a server that stopped answering is interrupted too. A file stopped in
+/// the middle is [`ChecksumResult::interrupted`]. `pace` holds the reads to the tests'
+/// pace, as the copy is held ([`crate::copy_manager::test_pace`]).
+pub(crate) fn verify_file_checksum(
+    source_path: &Path,
+    target_path: &Path,
+    progress: &crate::progress_dialog::MultiFileProgressReporter,
+    pace: &mut Option<crate::copy_manager::Pace>,
+) -> ChecksumResult {
+    let mut stop = |bytes: u64| {
+        if let Some(pace) = pace.as_mut()
+            && !pace.wait(bytes, &|| progress.checkpoint())
+        {
+            return true;
+        }
+        progress.checkpoint()
+    };
+    let (done, cancellable) = (&progress.checksum_done, Some(&progress.cancellable));
     // Through GIO, so a copy on a phone or a server is read back by its backend. The copy
     // from the disk, past the page cache: through it the pass read back the pages the copy
     // had just written, and checked the copying, not the disk.
     let md5 = crate::checksum::Algorithm::Md5;
-    let source_checksum = crate::checksum::of_file(source_path, md5, &AtomicU64::new(0), None);
+    let source_checksum =
+        crate::checksum::of_file_stopping(source_path, md5, done, cancellable, &mut stop);
+    if source_checksum.is_err() && progress.is_cancelled() {
+        return ChecksumResult::interrupted(source_path);
+    }
     let target_checksum =
-        crate::checksum::of_file_from_disk(target_path, md5, &AtomicU64::new(0), None).map(
+        crate::checksum::of_file_from_disk(target_path, md5, done, cancellable, &mut stop).map(
             |(digest, reading)| {
                 debug!(path = %target_path.display(), ?reading, "The copy read back");
                 digest
             },
         );
+    if target_checksum.is_err() && progress.is_cancelled() {
+        return ChecksumResult::interrupted(source_path);
+    }
 
     match (source_checksum, target_checksum) {
         (Ok(source), Ok(target)) => {
@@ -48,6 +89,7 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
                 target_checksum: Some(target),
                 checksums_match,
                 error_message: None,
+                interrupted: false,
             }
         }
         (Err(e), _) | (_, Err(e)) => {
@@ -58,6 +100,7 @@ pub(crate) fn verify_file_checksum(source_path: &Path, target_path: &Path) -> Ch
                 target_checksum: None,
                 checksums_match: false,
                 error_message: Some(tr!("Checksum verification error: {}", e)),
+                interrupted: false,
             }
         }
     }
@@ -81,16 +124,18 @@ impl AppWindow {
         parent_window: &ApplicationWindow,
         id: crate::operations::Id,
     ) {
-        let pairs: Vec<(PathBuf, PathBuf, String)> = plan
+        let pairs: Vec<(PathBuf, PathBuf, String, u64)> = plan
             .items
             .iter()
             .filter_map(|item| match item {
-                crate::copy_plan::CopyItem::File { source, target, display_name, .. } => {
-                    Some((source.clone(), target.clone(), display_name.clone()))
+                crate::copy_plan::CopyItem::File { source, target, display_name, size, .. } => {
+                    Some((source.clone(), target.clone(), display_name.clone(), *size))
                 }
                 _ => None,
             })
             .collect();
+        // Both copies of every file are read.
+        let to_read: u64 = pairs.iter().map(|(_, _, _, size)| size.saturating_mul(2)).sum();
 
         let target_dir = plan
             .items
@@ -102,28 +147,34 @@ impl AppWindow {
         let ui = glib::thread_guard::ThreadGuard::new(parent_window.clone());
 
         crate::thread_pool::spawn_own("operation", move || {
-            progress.start_checksum_phase();
+            progress.start_checksum_phase(to_read);
+            let mut pace = crate::copy_manager::test_pace().map(crate::copy_manager::Pace::new);
 
-            let mut checksum_results = Vec::new();
-            for (source_path, target_path, display_name) in &pairs {
-                // Between files rather than inside one: a single MD5 pass is one read of
-                // one file, and stopping it halfway would leave a result nobody could
-                // interpret.
+            let mut checksum_results: Vec<ChecksumResult> = Vec::new();
+            for (source_path, target_path, display_name, _) in &pairs {
+                // Here between files, and after every block inside one: a file stopped in
+                // the middle is said as stopped, its digest none. Between files alone, a
+                // 60 GB image read twice over held the cancellation for tens of minutes.
                 if progress.checkpoint() {
-                    info!(
-                        verified = checksum_results.len(),
-                        total = expected,
-                        "Checksum verification cancelled"
-                    );
                     break;
                 }
                 progress.set_checksum_current_file(display_name);
-                checksum_results.push(verify_file_checksum(source_path, target_path));
+                let result = verify_file_checksum(source_path, target_path, &progress, &mut pace);
                 progress.complete_checksum_file();
+                let stopped = result.interrupted;
+                checksum_results.push(result);
+                if stopped {
+                    break;
+                }
+            }
+            let verified = checksum_results.iter().filter(|r| !r.interrupted).count();
+            if verified < expected {
+                info!(verified, total = expected, "Checksum verification cancelled");
             }
 
             let successful = checksum_results.iter().filter(|r| r.checksums_match).count();
-            let failed = checksum_results.iter().filter(|r| !r.checksums_match).count();
+            let failed =
+                checksum_results.iter().filter(|r| !r.checksums_match && !r.interrupted).count();
             info!(
                 total = checksum_results.len(),
                 successful, failed, "Checksum verification completed"
@@ -136,7 +187,7 @@ impl AppWindow {
             // worker thread.
             glib::idle_add_once(move || {
                 let parent_window = ui.into_inner();
-                let interrupted = checksum_results.len() < expected;
+                let interrupted = verified < expected;
                 crate::operations::end(
                     id,
                     if interrupted {
@@ -165,6 +216,7 @@ impl AppWindow {
                         &title,
                         &checksum_results,
                         Some((&sources, &target_dir)),
+                        interrupted.then_some(expected),
                     );
                 };
                 let Some(window) = AppWindow::reporting_window(&parent_window) else { return };
@@ -190,11 +242,13 @@ impl AppWindow {
 
     // === The one implementation of the checksum results dialog ===
 
+    /// `stopped`: the pass was stopped before the end, and how many files it had to verify.
     fn show_checksum_results_dialog_impl(
         parent_window: Option<&ApplicationWindow>,
         title: &str,
         checksum_results: &[ChecksumResult],
         copy_info: Option<(&[std::path::PathBuf], &Path)>,
+        stopped: Option<usize>,
     ) {
         let mut builder =
             Window::builder().title(title).default_width(800).default_height(600).resizable(true);
@@ -211,20 +265,36 @@ impl AppWindow {
 
         let total_files = checksum_results.len();
         let successful_matches = checksum_results.iter().filter(|r| r.checksums_match).count();
-        let failed_matches = checksum_results.iter().filter(|r| !r.checksums_match).count();
+        let failed_matches =
+            checksum_results.iter().filter(|r| !r.checksums_match && !r.interrupted).count();
         let errors = checksum_results.iter().filter(|r| r.error_message.is_some()).count();
+        let interrupted = checksum_results.iter().filter(|r| r.interrupted).count();
         let all_ok = failed_matches == 0 && errors == 0;
 
         // Heading
-        Self::build_status_header(
-            &main_box,
-            all_ok,
-            &tr!("Verification finished: {n} file copied"
+        let heading = match stopped {
+            Some(expected) => {
+                let checked = total_files - interrupted;
+                tr!(
+                    "Verification was interrupted: {n} file of {} checked"
+                        | "Verification was interrupted: {n} files of {} checked" % checked,
+                    expected
+                )
+            }
+            None => tr!("Verification finished: {n} file copied"
                 | "Verification finished: {n} files copied" % total_files),
-        );
+        };
+        Self::build_status_header(&main_box, all_ok, &heading);
 
         // Statistics
-        Self::build_stats_frame(&main_box, total_files, successful_matches, failed_matches, errors);
+        Self::build_stats_frame(
+            &main_box,
+            total_files,
+            successful_matches,
+            failed_matches,
+            errors,
+            interrupted,
+        );
 
         // What was copied
         if let Some((source_paths, target_dir)) = copy_info {
@@ -294,10 +364,11 @@ impl AppWindow {
         successful: usize,
         failed: usize,
         errors: usize,
+        interrupted: usize,
     ) {
         let stats_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
 
-        let stats_labels = [
+        let mut stats_labels = vec![
             (tr!("Files in total: {}", total_files), false),
             (tr!("Verified successfully: {}", successful), false),
             (
@@ -317,6 +388,10 @@ impl AppWindow {
                 errors > 0,
             ),
         ];
+        // The file the pass was stopped in, read neither to the end nor wrongly.
+        if interrupted > 0 {
+            stats_labels.push((tr!("Stopped in the middle: {}", interrupted), false));
+        }
 
         for (text, is_error) in &stats_labels {
             let label = gtk::Label::new(Some(text));
@@ -364,7 +439,9 @@ impl AppWindow {
             let file_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
 
             let file_status_icon = gtk::Image::new();
-            if result.checksums_match && result.error_message.is_none() {
+            if result.interrupted {
+                file_status_icon.set_icon_name(Some("media-playback-pause-symbolic"));
+            } else if result.checksums_match && result.error_message.is_none() {
                 file_status_icon.set_icon_name(Some("emblem-ok-symbolic"));
             } else {
                 file_status_icon.set_icon_name(Some("dialog-error-symbolic"));
@@ -380,7 +457,13 @@ impl AppWindow {
             file_header.append(&file_name_label);
             file_box.append(&file_header);
 
-            if let Some(error_message) = &result.error_message {
+            if result.interrupted {
+                let stopped_label = gtk::Label::new(Some(&tr!("The verification was stopped")));
+                stopped_label.add_css_class("dim-label");
+                stopped_label.add_css_class("caption");
+                stopped_label.set_halign(gtk::Align::Start);
+                file_box.append(&stopped_label);
+            } else if let Some(error_message) = &result.error_message {
                 let error_label = gtk::Label::new(Some(error_message));
                 error_label.add_css_class("error");
                 error_label.set_halign(gtk::Align::Start);
@@ -466,5 +549,33 @@ impl AppWindow {
 
         button_box.append(&close_button);
         main_box.append(&button_box);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gtk::prelude::CancellableExt;
+
+    /// Both copies read whole, counted into the pass's counter; called off, the file in
+    /// flight is said as stopped, not as a failure.
+    #[test]
+    fn a_file_is_verified_unless_the_pass_is_called_off() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, target) = (tmp.path().join("a"), tmp.path().join("b"));
+        std::fs::write(&source, b"the same").unwrap();
+        std::fs::write(&target, b"the same").unwrap();
+
+        let progress = crate::progress_dialog::MultiFileProgressReporter::new();
+        let result = verify_file_checksum(&source, &target, &progress, &mut None);
+        assert!(result.checksums_match && !result.interrupted, "{result:?}");
+        assert_eq!(progress.checksum_done.load(std::sync::atomic::Ordering::Relaxed), 16);
+
+        let progress = crate::progress_dialog::MultiFileProgressReporter::new();
+        progress.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        progress.cancellable.cancel();
+        let result = verify_file_checksum(&source, &target, &progress, &mut None);
+        assert!(result.interrupted && !result.checksums_match, "{result:?}");
+        assert!(result.error_message.is_none());
     }
 }

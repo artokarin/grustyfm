@@ -256,8 +256,11 @@ pub struct Operation {
     state: RefCell<State>,
     start_now: Cell<bool>,
     starter: RefCell<Option<Starter>>,
-    /// The speed, sampled by the registry's tick; begun afresh after a pause.
+    /// The speed, sampled by the registry's tick; begun afresh after a pause, and when the
+    /// MD5 pass after a copy begins.
     meter: RefCell<RateMeter>,
+    /// Whether the meter's samples are of the MD5 pass: what tells the tick it has begun.
+    metering_checksums: Cell<bool>,
     /// The detailed window, while it is open: "Details" brings it forward rather than
     /// opening a second.
     pub window: RefCell<Option<glib::WeakRef<gtk::Window>>>,
@@ -307,6 +310,11 @@ impl Operation {
         use std::sync::atomic::Ordering::Relaxed;
         let progress = &self.progress;
         match self.kind {
+            // The MD5 pass after a copy reads both copies again, and takes as long as the
+            // copy did: the bar goes again, by what it has read. It stood at the end.
+            Kind::Copy | Kind::Move if progress.is_in_checksum_phase() => {
+                (progress.checksum_done.load(Relaxed), progress.checksum_total.load(Relaxed))
+            }
             Kind::Copy | Kind::Move => (progress.get_copied(), progress.total_bytes.load(Relaxed)),
             Kind::Delete | Kind::Restore => {
                 (progress.files_done.load(Relaxed), progress.file_count.load(Relaxed))
@@ -362,7 +370,7 @@ impl Operation {
             State::Running { .. } if self.progress.is_cancelled() => (tr!("Cancelling..."), false),
             State::Running { .. } if self.is_paused() => (tr!("Paused"), false),
             State::Running { .. } if self.progress.is_in_checksum_phase() => {
-                (tr!("Verifying checksums..."), false)
+                (self.checksum_line(), false)
             }
             State::Running { .. } if self.fraction().is_none() => (tr!("Preparing..."), false),
             State::Running { .. } => {
@@ -386,9 +394,38 @@ impl Operation {
         }
     }
 
+    /// The MD5 pass's line: how much of both copies it has read, and the time left once
+    /// there is something to go on — "Verifying checksums: 1.2 GB of 120 GB · About 6
+    /// minutes left".
+    pub fn checksum_line(&self) -> String {
+        let (done, total) = self.units();
+        let amount = tr!(
+            "Verifying checksums: {} of {}",
+            crate::utils::format_file_size(done),
+            crate::utils::format_file_size(total)
+        );
+        let remaining = total.saturating_sub(done);
+        let left = self
+            .meter
+            .borrow()
+            .bytes_per_second()
+            .filter(|_| remaining > 0)
+            .and_then(|rate| format_time_left(rate, remaining));
+        match left {
+            Some(left) => format!("{amount} · {left}"),
+            None => amount,
+        }
+    }
+
     fn tick(&self, now: Instant) {
         let State::Running { since } = *self.state.borrow() else { return };
         let mut meter = self.meter.borrow_mut();
+        // The pass after a copy counts from nothing again: the copy's samples would show a
+        // speed that fell to none.
+        let checksums = self.progress.is_in_checksum_phase();
+        if self.metering_checksums.replace(checksums) != checksums {
+            *meter = RateMeter::default();
+        }
         if self.is_paused() {
             // Begun afresh on resuming: samples spanning the pause would show a speed that
             // falls for three seconds after the copy is back at pace.
@@ -450,6 +487,7 @@ pub fn begin(
             start_now: Cell::new(false),
             starter: RefCell::new(Some(Box::new(starter))),
             meter: RefCell::new(RateMeter::default()),
+            metering_checksums: Cell::new(false),
             window: RefCell::new(None),
         });
         registry.operations.push(operation.clone());
@@ -851,8 +889,29 @@ mod tests {
             start_now: Cell::new(false),
             starter: RefCell::new(None),
             meter: RefCell::new(RateMeter::default()),
+            metering_checksums: Cell::new(false),
             window: RefCell::new(None),
         }
+    }
+
+    /// The MD5 pass after a copy goes by what it has read of both copies: a copy done whole
+    /// and a quarter verified is a quarter, said with its amount. It stood at the end.
+    #[test]
+    fn the_pass_after_a_copy_is_counted_again_by_what_it_read() {
+        let copy = running(Kind::Copy);
+        copy.progress.set_total(1000, 1);
+        copy.progress.add_copied(1000);
+        assert_eq!(copy.fraction(), Some(1.0));
+
+        copy.progress.start_checksum_phase(2000);
+        copy.progress.checksum_done.fetch_add(500, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(copy.fraction(), Some(0.25));
+        let (line, failed) = copy.status_line();
+        assert!(line.starts_with("Verifying checksums: 500"), "{line}");
+        assert!(!failed);
+
+        copy.progress.finish_checksum_phase();
+        assert_eq!(copy.fraction(), Some(1.0));
     }
 
     /// A deletion's time goes by the entry: three of four deleted is three quarters, however

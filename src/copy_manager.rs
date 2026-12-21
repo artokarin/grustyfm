@@ -371,7 +371,7 @@ const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_COPY_MBPS";
 /// second in: with no change to the code, that tests failed five times in eight one day,
 /// after an update of D-Bus. Only the pace differs: the blocks are the same, read, written
 /// and reported as they are without it.
-fn test_pace() -> Option<u64> {
+pub(crate) fn test_pace() -> Option<u64> {
     static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *PACE.get_or_init(|| {
         crate::utils::test_hook(TEST_PACE_VARIABLE)

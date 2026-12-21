@@ -93,14 +93,28 @@ impl Algorithm {
     }
 }
 
+/// What a read asks after each block, handed the bytes it read: `true` stops it there, with
+/// the error a cancellation gives ([`stopped`]). The MD5 pass after a copy parks a pause in
+/// it, inside a file, and takes a cancellation: between files only, a 60 GB image read
+/// twice over held "Cancelling..." for tens of minutes.
+pub(crate) type Stop<'a> = &'a mut dyn FnMut(u64) -> bool;
+
+/// A read that is not stopped but by its `Cancellable`.
+fn never(_: u64) -> bool {
+    false
+}
+
+/// The error a read stopped by its [`Stop`] ends in: a cancellation's, which
+/// [`crate::gfile::is_cancelled`] knows.
+fn stopped() -> io::Error {
+    crate::gfile::to_io(glib::Error::new(gio::IOErrorEnum::Cancelled, "Stopped"))
+}
+
 /// The digest of everything `reader` gives, in lower-case hex, adding to `done` as the
 /// bytes go by. A cancelled read is an error like any other; the caller tells it apart.
-pub(crate) fn digest(
-    reader: &mut impl Read,
-    algorithm: Algorithm,
-    done: &AtomicU64,
-) -> io::Result<String> {
-    digest_through(reader, &mut vec![0u8; BLOCK], false, algorithm, done)
+#[cfg(test)]
+fn digest(reader: &mut impl Read, algorithm: Algorithm, done: &AtomicU64) -> io::Result<String> {
+    digest_through(reader, &mut vec![0u8; BLOCK], false, algorithm, done, &mut never)
 }
 
 /// [`digest`], reading into `block`. `direct` says the reader is past the page cache: a read
@@ -112,6 +126,7 @@ fn digest_through(
     direct: bool,
     algorithm: Algorithm,
     done: &AtomicU64,
+    stop: Stop,
 ) -> io::Result<String> {
     let mut checksum =
         glib::Checksum::new(algorithm.checksum_type()).expect("GLib knows every algorithm offered");
@@ -124,6 +139,9 @@ fn digest_through(
         };
         checksum.update(&block[..read]);
         done.fetch_add(read as u64, Ordering::Relaxed);
+        if stop(read as u64) {
+            return Err(stopped());
+        }
         if direct && read < block.len() {
             break;
         }
@@ -139,8 +157,19 @@ pub(crate) fn of_file(
     done: &AtomicU64,
     cancellable: Option<&gio::Cancellable>,
 ) -> io::Result<String> {
+    of_file_stopping(path, algorithm, done, cancellable, &mut never)
+}
+
+/// [`of_file`], asking `stop` after each block.
+pub(crate) fn of_file_stopping(
+    path: &Path,
+    algorithm: Algorithm,
+    done: &AtomicU64,
+    cancellable: Option<&gio::Cancellable>,
+    stop: Stop,
+) -> io::Result<String> {
     let mut reader = crate::gfile::read(path, cancellable)?;
-    digest(&mut reader, algorithm, done)
+    digest_through(&mut reader, &mut vec![0u8; BLOCK], false, algorithm, done, stop)
 }
 
 /// How [`of_file_from_disk`] read a file.
@@ -170,11 +199,16 @@ pub(crate) fn of_file_from_disk(
     algorithm: Algorithm,
     done: &AtomicU64,
     cancellable: Option<&gio::Cancellable>,
+    stop: Stop,
 ) -> io::Result<(String, Reading)> {
     let mut reader = crate::gfile::read(path, cancellable)?;
     match reader.descriptor() {
-        Some(fd) => of_descriptor(&mut reader, fd, true, algorithm, done),
-        None => Ok((digest(&mut reader, algorithm, done)?, Reading::Backend)),
+        Some(fd) => of_descriptor(&mut reader, fd, true, algorithm, done, stop),
+        None => {
+            let mut block = vec![0u8; BLOCK];
+            let digest = digest_through(&mut reader, &mut block, false, algorithm, done, stop)?;
+            Ok((digest, Reading::Backend))
+        }
     }
 }
 
@@ -186,10 +220,11 @@ fn of_descriptor(
     direct: bool,
     algorithm: Algorithm,
     done: &AtomicU64,
+    stop: Stop,
 ) -> io::Result<(String, Reading)> {
     if direct && crate::copy_manager::set_direct(fd, true).is_ok() {
         let mut block = crate::copy_manager::AlignedBuffer::new(BLOCK);
-        let digest = digest_through(reader, block.as_mut_slice(), true, algorithm, done)?;
+        let digest = digest_through(reader, block.as_mut_slice(), true, algorithm, done, stop)?;
         return Ok((digest, Reading::Direct));
     }
     // SAFETY: plain calls on a descriptor the stream owns and keeps open. `fdatasync` is
@@ -200,7 +235,8 @@ fn of_descriptor(
         }
         libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED);
     }
-    Ok((digest(reader, algorithm, done)?, Reading::Dropped))
+    let digest = digest_through(reader, &mut vec![0u8; BLOCK], false, algorithm, done, stop)?;
+    Ok((digest, Reading::Dropped))
 }
 
 /// The digest in what was pasted as the expected one: a bare digest, a line of a list in
@@ -440,6 +476,46 @@ mod tests {
         digest(&mut &text[..], algorithm, &AtomicU64::new(0)).unwrap()
     }
 
+    /// A read stopped after its first block ends there, as a cancelled one does, having
+    /// counted that block; one let go reads to the end and gives the digest it always did.
+    #[test]
+    fn a_read_stops_inside_a_file_when_asked() {
+        let text = vec![7u8; 3 * BLOCK + 10];
+        let done = AtomicU64::new(0);
+        let mut blocks = 0;
+        let mut stop = |_: u64| {
+            blocks += 1;
+            true
+        };
+        let error = digest_through(
+            &mut &text[..],
+            &mut vec![0u8; BLOCK],
+            false,
+            Algorithm::Md5,
+            &done,
+            &mut stop,
+        )
+        .unwrap_err();
+        assert!(crate::gfile::is_cancelled(&error), "{error}");
+        assert_eq!((blocks, done.load(Ordering::Relaxed)), (1, BLOCK as u64));
+
+        let mut seen = 0;
+        let whole = digest_through(
+            &mut &text[..],
+            &mut vec![0u8; BLOCK],
+            false,
+            Algorithm::Md5,
+            &AtomicU64::new(0),
+            &mut |bytes| {
+                seen += bytes;
+                false
+            },
+        )
+        .unwrap();
+        assert_eq!(whole, of(&text, Algorithm::Md5));
+        assert_eq!(seen, text.len() as u64);
+    }
+
     /// The test vectors of RFC 1321 and FIPS 180: what every implementation must give.
     #[test]
     fn every_algorithm_gives_the_known_digests() {
@@ -500,7 +576,7 @@ mod tests {
 
             let done = AtomicU64::new(0);
             let (direct, reading) =
-                of_file_from_disk(&path, Algorithm::Sha256, &done, None).unwrap();
+                of_file_from_disk(&path, Algorithm::Sha256, &done, None, &mut never).unwrap();
             assert_eq!(direct, cached, "{size} bytes, read {reading:?}");
             // Direct wherever the filesystem takes the flag, as tmpfs does from Linux 6.6.
             let takes_direct = {
@@ -517,9 +593,15 @@ mod tests {
 
             let mut reader = crate::gfile::read(&path, None).unwrap();
             let fd = reader.descriptor().unwrap();
-            let (dropped, reading) =
-                of_descriptor(&mut reader, fd, false, Algorithm::Sha256, &AtomicU64::new(0))
-                    .unwrap();
+            let (dropped, reading) = of_descriptor(
+                &mut reader,
+                fd,
+                false,
+                Algorithm::Sha256,
+                &AtomicU64::new(0),
+                &mut never,
+            )
+            .unwrap();
             assert_eq!((dropped, reading), (cached, Reading::Dropped), "{size} bytes");
         }
     }

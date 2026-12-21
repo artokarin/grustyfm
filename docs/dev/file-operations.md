@@ -383,7 +383,17 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     filesystem refuses the flag, `fdatasync` and `POSIX_FADV_DONTNEED` first. Through the
     cache the pass read back the pages the copy had just written — it checked the copying,
     not the disk. A gvfs backend reads as it reads; the disk's own cache may still answer.
-    On a stick the pass now goes at the stick's pace, the writing out included.
+    On a stick the pass now goes at the stick's pace, the writing out included. **It is
+    paused and stopped inside a file**: each read is handed the operation's cancellable,
+    and after every block it asks `checkpoint` (`checksum::Stop`), which parks a pause and
+    takes a cancellation; the file it was in is said as stopped in the results window
+    (`ChecksumResult::interrupted`). **It is counted by what it reads of both copies**
+    (`checksum_done`, `checksum_total`: twice the plan's files): the bar, the ring and the
+    dock go again from nothing, the line says "Verifying checksums: 1.2 GB of 120 GB ·
+    About 6 minutes left", and the speed is measured afresh as it begins. It looked only
+    between files, with no cancellable, and its bar stood at the end: a 60 GB image read
+    twice over held "Cancelling..." for tens of minutes, and a server that stopped
+    answering for ever.
 - **Checksums have a window of their own** ([checksum_window.rs](../../src/app/checksum_window.rs)),
   opened by "Checksum…" in the menu of files — any number, no folders — with the digests
   computed by [checksum.rs](../../src/checksum.rs) through `GChecksum`: MD5, SHA-1, SHA-256 and

@@ -1430,6 +1430,51 @@ def test_checksum_results_dialog_is_reachable(app):
     app.wait_for_dialog_closed("Результат проверки контрольных сумм")
 
 
+def _md5_held_to(test):
+    """Holds the copy and the MD5 pass after it to 50 MB a second: 200 MB copied in four
+    seconds, read back twice in eight."""
+    test.copy_limit = 50
+    return test
+
+
+@NEEDS_KEYBOARD
+@_md5_held_to
+def test_the_md5_pass_counts_pauses_and_stops_inside_a_file(app):
+    """The MD5 pass after a copy goes by what it reads of both copies — "Проверка
+    контрольных сумм: … из …" — is held by "Пауза" inside a file, and stopped by
+    "Отменить" at once; the file it was in is said as stopped, in the results' window.
+
+    It looked at the pause and the cancellation between files only, handed GIO no
+    cancellable, and its bar stood at the end: a 60 GB image held "Отмена..." for tens of
+    minutes, and on a server that stopped answering for ever.
+    """
+    with open(app.path("gamma.log"), "wb") as handle:
+        handle.truncate(200_000_000)
+    dialog = _copy_gamma_into_subdir(app)
+    _unfold_options(app, dialog, "Параметры копирования")
+    app.find("check box", "Включить проверку целостности файлов с помощью MD5", root=dialog).do_action(0)
+    app.click("Копировать", root=dialog)
+
+    app.open_operations()
+    _wait_until(
+        lambda: any(text.startswith("Проверка контрольных сумм: ") and " из " in text
+                    for text in _labels_in_the_list(app)),
+        "the list does not count what the MD5 pass has read",
+        timeout=30,
+    )
+    app.click_operation("Пауза", GAMMA_COPY)
+    # Longer than what was left of the pass: held, it is still there.
+    time.sleep(9)
+    assert "Отменить: " + GAMMA_COPY in app.open_operations(), "the pass went on through the pause"
+
+    stopped_at = time.monotonic()
+    app.click_operation("Отменить", GAMMA_COPY)
+    app.wait_for_operations_done()
+    assert time.monotonic() - stopped_at < 4, "the cancellation waited for the file's end"
+    results = app.wait_for_dialog("Проверка контрольных сумм прервана")
+    assert app.find("label", "Проверка прервана", root=results, depth=DIALOG_DEPTH)
+
+
 def test_broken_symlink_is_listed(app_with_link):
     """A broken link is visible in the panel: metadata() does not resolve through it,
     and the entry used to be dropped from the listing in silence."""

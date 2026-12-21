@@ -429,8 +429,9 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
                 overall_progress_bar.set_text(Some(&format!("{}%", (fraction * 100.0) as u32)));
                 if in_checksum_phase {
                     // Verification reads every byte of both copies over again, so on a
-                    // large operation it takes as long as the copy did.
-                    overall_status_label.set_text(&tr!("Verifying checksums..."));
+                    // large operation it takes as long as the copy did: the bar goes again,
+                    // and the line says how far, and how long is left.
+                    overall_status_label.set_text(&operation.checksum_line());
                     rate_label.set_visible(false);
                 } else {
                     let copied = crate::utils::format_file_size(progress.get_copied());
@@ -548,7 +549,11 @@ pub struct MultiFileProgressReporter {
     pub files_done: Arc<AtomicU64>,
     pub checksum_phase: Arc<AtomicBool>, // are we in the checksum phase
     pub checksum_current_file: Arc<Mutex<Option<String>>>, // the file being checksummed
-    pub total_known: Arc<AtomicBool>,    // the total size has been worked out
+    /// What the MD5 pass after a copy has read, and what it will: both copies of every
+    /// file, the source and the target — what the bar goes by while it runs.
+    pub checksum_done: Arc<AtomicU64>,
+    pub checksum_total: Arc<AtomicU64>,
+    pub total_known: Arc<AtomicBool>, // the total size has been worked out
     /// The blocking call in progress and when it began; `None` between calls.
     pub waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
 }
@@ -579,6 +584,8 @@ impl MultiFileProgressReporter {
             files_done: Arc::new(AtomicU64::new(0)),
             checksum_phase: Arc::new(AtomicBool::new(false)),
             checksum_current_file: Arc::new(Mutex::new(None)),
+            checksum_done: Arc::new(AtomicU64::new(0)),
+            checksum_total: Arc::new(AtomicU64::new(0)),
             total_known: Arc::new(AtomicBool::new(false)),
             waiting: Arc::new(Mutex::new(None)),
         }
@@ -677,7 +684,11 @@ impl MultiFileProgressReporter {
     }
 
     // The checksum-phase methods
-    pub fn start_checksum_phase(&self) {
+
+    /// The MD5 pass begins, with `total` bytes to read: both copies of every file.
+    pub fn start_checksum_phase(&self, total: u64) {
+        self.checksum_done.store(0, Ordering::Relaxed);
+        self.checksum_total.store(total, Ordering::Relaxed);
         self.checksum_phase.store(true, Ordering::Relaxed);
     }
 
@@ -939,7 +950,7 @@ mod tests {
         let reporter = MultiFileProgressReporter::detached();
         assert!(!reporter.is_in_checksum_phase());
 
-        reporter.start_checksum_phase();
+        reporter.start_checksum_phase(0);
         assert!(reporter.is_in_checksum_phase());
 
         reporter.finish_checksum_phase();

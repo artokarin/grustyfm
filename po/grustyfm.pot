@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 21:10+0300\n"
+"POT-Creation-Date: 2026-12-21 22:32+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -160,91 +160,105 @@ msgstr ""
 msgid "File operations"
 msgstr ""
 
-#: src/app/checksum.rs:60
+#: src/app/checksum.rs:102
 msgid "Checksum verification error: {}"
 msgstr ""
 
-#: src/app/checksum.rs:156
+#: src/app/checksum.rs:207
 msgid "Checksum verification was interrupted"
 msgstr ""
 
-#: src/app/checksum.rs:158
+#: src/app/checksum.rs:209
 msgid "Checksum verification result"
 msgstr ""
 
-#: src/app/checksum.rs:176
+#: src/app/checksum.rs:228
 msgid "Checksums match: {n} file"
 msgid_plural "Checksums match: {n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum.rs:177
+#: src/app/checksum.rs:229
 msgid "Show"
 msgstr ""
 
-#: src/app/checksum.rs:222
+#: src/app/checksum.rs:279
+msgid "Verification was interrupted: {n} file of {} checked"
+msgid_plural "Verification was interrupted: {n} files of {} checked"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/checksum.rs:284
 msgid "Verification finished: {n} file copied"
 msgid_plural "Verification finished: {n} files copied"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum.rs:234
+#: src/app/checksum.rs:304
 msgid "Target directory: {}"
 msgstr ""
 
-#: src/app/checksum.rs:241
+#: src/app/checksum.rs:311
 msgid "Items copied: {}"
 msgstr ""
 
-#: src/app/checksum.rs:246
+#: src/app/checksum.rs:316
 msgid "Copy details"
 msgstr ""
 
-#: src/app/checksum.rs:301
+#: src/app/checksum.rs:372
 msgid "Files in total: {}"
 msgstr ""
 
-#: src/app/checksum.rs:302
+#: src/app/checksum.rs:373
 msgid "Verified successfully: {}"
 msgstr ""
 
-#: src/app/checksum.rs:305
+#: src/app/checksum.rs:376
 msgid "Verification failures: {}"
 msgstr ""
 
-#: src/app/checksum.rs:307
+#: src/app/checksum.rs:378
 msgid "Verification failures: none"
 msgstr ""
 
-#: src/app/checksum.rs:313
+#: src/app/checksum.rs:384
 msgid "Technical errors: {}"
 msgstr ""
 
-#: src/app/checksum.rs:315
+#: src/app/checksum.rs:386
 msgid "Technical errors: none"
 msgstr ""
 
-#: src/app/checksum.rs:330
-msgid "Statistics"
-msgstr ""
-
-#: src/app/checksum.rs:334
-msgid "Per-file verification details"
-msgstr ""
-
-#: src/app/checksum.rs:390
-msgid "✓ The checksums match"
-msgstr ""
-
-#: src/app/checksum.rs:402
-msgid "Source:"
+#: src/app/checksum.rs:393
+msgid "Stopped in the middle: {}"
 msgstr ""
 
 #: src/app/checksum.rs:405
+msgid "Statistics"
+msgstr ""
+
+#: src/app/checksum.rs:409
+msgid "Per-file verification details"
+msgstr ""
+
+#: src/app/checksum.rs:461
+msgid "The verification was stopped"
+msgstr ""
+
+#: src/app/checksum.rs:473
+msgid "✓ The checksums match"
+msgstr ""
+
+#: src/app/checksum.rs:485
+msgid "Source:"
+msgstr ""
+
+#: src/app/checksum.rs:488
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:454 src/app/permissions.rs:712
+#: src/app/checksum.rs:537 src/app/permissions.rs:712
 #: src/progress_dialog.rs:407
 msgid "Close"
 msgstr ""
@@ -291,12 +305,12 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:620 src/progress_dialog.rs:472
+#: src/app/checksum_window.rs:620 src/progress_dialog.rs:473
 msgid "File {} of {}"
 msgstr ""
 
 #: src/app/checksum_window.rs:622 src/app/properties.rs:391
-#: src/operations.rs:372
+#: src/operations.rs:380
 msgid "{} of {}"
 msgstr ""
 
@@ -1163,7 +1177,7 @@ msgstr ""
 msgid "Undone in part"
 msgstr ""
 
-#: src/app/history_window.rs:158 src/operations.rs:360
+#: src/app/history_window.rs:158 src/operations.rs:368
 msgid "Cancelled"
 msgstr ""
 
@@ -1510,7 +1524,7 @@ msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:622 src/operations.rs:367
+#: src/app/operations_view.rs:622 src/operations.rs:375
 #: src/progress_dialog.rs:264 src/progress_dialog.rs:426
 msgid "Preparing..."
 msgstr ""
@@ -3325,71 +3339,69 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/operations.rs:358 src/progress_dialog.rs:413
+#: src/operations.rs:366 src/progress_dialog.rs:413
 msgid "Waiting: the disk is busy"
 msgstr ""
 
-#: src/operations.rs:361
+#: src/operations.rs:369
 msgid "Done"
 msgstr ""
 
-#: src/operations.rs:362
+#: src/operations.rs:370
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:363 src/progress_dialog.rs:442
+#: src/operations.rs:371 src/progress_dialog.rs:443
 msgid "Paused"
 msgstr ""
 
-#. Verification reads every byte of both copies over again, so on a
-#. large operation it takes as long as the copy did.
-#: src/operations.rs:365 src/progress_dialog.rs:433
-msgid "Verifying checksums..."
-msgstr ""
-
-#: src/operations.rs:376
+#: src/operations.rs:384
 msgid "Deleted {} of {}"
 msgstr ""
 
-#: src/operations.rs:377
+#: src/operations.rs:385
 msgid "Restored {} of {}"
 msgstr ""
 
-#: src/operations.rs:511
+#: src/operations.rs:403
+msgid "Verifying checksums: {} of {}"
+msgstr ""
+
+#: src/operations.rs:549
 msgid "Copying is done"
 msgstr ""
 
-#: src/operations.rs:514
+#: src/operations.rs:552
 msgid "Moving is done"
 msgstr ""
 
-#: src/operations.rs:517
+#: src/operations.rs:555
 msgid "Deleting is done"
 msgstr ""
 
-#: src/operations.rs:520
+#: src/operations.rs:558
 msgid "Restoring is done"
 msgstr ""
 
-#: src/operations.rs:522
+#: src/operations.rs:560
 msgid "Copying failed"
 msgstr ""
 
-#: src/operations.rs:523
+#: src/operations.rs:561
 msgid "Moving failed"
 msgstr ""
 
-#: src/operations.rs:525
+#: src/operations.rs:563
 msgid "Deleting failed"
 msgstr ""
 
-#: src/operations.rs:528
+#: src/operations.rs:566
 msgid "Restoring failed"
 msgstr ""
 
 #. One for every operation unfinished, whatever each is: a move held it as
 #. much as a copy, and was said to be copying.
-#: src/operations.rs:655
+#: src/operations.rs:693
 msgid "File operations are under way"
 msgstr ""
 
@@ -3444,35 +3456,35 @@ msgstr ""
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#: src/progress_dialog.rs:440
+#: src/progress_dialog.rs:441
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:491
+#: src/progress_dialog.rs:492
 msgid "Cancel the Copy"
 msgstr ""
 
-#: src/progress_dialog.rs:491
+#: src/progress_dialog.rs:492
 msgid "Cancel the copy?"
 msgstr ""
 
-#: src/progress_dialog.rs:492
+#: src/progress_dialog.rs:493
 msgid "Cancel the Move"
 msgstr ""
 
-#: src/progress_dialog.rs:492
+#: src/progress_dialog.rs:493
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:499
+#: src/progress_dialog.rs:500
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:502
+#: src/progress_dialog.rs:503
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:503
+#: src/progress_dialog.rs:504
 msgid "Go On in the Background"
 msgstr ""
 
