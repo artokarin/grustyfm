@@ -9,7 +9,8 @@
 //!
 //! | Kind         | `from`    | `to`                                                  |
 //! |--------------|-----------|-------------------------------------------------------|
-//! | Copy         | the source| the copy — `fresh` when nothing was there before it   |
+//! | Copy         | the source| the copy — `fresh` when nothing was there before it,  |
+//! |              |           | and then `made`, what it was like ([`crate::fingerprint`]) |
 //! | Move         | where it was | where it went — `merged` when into a folder there  |
 //! | Trash, Delete| the path  | —                                                     |
 //! | Rename       | the old path | the new one                                        |
@@ -43,15 +44,26 @@ const FILE_NAME: &str = "operations";
 const MAX_OPERATIONS: usize = 500;
 
 /// What the file holds: its format's version, then per operation `(id, kind, began, ended,
-/// items, asked, outcome, its message, undone at or 0, undone only in part)`, an item being
-/// `(from, to, from's title, to's title, flag)`.
+/// items, asked, outcome, its message, undone at or 0, undone only in part, more)`, an item
+/// being `(from, to, from's title, to's title, flag, more)`.
 ///
 /// The flag is a copy's `fresh` and a move's `merged` — one place for the two, rather than a
 /// new version of the file: a build that cannot read the file starts the journal afresh and
 /// loses every operation in it at its next write, and an installed build older than the
 /// one being tried reads this file too. An earlier build ignores the flag on a move.
-const FILE_TYPE: &str = "(ua(tsxxa(ayayssb)ussxb))";
-const FILE_VERSION: u32 = 1;
+///
+/// "More" is a dictionary, for what was added later: a copy's `made` (`t`, see
+/// [`crate::fingerprint`]) in an item's. A key a build does not know it leaves alone, so a
+/// field added there needs no new version. Adding the dictionaries did, the second: a build
+/// before it cannot read this file, and starts the journal afresh at its next write.
+const FILE_TYPE: &str = "(ua(tsxxa(ayayssba{sv})ussxba{sv}))";
+const FILE_VERSION: u32 = 2;
+
+/// The first version, before the dictionaries: still read.
+const FILE_TYPE_1: &str = "(ua(tsxxa(ayayssb)ussxb))";
+
+/// The key of a copy's [`Item::made`] in an item's dictionary.
+const MADE: &str = "made";
 
 /// What an operation did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +120,10 @@ pub struct Item {
     /// where it is, since the folder holds what was there before as well — taken back
     /// whole, that went with it.
     pub merged: bool,
+    /// What a `fresh` copy was like when it was made ([`crate::fingerprint`]): undoing takes
+    /// it away only while it is still so. `None` where nothing was noted — a copy an earlier
+    /// version recorded — and undoing asks first.
+    pub made: Option<u64>,
 }
 
 impl Item {
@@ -129,6 +145,7 @@ impl Item {
             to: to.map(Path::to_path_buf),
             fresh,
             merged: false,
+            made: None,
         }
     }
 }
@@ -215,8 +232,17 @@ pub enum Journalled {
     UndoOf(u64),
 }
 
+/// The dictionary at the end of an operation and of an item: `a{sv}`.
+type More = std::collections::HashMap<String, glib::Variant>;
+
+/// One item as the file holds it.
+type ItemRow = (Vec<u8>, Vec<u8>, String, String, bool, More);
+
 /// One operation as the file holds it.
-type Row = (
+type Row = (u64, String, i64, i64, Vec<ItemRow>, u32, String, String, i64, bool, More);
+
+/// One operation as the first version held it, with no dictionaries.
+type Row1 = (
     u64,
     String,
     i64,
@@ -336,12 +362,17 @@ impl Journal {
                     op.items
                         .iter()
                         .map(|item| {
+                            let mut more = More::new();
+                            if let Some(made) = item.made {
+                                more.insert(MADE.to_owned(), made.to_variant());
+                            }
                             (
                                 bytes(&item.from),
                                 bytes(&item.to),
                                 item.from_title.clone(),
                                 item.to_title.clone(),
                                 if op.kind == Kind::Move { item.merged } else { item.fresh },
+                                more,
                             )
                         })
                         .collect(),
@@ -350,20 +381,39 @@ impl Journal {
                     message,
                     op.undone.unwrap_or(0),
                     op.undone_partly,
+                    More::new(),
                 )
             })
             .collect();
         (FILE_VERSION, ops).to_variant().print(false).to_string()
     }
 
-    /// Reads the text of the file back. An operation of a kind this build does not know is
-    /// left out rather than failing the rest.
+    /// Reads the text of the file back, of either version. An operation of a kind this build
+    /// does not know is left out rather than failing the rest.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let ty = glib::VariantTy::new(FILE_TYPE).map_err(|error| error.to_string())?;
-        let variant = glib::Variant::parse(Some(ty), text).map_err(|error| error.to_string())?;
-        let (version, rows) = variant
-            .get::<(u32, Vec<Row>)>()
-            .ok_or_else(|| format!("not of the type {FILE_TYPE}"))?;
+        let parsed = |ty: &str| {
+            let ty = glib::VariantTy::new(ty).map_err(|error| error.to_string())?;
+            glib::Variant::parse(Some(ty), text).map_err(|error| error.to_string())
+        };
+        // An empty list reads as either type, whatever its annotation says, so the version
+        // decides as well as the type.
+        let (version, rows) =
+            match parsed(FILE_TYPE).map(|variant| variant.get::<(u32, Vec<Row>)>()) {
+                Ok(Some((version, rows))) if version != 1 => (version, rows),
+                newer => {
+                    let variant = parsed(FILE_TYPE_1).map_err(|error| match newer {
+                        Err(newer) => newer,
+                        Ok(_) => error,
+                    })?;
+                    let (version, rows) = variant
+                        .get::<(u32, Vec<Row1>)>()
+                        .ok_or_else(|| format!("not of the type {FILE_TYPE_1}"))?;
+                    if version != 1 {
+                        return Err(format!("version {version}, not 1 or {FILE_VERSION}"));
+                    }
+                    (FILE_VERSION, rows.into_iter().map(from_version_1).collect())
+                }
+            };
         if version != FILE_VERSION {
             return Err(format!("version {version}, not {FILE_VERSION}"));
         }
@@ -377,39 +427,54 @@ impl Journal {
         };
         let ops: Vec<Operation> = rows
             .into_iter()
-            .filter_map(|(id, kind, began, at, items, asked, outcome, message, undone, partly)| {
-                let kind = Kind::from_name(&kind)?;
-                Some(Operation {
-                    id,
-                    kind,
-                    began,
-                    at,
-                    items: items
-                        .into_iter()
-                        .map(|(from, to, from_title, to_title, flag)| Item {
-                            from: path(from),
-                            to: path(to),
-                            from_title,
-                            to_title,
-                            fresh: flag && kind != Kind::Move,
-                            merged: flag && kind == Kind::Move,
-                        })
-                        .collect(),
-                    asked,
-                    outcome: match outcome.as_str() {
-                        "completed" => Outcome::Completed,
-                        "cancelled" => Outcome::Cancelled,
-                        _ => Outcome::Failed(message),
-                    },
-                    undone: (undone != 0).then_some(undone),
-                    undone_partly: partly,
-                    hidden: false,
-                })
-            })
+            .filter_map(
+                |(id, kind, began, at, items, asked, outcome, message, undone, partly, _)| {
+                    let kind = Kind::from_name(&kind)?;
+                    Some(Operation {
+                        id,
+                        kind,
+                        began,
+                        at,
+                        items: items
+                            .into_iter()
+                            .map(|(from, to, from_title, to_title, flag, more)| Item {
+                                from: path(from),
+                                to: path(to),
+                                from_title,
+                                to_title,
+                                fresh: flag && kind != Kind::Move,
+                                merged: flag && kind == Kind::Move,
+                                made: more.get(MADE).and_then(glib::Variant::get::<u64>),
+                            })
+                            .collect(),
+                        asked,
+                        outcome: match outcome.as_str() {
+                            "completed" => Outcome::Completed,
+                            "cancelled" => Outcome::Cancelled,
+                            _ => Outcome::Failed(message),
+                        },
+                        undone: (undone != 0).then_some(undone),
+                        undone_partly: partly,
+                        hidden: false,
+                    })
+                },
+            )
             .collect();
         let next_id = ops.iter().map(|op| op.id).max().unwrap_or(0) + 1;
         Ok(Self { ops, session: Vec::new(), next_id })
     }
+}
+
+/// An operation of the first version as one of this: with nothing in its dictionaries.
+fn from_version_1(row: Row1) -> Row {
+    let (id, kind, began, at, items, asked, outcome, message, undone, partly) = row;
+    let items = items
+        .into_iter()
+        .map(|(from, to, from_title, to_title, flag)| {
+            (from, to, from_title, to_title, flag, More::new())
+        })
+        .collect();
+    (id, kind, began, at, items, asked, outcome, message, undone, partly, More::new())
 }
 
 // === The journal of this process ===
@@ -422,6 +487,9 @@ struct Store {
     pending: crate::state_file::Pending,
     /// The operation being undone, while that runs: one at a time.
     undoing: Option<u64>,
+    /// Undoing it leaves part of it as it is, whatever comes of the rest: a copy changed
+    /// since it was made ([`undo_in_part`]).
+    undoing_in_part: bool,
     /// Told of every change: the undo action's state and the history window follow it.
     listeners: Vec<std::rc::Rc<dyn Fn()>>,
 }
@@ -485,18 +553,27 @@ pub fn begin_undo(id: u64) -> bool {
             return false;
         }
         store.undoing = Some(id);
+        store.undoing_in_part = false;
         true
     })
+}
+
+/// Notes that undoing the operation being undone leaves part of it as it is, whatever
+/// comes of the rest: it is then marked undone in part at most.
+pub fn undo_in_part() {
+    STORE.with_borrow_mut(|store| store.undoing_in_part = true);
 }
 
 /// Finishes undoing it: `None` when nothing of it was undone, else whether only part was.
 pub fn end_undo(id: u64, partly: Option<bool>) {
     STORE.with_borrow_mut(|store| {
+        let mut in_part = false;
         if store.undoing == Some(id) {
             store.undoing = None;
+            in_part = std::mem::take(&mut store.undoing_in_part);
         }
         if let Some(partly) = partly {
-            store.journal.mark_undone(id, crate::utils::now(), partly);
+            store.journal.mark_undone(id, crate::utils::now(), partly || in_part);
         }
     });
     changed();
@@ -581,6 +658,7 @@ mod tests {
             to_title: to.to_owned(),
             fresh: false,
             merged: false,
+            made: None,
         }
     }
 
@@ -599,6 +677,7 @@ mod tests {
                     to_title: "/home/u/Проекты".to_owned(),
                     fresh: false,
                     merged: true,
+                    made: None,
                 }],
                 3,
                 Outcome::Failed("Нет места".to_owned()),
@@ -608,6 +687,12 @@ mod tests {
         let created = Item::new(None, Some(Path::new("/home/u/new")), false);
         let id = journal.record(op(Kind::CreateFolder, vec![created]), false);
         journal.mark_undone(id, 1_800_000_000, true);
+        let copied = Item {
+            fresh: true,
+            made: Some(u64::MAX - 7),
+            ..Item::new(Some(Path::new("/a/x")), Some(Path::new("/b/x")), true)
+        };
+        journal.record(op(Kind::Copy, vec![copied, moved("/a/y", "/b/y")]), false);
 
         let text = journal.serialize();
         assert!(text.contains("b'/home/u/new'"), "a path is not written readably: {text}");
@@ -622,7 +707,11 @@ mod tests {
     #[test]
     fn a_broken_or_foreign_file_is_an_error_not_a_panic() {
         assert!(Journal::parse("").is_err());
-        assert!(Journal::parse("(2, @a(tsxxa(ayayssb)ussxb) [])").is_err());
+        assert!(Journal::parse("(3, @a(tsxxa(ayayssba{sv})ussxba{sv}) [])").is_err());
+        // The first version's operation under another number.
+        let numbered_wrong =
+            "(2, [(1, 'rename', 6, 6, @a(ayayssb) [], 0, 'completed', '', 0, false)])";
+        assert!(Journal::parse(numbered_wrong).is_err());
         // A kind this build does not know is left out, not the whole journal.
         let text = "(1, [(1, 'teleport', 5, 5, @a(ayayssb) [], 0, 'completed', '', 0, false), \
                     (2, 'rename', 6, 6, @a(ayayssb) [], 0, 'completed', '', 0, false)])";
@@ -708,6 +797,8 @@ mod tests {
         assert_eq!((moved[0].fresh, moved[0].merged), (false, false));
         assert_eq!((moved[1].fresh, moved[1].merged), (false, true));
         assert_eq!((copied[0].fresh, copied[0].merged), (true, false));
+        // The first version noted nothing of what a copy was like.
+        assert_eq!(copied[0].made, None);
         assert_eq!(Journal::parse(&journal.serialize()).unwrap().ops, journal.ops);
     }
 
@@ -756,5 +847,21 @@ mod tests {
         assert_eq!(journal.shown().count(), 0);
         assert_eq!(journal.latest_in_session().map(|op| op.id), Some(id));
         assert!(!journal.forget(id));
+    }
+
+    /// Undoing that left part of an operation as it was marks it undone in part, whatever
+    /// came of the rest; the next undo starts clean.
+    #[test]
+    fn an_undo_that_left_part_is_marked_in_part() {
+        let first = record(op(Kind::Copy, vec![moved("/a", "/b/a")]));
+        assert!(begin_undo(first));
+        undo_in_part();
+        end_undo(first, Some(false));
+        assert!(with(|journal| journal.get(first).unwrap().undone_partly));
+
+        let second = record(op(Kind::Copy, vec![moved("/c", "/b/c")]));
+        assert!(begin_undo(second));
+        end_undo(second, Some(false));
+        assert!(!with(|journal| journal.get(second).unwrap().undone_partly));
     }
 }

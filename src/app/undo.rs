@@ -11,9 +11,10 @@
 //! - a **move** is moved back by the move itself ([`AppWindow::move_files_multiple`]), with
 //!   its questions about conflicts and its progress window across volumes;
 //! - a **copy** loses what it made where nothing stood (`fresh`) — into the wastebasket,
-//!   or on a server for good, after asking. What it replaced or merged into stays, since
-//!   taking it away would take the rest; and what it replaced is gone in any case, as it
-//!   is after Nautilus's undo;
+//!   or on a server for good, after asking — and each only while it is as it was made
+//!   ([`crate::fingerprint`]): what has been changed since stays, and is said. What it
+//!   replaced or merged into stays too, since taking it away would take the rest; and what
+//!   it replaced is gone in any case, as it is after Nautilus's undo;
 //! - a **deletion into the wastebasket** is put back from there ([`crate::trash`]);
 //! - a **permanent deletion** cannot be undone, and says so;
 //! - a **symbolic link** is deleted while it is still a link;
@@ -205,39 +206,153 @@ impl AppWindow {
         );
     }
 
-    /// Takes away the copies that were made where nothing stood.
+    /// Takes away the copies that were made where nothing stood — each only while it is as
+    /// it was made. What has been changed since is somebody's work: a folder copied to a
+    /// server, worked on there for a week, went whole, past the wastebasket, when its copy
+    /// was undone from the history.
+    ///
+    /// Each copy is looked at first, on a thread of its own — the whole tree of it, which
+    /// on a server may take a while: what has been changed is kept, and said; what is gone
+    /// is let be; what nothing was noted of — a copy an earlier version recorded — is asked
+    /// about.
     fn undo_copy(&self, op: Operation) {
-        let copies: Vec<PathBuf> =
-            op.items.iter().filter(|item| item.fresh).filter_map(|item| item.to.clone()).collect();
-        let panel = self.panel_showing(copies.first().and_then(|copy| copy.parent()));
-        let window = self.clone().upcast::<gtk::ApplicationWindow>();
-        let overlay = self.imp().toast_overlay.get();
+        let copies: Vec<(PathBuf, String, Option<u64>)> = op
+            .items
+            .iter()
+            .filter(|item| item.fresh)
+            .filter_map(|item| {
+                Some((item.to.clone()?, name_in(&item.to_title).to_owned(), item.made))
+            })
+            .collect();
+        let window = glib::thread_guard::ThreadGuard::new(self.clone());
         let id = op.id;
+        crate::thread_pool::spawn_own("undo", move || {
+            let found: Vec<Found> = copies
+                .into_iter()
+                .map(|(path, name, made)| {
+                    let since = look_at_copy(&path, made);
+                    Found { path, name, since }
+                })
+                .collect();
+            glib::idle_add_once(move || window.into_inner().undo_copy_as_found(id, found));
+        });
+    }
 
-        if !copies.iter().any(|copy| crate::remote::deletes_permanently(copy)) {
-            let copies = copies.into_iter().map(super::delete_ops::Doomed::at).collect();
-            Self::move_to_wastebasket(copies, panel, window, overlay, Journalled::UndoOf(id));
-            return;
+    /// Goes on with undoing copy `id` once its copies have been looked at.
+    fn undo_copy_as_found(&self, id: u64, found: Vec<Found>) {
+        let mut same = Vec::new();
+        let mut unknown = Vec::new();
+        let mut changed = Vec::new();
+        let mut unreadable = Vec::new();
+        let mut gone = Vec::new();
+        for each in found {
+            match each.since {
+                Since::Same => same.push(each.path),
+                Since::Unknown => unknown.push(each.path),
+                Since::Changed { folder } => changed.push((each.name, folder)),
+                Since::Unreadable(error) => unreadable.push((each.name, error)),
+                Since::Gone => gone.push(each.name),
+            }
         }
 
-        // There is no wastebasket on a server: ask first, as F8 does.
-        let dialog = libadwaita::AlertDialog::new(
-            Some(&tr!("Undo the copy?")),
-            Some(&tr!(
-                "The copies are on a server and will be deleted permanently, without going to the wastebasket."
+        match changed.as_slice() {
+            [] => {}
+            [(name, true)] => self.show_toast(&tr!(
+                "The folder \"{}\" is kept: something in it has been changed since it was copied",
+                name
             )),
-        );
-        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &tr!("Delete"))]);
-        dialog.set_response_appearance("delete", libadwaita::ResponseAppearance::Destructive);
-        // Enter cancels: the copies go for good, as Shift+F8's do.
+            [(name, false)] => self.show_toast(&tr!(
+                "The copy \"{}\" is kept: it has been changed since it was made",
+                name
+            )),
+            many => {
+                self.show_toast(&tr!("{n} copy is kept: it has been changed since it was made"
+                    | "{n} copies are kept: they have been changed since they were made"
+                        % many.len()))
+            }
+        }
+        if !unreadable.is_empty() {
+            let lines: Vec<String> = unreadable
+                .iter()
+                .map(|(name, error)| {
+                    tr!(
+                        "\"{}\" is kept: whether it has been changed since it was copied could not be checked: {}",
+                        name,
+                        error
+                    )
+                })
+                .collect();
+            Self::show_error_dialog(
+                self.upcast_ref::<gtk::ApplicationWindow>(),
+                &tr!("Undo error"),
+                &lines.join("\n"),
+            );
+        }
+        let kept = !changed.is_empty() || !unreadable.is_empty();
+
+        if same.is_empty() && unknown.is_empty() {
+            // Nothing to take away. Undone, if what is gone is all there was left of it.
+            match gone.as_slice() {
+                [] => {}
+                [name] if !kept => self.show_toast(&tr!(
+                    "The copy \"{}\" is not there any more, so there is nothing to take away",
+                    name
+                )),
+                _ if !kept => self.show_toast(&tr!(
+                    "The copies are not there any more, so there is nothing to take away"
+                )),
+                _ => {}
+            }
+            journal::end_undo(id, (!gone.is_empty()).then_some(kept));
+            return;
+        }
+        if kept {
+            journal::undo_in_part();
+        }
+
+        let on_server =
+            same.iter().chain(&unknown).any(|copy| crate::remote::deletes_permanently(copy));
+        if unknown.is_empty() && !on_server {
+            return self.take_copies_away(id, same, false);
+        }
+
+        // Asked once: about what nothing is known of, and on a server about going past the
+        // wastebasket, which there is none of there.
+        let body = match (unknown.is_empty(), on_server) {
+            (false, false) => tr!(
+                "Whether the copies have been changed since they were made is not known: nothing was noted of them then. They will be moved to the wastebasket."
+            ),
+            (false, true) => tr!(
+                "Whether the copies have been changed since they were made is not known: nothing was noted of them then. They are on a server and will be deleted permanently, without going to the wastebasket."
+            ),
+            (true, _) => tr!(
+                "The copies are on a server and will be deleted permanently, without going to the wastebasket."
+            ),
+        };
+        let dialog = libadwaita::AlertDialog::new(Some(&tr!("Undo the copy?")), Some(&body));
+        let take = if on_server { tr!("Delete") } else { tr!("Move to Wastebasket") };
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("take", &take)]);
+        dialog.set_response_appearance("take", libadwaita::ResponseAppearance::Destructive);
+        // Enter cancels: what goes may be somebody's work, or go for good.
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
-        dialog.choose(Some(&window.clone()), gio::Cancellable::NONE, move |answer| {
-            if answer != "delete" {
+        let window = self.clone();
+        dialog.choose(Some(self), gio::Cancellable::NONE, move |answer| {
+            if answer != "take" {
                 journal::end_undo(id, None);
                 return;
             }
-            let copies = copies.into_iter().map(super::delete_ops::Doomed::at).collect();
+            same.extend(unknown);
+            window.take_copies_away(id, same, on_server);
+        });
+    }
+
+    /// Takes the copies away: into the wastebasket, or on a server — asked already — for good.
+    fn take_copies_away(&self, id: u64, copies: Vec<PathBuf>, on_server: bool) {
+        let panel = self.panel_showing(copies.first().and_then(|copy| copy.parent()));
+        let window = self.clone().upcast::<gtk::ApplicationWindow>();
+        let copies = copies.into_iter().map(super::delete_ops::Doomed::at).collect();
+        if on_server {
             Self::delete_permanently(
                 copies,
                 super::delete_ops::Why::NoWastebasket,
@@ -245,13 +360,55 @@ impl AppWindow {
                 &window,
                 Journalled::UndoOf(id),
             );
-        });
+        } else {
+            let overlay = self.imp().toast_overlay.get();
+            Self::move_to_wastebasket(copies, panel, window, overlay, Journalled::UndoOf(id));
+        }
     }
 
     fn refresh_both_panels(&self) {
         let (active, other) = self.panels();
         active.refresh();
         other.refresh();
+    }
+}
+
+/// What became of a copy since it was made.
+#[derive(Debug, PartialEq)]
+enum Since {
+    /// As it was made: taken away.
+    Same,
+    /// Changed since: kept. Whether it is a folder, for what is said.
+    Changed { folder: bool },
+    /// Not there any more: nothing to take away.
+    Gone,
+    /// There, and nothing was noted of what it was like: asked about.
+    Unknown,
+    /// Could not be looked at: kept, and the error said.
+    Unreadable(String),
+}
+
+/// One copy, looked at.
+struct Found {
+    path: PathBuf,
+    name: String,
+    since: Since,
+}
+
+/// What became of the copy at `path` that was `made` like that. Blocking: the whole tree.
+fn look_at_copy(path: &Path, made: Option<u64>) -> Since {
+    let Some(made) = made else {
+        return match crate::gfile::query(path, false, None) {
+            Ok(_) => Since::Unknown,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Since::Gone,
+            Err(error) => Since::Unreadable(error.to_string()),
+        };
+    };
+    match crate::fingerprint::of(path, None) {
+        Ok(print) if print.value == made => Since::Same,
+        Ok(print) => Since::Changed { folder: print.folder },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Since::Gone,
+        Err(error) => Since::Unreadable(error.to_string()),
     }
 }
 
@@ -545,5 +702,32 @@ mod tests {
         std::fs::write(&original, "new").unwrap();
         assert!(remove_hard_link(&made(&original, &link)).is_err());
         assert!(link.exists());
+    }
+
+    /// A copy is taken away only as it was made: one changed since — deep inside, or by
+    /// a file added — is kept; one gone is let be; one nothing was noted of is asked about.
+    #[test]
+    fn a_copy_is_looked_at_before_it_is_taken_away() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = tmp.path().join("Project");
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/main.rs"), "fn main() {}").unwrap();
+        let file = tmp.path().join("report.txt");
+        std::fs::write(&file, "report").unwrap();
+        let made = |path: &Path| Some(crate::fingerprint::of(path, None).unwrap().value);
+        let (folder_made, file_made) = (made(&folder), made(&file));
+
+        assert_eq!(look_at_copy(&folder, folder_made), Since::Same);
+        assert_eq!(look_at_copy(&file, file_made), Since::Same);
+        assert_eq!(look_at_copy(&file, None), Since::Unknown);
+
+        std::fs::write(folder.join("src/main.rs"), "fn main() { work(); }").unwrap();
+        assert_eq!(look_at_copy(&folder, folder_made), Since::Changed { folder: true });
+        std::fs::write(&file, "edited").unwrap();
+        assert_eq!(look_at_copy(&file, file_made), Since::Changed { folder: false });
+
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(look_at_copy(&file, file_made), Since::Gone);
+        assert_eq!(look_at_copy(&file, None), Since::Gone);
     }
 }

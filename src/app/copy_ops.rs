@@ -130,6 +130,35 @@ impl KindClash {
     }
 }
 
+/// What the journal keeps of a copy: what it did at the top of `folder`, each item with
+/// where it came from, and — made where nothing stood — what it was like then.
+fn journal_items(
+    plan: &crate::copy_plan::CopyPlan,
+    done: &[PathBuf],
+    created: &[(PathBuf, Option<u64>)],
+    folder: &Path,
+) -> Vec<crate::journal::Item> {
+    use std::collections::HashMap;
+    let sources: HashMap<&Path, &Path> = plan
+        .items
+        .iter()
+        .filter(|item| item.target().parent() == Some(folder))
+        .map(|item| (item.target(), item.source()))
+        .collect();
+    let created: HashMap<&Path, Option<u64>> =
+        created.iter().map(|(target, made)| (target.as_path(), *made)).collect();
+    done.iter()
+        .filter_map(|target| {
+            let source = sources.get(target.as_path())?;
+            let made = created.get(target.as_path());
+            Some(crate::journal::Item {
+                made: made.copied().flatten(),
+                ..crate::journal::Item::new(Some(source), Some(target), made.is_some())
+            })
+        })
+        .collect()
+}
+
 /// The sentence for several of the items a copy or a move takes arriving under one name,
 /// `name`: only the first of them goes. Said with the other refusals once the questions are
 /// over. Two files of one name out of a search's results, moved into one folder, used to go
@@ -622,24 +651,20 @@ impl AppWindow {
     }
 
     /// Notes the copy in the journal — cancelled or failed too, since what it made by then
-    /// is still there to be taken away.
+    /// is still there to be taken away; but not one that did nothing at all, which would
+    /// only stand in Ctrl+Z's way with nothing to undo.
     fn journal_copy(
         outcome: &crate::copy_manager::CopyOutcome,
         target_dir: &Path,
         asked: usize,
         began: i64,
     ) {
-        use crate::journal::{Item, Kind, Operation, Outcome};
-        let items = outcome
-            .plan
-            .items
-            .iter()
-            .filter(|item| item.target().parent() == Some(target_dir))
-            .map(|item| {
-                let fresh = outcome.created.iter().any(|made| made == item.target());
-                Item::new(Some(item.source()), Some(item.target()), fresh)
-            })
-            .collect();
+        use crate::journal::{Kind, Operation, Outcome};
+        let items = journal_items(&outcome.plan, &outcome.done, &outcome.created, target_dir);
+        if items.is_empty() {
+            debug!("The copy did nothing; not journalled");
+            return;
+        }
         let result = match &outcome.result {
             Ok(()) => Outcome::Completed,
             Err(error) if error.is_cancelled() => Outcome::Cancelled,
@@ -1104,5 +1129,36 @@ mod tests {
         resolution.accept_replacing(path("d.txt"), dest("d.txt"));
         resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Merge, true);
         assert_eq!(resolution.free_sources(), vec![path("a.txt")]);
+    }
+
+    /// The journal keeps what the copy did, and of that what it made where nothing stood
+    /// with what it was like; what it did not come to is not in it at all.
+    #[test]
+    fn the_journal_keeps_what_the_copy_did() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sources: Vec<PathBuf> = ["a.txt", "b.txt", "c.txt"]
+            .iter()
+            .map(|name| {
+                let source = tmp.path().join(name);
+                std::fs::write(&source, name).unwrap();
+                source
+            })
+            .collect();
+        let folder = tmp.path().join("dst");
+        let plan =
+            crate::copy_plan::build_copy_plan(&sources, &folder, SymlinkMode::Preserve, None)
+                .unwrap();
+        let done = vec![folder.join("a.txt"), folder.join("b.txt")];
+        let created = vec![(folder.join("a.txt"), Some(42))];
+
+        let items = journal_items(&plan, &done, &created, &folder);
+
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].from.as_deref(), Some(sources[0].as_path()));
+        assert_eq!((items[0].fresh, items[0].made), (true, Some(42)));
+        assert_eq!(items[1].to.as_deref(), Some(folder.join("b.txt").as_path()));
+        assert_eq!((items[1].fresh, items[1].made), (false, None));
+        // A copy that did nothing leaves nothing to journal.
+        assert!(journal_items(&plan, &[], &[], &folder).is_empty());
     }
 }

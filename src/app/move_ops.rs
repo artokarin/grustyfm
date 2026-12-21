@@ -40,7 +40,7 @@ enum MoveOutcome {
     /// Failed, with the sentence that says why.
     Failed(String),
     /// Something turned up, after the question, in its free place at the destination —
-    /// this one: left as it is, and nothing moved ([`crate::copy_manager::Fresh`]).
+    /// this one: left as it is, and nothing moved ([`crate::copy_manager::Tops`]).
     Arrived(PathBuf),
     /// The user stopped the operation. Unlike a failure, that is an answer about the whole
     /// of it, so the items after this one are not tried.
@@ -317,7 +317,7 @@ struct Planned {
     arrival: Arrival,
     existing_dir: ExistingDir,
     /// Nothing was at `target` when it was asked about, so nobody answered what to do with
-    /// anything there: it goes only where nothing is still ([`crate::copy_manager::Fresh`]).
+    /// anything there: it goes only where nothing is still ([`crate::copy_manager::Tops`]).
     free: bool,
 }
 
@@ -982,14 +982,14 @@ impl AppWindow {
             if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
         let plan = &settled.plan;
         run.mismatches.extend(settled.mismatches.iter().cloned());
-        let mut fresh = if item.free {
-            crate::copy_manager::Fresh::of(
+        let mut tops = if item.free {
+            crate::copy_manager::Tops::of(
                 plan,
                 &item.arrival.folder,
                 std::slice::from_ref(&item.source),
             )
         } else {
-            crate::copy_manager::Fresh::default()
+            crate::copy_manager::Tops::default()
         };
         let result = crate::copy_manager::execute_copy_part(
             plan,
@@ -997,11 +997,11 @@ impl AppWindow {
             progress,
             write_mode,
             &mut run.left_aside,
-            &mut fresh,
+            &mut tops,
         );
         let source = &item.source;
         // Its place taken while it waited: nothing was copied, so nothing goes from the source.
-        if let Some(place) = fresh.arrived.pop() {
+        if let Some(place) = tops.arrived.pop() {
             return MoveOutcome::Arrived(place);
         }
         match result {

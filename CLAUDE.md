@@ -93,6 +93,7 @@ src/
   destination.rs     — what a path typed into the F5 or F6 dialog means: a folder, or a new name
   places.rs          — the history of visited folders: frecency, search, its file
   journal.rs         — the journal of file operations: what each did, for undoing
+  fingerprint.rs     — what a copy was like when made, one number for a tree: undoing checks it
   links.rs           — links from the menu: where one may be made, what a symbolic one holds
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late, 0600
   trash.rs           — the wastebasket, gvfs's trash:///: what it holds, a path's place in it,

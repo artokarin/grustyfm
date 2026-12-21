@@ -13,6 +13,7 @@ mod errors;
 mod file_entry;
 mod file_manager;
 mod file_panel;
+mod fingerprint;
 mod folder_size;
 mod gfile;
 mod i18n;

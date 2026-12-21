@@ -120,7 +120,20 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   was there **`merged`**. The two share the item's one flag in the file, a copy's and a
   move's, rather than making a new version of it: a build that cannot read the file starts
   the journal afresh and loses every operation at its next write, and an installed build
-  older than the one being tried reads the same file. The last 500 are kept, in
+  older than the one being tried reads the same file. **A copy keeps what it did**, not
+  what its plan held: stopped or failed halfway, only what it came to (`Tops::done` in
+  [copy_manager.rs](../../src/copy_manager.rs)), and one that did nothing is not journalled
+  at all — it held Ctrl+Z on an error dialog about files that were never there, every press.
+  A `fresh` item keeps **`made`** too, what the copy was like when it ended
+  ([fingerprint.rs](../../src/fingerprint.rs): one number for the whole tree — every entry's
+  path, kind, a file's size and modification time, a link's target; not a folder's own
+  time, which an editor's swap file changes, nor permissions), taken with no `Cancellable`,
+  since a copy that was stopped still made what it made. That one did need a second version
+  of the file: version 2 ends each operation and each item with a dictionary (`a{sv}`), the
+  fingerprint under `made` in an item's, and a key a build does not know it leaves alone, so
+  what comes next needs no version of its own. Version 1 is still read; a build from before
+  version 2 cannot read the file and starts the journal afresh at its next write — install
+  the new one. The last 500 are kept, in
   `$XDG_STATE_HOME/grustyfm/operations`, under the same `save-history`; the writing behind
   both files is [state_file.rs](../../src/state_file.rs). **This session's operations are kept
   for undoing whatever the setting says**: with it off, or after the history is cleared,
@@ -144,7 +157,16 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   move that only merged cannot be undone, as a copy that merged cannot. A copy loses only
   its `fresh` items — into the wastebasket, or on a server for good after asking — since
   taking away a copy that
-  replaced or merged into something takes that too; a deletion into the wastebasket is put
+  replaced or merged into something takes that too; and **each only while it is as it was
+  made**: a folder copied to a server and worked on there for a week went whole, past the
+  wastebasket, when its copy was undone from the history. So every copy is looked at first,
+  on a thread of its own (`look_at_copy`): its fingerprint again, against `made`. Changed,
+  it is kept and a toast says so, and the operation is undone in part
+  (`journal::undo_in_part`); gone, it is let be — a copy that is all gone counts as undone,
+  and Ctrl+Z goes on past it; one with no `made` (a copy version 1 recorded) is asked
+  about, in the question a server asks anyway, which then says both. A server that changes a
+  file's time by itself after the write — SMB's delayed write time, Drive after processing an
+  upload — makes its copy look changed: it is kept, which is the side to err on; a deletion into the wastebasket is put
   back by [trash.rs](../../src/trash.rs), which takes from gvfsd-trash's listing the latest item of
   that path deleted while the operation ran (`began`..`at`, a second either side) and moves
   it back through gvfs; a permanent

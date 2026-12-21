@@ -144,7 +144,7 @@ impl Destination {
     }
 
     /// [`Self::open`] in a place at the top nothing was in when it was asked about
-    /// ([`Fresh`]): made only as a new file, `g_file_create`, and never by `replace`. What has
+    /// ([`Tops`]): made only as a new file, `g_file_create`, and never by `replace`. What has
     /// turned up there since fails with `AlreadyExists` and is left as it is — a copy waiting
     /// for its disk behind another one used to write over what that one had put there. A
     /// backend that cannot create at all is given `replace`, where a look finds nothing.
@@ -452,7 +452,7 @@ fn copy_file_buffered(
 /// `on_bytes_copied` is called after every block is written.
 /// `carry` says what of the source's permissions the copy is given.
 /// `fresh`: nothing was at `target_path` when it was asked about, so nothing there may be
-/// written over ([`Fresh`]); what is there fails the file with `AlreadyExists`.
+/// written over ([`Tops`]); what is there fails the file with `AlreadyExists`.
 /// `cancellable` goes to every GIO call, so a cancellation interrupts the call in flight.
 #[allow(clippy::too_many_arguments)]
 fn copy_file(
@@ -559,6 +559,60 @@ fn same_owner(source: &gfile::Info, target: &Path, cancellable: Option<&gio::Can
 
 // === Executing a copy plan ===
 
+/// The places at the top of the folder a copy goes into: which of them were free when the
+/// user was asked about them, what turned up in those all the same, and which the copy did.
+///
+/// Nobody answered what to do with anything in a free place, so nothing there is written
+/// over: each is made only as new — `g_file_create`, `g_file_make_directory`, a link made
+/// without one swapped in. What has turned up in one by the time the copy comes to it is
+/// left as it is, with everything the plan puts under it, and named at the end
+/// ([`crate::merge::Clash::Arrived`]). The question is asked once, before the copy starts;
+/// a copy that waited for its disk behind another one wrote over what that one had put
+/// there — a move from a second camera card over the first card's photos, which the first
+/// move had already taken off it.
+///
+/// What was done is what the journal keeps of the copy: a copy stopped halfway used to be
+/// journalled with everything the plan held at the top, done or not, and undoing it failed
+/// on what was never there.
+#[derive(Debug, Default)]
+pub struct Tops {
+    /// The folder copied into; `None` where nothing done is asked about.
+    folder: Option<PathBuf>,
+    /// The free places, as the plan names them.
+    pub free: std::collections::HashSet<PathBuf>,
+    /// Those in which something had turned up: left out, with what is under them.
+    pub arrived: Vec<PathBuf>,
+    /// The places the copy did, in the plan's order: a file written, a link made, a folder
+    /// made or poured into, whatever became of what is under it.
+    pub done: Vec<PathBuf>,
+}
+
+impl Tops {
+    /// The places the plan's items at the top of `folder` go to, those of `sources` free.
+    pub fn of(plan: &CopyPlan, folder: &Path, sources: &[PathBuf]) -> Self {
+        let free = plan
+            .items
+            .iter()
+            .filter(|item| item.target().parent() == Some(folder))
+            .filter(|item| sources.iter().any(|source| source == item.source()))
+            .map(|item| item.target().to_path_buf())
+            .collect();
+        Tops { folder: Some(folder.to_path_buf()), free, arrived: Vec::new(), done: Vec::new() }
+    }
+
+    /// Whether `target` is left out with a place something turned up in.
+    fn left_out(&self, target: &Path) -> bool {
+        self.arrived.iter().any(|place| target.starts_with(place))
+    }
+
+    /// Notes `target` done, if it is a place at the top.
+    fn did(&mut self, target: &Path) {
+        if self.folder.is_some() && target.parent() == self.folder.as_deref() {
+            self.done.push(target.to_path_buf());
+        }
+    }
+}
+
 /// Carries out everything the plan names, reporting progress as it goes.
 ///
 /// The plan lists directories before their contents, so the items are simply followed
@@ -567,52 +621,14 @@ fn same_owner(source: &gfile::Info, target: &Path, cancellable: Option<&gio::Can
 /// modes are applied afterwards, deepest first.
 ///
 /// A copy, F5's: the permissions are given as `cp` gives them ([`Carry::Copy`]).
-/// The places at the top a copy goes to that were free when the user was asked about them,
-/// and what it found in them all the same.
-///
-/// Nobody answered what to do with anything there, so nothing there is written over: each
-/// is made only as new — `g_file_create`, `g_file_make_directory`, a link made without
-/// one swapped in. What has turned up in one by the time the copy comes to it is left as
-/// it is, with everything the plan puts under it, and named at the end
-/// ([`crate::merge::Clash::Arrived`]). The question is asked once, before the copy starts;
-/// a copy that waited for its disk behind another one wrote over what that one had put
-/// there — a move from a second camera card over the first card's photos, which the first
-/// move had already taken off it.
-#[derive(Debug, Default)]
-pub struct Fresh {
-    /// The places, as the plan names them.
-    pub places: std::collections::HashSet<PathBuf>,
-    /// Those in which something had turned up: left out, with what is under them.
-    pub arrived: Vec<PathBuf>,
-}
-
-impl Fresh {
-    /// The places the plan's items at the top of `folder` go to, for those of `sources`.
-    pub fn of(plan: &CopyPlan, folder: &Path, sources: &[PathBuf]) -> Self {
-        let places = plan
-            .items
-            .iter()
-            .filter(|item| item.target().parent() == Some(folder))
-            .filter(|item| sources.iter().any(|source| source == item.source()))
-            .map(|item| item.target().to_path_buf())
-            .collect();
-        Fresh { places, arrived: Vec::new() }
-    }
-
-    /// Whether `target` is left out with a place something turned up in.
-    fn left_out(&self, target: &Path) -> bool {
-        self.arrived.iter().any(|place| target.starts_with(place))
-    }
-}
-
 pub fn execute_copy_plan(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
-    fresh: &mut Fresh,
+    tops: &mut Tops,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
-    execute_copy_items(plan, reporter, mode, Carry::Copy, fresh)
+    execute_copy_items(plan, reporter, mode, Carry::Copy, tops)
 }
 
 /// Carries out a plan that is one part of a larger operation — a move of several items,
@@ -626,10 +642,10 @@ pub fn execute_copy_part(
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
     left_aside: &mut Vec<String>,
-    fresh: &mut Fresh,
+    tops: &mut Tops,
 ) -> FmResult<()> {
     DisplacedDirs::displace(&displaceable(plan, replace_dirs), left_aside).and_then(|displaced| {
-        let result = execute_copy_items(plan, reporter, mode, Carry::Move, fresh);
+        let result = execute_copy_items(plan, reporter, mode, Carry::Move, tops);
         if result.is_ok() {
             displaced.commit();
         }
@@ -643,7 +659,7 @@ fn execute_copy_items(
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
     carry: Carry,
-    fresh: &mut Fresh,
+    tops: &mut Tops,
 ) -> FmResult<()> {
     let cancellable = Some(&reporter.cancellable);
     // The folders this copy made, as against those it merged into: only these are given
@@ -659,10 +675,10 @@ fn execute_copy_items(
         if reporter.checkpoint() {
             return Err(FmError::Cancelled);
         }
-        if fresh.left_out(item.target()) {
+        if tops.left_out(item.target()) {
             continue;
         }
-        let free = fresh.places.contains(item.target());
+        let free = tops.free.contains(item.target());
 
         let done = match item {
             CopyItem::Directory { target, .. } if free => {
@@ -709,12 +725,13 @@ fn execute_copy_items(
             }
         };
         match done {
-            // Something turned up in a free place: left as it is ([`Fresh`]).
+            Ok(()) => tops.did(item.target()),
+            // Something turned up in a free place: left as it is ([`Tops`]).
             Err(error) if free && error.is_already_there() => {
                 info!(path = %item.target().display(), "Something turned up where the copy was to go; left as it is");
-                fresh.arrived.push(item.target().to_path_buf());
+                tops.arrived.push(item.target().to_path_buf());
             }
-            done => done?,
+            Err(error) => return Err(error),
         }
     }
 
@@ -1039,7 +1056,7 @@ pub(crate) fn rename_over(
 
     // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
     // old directory back. Without `overwrite` — nobody answered about anything at
-    // `target` — what is there fails the move with `AlreadyExists` ([`Fresh`]).
+    // `target` — what is there fails the move with `AlreadyExists` ([`Tops`]).
     let moved = if overwrite {
         gfile::move_to(source, target, None)
     } else {
@@ -1062,9 +1079,14 @@ pub(crate) fn rename_over(
 pub struct CopyOutcome {
     pub plan: CopyPlan,
     pub result: FmResult<()>,
-    /// What the copy made where nothing stood before it, at the top: what undoing it may
-    /// take away. Not what it replaced or poured into — that would go with it.
-    pub created: Vec<PathBuf>,
+    /// What the copy did at the top, in the plan's order — of a copy stopped or failed
+    /// halfway, only that: what the journal keeps of it ([`Tops::done`]).
+    pub done: Vec<PathBuf>,
+    /// Of that, what it made where nothing stood before it, and was there at the end, with
+    /// what it was like then ([`crate::fingerprint`]; `None` where that could not be
+    /// told): what undoing it may take away, while it is still so. Not what it replaced or
+    /// poured into — that would go with it.
+    pub created: Vec<(PathBuf, Option<u64>)>,
     /// Files a merge found already there and left as they were, by the answer given.
     pub kept: Vec<PathBuf>,
     /// What a merge could not do: a folder where a file is, and the like.
@@ -1080,6 +1102,7 @@ impl CopyOutcome {
         CopyOutcome {
             plan: CopyPlan::default(),
             result: Err(error),
+            done: Vec::new(),
             created: Vec::new(),
             kept: Vec::new(),
             mismatches: Vec::new(),
@@ -1153,12 +1176,12 @@ pub fn copy_async<C>(
             .map(Path::to_path_buf)
             .collect();
         let replace_dirs = displaceable(&plan, &replace_dirs);
-        let mut fresh = Fresh::of(&plan, &target_dir, &free_sources);
+        let mut tops = Tops::of(&plan, &target_dir, &free_sources);
 
         // The folders poured into: a folder of the plan at the top whose place was taken
         // already, by a folder that is not to be replaced — and was taken when the user was
         // asked: one that has turned up since in a free place is no folder anyone agreed
-        // to merge into, and is left as it is ([`Fresh`]). What is in them already is
+        // to merge into, and is left as it is ([`Tops`]). What is in them already is
         // settled by the answer about it before anything is copied.
         let merged: Vec<PathBuf> = plan
             .items
@@ -1168,7 +1191,7 @@ pub fn copy_async<C>(
                     if target.parent() == Some(target_dir.as_path())
                         && !created.contains(target)
                         && !replace_dirs.contains(target)
-                        && !fresh.places.contains(target) =>
+                        && !tops.free.contains(target) =>
                 {
                     Some(target.clone())
                 }
@@ -1191,7 +1214,7 @@ pub fn copy_async<C>(
         let mut left_aside = Vec::new();
         let result =
             DisplacedDirs::displace(&replace_dirs, &mut left_aside).and_then(|displaced| {
-                let result = execute_copy_plan(&settled.plan, &reporter, write_mode, &mut fresh);
+                let result = execute_copy_plan(&settled.plan, &reporter, write_mode, &mut tops);
                 if result.is_ok() {
                     displaced.commit();
                 }
@@ -1200,14 +1223,15 @@ pub fn copy_async<C>(
             });
 
         // What turned up in a free place is not the copy's: undoing the copy must not take
-        // it away, nor its checksums be compared with the source's.
-        let mut created = created;
-        created.retain(|target| !fresh.arrived.contains(target));
+        // it away, nor its checksums be compared with the source's. And what the copy did
+        // not come to, or took away itself — a file left half-written by a stop — is not
+        // there to be taken away either.
+        let created = made_by(created, &tops.done);
         let mut plan = settled.plan;
-        plan.items.retain(|item| !fresh.left_out(item.target()));
+        plan.items.retain(|item| !tops.left_out(item.target()));
         let mut mismatches = settled.mismatches;
         mismatches.extend(
-            fresh.arrived.into_iter().map(|target| crate::merge::Mismatch {
+            tops.arrived.into_iter().map(|target| crate::merge::Mismatch {
                 target,
                 clash: crate::merge::Clash::Arrived,
             }),
@@ -1217,6 +1241,7 @@ pub fn copy_async<C>(
             on_complete(CopyOutcome {
                 plan,
                 result,
+                done: tops.done,
                 created,
                 kept: settled.kept,
                 mismatches,
@@ -1224,6 +1249,26 @@ pub fn copy_async<C>(
             });
         });
     });
+}
+
+/// Of the places that were empty at the start, those the copy did, each with what it is
+/// like now that the copy is over ([`crate::fingerprint`]); one no longer there is left out.
+///
+/// Looked at with no `Cancellable`: a copy that was stopped still made what it made, and
+/// undoing it needs to know what that was like.
+fn made_by(empty: Vec<PathBuf>, done: &[PathBuf]) -> Vec<(PathBuf, Option<u64>)> {
+    empty
+        .into_iter()
+        .filter(|target| done.contains(target))
+        .filter_map(|target| match crate::fingerprint::of(&target, None) {
+            Ok(print) => Some((target, Some(print.value))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                warn!(path = %target.display(), %error, "What the copy made could not be looked at; undoing it will ask");
+                Some((target, None))
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1812,24 +1857,24 @@ mod tests {
             &plan,
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
-            &mut Fresh::default(),
+            &mut Tops::default(),
         )
     }
 
     /// Builds a plan of `sources` into `target_dir`, every one of them going into a place
     /// that was free when it was asked about, and carries it out: what turned up meanwhile.
-    fn copy_into_free_places(sources: &[PathBuf], target_dir: &Path) -> (FmResult<()>, Fresh) {
+    fn copy_into_free_places(sources: &[PathBuf], target_dir: &Path) -> (FmResult<()>, Tops) {
         let plan =
             crate::copy_plan::build_copy_plan(sources, target_dir, SymlinkMode::Preserve, None)
                 .unwrap();
-        let mut fresh = Fresh::of(&plan, target_dir, sources);
+        let mut tops = Tops::of(&plan, target_dir, sources);
         let result = execute_copy_plan(
             &plan,
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
-            &mut fresh,
+            &mut tops,
         );
-        (result, fresh)
+        (result, tops)
     }
 
     /// A copy waiting for its disk behind another one wrote over what that one had put in
@@ -1844,10 +1889,10 @@ mod tests {
         let dst = make_temp_dir(tmp.path(), "dst");
         make_temp_file(&dst, "a.jpg", b"first card");
 
-        let (result, fresh) = copy_into_free_places(&[a, b], &dst);
+        let (result, tops) = copy_into_free_places(&[a, b], &dst);
 
         result.unwrap();
-        assert_eq!(fresh.arrived, vec![dst.join("a.jpg")]);
+        assert_eq!(tops.arrived, vec![dst.join("a.jpg")]);
         assert_eq!(std::fs::read_to_string(dst.join("a.jpg")).unwrap(), "first card");
         assert_eq!(std::fs::read_to_string(dst.join("b.jpg")).unwrap(), "b");
     }
@@ -1864,10 +1909,10 @@ mod tests {
         let there = make_temp_dir(&dst, "photos");
         make_temp_file(&there, "a.jpg", b"first card");
 
-        let (result, fresh) = copy_into_free_places(std::slice::from_ref(&src), &dst);
+        let (result, tops) = copy_into_free_places(std::slice::from_ref(&src), &dst);
 
         result.unwrap();
-        assert_eq!(fresh.arrived, vec![there.clone()]);
+        assert_eq!(tops.arrived, vec![there.clone()]);
         assert_eq!(std::fs::read_to_string(there.join("a.jpg")).unwrap(), "first card");
         assert_eq!(entries(&there), vec!["a.jpg"]);
     }
@@ -1881,11 +1926,65 @@ mod tests {
         let dst = make_temp_dir(tmp.path(), "dst");
         make_temp_file(&dst, "link", b"a file of that name");
 
-        let (result, fresh) = copy_into_free_places(std::slice::from_ref(&link), &dst);
+        let (result, tops) = copy_into_free_places(std::slice::from_ref(&link), &dst);
 
         result.unwrap();
-        assert_eq!(fresh.arrived, vec![dst.join("link")]);
+        assert_eq!(tops.arrived, vec![dst.join("link")]);
         assert_eq!(std::fs::read_to_string(dst.join("link")).unwrap(), "a file of that name");
+    }
+
+    /// What a copy did at the top is what the journal keeps of it: all of it when it went
+    /// through, what turned up in a free place left out of it.
+    #[test]
+    fn what_was_done_at_the_top_is_noted_in_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = make_temp_dir(tmp.path(), "src");
+        let folder = make_temp_dir(&src, "folder");
+        make_temp_file(&folder, "inside.txt", b"inside");
+        let a = make_temp_file(&src, "a.txt", b"a");
+        let b = make_temp_file(&src, "b.txt", b"b");
+        let dst = make_temp_dir(tmp.path(), "dst");
+        make_temp_file(&dst, "b.txt", b"turned up");
+
+        let (result, tops) = copy_into_free_places(&[folder, a, b], &dst);
+
+        result.unwrap();
+        assert_eq!(tops.done, vec![dst.join("folder"), dst.join("a.txt")]);
+        assert_eq!(tops.arrived, vec![dst.join("b.txt")]);
+    }
+
+    /// A copy that failed halfway did only what came before: what it did not come to is
+    /// not noted done.
+    #[test]
+    fn a_copy_that_failed_halfway_did_only_what_came_before() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let a = make_temp_file(tmp.path(), "a.txt", b"a");
+        let b = make_temp_file(tmp.path(), "b.txt", b"b");
+        let c = make_temp_file(tmp.path(), "c.txt", b"c");
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let sources = [a, b.clone(), c];
+        let plan =
+            crate::copy_plan::build_copy_plan(&sources, &dst, SymlinkMode::Preserve, None).unwrap();
+        // Gone between the plan and the copy: the copy fails on it.
+        std::fs::remove_file(&b).unwrap();
+
+        let mut tops = Tops::of(&plan, &dst, &sources);
+        let result = execute_copy_plan(
+            &plan,
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut tops,
+        );
+
+        assert!(result.is_err());
+        assert_eq!(tops.done, vec![dst.join("a.txt")]);
+        // What the copy made and is there is noted with what it is like; what it did not
+        // make, or made and took away again, is not.
+        let made =
+            made_by(vec![dst.join("a.txt"), dst.join("b.txt"), dst.join("c.txt")], &tops.done);
+        let print = crate::fingerprint::of(&dst.join("a.txt"), None).unwrap();
+        assert_eq!(made, vec![(dst.join("a.txt"), Some(print.value))]);
+        assert!(!dst.join("b.txt").exists());
     }
 
     /// What was answered "Replace" — no free place — is written over as before.
@@ -2126,7 +2225,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Vec::new(),
-            &mut Fresh::default(),
+            &mut Tops::default(),
         )
         .unwrap();
 
@@ -2162,7 +2261,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Vec::new(),
-            &mut Fresh::default(),
+            &mut Tops::default(),
         )
         .unwrap();
         assert_eq!(mode_of(&private), 0o700, "merged by a move");
@@ -2390,7 +2489,7 @@ mod tests {
             &plan,
             &MultiFileProgressReporter::detached_cancelled(),
             WriteMode::Cached,
-            &mut Fresh::default(),
+            &mut Tops::default(),
         )
         .unwrap_err();
 
@@ -2440,7 +2539,7 @@ mod tests {
                 &plan,
                 &MultiFileProgressReporter::detached(),
                 WriteMode::Cached,
-                &mut Fresh::default(),
+                &mut Tops::default(),
             )
             .unwrap();
             println!("{what}: {:?}", started.elapsed());
@@ -2512,7 +2611,7 @@ mod tests {
                 &plan,
                 &MultiFileProgressReporter::detached(),
                 WriteMode::Cached,
-                &mut Fresh::default(),
+                &mut Tops::default(),
             )
             .unwrap();
         };
@@ -2557,7 +2656,7 @@ mod tests {
             &plan,
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
-            &mut Fresh::default(),
+            &mut Tops::default(),
         )
         .unwrap();
         println!("copy of the folder tree back: {:?}", started.elapsed());
@@ -2715,7 +2814,7 @@ mod tests {
         .unwrap();
         let reporter = MultiFileProgressReporter::detached();
 
-        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut Fresh::default()).unwrap();
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut Tops::default()).unwrap();
 
         assert_eq!(reporter.file_count.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert_eq!(reporter.files_done.load(std::sync::atomic::Ordering::Relaxed), 2);
@@ -2749,7 +2848,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Vec::new(),
-            &mut Fresh::default(),
+            &mut Tops::default(),
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(kept.join("precious.txt")).unwrap(), b"keep");
@@ -2776,7 +2875,7 @@ mod tests {
                 &plan,
                 &MultiFileProgressReporter::detached(),
                 WriteMode::Cached,
-                &mut Fresh::default(),
+                &mut Tops::default(),
             )
             .is_err()
         );

@@ -3909,6 +3909,25 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
 
 
 @NEEDS_KEYBOARD
+def test_ctrl_z_keeps_a_copied_folder_worked_on_since(app_with_tree):
+    """A copy changed since it was made is somebody's work: undoing the copy leaves it whole,
+    and says so. It used to go, a week's work in it."""
+    app = app_with_tree
+    dialog = _copy_into_dest(app, "tree")
+    app.click("Копировать", root=dialog)
+    _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "the copy never arrived")
+    app.wait_for_operations_done()
+    with open(app.path("dest", "tree", "inner.txt"), "a") as fh:
+        fh.write(", worked on")
+
+    _undo(app)
+    kept = 'Папка "tree" оставлена: в ней что-то изменилось после копирования'
+    _wait_until(lambda: app.find("label", kept) is not None, "nothing said the copy was kept")
+    assert _read(app, "dest", "tree", "inner.txt") == "inner, worked on"
+    assert app.lexists("dest", "tree", "link.txt"), "undoing took part of the copy away"
+
+
+@NEEDS_KEYBOARD
 @NEEDS_TEST_TRASH
 def test_ctrl_z_puts_back_from_the_wastebasket(app):
     app.focus_row("alpha.txt")
@@ -4300,6 +4319,34 @@ def test_an_operation_in_the_history_window_shows_where_it_left_things():
         app.press("Return")
         app.wait_for_dialog_closed("История")
         _wait_until(lambda: app.focused_row() == "new.txt", "the cursor is not on the result")
+
+
+# A copy from a session before this one, in the journal's first version, which noted
+# nothing of what a copy was like: copy.txt, made from orig.txt where nothing stood.
+_EARLIER_COPY = (
+    "(1, [(8, 'copy', {now} - 3600, {now} - 3600, "
+    "[(b'{home}/orig.txt', b'{home}/copy.txt', '{home}/orig.txt', '{home}/copy.txt', true)], "
+    "1, 'completed', '', 0, false)])"
+)
+
+
+def test_an_earlier_copy_nothing_was_noted_of_is_asked_about():
+    """Whether such a copy has been worked on since cannot be told, so undoing it asks."""
+    journal = _EARLIER_COPY.replace("{now} - 3600", str(int(time.time()) - 3600))
+    with App(files=["orig.txt", "copy.txt"], journal=journal) as app:
+        window = _open_history(app)
+        app.click('Отменить: Скопировано: "orig.txt"', root=window, depth=POPOVER_DEPTH)
+        app.wait_for_dialog_closed("История")
+        dialog = app.wait_for_dialog("Отменить копирование?")
+        assert app.find(
+            "label",
+            "Неизвестно, меняли ли копии после копирования: о том, какими они были, ничего не "
+            "записано. Они будут перемещены в корзину.",
+            root=dialog,
+        ), "the question does not say why it is asked"
+        app.click("В корзину", root=dialog)
+        _wait_until(lambda: not app.exists("copy.txt"), "the copy was never taken away")
+        assert app.exists("orig.txt"), "undoing touched the source"
 
 
 # --- the file list's columns ---------------------------------------------------
