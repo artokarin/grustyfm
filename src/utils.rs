@@ -49,15 +49,6 @@ pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'st
     }
 }
 
-/// Whether the entry exists — without following a symbolic link.
-///
-/// `Path::exists` resolves the link, so to it a broken link does not exist: such a
-/// link could not be picked as the source of an operation, and the name it occupied
-/// did not count as a conflict, so `fs::rename` silently overwrote it.
-pub fn path_exists(path: &Path) -> bool {
-    crate::gfile::exists(path)
-}
-
 /// Whether both paths name one and the same filesystem object.
 ///
 /// Objects are compared rather than paths: the very same directory can be open in the
@@ -276,30 +267,6 @@ mod tests {
     fn broken_symlink_icon_wins_over_extension() {
         assert_eq!(get_file_icon(Path::new("a.txt"), false, true), "dialog-warning-symbolic");
         assert_eq!(get_file_icon(Path::new("dir"), true, true), "dialog-warning-symbolic");
-    }
-
-    // === path_exists ===
-
-    #[test]
-    fn path_exists_sees_broken_symlink() {
-        use std::os::unix::fs::symlink;
-        let dir = tempfile::TempDir::new().unwrap();
-        let link = dir.path().join("broken.link");
-        symlink("/nonexistent_target_12345", &link).unwrap();
-
-        assert!(path_exists(&link));
-        assert!(!link.exists(), "premise: exists() follows the link");
-    }
-
-    #[test]
-    fn path_exists_matches_exists_for_real_files() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let file = dir.path().join("a.txt");
-        std::fs::write(&file, b"hi").unwrap();
-
-        assert!(path_exists(&file));
-        assert!(path_exists(dir.path()));
-        assert!(!path_exists(&dir.path().join("nope")));
     }
 
     // === is_same_file / is_inside / transfer_block_reason ===

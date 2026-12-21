@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use tr::tr;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
 use super::AppWindow;
 
@@ -277,26 +277,21 @@ impl AppWindow {
     /// `current_name` is the name the panel shows, which is what the entry starts with and
     /// what `g_file_set_display_name` replaces. Not the path's last component: on Google
     /// Drive that is the object's id, and offering it for editing would have the user
-    /// write an id into the title.
+    /// write an id into the title. `is_directory` is the row's too, a link to a folder
+    /// being one ([`crate::file_entry::FileEntry::is_dir`]).
+    ///
+    /// Nothing is asked of the disk first: that was a round trip on the main thread, on a
+    /// server, before the question could come up. A file gone meanwhile is said by the
+    /// rename itself, under the name typed, as a name already taken is.
     pub(crate) fn rename_file(
         parent_window: &ApplicationWindow,
         file_path: &Path,
         current_name: &str,
+        is_directory: bool,
         active_panel: &FilePanel,
     ) {
-        if !crate::utils::path_exists(file_path) {
-            warn!(path = %file_path.display(), "File/directory does not exist");
-            crate::ui::error_dialog(
-                parent_window,
-                &tr!("Rename error"),
-                &tr!("The file or directory does not exist:\n{}", file_path.display()),
-            );
-            return;
-        }
-
         // A title and a prompt per kind, not a noun slotted into a sentence: the noun would
         // have to change shape with the verb in most languages.
-        let is_directory = crate::gfile::leads_to_dir(file_path);
         let question = NameQuestion {
             heading: if is_directory { tr!("Rename the folder") } else { tr!("Rename the file") },
             body: if is_directory {

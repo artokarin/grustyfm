@@ -916,7 +916,14 @@ impl<'a> DisplacedDirs<'a> {
             match rename(target, &aside) {
                 Ok(()) => displaced.moved.push((aside, target.clone())),
                 Err(error) => {
-                    if !gfile::exists(target) && gfile::exists(&aside) {
+                    let moved_all_the_same = !gfile::exists(target) && gfile::exists(&aside);
+                    // Gone since it was asked about — what to replace is decided before the
+                    // questions, off what was looked at then: there is nothing to take aside.
+                    if !moved_all_the_same && gfile::absent(target, None) {
+                        warn!(path = %target.display(), "The folder to replace is gone already");
+                        continue;
+                    }
+                    if moved_all_the_same {
                         warn!(
                             path = %target.display(),
                             %error,
@@ -2311,6 +2318,22 @@ mod tests {
         assert!(left_aside.is_empty());
     }
 
+    /// A folder to replace that has gone since it was asked about is nothing to take
+    /// aside — and no reason to stop: the one beside it still goes aside.
+    #[test]
+    fn a_folder_gone_since_the_question_is_passed_over() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let gone = tmp.path().join("gone");
+        let victim = make_temp_dir(tmp.path(), "victim");
+
+        let mut left_aside = Vec::new();
+        let displaced = DisplacedDirs::displace(&[gone, victim.clone()], &mut left_aside).unwrap();
+        assert!(!victim.exists(), "the folder after the gone one stayed in the way");
+        displaced.commit();
+        assert!(entries(tmp.path()).is_empty());
+        assert!(left_aside.is_empty());
+    }
+
     /// The whole point of moving it aside rather than deleting it: a copy that fails or
     /// is cancelled must leave the user's folder exactly as it was.
     #[test]
@@ -2412,19 +2435,32 @@ mod tests {
         assert!(left_aside[0].contains(&aside), "{}", left_aside[0]);
     }
 
-    /// One failure part-way through must not leave the destination half-dismantled.
+    /// One failure part-way through must not leave the destination half-dismantled. The
+    /// second folder is there and will not go aside — refused, as a folder of somebody
+    /// else's would be.
     #[test]
     fn a_failed_displacement_puts_back_what_it_already_moved() {
         let tmp = tempfile::TempDir::new().unwrap();
         let first = make_temp_dir(tmp.path(), "first");
         make_temp_file(&first, "a.txt", b"a");
-        let absent = tmp.path().join("absent");
+        let second = make_temp_dir(tmp.path(), "second");
 
         let mut left_aside = Vec::new();
-        let result = DisplacedDirs::displace(&[first.clone(), absent], &mut left_aside);
+        let result = DisplacedDirs::displace_with(
+            &[first.clone(), second.clone()],
+            &mut left_aside,
+            |target, aside| {
+                if target == second {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    gfile::rename_to(target, aside, None)
+                }
+            },
+        );
 
         assert!(result.is_err());
         assert_eq!(std::fs::read_to_string(first.join("a.txt")).unwrap(), "a");
+        assert!(second.is_dir());
     }
 
     /// A rename that reports a failure after it has happened — every rename in an
@@ -2575,7 +2611,7 @@ mod tests {
         child_titled(&remote, "renamed.bin");
 
         // F6 within the device: a native move into a subfolder, or the fallback. Under the
-        // name the listing gives, as `move_ops::moved_name` does: on Drive that is the id,
+        // name the listing gives, as `transfer_look` names a move: on Drive that is the id,
         // and the title has to survive it.
         crate::gfile::make_dir_all(&remote.join("inner"), None).unwrap();
         let inner = child_titled(&remote, "inner");

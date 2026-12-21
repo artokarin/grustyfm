@@ -203,6 +203,7 @@ impl AppWindow {
             items,
             Journalled::UndoOf(op.id),
             self.transfer_options(super::transfer_dialog::Transfer::Move),
+            false,
         );
     }
 

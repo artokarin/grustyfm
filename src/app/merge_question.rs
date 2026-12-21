@@ -12,15 +12,11 @@
 //! ones, replace them all, or call the whole operation off. The answer goes with the
 //! operation ([`ExistingFiles`]) and is applied as it starts ([`crate::merge::settle`]).
 
-use std::cell::Cell;
 use std::cmp::Ordering;
 use std::path::PathBuf;
-use std::rc::Rc;
-use std::time::Duration;
 
 use adw::prelude::*;
-use glib::subclass::prelude::*;
-use gtk::{gio, glib};
+use gtk::gio;
 use libadwaita as adw;
 use tr::tr;
 
@@ -31,7 +27,7 @@ use crate::merge::ExistingFiles;
 use super::AppWindow;
 
 /// A folder a merge pours into: what is copied or moved onto it, and the folder.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Pour {
     pub source: PathBuf,
     pub target: PathBuf,
@@ -44,9 +40,6 @@ struct Found {
     shown: String,
     newer: Option<Ordering>,
 }
-
-/// How long the looking goes on before a toast says so: locally it is over long before.
-const SAY_LOOKING_AFTER: Duration = Duration::from_millis(500);
 
 /// The question's answers.
 const CANCEL: &str = "cancel";
@@ -78,55 +71,24 @@ impl AppWindow {
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
 
-        let cancellable = gio::Cancellable::new();
-        let toast = adw::Toast::builder()
-            .title(tr!("Looking for files that are already there..."))
-            .button_label(tr!("Cancel"))
-            .timeout(0)
-            .build();
-        toast.connect_button_clicked(glib::clone!(
-            #[strong]
-            cancellable,
-            move |_| cancellable.cancel()
-        ));
-        let looked = Rc::new(Cell::new(false));
-        glib::timeout_add_local_once(
-            SAY_LOOKING_AFTER,
-            glib::clone!(
-                #[strong]
-                toast,
-                #[strong]
-                looked,
-                #[weak]
-                app_window,
-                move || {
-                    if !looked.get() {
-                        app_window.imp().toast_overlay.add_toast(toast);
-                    }
-                }
-            ),
-        );
-
         let window = window.clone();
-        glib::spawn_future_local(async move {
-            let looking = cancellable.clone();
-            let found = gio::spawn_blocking(move || look_all(&pours, symlink_mode, &looking)).await;
-            looked.set(true);
-            toast.dismiss();
-            match found {
-                Ok(Ok(found)) if found.is_empty() => then(Some(ExistingFiles::default())),
-                Ok(Ok(found)) => ask(&window, &folders, &found, then),
-                Ok(Err(error)) if error.is_cancelled() => then(None),
+        app_window.look_aside(
+            tr!("Looking for files that are already there..."),
+            move |cancellable| look_all(&pours, symlink_mode, cancellable),
+            move |found| match found {
+                Some(Ok(found)) if found.is_empty() => then(Some(ExistingFiles::default())),
+                Some(Ok(found)) => ask(&window, &folders, &found, then),
+                Some(Err(error)) if error.is_cancelled() => then(None),
                 // Not looked at to the end — a folder that cannot be read, say. The copy
                 // meets the same trouble and says so properly; what it finds there already
                 // is kept, which is what an answer that never came amounts to.
-                Ok(Err(error)) => {
+                Some(Err(error)) => {
                     tracing::warn!(%error, "The folders merged into could not be looked at");
                     then(Some(ExistingFiles::default()));
                 }
-                Err(_) => then(Some(ExistingFiles::default())),
-            }
-        });
+                None => then(Some(ExistingFiles::default())),
+            },
+        );
     }
 }
 

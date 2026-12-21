@@ -1,13 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::destination::Arrival;
 use crate::file_panel::FilePanel;
+use crate::transfer_look::{Look, Looked, look};
+use adw::prelude::*;
 use glib::subclass::prelude::*;
-use gtk::gio;
-use gtk::prelude::*;
-use std::path::Path;
+use gtk::{gio, glib};
+use libadwaita as adw;
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 use tr::tr;
 
 use super::AppWindow;
+
+/// How long a look at the disk goes on before a toast says so: locally it is over long
+/// before.
+const SAY_LOOKING_AFTER: Duration = Duration::from_millis(500);
 
 impl AppWindow {
     // Updates the view and edit buttons for the row under the cursor, which they act on
@@ -28,28 +38,26 @@ impl AppWindow {
         self.sync_deletion_shows();
     }
 
-    // A file's details (size, modification date). Through GIO, so that a share and an
-    // administrator's place answer as a local file does.
-    pub(crate) fn get_file_info(file_path: &Path) -> String {
-        let info = crate::gfile::file(file_path).query_info(
-            "standard::type,standard::size,time::modified",
-            gio::FileQueryInfoFlags::NONE,
-            gio::Cancellable::NONE,
-        );
-        let Ok(info) = info else {
-            return tr!("shown when a file's details cannot be read" => "Unavailable");
+    /// A file's details as the question about a conflict shows them: its size — or that
+    /// it is a folder, or a link — and when it was changed. Read off what was looked at
+    /// before the question ([`crate::transfer_look`]), not asked of the disk here: this is
+    /// the main thread.
+    pub(crate) fn details_of(info: Option<&crate::gfile::Info>) -> String {
+        use crate::gfile::Kind;
+        let unavailable = || tr!("shown when a file's details cannot be read" => "Unavailable");
+        let Some(info) = info else {
+            return unavailable();
         };
-        let size = if info.file_type() == gio::FileType::Directory {
-            tr!("shown in place of a file size" => "Folder")
-        } else if info.has_attribute("standard::size") {
-            crate::utils::format_file_size(u64::try_from(info.size()).unwrap_or(0))
-        } else {
-            tr!("shown when a file's details cannot be read" => "Unavailable")
+        let size = match info.kind {
+            Kind::Dir => tr!("shown in place of a file size" => "Folder"),
+            Kind::Symlink => tr!("shown in place of a file size" => "Symbolic link"),
+            Kind::File => crate::utils::format_file_size(info.size),
+            // A Google document has no size of its own.
+            Kind::Other => unavailable(),
         };
 
         let modified = info
-            .has_attribute("time::modified")
-            .then(|| info.attribute_uint64("time::modified"))
+            .modified
             .and_then(|seconds| glib::DateTime::from_unix_local(i64::try_from(seconds).ok()?).ok());
         // Translatable because the order of the fields is not universal, and the context
         // names it for what it is: a strftime pattern (`g_date_time_format` takes
@@ -60,5 +68,99 @@ impl AppWindow {
             Some(date) => format!("{size}, {date}"),
             None => size,
         }
+    }
+
+    /// Runs `work` on a thread of its own — a server may never answer — and hands what it
+    /// found to `then` on the main thread: `None` if it panicked. Should it take longer than
+    /// a moment, a toast says `saying`, with a "Cancel" that cancels the `Cancellable`
+    /// `work` is handed; what a cancelled look comes to is `work`'s to say.
+    pub(crate) fn look_aside<T: Send + 'static>(
+        &self,
+        saying: String,
+        work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
+        then: impl FnOnce(Option<T>) + 'static,
+    ) {
+        let cancellable = gio::Cancellable::new();
+        let toast =
+            adw::Toast::builder().title(saying).button_label(tr!("Cancel")).timeout(0).build();
+        toast.connect_button_clicked(glib::clone!(
+            #[strong]
+            cancellable,
+            move |_| cancellable.cancel()
+        ));
+        let looked = Rc::new(Cell::new(false));
+        glib::timeout_add_local_once(
+            SAY_LOOKING_AFTER,
+            glib::clone!(
+                #[strong]
+                toast,
+                #[strong]
+                looked,
+                #[weak(rename_to = window)]
+                self,
+                move || {
+                    if !looked.get() {
+                        window.imp().toast_overlay.add_toast(toast);
+                    }
+                }
+            ),
+        );
+
+        // Only the main thread may touch these; the guard carries them through the worker
+        // to the idle callback, which runs there.
+        let back = glib::thread_guard::ThreadGuard::new((then, toast, looked));
+        crate::thread_pool::spawn_own("look", move || {
+            let found =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&cancellable))).ok();
+            glib::idle_add_once(move || {
+                let (then, toast, looked) = back.into_inner();
+                looked.set(true);
+                toast.dismiss();
+                then(found);
+            });
+        });
+    }
+
+    /// Looks at `items` before the questions about them ([`crate::transfer_look`]) and
+    /// hands what was found to `then`. Refused as a whole — with `check_blocks`, where the
+    /// items are already or into one of them — it says why, and `then` gets `None`; called
+    /// off, or failed, `then` gets `None` too: nothing is transferred.
+    pub(crate) fn look_before_asking(
+        window: &gtk::ApplicationWindow,
+        items: Vec<(PathBuf, Arrival)>,
+        moving: bool,
+        check_blocks: bool,
+        then: impl FnOnce(Option<Vec<Looked>>) + 'static,
+    ) {
+        let Some(app_window) = window.downcast_ref::<AppWindow>().cloned() else {
+            tracing::warn!("No window to look from; nothing is transferred");
+            then(None);
+            return;
+        };
+        let shown = app_window.clone();
+        app_window.look_aside(
+            tr!("Checking what is in the target folder already..."),
+            move |cancellable| look(&items, moving, check_blocks, cancellable),
+            move |found| match found {
+                Some(Ok(Look::Items(looked))) => then(Some(looked)),
+                Some(Ok(Look::Blocked(block))) => {
+                    shown.show_toast(&block.message());
+                    then(None);
+                }
+                Some(Err(error)) if crate::gfile::is_cancelled(&error) => {
+                    tracing::debug!("Called off while the items were looked at");
+                    then(None);
+                }
+                Some(Err(error)) => {
+                    tracing::warn!(%error, "The items could not be looked at");
+                    shown.show_toast(&tr!("The files could not be checked: {}", error));
+                    then(None);
+                }
+                None => {
+                    tracing::error!("Looking at the items panicked");
+                    then(None);
+                }
+            },
+        );
     }
 }

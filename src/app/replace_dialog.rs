@@ -6,6 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 use tr::tr;
 
+use crate::transfer_look::Looked;
 use crate::ui;
 
 use super::AppWindow;
@@ -42,10 +43,12 @@ pub(crate) enum ReplaceDecision {
 }
 
 impl AppWindow {
-    // Shows the file-replacement dialog
+    /// The question about one conflict: `item` meets something at `target_path`. Both sides
+    /// are described as they were looked at before the questions began
+    /// ([`crate::transfer_look`]) — nothing here asks the disk, this is the main thread.
     pub(crate) fn show_replace_dialog<F>(
         parent_window: &ApplicationWindow,
-        source_path: &Path,
+        item: &Looked,
         target_path: &Path,
         operation: ConflictOperation,
         show_replace_all: bool,
@@ -53,6 +56,7 @@ impl AppWindow {
     ) where
         F: Fn(ReplaceDecision) + 'static,
     {
+        let source_path = item.source.as_path();
         let target_name = target_path.file_name().unwrap_or_default().to_string_lossy();
 
         let dialog_window = ui::dialog_window(parent_window, &operation.title(), 600, 350);
@@ -73,15 +77,15 @@ impl AppWindow {
         // one from a noun and a predicate would leave the translator unable to make
         // them agree.
         //
-        // Measured without following links: a link is its own kind of object, and
+        // Looked at without following links: a link is its own kind of object, and
         // describing one as the folder it points at names the wrong thing entirely.
-        let is_directory = crate::gfile::is_dir(source_path);
+        let is_directory = item.source_is_dir();
 
         // Merging is meaningful whenever there is a real directory on both sides. It used
         // to be offered for a copy only, because a move went through `rename`, which
         // refuses a non-empty destination outright; a move now falls back to copy+delete
         // for this one answer, so the button means the same thing in both operations.
-        let can_merge = is_directory && crate::gfile::is_dir(target_path);
+        let can_merge = is_directory && item.target_is_dir();
 
         let heading = if is_directory {
             tr!("The folder already exists")
@@ -134,7 +138,7 @@ impl AppWindow {
         source_path_label.set_selectable(true);
 
         // Extra details of the source object
-        let source_info = Self::get_file_info(source_path);
+        let source_info = Self::details_of(item.source_info.as_ref());
         let source_info_label = gtk::Label::new(Some(&source_info));
         source_info_label.add_css_class("caption");
         source_info_label.set_halign(gtk::Align::Start);
@@ -160,7 +164,7 @@ impl AppWindow {
         target_path_label.set_selectable(true);
 
         // Extra details of the object already there
-        let target_info = Self::get_file_info(target_path);
+        let target_info = Self::details_of(item.there.as_ref());
         let target_info_label = gtk::Label::new(Some(&target_info));
         target_info_label.add_css_class("caption");
         target_info_label.set_halign(gtk::Align::Start);

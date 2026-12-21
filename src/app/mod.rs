@@ -42,7 +42,6 @@ use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::file_panel::columns::Column;
 use crate::file_panel::sorting::{self, SortBy};
-use crate::utils;
 
 /// What opens the history window.
 pub(crate) const HISTORY_ACCEL: &str = "<Control><Shift>h";
@@ -760,17 +759,18 @@ impl AppWindow {
         button.add_controller(press);
     }
 
-    /// Turns away a transfer that achieves nothing or destroys data.
+    /// Turns away, by the paths alone, a transfer an archive or the wastebasket does not
+    /// allow — said before any dialog.
+    ///
+    /// Whether it goes where the files are already, or into one of them — which achieves
+    /// nothing, or destroys data — asks the disk, and is not asked here, on the main
+    /// thread: a dialog judges it off it, and a transfer with none looks at it with its
+    /// items ([`crate::transfer_look`], `check_blocks`).
     ///
     /// The check lives here rather than on the buttons: F5/F6 arrive from the key
     /// controller straight into this method, bypassing the buttons, so greying the
     /// buttons out would have guaranteed nothing.
     fn transfer_allowed(&self, sources: &[PathBuf], target_dir: &Path, is_move: bool) -> bool {
-        if let Some(reason) = utils::transfer_block_reason(sources, target_dir) {
-            self.show_toast(&reason.message());
-            return false;
-        }
-
         // An archive is read-only, so say so plainly rather than letting the operation
         // start and fail on "unsupported operation" halfway through.
         if let Some(reason) = crate::archive::transfer_block_reason(sources, target_dir, is_move) {
@@ -880,6 +880,7 @@ impl AppWindow {
                 &target,
                 self.transfer_options(transfer_dialog::Transfer::Copy),
                 window,
+                true,
             );
         } else {
             let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
@@ -932,6 +933,7 @@ impl AppWindow {
                 &target,
                 crate::journal::Journalled::New,
                 self.transfer_options(transfer_dialog::Transfer::Move),
+                true,
             );
         } else {
             let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
@@ -960,6 +962,7 @@ impl AppWindow {
                 self.upcast_ref::<ApplicationWindow>(),
                 &selected_file,
                 &selected.name(),
+                selected.is_dir(),
                 &panel,
             );
         }

@@ -46,6 +46,7 @@ impl AppWindow {
                 target,
                 self.transfer_options(Transfer::Copy),
                 window,
+                true,
             ),
             DropAction::Move => {
                 // Read again when the move is done, as F6's source is: the panel the files
@@ -61,6 +62,7 @@ impl AppWindow {
                         target,
                         Journalled::New,
                         self.transfer_options(Transfer::Move),
+                        true,
                     );
                 }
             }

@@ -243,9 +243,10 @@ pub fn build_copy_plan_named(
 /// makes the last component of a new file's path its title, and an id would become one.
 /// Only a native move keeps the id, see `move_ops`.
 ///
-/// One `query_info` on a server, which the callers on the main thread already pay several
-/// times over for the same file. A query that fails leaves the name as it is; the walk
-/// that follows asks about the same file and reports the failure properly.
+/// One `query_info` on a server: blocking. The questions before a transfer have the titles
+/// from their own look ([`crate::transfer_look`]) and name the item by [`name_for_copy`]. A
+/// query that fails leaves the name as it is; the walk that follows asks about the same
+/// file and reports the failure properly.
 pub fn arrival_name(source: &Path, cancellable: Option<&gio::Cancellable>) -> Option<OsString> {
     let name = source.file_name()?;
     let titles = gfile::titles(source, cancellable).unwrap_or_default();
@@ -273,7 +274,7 @@ fn skipped_label(display_name: &str, title: &str) -> String {
 /// The title a copy goes by where there is a usable one, the name otherwise.
 ///
 /// A title may hold a `/`, which in a path would name a folder that is not there.
-fn name_for_copy(name: &OsStr, titles: &gfile::Titles) -> OsString {
+pub(crate) fn name_for_copy(name: &OsStr, titles: &gfile::Titles) -> OsString {
     let title =
         titles.copy_name.as_deref().or_else(|| name.to_str().and(titles.display_name.as_deref()));
     match title {

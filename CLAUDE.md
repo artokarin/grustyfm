@@ -101,6 +101,7 @@ src/
   mounts.rs          — what /proc/self/mounts says: which mount points are far away
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
+  transfer_look.rs   — what the questions before a copy or a move go by: one look, off the main thread
   merge.rs           — what a merge finds already in the folder it pours into, and does with it
   copy_manager.rs    — carrying a copy plan out, with progress
   deletion.rs        — deleting past the wastebasket: one walk, then each entry, counted

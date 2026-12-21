@@ -316,6 +316,22 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     move used to ask item by item as it went, which in the background would have put a
     question up in the middle of whatever the user had gone on to do. Now it asks them all,
     then plans what it copies — one bar for the whole move — then moves on its thread.
+  - **What the questions go by is looked at first, off the main thread**
+    ([transfer_look.rs](../../src/transfer_look.rs)): for each item what is at the source,
+    the name it arrives under, what stands in its place and — for a move — whether it stays
+    on one filesystem, two calls an item and one a folder gone to, on a thread of its own
+    (`AppWindow::look_aside`, a toast with "Cancel" after half a second, as the merge's look
+    has). The questions then walk that answer (`Looked`) and ask the disk nothing; the
+    conflict window shows its sizes and dates. They used to ask as they went, on the main
+    thread — four calls an item for a copy, up to nine for a move, two more for the
+    window — and 2000 photographs on a phone held the window for minutes, a server that
+    stopped answering for good. A copy or a move with no dialog to have judged where it goes
+    (Shift+F5, Shift+F6, a drop) sees in the same pass whether that is where the items are
+    already, or into one of them (`check_blocks`); the archive's and the wastebasket's
+    refusals go by the paths alone and stay before it. An answer may be out of date by the
+    time the user's is given: that is the case "Nothing is written over where nobody
+    answered about it" covers, and a folder to replace that has gone by then is passed
+    over (`DisplacedDirs`). F2 asks nothing first: whether it is a folder comes from the row.
   - **The button never opens by itself**, and comes up only once something has been going
     for half a second — an instant rename does not flash it; it shows a tick for three
     seconds after the last, and a warning while a failure is in the list. Closed, the list

@@ -40,7 +40,7 @@ pub enum Kind {
 }
 
 /// The facts about one path that the file operations decide on.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Info {
     pub kind: Kind,
     pub size: u64,
@@ -145,20 +145,45 @@ pub fn query(
     follow: bool,
     cancellable: Option<&gio::Cancellable>,
 ) -> io::Result<Info> {
+    query_info(path, follow, QUERY_ATTRIBUTES, cancellable).map(|info| info_of(&info))
+}
+
+/// [`query`], and what the backend calls the entry besides its name — [`Titles`] — in the
+/// same round trip.
+pub fn query_titled(
+    path: &Path,
+    follow: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<(Info, Titles)> {
+    let attributes = format!("{QUERY_ATTRIBUTES},{TITLE_ATTRIBUTES}");
+    let info = query_info(path, follow, &attributes, cancellable)?;
+    Ok((info_of(&info), titles_of(&info)))
+}
+
+/// The backend's answer about `path`, a volatile link followed: see [`query`].
+fn query_info(
+    path: &Path,
+    follow: bool,
+    attributes: &str,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<gio::FileInfo> {
     let flags = if follow {
         gio::FileQueryInfoFlags::NONE
     } else {
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS
     };
-    let info = file(path).query_info(QUERY_ATTRIBUTES, flags, cancellable).map_err(to_io)?;
+    let info = file(path).query_info(attributes, flags, cancellable).map_err(to_io)?;
 
     if !follow
         && info.file_type() == gio::FileType::SymbolicLink
         && info.boolean("standard::is-volatile")
     {
-        return query(path, true, cancellable);
+        return query_info(path, true, attributes, cancellable);
     }
+    Ok(info)
+}
 
+fn info_of(info: &gio::FileInfo) -> Info {
     let kind = match info.file_type() {
         gio::FileType::Regular => Kind::File,
         gio::FileType::Directory => Kind::Dir,
@@ -167,7 +192,7 @@ pub fn query(
     };
     let string = |name: &str| info.attribute_string(name).map(|value| value.to_string());
 
-    Ok(Info {
+    Info {
         kind,
         // Asked for, and still not always there: a Google Drive document (a shortcut to
         // docs.google.com) has no size, and `g_file_info_get_size` on it logs a CRITICAL.
@@ -185,7 +210,7 @@ pub fn query(
         modified: info
             .has_attribute("time::modified")
             .then(|| info.attribute_uint64("time::modified")),
-    })
+    }
 }
 
 /// Whether anything — a broken link included — is at `path`.

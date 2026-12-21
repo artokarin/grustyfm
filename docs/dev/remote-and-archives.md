@@ -168,7 +168,7 @@ Places reached through gvfs: an archive as a folder, servers and Google Drive, a
       "bad\u{FFFD}.txt (invalid encoding)"); else the name. No branch on the backend:
       locally GIO's copy name is the name itself. The conflict check uses the same
       function, or it would look for the conflict under another name;
-    - **a native move keeps the id** (`move_ops::moved_name`): gvfs sees the source's own
+    - **a native move keeps the id** (`transfer_look::arrival_name`): gvfs sees the source's own
       id as the destination's last component and leaves the title alone — measured by
       `gvfs_probe`, which moves by the listed name and then looks the title up in the
       target. Anything that goes through the engine — a copy within Drive included — is
@@ -263,8 +263,10 @@ Places reached through gvfs: an archive as a folder, servers and Google Drive, a
     `admin::open` mounts *and* asks the backend something, asynchronously, wherever a
     place is entered (`remote::open`, a typed or picked path in `settle`, undoing an
     operation of the administrator's): the question then waits on the main loop rather
-    than on a thread of the pool. Calls that are synchronous on the main thread — the
-    existence checks before F2, F5 and F6 — still wait there when the answer has run out.
+    than on a thread of the pool. The checks before F2, F5 and F6 were synchronous on the
+    main thread and waited there when the answer had run out; they are looked at on a thread
+    of their own now (see "What the questions go by" in
+    [file-operations.md](file-operations.md)).
   - **What differs there**: it is `is_remote`, so listed through GIO, never watched,
     without a wastebasket (the backend has no `trash`; F8 says "for good" first) and with
     the direct-write switch greyed; it is no server (`server_of`), so the network menu

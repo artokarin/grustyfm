@@ -18,6 +18,7 @@ use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
 use crate::destination::Arrival;
 use crate::journal::Journalled;
+use crate::transfer_look::Looked;
 
 /// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
 pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
@@ -67,6 +68,18 @@ struct MoveSituation {
 }
 
 impl MoveSituation {
+    /// The facts as they were looked at before the questions ([`crate::transfer_look`]):
+    /// the same as [`Self::look_at`] reads, links not followed.
+    fn of(item: &Looked, existing_dir: ExistingDir) -> Self {
+        Self {
+            target_exists: item.there.is_some(),
+            target_is_dir: item.target_is_dir(),
+            source_is_dir: item.source_is_dir(),
+            same_filesystem: item.same_filesystem,
+            existing_dir,
+        }
+    }
+
     /// Reads the facts off the disk.
     ///
     /// Every one of them without following links, because a link is its own kind of
@@ -84,32 +97,6 @@ impl MoveSituation {
             same_filesystem: gfile::same_filesystem(source, target_dir),
             existing_dir,
         }
-    }
-}
-
-/// What `source` is called once it has been moved where `arrival` says: the name given
-/// there, if one is, and otherwise as follows.
-///
-/// A move within one filesystem is the backend's own and keeps the object as it is. On
-/// Google Drive that means the id the path ends in: gvfs recognises it as the object being
-/// moved and leaves its title alone, which is what Nautilus relies on too (measured by
-/// `gvfs_probe` on a real Drive). Anything else goes through the copy engine,
-/// which names what it creates the way the plan does
-/// ([`crate::copy_plan::arrival_name`]) — an id would arrive on the local disk as the
-/// file's name. The filesystem test is the one [`MoveSituation::look_at`] decides the
-/// mechanism by, so the name and the mechanism cannot disagree; it is asked only where
-/// the two names differ, which off Google Drive is nowhere.
-fn moved_name(source: &Path, arrival: &Arrival) -> Option<std::ffi::OsString> {
-    if let Some(name) = &arrival.rename {
-        return Some(name.clone());
-    }
-    let target_dir = arrival.folder.as_path();
-    let name = source.file_name()?;
-    let arrival = crate::copy_plan::arrival_name(source, None)?;
-    if arrival != name && crate::gfile::same_filesystem(source, target_dir) {
-        Some(name.to_os_string())
-    } else {
-        Some(arrival)
     }
 }
 
@@ -368,9 +355,10 @@ impl Decisions {
 #[derive(Clone)]
 struct Asking {
     window: ApplicationWindow,
-    /// What is moved, and where each goes: one folder for all, but for the undoing of a
-    /// move, which takes each back where it came from.
-    items: Vec<(PathBuf, Arrival)>,
+    /// What is moved, and where each goes — one folder for all, but for the undoing of a
+    /// move, which takes each back where it came from — as looked at before the questions
+    /// ([`crate::transfer_look`]).
+    items: std::rc::Rc<[Looked]>,
     /// The kinds of conflict "Replace all" was pressed for.
     replace_all: ReplaceAll,
     decisions: Decisions,
@@ -471,6 +459,7 @@ impl AppWindow {
             target_panel,
             move |options, arrival| {
                 let panel = Self::panel_at(&window, &arrival.folder).unwrap_or(fallback);
+                // The dialog has judged where the files go: no second look at that.
                 Self::move_files_multiple(
                     &sources,
                     &arrival,
@@ -478,6 +467,7 @@ impl AppWindow {
                     &panel,
                     Journalled::New,
                     options,
+                    false,
                 )
             },
         );
@@ -487,10 +477,12 @@ impl AppWindow {
     /// how what is moved by copying is written, and whether in the background.
     ///
     /// The questions come first — a name already taken, a folder onto a file — all of
-    /// them, on the main thread; then the move is an operation, queued and run in the
-    /// background like a copy ([`crate::operations`]). It used to ask item by item as it
-    /// went, which in the background would have put a question up in the middle of
-    /// whatever the user had gone on to do.
+    /// them, on the main thread, by what was looked at before off it; then the move is an
+    /// operation, queued and run in the background like a copy ([`crate::operations`]). It
+    /// used to ask item by item as it went, which in the background would have put a
+    /// question up in the middle of whatever the user had gone on to do. `check_blocks`:
+    /// no dialog has judged where the files go, so the look sees whether it is where they
+    /// are already, or into one of them.
     pub(crate) fn move_files_multiple(
         source_paths: &[std::path::PathBuf],
         arrival: &Arrival,
@@ -498,13 +490,14 @@ impl AppWindow {
         target_panel: &FilePanel,
         journalled: Journalled,
         options: CopyOptions,
+        check_blocks: bool,
     ) {
         let Some(window) = target_panel.root().and_downcast::<ApplicationWindow>() else {
             warn!("No window to move from");
             return;
         };
         let items = source_paths.iter().map(|source| (source.clone(), arrival.clone())).collect();
-        Self::move_each(&window, items, journalled, options);
+        Self::move_each(&window, items, journalled, options, check_blocks);
     }
 
     /// [`Self::move_files_multiple`] with a place of its own for each item: what undoing
@@ -516,6 +509,7 @@ impl AppWindow {
         items: Vec<(PathBuf, Arrival)>,
         journalled: Journalled,
         options: CopyOptions,
+        check_blocks: bool,
     ) {
         let began = crate::utils::now();
         let asked = items.len();
@@ -552,44 +546,55 @@ impl AppWindow {
                 );
             }
         };
-        Self::ask_about_moves(
-            Asking {
-                window: window.clone(),
-                items,
-                replace_all: ReplaceAll::default(),
-                decisions: Decisions::default(),
-                then: std::rc::Rc::new(start),
-            },
-            0,
-        );
+        let asking_window = window.clone();
+        Self::look_before_asking(window, items, true, check_blocks, move |looked| {
+            let Some(looked) = looked else {
+                // Nothing moves. An undo that asked is let go: nothing of it was undone.
+                if let Journalled::UndoOf(id) = journalled {
+                    crate::journal::end_undo(id, None);
+                }
+                return;
+            };
+            Self::ask_about_moves(
+                Asking {
+                    window: asking_window,
+                    items: looked.into(),
+                    replace_all: ReplaceAll::default(),
+                    decisions: Decisions::default(),
+                    then: std::rc::Rc::new(start),
+                },
+                0,
+            );
+        });
     }
 
     /// Walks the items from `index` on, deciding each where nothing has to be asked, and
-    /// stops at the first question — its answer walks on from the next item.
+    /// stops at the first question — its answer walks on from the next item. By what was
+    /// looked at before: nothing here asks the disk.
     fn ask_about_moves(mut asking: Asking, mut index: usize) {
         while index < asking.items.len() {
-            let (source, arrival) = asking.items[index].clone();
-            let target_dir = arrival.folder.clone();
+            let item = asking.items[index].clone();
+            let (source, arrival) = (item.source.clone(), item.arrival.clone());
             index += 1;
-            if !crate::utils::path_exists(&source) {
+            if item.source_info.is_none() {
                 asking
                     .decisions
                     .messages
                     .push(tr!("The file or directory does not exist:\n{}", source.display()));
                 continue;
             }
-            // file_name() is empty only for the root and for paths ending in "..";
-            // there is nowhere to move those, so they are skipped
-            let Some(file_name) = moved_name(&source, &arrival) else {
+            // No name only for the root and for paths ending in ".."; there is nowhere to
+            // move those, so they are skipped. The name is the one the move gives it: see
+            // `transfer_look`.
+            let Some(target) = item.target.clone() else {
                 warn!(path = %source.display(), "Skipping: could not work out the file name");
                 continue;
             };
-            let target = target_dir.join(file_name);
             if asking.decisions.claimed.contains(&target) {
                 asking.decisions.refuse_duplicate(&target);
                 continue;
             }
-            if !crate::utils::path_exists(&target) {
+            if item.there.is_none() {
                 // Nothing in the way, so the answer about an existing directory is never
                 // consulted.
                 asking.decisions.plan(Planned {
@@ -606,10 +611,9 @@ impl AppWindow {
             // offer describes anything that could happen when a folder meets a file. The
             // refusal does not depend on that answer, which is why the default one may be
             // handed in here — a unit test pins that.
-            let situation =
-                MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::default());
+            let situation = MoveSituation::of(&item, ExistingDir::default());
             if let MoveMechanism::Refused(clash) = choose_move_mechanism(situation) {
-                asking.decisions.messages.push(clash.message_at(&target, ConflictOperation::Move));
+                asking.decisions.messages.push(clash.message_for(&item, ConflictOperation::Move));
                 asking.decisions.refused += 1;
                 continue;
             }
@@ -632,10 +636,10 @@ impl AppWindow {
             // The "Replace all" button appears only when more items are still to come
             let has_more = index < asking.items.len();
             let window = asking.window.clone();
-            let (asked_source, asked_target) = (source.clone(), target.clone());
+            let asked_target = target.clone();
             Self::show_replace_dialog(
                 &window,
-                &asked_source,
+                &item,
                 &asked_target,
                 ConflictOperation::Move,
                 has_more,
