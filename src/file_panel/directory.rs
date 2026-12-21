@@ -262,13 +262,10 @@ fn read_remote_entries(
     show_hidden: bool,
     cancellable: Option<&gio::Cancellable>,
 ) -> (Vec<EntryData>, Option<String>) {
-    let mut entries = Vec::new();
-    let mut titles = Vec::new();
-
     // `for_path` maps the FUSE path back to its `sftp://` URI, so the enumeration goes
     // straight to gvfs. Cheap: 4.4 µs, measured. An administrator's place has no FUSE path,
     // and `gfile` makes its `admin://` file instead.
-    let mut listing = match crate::gfile::listing(
+    let listing = match crate::gfile::listing(
         &crate::gfile::file(path),
         REMOTE_ATTRIBUTES,
         gio::FileQueryInfoFlags::NONE,
@@ -281,29 +278,60 @@ fn read_remote_entries(
             // freed. Anything else is worth saying out loud.
             if error.matches(gio::IOErrorEnum::Cancelled) {
                 debug!(path = %path.display(), "The listing was cancelled");
-                return (entries, None);
+                return (Vec::new(), None);
             }
             warn!(path = %path.display(), %error, "Failed to list the directory on the server");
-            return (entries, Some(tr!("Could not open the folder: {}", error)));
+            return (Vec::new(), Some(tr!("Could not open the folder: {}", error)));
         }
     };
 
     // An archive's `..`, or anything else no file could be called, is not listed: the
     // listing passes it over and the log says so. Shown, it was a second ".." row, and Enter
     // on it led to gvfs's own folder of every mount.
-    for info in &mut listing {
+    let read = remote_entries(path, listing, show_hidden);
+    // True of what was read, whether or not the rest could be.
+    if !crate::admin::is_admin(path) {
+        crate::remote::learn_titles(read.titles);
+    }
+    (read.entries, read.error)
+}
+
+/// What a listing on a server gave: see [`remote_entries`].
+struct RemoteRead {
+    entries: Vec<EntryData>,
+    /// The entries whose title is not their name, by path (Google Drive's).
+    titles: Vec<(PathBuf, String)>,
+    /// Why the listing stopped short of its end, when it did.
+    error: Option<String>,
+}
+
+/// The entries of `path` a listing on a server gives, each entry's read as the listing
+/// hands it on. The first error ends the listing, and what came before it is not the
+/// folder: it comes back as an error and no entries, as a folder that would not open
+/// does — the panel stays where it was, or keeps the rows it had. It used to be passed
+/// over, and a connection lost halfway showed half the folder as the whole of it. A
+/// cancelled listing comes back with neither: nobody is waiting for it.
+fn remote_entries(
+    path: &Path,
+    infos: impl IntoIterator<Item = Result<gio::FileInfo, glib::Error>>,
+    show_hidden: bool,
+) -> RemoteRead {
+    let mut entries = Vec::new();
+    let mut titles = Vec::new();
+    for info in infos {
         let info = match info {
             Ok(info) => info,
-            // The cancellable reaches each entry's read now, not only the first answer — and
-            // a cancelled read gives the same error again every time, so nothing more is
+            // The cancellable reaches each entry's read, not only the first answer — and a
+            // cancelled read gives the same error again every time, so nothing more is
             // asked after one.
             Err(error) if error.matches(gio::IOErrorEnum::Cancelled) => {
                 debug!(path = %path.display(), "The listing was cancelled");
-                return (Vec::new(), None);
+                return RemoteRead { entries: Vec::new(), titles, error: None };
             }
             Err(error) => {
-                warn!(path = %path.display(), %error, "Failed to read an entry from the server");
-                break;
+                warn!(path = %path.display(), %error, read = entries.len(), "The listing on the server stopped short");
+                let error = Some(tr!("Could not read the whole folder: {}", error));
+                return RemoteRead { entries: Vec::new(), titles, error };
             }
         };
 
@@ -320,11 +348,7 @@ fn read_remote_entries(
 
         entries.push(entry_from_info(entry_path, &info));
     }
-
-    if !crate::admin::is_admin(path) {
-        crate::remote::learn_titles(titles);
-    }
-    (entries, None)
+    RemoteRead { entries, titles, error: None }
 }
 
 /// One path's entry, as a row of the list would hold it: what the properties window has
@@ -955,5 +979,71 @@ mod tests {
     #[test]
     fn the_root_has_no_parent_row() {
         assert!(read(Path::new("/")).parent.is_none());
+    }
+
+    /// An entry as a server's listing hands it on.
+    fn info(name: &str) -> gio::FileInfo {
+        let info = gio::FileInfo::new();
+        info.set_name(name);
+        info.set_display_name(name);
+        info.set_file_type(gio::FileType::Regular);
+        info.set_is_symlink(false);
+        info
+    }
+
+    fn remote_names(read: &RemoteRead) -> Vec<&str> {
+        read.entries.iter().map(|entry| entry.name.as_str()).collect()
+    }
+
+    /// A listing read to its end is the folder, hidden names as asked.
+    #[test]
+    fn a_listing_read_to_its_end_is_the_folder() {
+        let infos = ["a", ".hidden", "b"].map(|name| Ok(info(name)));
+        let read = remote_entries(Path::new("/srv"), infos.clone(), false);
+        assert_eq!(remote_names(&read), vec!["a", "b"]);
+        assert_eq!(read.error, None);
+        assert_eq!(remote_names(&remote_entries(Path::new("/srv"), infos, true)).len(), 3);
+    }
+
+    /// A connection lost halfway: what came before is no folder, and nothing after the
+    /// error is asked for.
+    #[test]
+    fn a_listing_that_stops_short_is_an_error_not_half_a_folder() {
+        let lost = glib::Error::new(gio::IOErrorEnum::BrokenPipe, "Connection lost");
+        let mut asked = 0;
+        let infos = [Ok(info("a")), Err(lost), Ok(info("b"))].into_iter().inspect(|_| asked += 1);
+        let read = remote_entries(Path::new("/srv"), infos, false);
+        assert!(read.entries.is_empty());
+        assert!(read.error.as_deref().is_some_and(|error| error.contains("Connection lost")));
+        assert_eq!(asked, 2, "the listing was read past its error");
+    }
+
+    /// A cancelled listing is neither a folder nor a failure to tell of.
+    #[test]
+    fn a_cancelled_listing_comes_back_with_nothing() {
+        let cancelled = glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled");
+        let read = remote_entries(Path::new("/srv"), [Ok(info("a")), Err(cancelled)], false);
+        assert!(read.entries.is_empty());
+        assert_eq!(read.error, None);
+    }
+
+    /// The reading through GIO, on a folder of this machine: whole, and nothing at all
+    /// once the panel has walked away.
+    #[test]
+    fn a_listing_through_gio_reads_the_folder_unless_called_off() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+
+        let (entries, error) = read_remote_entries(tmp.path(), false, None);
+        let mut found: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        found.sort();
+        assert_eq!((found, error), (vec!["a.txt", "sub"], None));
+
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+        let (entries, error) = read_remote_entries(tmp.path(), false, Some(&cancellable));
+        assert!(entries.is_empty());
+        assert_eq!(error, None);
     }
 }

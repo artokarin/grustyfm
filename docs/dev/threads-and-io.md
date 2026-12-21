@@ -14,7 +14,10 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   `gio::AppInfo::launch_default_for_uri_async` and `gio::Subprocess`, both reaped by
   GLib); and a listing over gvfs passed `Cancellable::NONE`, so a dead server held a
   thread for ever (the panel now keeps the read's `Cancellable` and cancels it when a
-  newer read starts, which is also what makes the generation counter honest). Where a
+  newer read starts, which is also what makes the generation counter honest). The
+  cancellable reaches **each entry's read**, through `gfile::listing`, and not only the
+  first answer: gio-rs's own iterator over an enumerator asks `next_file` with none, and a
+  folder of tens of thousands of entries left behind was read to its end. Where a
   synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
   `gio::spawn_blocking`, which is Gio's own pool and not ours.
 
@@ -33,7 +36,11 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   cancellation flag every 100 ms while parked, so Cancel still stops a paused copy at once.
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
-  empty, which is exactly what an empty directory looks like. An errored listing is also
+  empty, which is exactly what an empty directory looks like. **One read only in part is
+  one that could not be read**: a listing on a server that fails halfway — the connection
+  lost — is an error, "Could not read the whole folder", and nothing it read is shown
+  (`remote_entries` in [directory.rs](../../src/file_panel/directory.rs)). The error was
+  passed over, and half the folder showed as the whole of it. An errored listing is also
   not applied, so the rows already on screen stay: `navigate_to` no longer gates on
   `exists()` and `is_dir()` — two `stat` calls that block the main loop on a hung mount,
   the very freeze the asynchronous read exists to avoid — and instead lets the read
