@@ -159,6 +159,16 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   back is two renames before any deletion**: what the stopped copy made goes out of the way
   under a name of ours, the old folder back, and only then is the unfinished copy deleted —
   deleted first, as it used to be, it held the old folder hidden for as long as that took.
+  **After a move, putting back deletes nothing** (`InItsPlace::NotOurs`): a move on one
+  filesystem goes whole or not at all (`NO_FALLBACK_FOR_MOVE`), so what stands in the
+  folder's place is not an unfinished copy but somebody else's, or the source itself — and
+  it stays, with the old folder beside it under its aside name. It used to be deleted as an
+  unfinished copy. **A move that says it failed is believed only once the disk agrees**
+  (`rename_over`): with the source gone and something in a place that was empty before —
+  free, or its folder taken aside — the move happened, and is done with as one, journal
+  and all; a backend that moved and answered with an error had the moved folder deleted
+  and the old one put back over it, and the source was gone. A file over a file is not
+  judged so: the file there before is no sign.
   What could not be put back or deleted goes into `left_aside` (`CopyOutcome`, `MoveRun`)
   and is said, with the name it is under: a toast after an operation that went through, and
   otherwise the operation fails with it for its reason. It used to go to the log alone.
@@ -177,7 +187,9 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   A native move the backend refuses falls back to the copy engine
   (`falls_back_to_copying`): on `NotSupported` anywhere, and on a plain `Failed` off the
   local disk — that is how libmtp says it cannot move an object. `rename_over` has put back
-  whatever it displaced by then, so the copy starts from the state the move found.
+  whatever it displaced by then, so the copy starts from the state the move found — and
+  where it could not, the old folder left beside what stands in its place, there is no copy:
+  it would replace that, and delete it after.
 
   So merging a folder on one filesystem is **not instant**: a move can replace a
   directory but it cannot pour into one. It costs a full read and write, shows a progress

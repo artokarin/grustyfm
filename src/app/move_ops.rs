@@ -874,6 +874,7 @@ impl AppWindow {
                 Step::Rename { replace_existing_dir } => {
                     let replace_dirs =
                         if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
+                    let aside_before = run.left_aside.len();
                     match crate::copy_manager::rename_over(
                         &item.source,
                         &item.target,
@@ -897,7 +898,10 @@ impl AppWindow {
                                 _ => None,
                             };
                             let native = crate::gfile::file(&item.source).is_native();
-                            if falls_back_to_copying(code, native) {
+                            // The old folder left beside its place: what stands in it is
+                            // not ours, and a copy would replace it, and delete it after.
+                            let left_beside = run.left_aside.len() > aside_before;
+                            if falls_back_to_copying(code, native) && !left_beside {
                                 info!(source = %item.source.display(), %error, "The backend cannot move this; copying it instead");
                                 // rename_over has put back anything it displaced, so the
                                 // copy starts from the state the move found. Its size

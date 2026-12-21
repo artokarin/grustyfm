@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 01:27+0300\n"
+"POT-Creation-Date: 2026-12-22 01:38+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1478,7 +1478,7 @@ msgstr "Переместить сразу, без окна (F6)"
 msgid "Open the move dialog (Shift+F6)"
 msgstr "Открыть окно перемещения (Shift+F6)"
 
-#: src/app/move_ops.rs:692 src/app/move_ops.rs:1111
+#: src/app/move_ops.rs:692 src/app/move_ops.rs:1115
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
@@ -1493,7 +1493,7 @@ msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:1106
+#: src/app/move_ops.rs:1110
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1507,41 +1507,41 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:1122
+#: src/app/move_ops.rs:1126
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] "{n} файл остался в \"{}\""
 msgstr[1] "{n} файла остались в \"{}\""
 msgstr[2] "{n} файлов остались в \"{}\""
 
-#: src/app/move_ops.rs:1137
+#: src/app/move_ops.rs:1141
 msgid "Not everything was moved"
 msgstr "Не всё перемещено"
 
-#: src/app/move_ops.rs:1169
+#: src/app/move_ops.rs:1173
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:1171
+#: src/app/move_ops.rs:1175
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:1204
+#: src/app/move_ops.rs:1208
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:1206
+#: src/app/move_ops.rs:1210
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1209
+#: src/app/move_ops.rs:1213
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
@@ -2933,11 +2933,11 @@ msgstr "Создание симлинка {}"
 msgid "a file or a link is in its place"
 msgstr "на этом месте уже файл или ссылка"
 
-#: src/copy_manager.rs:937
+#: src/copy_manager.rs:958
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:957
+#: src/copy_manager.rs:978
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -2945,7 +2945,15 @@ msgstr ""
 "Старую папку \"{}\" не удалось удалить: она лежит рядом с новой под именем "
 "\"{}\" ({})"
 
-#: src/copy_manager.rs:994
+#: src/copy_manager.rs:1003
+msgid ""
+"The folder \"{}\" was not put back: something else is in its place now, and "
+"the old one is beside it, under the name \"{}\""
+msgstr ""
+"Папка \"{}\" не возвращена на место: там теперь что-то другое, а старая "
+"лежит рядом под именем \"{}\""
+
+#: src/copy_manager.rs:1028
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -2953,7 +2961,7 @@ msgstr ""
 "Папку \"{}\" не удалось вернуть на место: старая лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1009
+#: src/copy_manager.rs:1043
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
@@ -2961,7 +2969,7 @@ msgstr ""
 "Недописанную копию \"{}\" не удалось удалить: она лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1072
+#: src/copy_manager.rs:1141
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 

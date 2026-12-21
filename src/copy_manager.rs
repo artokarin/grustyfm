@@ -883,13 +883,33 @@ fn displaceable(plan: &CopyPlan, dirs: &[PathBuf]) -> Vec<PathBuf> {
 struct DisplacedDirs<'a> {
     moved: Vec<(PathBuf, PathBuf)>, // (aside, original)
     left_aside: &'a mut Vec<String>,
+    in_its_place: InItsPlace,
+}
+
+/// What stands in a displaced folder's place when it is put back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InItsPlace {
+    /// What the interrupted copy made, incomplete by definition: taken away.
+    Unfinished,
+    /// Nothing a move made: one that failed made nothing — `NO_FALLBACK_FOR_MOVE`, it moves
+    /// whole or not at all — so what stands there is somebody else's, or the source itself,
+    /// moved by a backend that said it failed. Left where it is, and the old folder beside
+    /// it. It used to be deleted as an unfinished copy, the moved source with it.
+    NotOurs,
 }
 
 impl<'a> DisplacedDirs<'a> {
-    /// Renames each directory aside. On the first failure everything already moved is
-    /// put back, so the destination is never left half-dismantled.
+    /// Renames each directory aside, for a copy. On the first failure everything already
+    /// moved is put back, so the destination is never left half-dismantled.
     fn displace(targets: &[PathBuf], left_aside: &'a mut Vec<String>) -> FmResult<Self> {
-        Self::displace_with(targets, left_aside, |target, aside| {
+        Self::displace_with(targets, left_aside, InItsPlace::Unfinished, |target, aside| {
+            gfile::rename_to(target, aside, None)
+        })
+    }
+
+    /// [`Self::displace`], for a move: putting back deletes nothing ([`InItsPlace::NotOurs`]).
+    fn displace_for_a_move(targets: &[PathBuf], left_aside: &'a mut Vec<String>) -> FmResult<Self> {
+        Self::displace_with(targets, left_aside, InItsPlace::NotOurs, |target, aside| {
             gfile::rename_to(target, aside, None)
         })
     }
@@ -907,9 +927,10 @@ impl<'a> DisplacedDirs<'a> {
     fn displace_with(
         targets: &[PathBuf],
         left_aside: &'a mut Vec<String>,
+        in_its_place: InItsPlace,
         rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
     ) -> FmResult<Self> {
-        let mut displaced = Self { moved: Vec::new(), left_aside };
+        let mut displaced = Self { moved: Vec::new(), left_aside, in_its_place };
 
         for target in targets {
             let aside = temp_path_beside(target);
@@ -963,15 +984,28 @@ impl<'a> DisplacedDirs<'a> {
         }
     }
 
-    /// The copy did not succeed: put the old directories back where they were.
+    /// The copy or the move did not succeed: put the old directories back where they were.
     ///
     /// What the interrupted copy made stands in the folder's place, incomplete by
     /// definition. It is renamed out of the way first — an instant, as putting the old
     /// folder back is — and deleted last, since that can take a while: it used to be
     /// deleted first, and a window closed meanwhile left the old folder hidden. Where it
-    /// cannot be renamed, it is deleted where it is, as before.
+    /// cannot be renamed, it is deleted where it is, as before. What stands in the place
+    /// after a move is not ours, and stays ([`InItsPlace::NotOurs`]).
     fn restore(&mut self) {
         for (aside, original) in std::mem::take(&mut self.moved) {
+            if self.in_its_place == InItsPlace::NotOurs && gfile::exists(&original) {
+                warn!(
+                    path = %original.display(),
+                    "Something stands where the replaced folder was; it is left beside it"
+                );
+                self.left_aside.push(tr!(
+                    "The folder \"{}\" was not put back: something else is in its place now, and the old one is beside it, under the name \"{}\"",
+                    original.display(),
+                    name_of(&aside)
+                ));
+                continue;
+            }
             let unfinished = if gfile::exists(&original) {
                 let out_of_the_way = temp_path_beside(&original);
                 match gfile::rename_to(&original, &out_of_the_way, None) {
@@ -1052,6 +1086,13 @@ fn name_of(path: &Path) -> String {
 /// a `.grustyfm-tmp-*` entry beside the destination. That is already true of every F5
 /// replace, and it is the safe direction to fail in. What could not be put back or
 /// cleared away while the process lived is said in `left_aside`.
+///
+/// **A move that says it failed is believed only once the disk agrees**, as a rename aside
+/// is ([`DisplacedDirs::displace_with`]): with the source gone and something in a place
+/// that was empty before it — free, or its folder taken aside — the move happened, and is
+/// done with as one. Putting the old folder back used to delete what stood there as an
+/// unfinished copy, and that was the source, moved. A file put over a file is not judged
+/// so: the file there before is no sign of anything.
 pub(crate) fn rename_over(
     source: &Path,
     target: &Path,
@@ -1059,16 +1100,44 @@ pub(crate) fn rename_over(
     left_aside: &mut Vec<String>,
     overwrite: bool,
 ) -> FmResult<()> {
-    let displaced = DisplacedDirs::displace(replace_dirs, left_aside)?;
+    rename_over_with(source, target, replace_dirs, left_aside, overwrite, |source, target| {
+        if overwrite {
+            gfile::move_to(source, target, None)
+        } else {
+            gfile::move_new(source, target, None)
+        }
+    })
+}
+
+/// [`rename_over`], the source moved onto the target by `move_`.
+fn rename_over_with(
+    source: &Path,
+    target: &Path,
+    replace_dirs: &[PathBuf],
+    left_aside: &mut Vec<String>,
+    overwrite: bool,
+    move_: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> FmResult<()> {
+    let displaced = DisplacedDirs::displace_for_a_move(replace_dirs, left_aside)?;
 
     // On the `?` path `displaced` is dropped without `commit`, and its `Drop` puts the
-    // old directory back. Without `overwrite` — nobody answered about anything at
-    // `target` — what is there fails the move with `AlreadyExists` ([`Tops`]).
-    let moved = if overwrite {
-        gfile::move_to(source, target, None)
-    } else {
-        gfile::move_new(source, target, None)
-    };
+    // old directory back — or leaves it beside what stands in its place. Without
+    // `overwrite` — nobody answered about anything at `target` — what is there fails the
+    // move with `AlreadyExists` ([`Tops`]).
+    let moved = move_(source, target);
+    if let Err(error) = &moved {
+        let place_was_empty = !overwrite || replace_dirs.iter().any(|dir| dir == target);
+        if place_was_empty && gfile::absent(source, None) && gfile::exists(target) {
+            warn!(
+                source = %source.display(),
+                target = %target.display(),
+                %error,
+                "A move happened though the backend said it failed"
+            );
+            displaced.commit();
+            return Ok(());
+        }
+    }
     moved.io_ctx(|| tr!("Moving {} to {}", source.display(), target.display()))?;
 
     displaced.commit();
@@ -2449,6 +2518,7 @@ mod tests {
         let result = DisplacedDirs::displace_with(
             &[first.clone(), second.clone()],
             &mut left_aside,
+            InItsPlace::Unfinished,
             |target, aside| {
                 if target == second {
                     Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
@@ -2475,6 +2545,7 @@ mod tests {
         let result = DisplacedDirs::displace_with(
             std::slice::from_ref(&victim),
             &mut left_aside,
+            InItsPlace::Unfinished,
             |target, aside| {
                 std::fs::rename(target, aside)?;
                 Err(std::io::Error::other("the renamed file has no local path"))
@@ -2502,6 +2573,7 @@ mod tests {
         let result = DisplacedDirs::displace_with(
             std::slice::from_ref(&victim),
             &mut left_aside,
+            InItsPlace::Unfinished,
             |_, aside| {
                 std::fs::create_dir(aside)?;
                 Err(std::io::Error::other("refused halfway"))
@@ -2814,6 +2886,85 @@ mod tests {
         assert!(error.is_already_there(), "{error}");
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "second");
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "first");
+    }
+
+    /// A backend that moves and answers with an error: the move happened, and is a move —
+    /// the old folder goes as after any, and nothing is put back over what arrived. It
+    /// used to be deleted as an unfinished copy, and the old folder put back in its place.
+    #[test]
+    fn a_move_that_happened_though_it_said_it_failed_is_a_move() {
+        let said_failed = |source: &Path, target: &Path| {
+            std::fs::rename(source, target)?;
+            Err(std::io::Error::other("the backend answered with an error"))
+        };
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "source");
+        make_temp_file(&source, "new.txt", b"new");
+        let target = make_temp_dir(tmp.path(), "target");
+        make_temp_file(&target, "old.txt", b"old");
+        let mut left_aside = Vec::new();
+        let replace = std::slice::from_ref(&target);
+        rename_over_with(&source, &target, replace, &mut left_aside, true, said_failed).unwrap();
+        assert_eq!(std::fs::read_to_string(target.join("new.txt")).unwrap(), "new");
+        assert_eq!(entries(tmp.path()), vec!["target"], "the old folder is still about");
+        assert!(left_aside.is_empty(), "{left_aside:?}");
+
+        // Into a free place, the same.
+        let free = tmp.path().join("free");
+        rename_over_with(&target, &free, &[], &mut left_aside, false, said_failed).unwrap();
+        assert_eq!(std::fs::read_to_string(free.join("new.txt")).unwrap(), "new");
+    }
+
+    /// A file put over a file is not judged by the disk: the file there before is no sign
+    /// that the move happened. It stays a failure, and nothing is deleted.
+    #[test]
+    fn a_file_over_a_file_that_said_it_failed_stays_a_failure() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_file(tmp.path(), "a.txt", b"new");
+        let target = make_temp_file(tmp.path(), "b.txt", b"old");
+
+        let result = rename_over_with(&source, &target, &[], &mut Vec::new(), true, |a, b| {
+            std::fs::rename(a, b)?;
+            Err(std::io::Error::other("the backend answered with an error"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+    }
+
+    /// A move that did not happen, with something turned up in the folder's place: it is
+    /// not the move's, and stays; the old folder stays beside it, said with the name it is
+    /// under, and the source is where it was.
+    #[test]
+    fn a_failed_move_deletes_nothing_in_the_folders_place() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_dir(tmp.path(), "source");
+        make_temp_file(&source, "new.txt", b"new");
+        let target = make_temp_dir(tmp.path(), "target");
+        make_temp_file(&target, "old.txt", b"old");
+
+        let mut left_aside = Vec::new();
+        let replace = std::slice::from_ref(&target);
+        let result = rename_over_with(&source, &target, replace, &mut left_aside, true, |_, b| {
+            std::fs::create_dir(b)?;
+            std::fs::write(b.join("theirs.txt"), b"theirs")?;
+            Err(std::io::Error::other("refused"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(source.join("new.txt")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(target.join("theirs.txt")).unwrap(), "theirs");
+        let aside = entries(tmp.path())
+            .into_iter()
+            .find(|name| name.starts_with(".grustyfm-tmp-"))
+            .expect("the old folder is gone");
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join(&aside).join("old.txt")).unwrap(),
+            "old"
+        );
+        assert_eq!(left_aside.len(), 1, "{left_aside:?}");
+        assert!(left_aside[0].contains(&aside), "{}", left_aside[0]);
     }
 
     #[test]

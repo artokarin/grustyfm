@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 01:27+0300\n"
+"POT-Creation-Date: 2026-12-22 01:38+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1391,7 +1391,7 @@ msgstr ""
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:692 src/app/move_ops.rs:1111
+#: src/app/move_ops.rs:692 src/app/move_ops.rs:1115
 msgid "Move error"
 msgstr ""
 
@@ -1405,7 +1405,7 @@ msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1106
+#: src/app/move_ops.rs:1110
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1414,38 +1414,38 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:1122
+#: src/app/move_ops.rs:1126
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1137
+#: src/app/move_ops.rs:1141
 msgid "Not everything was moved"
 msgstr ""
 
-#: src/app/move_ops.rs:1169
+#: src/app/move_ops.rs:1173
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:1171
+#: src/app/move_ops.rs:1175
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1204
+#: src/app/move_ops.rs:1208
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1206
+#: src/app/move_ops.rs:1210
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1209
+#: src/app/move_ops.rs:1213
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -2767,29 +2767,35 @@ msgstr ""
 msgid "a file or a link is in its place"
 msgstr ""
 
-#: src/copy_manager.rs:937
+#: src/copy_manager.rs:958
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:957
+#: src/copy_manager.rs:978
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:994
+#: src/copy_manager.rs:1003
+msgid ""
+"The folder \"{}\" was not put back: something else is in its place now, and "
+"the old one is beside it, under the name \"{}\""
+msgstr ""
+
+#: src/copy_manager.rs:1028
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1009
+#: src/copy_manager.rs:1043
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1072
+#: src/copy_manager.rs:1141
 msgid "Moving {} to {}"
 msgstr ""
 
