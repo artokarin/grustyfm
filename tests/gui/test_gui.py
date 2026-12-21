@@ -6732,6 +6732,35 @@ def test_restoring_is_an_operation_that_pauses_and_stops():
 
 @NEEDS_KEYBOARD
 @NEEDS_TEST_TRASH
+def test_a_sticks_trash_copied_elsewhere_is_a_folder_like_any_other():
+    """A copy of a stick, made with its trash in it, is a folder: its `.Trash-$uid/files`
+    shows what is in it, not the wastebasket, and F8 there puts a file into the wastebasket
+    as anywhere. A disk's trash is at the top of a mounted filesystem, nowhere else.
+
+    Told by its shape alone, the copy showed the real wastebasket in its place, "Empty the
+    Wastebasket…" and all, and its own files could be neither changed nor put back.
+    """
+    trash = os.path.join("backup", "stick", f".Trash-{os.getuid()}")
+    files = {
+        os.path.join(trash, "files", "a.txt"): "a",
+        os.path.join(trash, "info", "a.txt.trashinfo"):
+            "[Trash Info]\nPath=a.txt\nDeletionDate=2026-12-01T10:00:00\n",
+    }
+    with App(files=files) as app:
+        folder = app.path(trash, "files")
+        app.go_to(folder)
+        _wait_until(lambda: "a.txt" in app.panel_files(0), "the folder's own file is not shown")
+        assert app.panel_path(0) == folder, f"the panel went to {app.panel_path(0)}"
+
+        app.focus_row("a.txt")
+        app.press("F8")
+        app.click("Удалить", root=app.app_root())
+        _wait_until(lambda: not os.path.exists(os.path.join(folder, "a.txt")), "F8 put nothing away")
+        _wait_until(lambda: _trashed(app) == ["a.txt"], "the file did not go into the wastebasket")
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_deleting_from_the_wastebasket_is_for_good_and_waits_for_the_number():
     with App(files=["alpha.txt", "beta.txt"], settings=TYPED) as app:
         _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt")

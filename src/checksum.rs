@@ -117,9 +117,10 @@ fn digest(reader: &mut impl Read, algorithm: Algorithm, done: &AtomicU64) -> io:
     digest_through(reader, &mut vec![0u8; BLOCK], false, algorithm, done, &mut never)
 }
 
-/// [`digest`], reading into `block`. `direct` says the reader is past the page cache: a read
-/// there that comes back short is the end of the file, and is not followed by another, at
-/// an offset `O_DIRECT` would refuse.
+/// The digest of everything `reader` gives, in lower-case hex, read into `block`: `done`
+/// counts the bytes as they go by, and `stop` is asked after each block ([`Stop`]). `direct`
+/// says the reader is past the page cache: a read there that comes back short is the end
+/// of the file, and is not followed by another, at an offset `O_DIRECT` would refuse.
 fn digest_through(
     reader: &mut impl Read,
     block: &mut [u8],

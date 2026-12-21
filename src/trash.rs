@@ -19,7 +19,7 @@
 //! `.Trash-$uid/files/<name>` or `.Trash/$uid/files/<name>`. A panel's rows hold those
 //! paths, so a folder in the wastebasket is walked into and looked at as a folder is,
 //! read-only; and where a path is in the wastebasket is told by its shape ([`locate`]), as
-//! an archive's is by the mount's name. Where an item came from and when is read from its
+//! an archive's is by the mount's name — a disk's own trash only at a filesystem's top. Where an item came from and when is read from its
 //! `.trashinfo` ([`parse_info`]) — gvfs's `trash::orig-path` is a byte string, and a path
 //! need not be UTF-8. A panel shows the wastebasket standing at the home trash's `files`
 //! ([`root`]), so that going there, back and forth and refreshing are a folder's.
@@ -107,16 +107,132 @@ impl Located {
     }
 }
 
-/// Where `path` is in the wastebasket, if it is in it at all. Told by the path alone: it
-/// is asked of every path a panel shows.
+/// Where `path` is in the wastebasket, if it is in it at all. Told by the path, and for a
+/// disk's own trash by the mount table: it is asked of every path a panel shows, and nothing
+/// here asks the disk.
 pub fn locate(path: &Path) -> Option<Located> {
-    locate_under(path, &home_trash(), uid())
+    locate_under(path, &home_trash(), uid(), &is_mount_point)
 }
 
-fn locate_under(path: &Path, home: &Path, uid: u32) -> Option<Located> {
+/// Whether a trash at `path`'s top is a trash — `path` the mount point of a filesystem whose
+/// trash gvfsd-trash keeps ([`keeps_a_trash`]). Asked of GLib's mount table, the one
+/// gvfsd-trash reads, and kept for a couple of seconds: a wastebasket of thousands of items
+/// on a stick asks it for each. Not kept until GLib says the table changed: its
+/// `g_unix_mount_entries_changed_since` answered yes at once after the table was read
+/// (measured, GLib 2.88 — no mount monitor running to give it a time).
+fn is_mount_point(path: &Path) -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    #[cfg(test)]
+    if TEST_MOUNTS.with_borrow(|points| points.iter().any(|point| point == path)) {
+        return true;
+    }
+    static POINTS: Mutex<Option<(Instant, Vec<PathBuf>)>> = Mutex::new(None);
+    let mut points = POINTS.lock().unwrap_or_else(|poison| poison.into_inner());
+    if points.as_ref().is_none_or(|(read, _)| read.elapsed() >= Duration::from_secs(2)) {
+        *points = Some((Instant::now(), trash_mounts()));
+    }
+    points.as_ref().is_some_and(|(_, points)| points.iter().any(|point| point == path))
+}
+
+/// The mount points whose filesystems gvfsd-trash keeps a trash of: GLib's mount table, as
+/// gvfsd-trash reads it, each mount judged by [`keeps_a_trash`] with its options, GLib's
+/// "system internal" and the options of its line in fstab.
+///
+/// Through GLib's own calls — `g_unix_mounts_get` and the rest, which GLib 2.84 renamed
+/// (`g_unix_mount_entries_get`) and 24.04's 2.80 has not — rather than a reading of the
+/// table of our own: whether a mount is system internal goes by its path, its type, its
+/// device and its root, and its options take in what libmount keeps in `/run/mount/utab`.
+fn trash_mounts() -> Vec<PathBuf> {
+    use std::ffi::CStr;
+    use std::os::unix::ffi::OsStrExt;
+    let (points, _) = gio_unix::MountPoint::mount_points();
+    let fstab: Vec<(PathBuf, Option<String>)> = points
+        .iter()
+        .map(|point| (point.mount_path(), point.options().map(String::from)))
+        .collect();
+    let text = |pointer: *const std::ffi::c_char| {
+        // SAFETY: a string an entry holds, NUL-terminated, valid while the entry is; read
+        // and copied before it is freed.
+        (!pointer.is_null()).then(|| unsafe { CStr::from_ptr(pointer) }.to_bytes().to_vec())
+    };
+    let mut kept = Vec::new();
+    // SAFETY: `g_unix_mounts_get` hands over a list it allocated and the entries in it; each
+    // entry is read through GLib's getters, then freed with `g_unix_mount_free`, and the list
+    // with `g_list_free` once its nodes have all been read.
+    unsafe {
+        let list = gio_unix::ffi::g_unix_mounts_get(std::ptr::null_mut());
+        let mut node = list;
+        while !node.is_null() {
+            let entry = (*node).data as *mut gio_unix::ffi::GUnixMountEntry;
+            let path = text(gio_unix::ffi::g_unix_mount_get_mount_path(entry))
+                .map(|bytes| PathBuf::from(std::ffi::OsStr::from_bytes(&bytes)));
+            let options = text(gio_unix::ffi::g_unix_mount_get_options(entry))
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            let internal = gio_unix::ffi::g_unix_mount_is_system_internal(entry) != 0;
+            gio_unix::ffi::g_unix_mount_free(entry);
+            if let Some(path) = path {
+                let listed = fstab.iter().find(|(point, _)| *point == path);
+                let in_fstab = listed.and_then(|(_, options)| options.as_deref());
+                if keeps_a_trash(options.as_deref(), internal, in_fstab) {
+                    kept.push(path);
+                }
+            }
+            node = (*node).next;
+        }
+        glib::ffi::g_list_free(list);
+    }
+    kept
+}
+
+/// Whether gvfsd-trash keeps the trash of a mounted filesystem: the other side of its
+/// `ignore_trash_mount` (gvfs, `daemon/trashlib/trashwatcher.c`). `x-gvfs-trash` among the
+/// mount's `options` takes it, `x-gvfs-notrash` leaves it out; with no options, or a mount
+/// GLib calls system internal (`internal`: `/`, `/boot`, `/tmp`, `/run/user/…` here), its
+/// line in fstab (`fstab`) is asked the same; and what neither settles is kept unless it is
+/// system internal.
+///
+/// A trash at the top of any mount point was taken for one, and one gvfsd-trash does not
+/// keep — `/.Trash-1000`, a disk marked `x-gvfs-notrash` — showed the real wastebasket in
+/// its place, as a trash anywhere did before ([`own_trash_of`]).
+fn keeps_a_trash(options: Option<&str>, internal: bool, fstab: Option<&str>) -> bool {
+    let says = |options: &str| {
+        if options.contains("x-gvfs-trash") {
+            Some(true)
+        } else if options.contains("x-gvfs-notrash") {
+            Some(false)
+        } else {
+            None
+        }
+    };
+    if let Some(answer) = options.and_then(says) {
+        return answer;
+    }
+    if (options.is_none() || internal)
+        && let Some(answer) = fstab.and_then(says)
+    {
+        return answer;
+    }
+    !internal
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Folders a test takes for a filesystem's top: a temporary folder stands for a stick's.
+    static TEST_MOUNTS: std::cell::RefCell<Vec<PathBuf>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
+}
+
+fn locate_under(
+    path: &Path,
+    home: &Path,
+    uid: u32,
+    is_mount_point: &dyn Fn(&Path) -> bool,
+) -> Option<Located> {
     let (trash, rest) = match path.strip_prefix(home.join("files")) {
         Ok(rest) => (Trash { dir: home.to_path_buf(), topdir: None }, rest),
-        Err(_) => own_trash_of(path, uid)?,
+        Err(_) => own_trash_of(path, uid, is_mount_point)?,
     };
     let mut parts = rest.components();
     let top = parts.next().map(|part| part.as_os_str().to_os_string());
@@ -124,7 +240,19 @@ fn locate_under(path: &Path, home: &Path, uid: u32) -> Option<Located> {
 }
 
 /// The filesystem's own trash `path` is in, and the way down from its `files`.
-fn own_trash_of(path: &Path, uid: u32) -> Option<(Trash, &Path)> {
+///
+/// Only at the top of a mounted filesystem, as the specification has it, and one whose trash
+/// gvfsd-trash keeps (`is_mount_point`, [`keeps_a_trash`]): a `.Trash-1000/files` anywhere
+/// else is a folder like any other. Told by its shape
+/// alone, the copy of a stick that `rsync -a` had made with its trash in it showed the real
+/// wastebasket in its place, "Empty the Wastebasket…" and all, and its own files could be
+/// neither changed nor put back. On a server or in an archive there is no such top: gvfs
+/// mounts them all under one FUSE mount point, and no trash of theirs is gvfsd-trash's.
+fn own_trash_of<'a>(
+    path: &'a Path,
+    uid: u32,
+    is_mount_point: &dyn Fn(&Path) -> bool,
+) -> Option<(Trash, &'a Path)> {
     let users = format!(".Trash-{uid}");
     let uid = uid.to_string();
     let mut top = PathBuf::new();
@@ -133,12 +261,15 @@ fn own_trash_of(path: &Path, uid: u32) -> Option<(Trash, &Path)> {
         let name = component.as_os_str();
         let rest = components.as_path();
         if name == users.as_str() {
-            if let Ok(below) = rest.strip_prefix("files") {
+            if let Ok(below) = rest.strip_prefix("files")
+                && is_mount_point(&top)
+            {
                 let trash = Trash { dir: top.join(name), topdir: Some(top) };
                 return Some((trash, below));
             }
         } else if name == ".Trash"
             && let Ok(below) = rest.strip_prefix(Path::new(&uid).join("files"))
+            && is_mount_point(&top)
         {
             let trash = Trash { dir: top.join(name).join(&uid), topdir: Some(top) };
             return Some((trash, below));
@@ -727,6 +858,7 @@ mod tests {
     fn top_with(items: &[(&str, &str, bool)]) -> (tempfile::TempDir, Trash) {
         let tmp = tempfile::TempDir::new().unwrap();
         let top = tmp.path().to_path_buf();
+        TEST_MOUNTS.with_borrow_mut(|points| points.push(top.clone()));
         let trash = Trash { dir: top.join(format!(".Trash-{}", uid())), topdir: Some(top) };
         std::fs::create_dir_all(trash.files()).unwrap();
         std::fs::create_dir_all(trash.dir.join("info")).unwrap();
@@ -743,10 +875,18 @@ mod tests {
         (tmp, trash)
     }
 
+    /// The mount points of the tests of placing a path: a stick, a disk, a backup disk, and
+    /// gvfs's one FUSE mount.
+    fn mounted(path: &Path) -> bool {
+        ["/", "/media/u/STICK", "/mnt/disk", "/mnt/backup", "/run/user/1000/gvfs"]
+            .iter()
+            .any(|point| Path::new(point) == path)
+    }
+
     #[test]
     fn a_path_is_placed_in_the_wastebasket_by_its_shape() {
         let home = Path::new("/home/u/.local/share/Trash");
-        let at = |path: &str| locate_under(Path::new(path), home, 1000);
+        let at = |path: &str| locate_under(Path::new(path), home, 1000, &mounted);
         let top = at("/home/u/.local/share/Trash/files").unwrap();
         assert_eq!((top.top, top.trash.topdir), (None, None));
         let inner = at("/home/u/.local/share/Trash/files/docs.2/a/b").unwrap();
@@ -768,6 +908,61 @@ mod tests {
         ] {
             assert_eq!(at(path), None, "{path}");
         }
+    }
+
+    /// Through GLib's own table: the root and the kernel's own filesystems are system
+    /// internal on any machine, and keep no trash; what is kept is mounted.
+    #[test]
+    fn the_mount_table_is_read_as_gvfsd_trash_reads_it() {
+        let kept = trash_mounts();
+        for internal in ["/", "/proc", "/sys", "/dev"] {
+            assert!(!kept.contains(&PathBuf::from(internal)), "{internal} keeps a trash");
+        }
+        let table = crate::mounts::table();
+        let table = String::from_utf8_lossy(&table);
+        for point in &kept {
+            let point = point.to_string_lossy().replace(' ', "\\040");
+            assert!(table.lines().any(|line| line.split(' ').nth(1) == Some(&point)), "{point}");
+        }
+    }
+
+    /// The mounts whose trash gvfsd-trash keeps: its options settle it, then fstab's for one
+    /// with none or one GLib calls system internal, and failing both, all but those.
+    #[test]
+    fn a_trash_is_kept_where_gvfsd_trash_keeps_one() {
+        let stick = "rw,nosuid,nodev,relatime,uid=1000,uhelper=udisks2";
+        assert!(keeps_a_trash(Some(stick), false, None));
+        assert!(!keeps_a_trash(Some("rw,relatime"), true, None), "the root, /tmp, /boot");
+        assert!(!keeps_a_trash(Some("rw,x-gvfs-notrash"), false, None));
+        assert!(keeps_a_trash(Some("rw,x-gvfs-trash"), true, None));
+        // Said in fstab only: asked there for an internal mount, or one with no options.
+        assert!(keeps_a_trash(Some("rw,relatime"), true, Some("defaults,x-gvfs-trash")));
+        assert!(!keeps_a_trash(None, false, Some("defaults,x-gvfs-notrash")));
+        assert!(keeps_a_trash(Some("rw"), false, Some("defaults,x-gvfs-notrash")));
+        assert!(keeps_a_trash(None, false, None));
+    }
+
+    /// A disk's trash is at the top of a mounted filesystem, and nowhere else: the copy of a
+    /// stick on a backup disk, trash and all, is a folder; so is one on a server or in an
+    /// archive, which gvfs mounts under its one FUSE mount point.
+    #[test]
+    fn a_trash_shaped_folder_away_from_a_filesystems_top_is_a_folder() {
+        let home = Path::new("/home/u/.local/share/Trash");
+        let at = |path: &str| locate_under(Path::new(path), home, 1000, &mounted);
+        for path in [
+            "/mnt/backup/stick/.Trash-1000/files",
+            "/mnt/backup/stick/.Trash-1000/files/x.jpg",
+            "/mnt/backup/stick/.Trash/1000/files/x",
+            "/run/user/1000/gvfs/sftp:host=example-server/.Trash-1000/files/x",
+            "/run/user/1000/gvfs/archive:host=file%253A%252F%252F%252Fa.zip/.Trash-1000/files",
+        ] {
+            assert_eq!(at(path), None, "{path}");
+        }
+        let backup = at("/mnt/backup/.Trash-1000/files/x.jpg").unwrap();
+        assert_eq!(backup.trash.topdir.as_deref(), Some(Path::new("/mnt/backup")));
+        // A trash at a disk's top, inside a folder copied there, is still that disk's.
+        let nested = at("/mnt/backup/.Trash-1000/files/stick/.Trash-1000/files/y").unwrap();
+        assert_eq!(nested.top.as_deref(), Some(OsStr::new("stick")));
     }
 
     #[test]

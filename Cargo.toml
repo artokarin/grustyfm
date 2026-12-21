@@ -16,8 +16,10 @@ license = "GPL-3.0-or-later"
 gtk = { version = "0.11", package = "gtk4", features = ["v4_14", "blueprint"] }
 libadwaita = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 gio = { version = "0.22", features = ["v2_76"] }
-# What gio keeps for Unix alone since 0.21: DesktopAppInfo, FileDescriptorBased.
-gio-unix = "0.22"
+# What gio keeps for Unix alone since 0.21: DesktopAppInfo, FileDescriptorBased, the mount
+# table. v2_66, the latest of its features at or below gio's v2_76, for a mount's options
+# (2.58); its MountEntry wants 2.84, which 24.04 has not.
+gio-unix = { version = "0.22", features = ["v2_66"] }
 glib = { version = "0.22", features = ["v2_76"] }
 # gettext-system links the libintl that is already part of glibc. Without the feature
 # the crate builds its own copy of GNU gettext from source, which is both slow and

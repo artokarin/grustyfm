@@ -21,8 +21,19 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
   (`trash::root`), so that going there, back and forth and refreshing are a folder's; the
   listing there is every trash's items, each by the name it had, with "Original location"
   (the folder column, retitled) and "Deleted", a column only it has. Where a path is in it is
-  told by the path's shape (`trash::locate`), as an archive's is by the mount's name, and the
-  three funnels ask it first: it is shown `trash:///docs/a`, its crumbs start at the
+  told by the path's shape (`trash::locate`), as an archive's is by the mount's name — **a
+  disk's own trash only at the top of a mounted filesystem whose trash gvfsd-trash keeps**:
+  its own rule, `ignore_trash_mount` in gvfs's `trashwatcher.c`, through the same GLib calls
+  (`trash::keeps_a_trash` over `g_unix_mounts_get`): `x-gvfs-trash` takes a mount,
+  `x-gvfs-notrash` leaves it out, fstab is asked for one with no options or one GLib calls
+  system internal, and the rest is kept unless it is that — `/`, `/boot`, `/tmp` and
+  `/run/user/…` are, here. The table is read again after two seconds: GLib's "changed since"
+  answered yes at once after it was read. Told by its shape alone, a stick copied with
+  `rsync -a`, its `.Trash-1000` and all, showed the real wastebasket in the copy's place, and
+  its files could be neither changed nor put back; the first fix took any mount point's top,
+  and `/.Trash-1000` was the wastebasket still. On a server or in an archive there is no such
+  top, gvfs mounting them all under one FUSE mount point, which GLib calls system internal
+  besides. The three funnels ask it first: it is shown `trash:///docs/a`, its crumbs start at the
   wastebasket's icon, ".." from an item leads to the top and from the top nowhere.
   `trash:///` typed in the path entry goes there, even before anything has gone in. It is
   no visit. A folder in it can be walked into and looked at, read-only: F2, F4, F5 and F6

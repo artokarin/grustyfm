@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 22:32+0300\n"
+"POT-Creation-Date: 2026-12-21 23:58+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -2797,7 +2797,7 @@ msgstr "\"{}\" там уже нет"
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:476 src/trash.rs:578
+#: src/app/undo.rs:476 src/trash.rs:709
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
@@ -3410,7 +3410,7 @@ msgstr "Домашняя папка"
 msgid "Desktop"
 msgstr "Рабочий стол"
 
-#: src/file_panel/volumes.rs:38 src/trash.rs:199
+#: src/file_panel/volumes.rs:38 src/trash.rs:330
 msgid "Wastebasket"
 msgstr "Корзина"
 
@@ -3808,25 +3808,25 @@ msgstr "Не удаётся разобрать команду терминала
 msgid "Could not start the terminal: {}"
 msgstr "Не удалось запустить терминал: {}"
 
-#: src/trash.rs:234
+#: src/trash.rs:365
 msgid "Files in the wastebasket cannot be changed; restore them first"
 msgstr "Файлы в корзине нельзя менять — сначала восстановите их"
 
-#: src/trash.rs:236
+#: src/trash.rs:367
 msgid ""
 "Files cannot be copied or moved out of the wastebasket; restore them first"
 msgstr "Из корзины нельзя копировать и переносить — сначала восстановите файлы"
 
-#: src/trash.rs:239
+#: src/trash.rs:370
 msgid ""
 "Files cannot be copied or moved into the wastebasket; delete them with F8"
 msgstr "В корзину нельзя копировать и переносить — удалите файлы клавишей F8"
 
-#: src/trash.rs:241
+#: src/trash.rs:372
 msgid "A folder cannot be created in the wastebasket"
 msgstr "В корзине нельзя создать папку"
 
-#: src/trash.rs:243
+#: src/trash.rs:374
 msgid ""
 "Nothing inside a folder in the wastebasket can be deleted; delete or restore "
 "the whole folder"
@@ -3834,15 +3834,15 @@ msgstr ""
 "Внутри папки из корзины ничего удалить нельзя — удалите или восстановите "
 "папку целиком"
 
-#: src/trash.rs:245
+#: src/trash.rs:376
 msgid "The wastebasket cannot be searched"
 msgstr "В корзине нельзя искать"
 
-#: src/trash.rs:577
+#: src/trash.rs:708
 msgid "\"{}\" is not in the wastebasket any more"
 msgstr "\"{}\" в корзине уже нет"
 
-#: src/trash.rs:579
+#: src/trash.rs:710
 msgid "\"{}\" could not be put back: {}"
 msgstr "Не удалось вернуть \"{}\": {}"
 

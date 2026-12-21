@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 22:32+0300\n"
+"POT-Creation-Date: 2026-12-21 23:58+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2636,7 +2636,7 @@ msgstr ""
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:476 src/trash.rs:578
+#: src/app/undo.rs:476 src/trash.rs:709
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
@@ -3218,7 +3218,7 @@ msgstr ""
 msgid "Desktop"
 msgstr ""
 
-#: src/file_panel/volumes.rs:38 src/trash.rs:199
+#: src/file_panel/volumes.rs:38 src/trash.rs:330
 msgid "Wastebasket"
 msgstr ""
 
@@ -3600,39 +3600,39 @@ msgstr ""
 msgid "Could not start the terminal: {}"
 msgstr ""
 
-#: src/trash.rs:234
+#: src/trash.rs:365
 msgid "Files in the wastebasket cannot be changed; restore them first"
 msgstr ""
 
-#: src/trash.rs:236
+#: src/trash.rs:367
 msgid ""
 "Files cannot be copied or moved out of the wastebasket; restore them first"
 msgstr ""
 
-#: src/trash.rs:239
+#: src/trash.rs:370
 msgid ""
 "Files cannot be copied or moved into the wastebasket; delete them with F8"
 msgstr ""
 
-#: src/trash.rs:241
+#: src/trash.rs:372
 msgid "A folder cannot be created in the wastebasket"
 msgstr ""
 
-#: src/trash.rs:243
+#: src/trash.rs:374
 msgid ""
 "Nothing inside a folder in the wastebasket can be deleted; delete or restore "
 "the whole folder"
 msgstr ""
 
-#: src/trash.rs:245
+#: src/trash.rs:376
 msgid "The wastebasket cannot be searched"
 msgstr ""
 
-#: src/trash.rs:577
+#: src/trash.rs:708
 msgid "\"{}\" is not in the wastebasket any more"
 msgstr ""
 
-#: src/trash.rs:579
+#: src/trash.rs:710
 msgid "\"{}\" could not be put back: {}"
 msgstr ""
 
