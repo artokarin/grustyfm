@@ -410,7 +410,7 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
                 return glib::ControlFlow::Break;
             }
             State::Waiting => {
-                overall_status_label.set_text(&tr!("Waiting: the disk is busy"));
+                overall_status_label.set_text(&operation.waiting_line());
                 rate_label.set_visible(false);
                 pause_button.set_label(&tr!("Start now"));
                 return glib::ControlFlow::Continue;

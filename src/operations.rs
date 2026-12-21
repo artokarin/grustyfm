@@ -86,7 +86,9 @@ pub enum Disk {
 }
 
 /// What an operation reads and writes, for the queue. Asked about off the main thread —
-/// on a server every question is a round trip.
+/// on a server every question is a round trip — and once a folder of sources
+/// ([`standing_for`]): 5000 files from a server were 5000 questions, and 5000 more for a
+/// move, with the operation saying meanwhile that its disk was busy.
 pub enum Footprint {
     /// Reads the sources, writes into the destination.
     Copy { sources: Vec<PathBuf>, destination: PathBuf },
@@ -104,26 +106,29 @@ pub enum Footprint {
 
 impl Footprint {
     fn disks(&self) -> Vec<Disk> {
+        let mounts = crate::mounts::all(&crate::mounts::table());
         let paths: Vec<&Path> = match self {
             Footprint::Copy { sources, destination } => sources
                 .iter()
-                .map(PathBuf::as_path)
+                .map(|source| standing_for(source, &mounts))
                 .chain(std::iter::once(destination.as_path()))
                 .collect(),
             Footprint::Move { moves, merges } => {
-                if Self::only_renames(moves, *merges) {
+                if Self::only_renames(moves, *merges, &mounts) {
                     return Vec::new();
                 }
                 moves
                     .iter()
-                    .flat_map(|(source, folder)| [source.as_path(), folder.as_path()])
+                    .flat_map(|(source, folder)| [standing_for(source, &mounts), folder.as_path()])
                     .collect()
             }
             Footprint::Delete | Footprint::Restore => return Vec::new(),
         };
+        let mut asked = HashSet::new();
         let mut disks = Vec::new();
         for path in paths {
-            if let Some(disk) = disk_of(path)
+            if asked.insert(path)
+                && let Some(disk) = disk_of(path)
                 && !disks.contains(&disk)
             {
                 disks.push(disk);
@@ -133,10 +138,28 @@ impl Footprint {
     }
 
     /// Whether a move writes no data: every source is on its folder's filesystem, and no
-    /// folder is merged into — a merge copies even there.
-    fn only_renames(moves: &[(PathBuf, PathBuf)], merges: bool) -> bool {
-        !merges
-            && moves.iter().all(|(source, folder)| crate::gfile::same_filesystem(source, folder))
+    /// folder is merged into — a merge copies even there. Asked once a folder of sources
+    /// and a folder they go to.
+    fn only_renames(moves: &[(PathBuf, PathBuf)], merges: bool, mounts: &HashSet<PathBuf>) -> bool {
+        if merges {
+            return false;
+        }
+        let pairs: HashSet<(&Path, &Path)> = moves
+            .iter()
+            .map(|(source, folder)| (standing_for(source, mounts), folder.as_path()))
+            .collect();
+        pairs.into_iter().all(|(source, folder)| crate::gfile::same_filesystem(source, folder))
+    }
+}
+
+/// What a source's disk is asked about: its folder, which answers once for everything in
+/// it — but the source itself where that may be a filesystem of its own: a mount point, or
+/// what stands at the top of one, as each server does in gvfs's FUSE mount, which is no
+/// mount of the table's.
+fn standing_for<'a>(source: &'a Path, mounts: &HashSet<PathBuf>) -> &'a Path {
+    match source.parent() {
+        Some(folder) if !mounts.contains(source) && !mounts.contains(folder) => folder,
+        _ => source,
     }
 }
 
@@ -360,10 +383,21 @@ impl Operation {
             .unwrap_or_default()
     }
 
+    /// What a queued operation says it is waiting for: its disks to be worked out — on a
+    /// server, a question a folder — and then for them to be free. It said the disk was
+    /// busy all along, with nothing on it.
+    pub fn waiting_line(&self) -> String {
+        if self.disks.borrow().is_none() {
+            tr!("Preparing...")
+        } else {
+            tr!("Waiting: the disk is busy")
+        }
+    }
+
     /// The line under the operation's bar, and whether it says something went wrong.
     pub fn status_line(&self) -> (String, bool) {
         match self.state() {
-            State::Waiting => (tr!("Waiting: the disk is busy"), false),
+            State::Waiting => (self.waiting_line(), false),
             State::Ended(OperationOutcome::Failed(message)) => (message, true),
             State::Ended(OperationOutcome::Cancelled) => (tr!("Cancelled"), false),
             State::Ended(OperationOutcome::Completed) => (tr!("Done"), false),
@@ -877,6 +911,45 @@ mod tests {
         assert!(Footprint::Delete.disks().is_empty());
     }
 
+    /// The disk of a source is asked of its folder, once for all in it — of the source
+    /// itself where that is a mount point, or at the top of one.
+    #[test]
+    fn a_sources_disk_is_asked_of_its_folder_but_at_a_mount() {
+        let mounts: HashSet<PathBuf> =
+            ["/", "/media/u/stick", "/run/user/1000/gvfs"].into_iter().map(PathBuf::from).collect();
+        let at = |path: &str| standing_for(Path::new(path), &mounts).to_path_buf();
+        assert_eq!(at("/home/u/photos/a.jpg"), PathBuf::from("/home/u/photos"));
+        assert_eq!(at("/media/u/stick/DCIM/a.jpg"), PathBuf::from("/media/u/stick/DCIM"));
+        assert_eq!(at("/media/u/stick"), PathBuf::from("/media/u/stick"));
+        assert_eq!(at("/media/u/stick/a.jpg"), PathBuf::from("/media/u/stick/a.jpg"));
+        let share = "/run/user/1000/gvfs/sftp:host=example-server";
+        assert_eq!(at(share), PathBuf::from(share));
+        assert_eq!(at("/etc"), PathBuf::from("/etc"));
+        assert_eq!(at("/"), PathBuf::from("/"));
+    }
+
+    /// Of a hundred files in one folder, the queue's disks are those of the folder and the
+    /// destination, asked once each.
+    #[test]
+    fn the_disks_of_a_copy_are_those_of_its_folders() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sources: Vec<PathBuf> = (0..100).map(|n| tmp.path().join(format!("{n}.txt"))).collect();
+        let copy = Footprint::Copy { sources, destination: tmp.path().to_path_buf() };
+        assert_eq!(copy.disks(), disk_of(tmp.path()).into_iter().collect::<Vec<_>>());
+    }
+
+    /// A queued operation whose disks are still being worked out says so, not that its disk
+    /// is busy.
+    #[test]
+    fn a_queued_operation_is_preparing_until_its_disks_are_known() {
+        let copy = running(Kind::Copy);
+        *copy.state.borrow_mut() = State::Waiting;
+        *copy.disks.borrow_mut() = None;
+        assert_eq!(copy.status_line(), ("Preparing...".to_string(), false));
+        *copy.disks.borrow_mut() = Some(vec![device("a")]);
+        assert_eq!(copy.status_line(), ("Waiting: the disk is busy".to_string(), false));
+    }
+
     /// An operation running, of `kind`, as the queue holds it.
     fn running(kind: Kind) -> Operation {
         Operation {
@@ -960,12 +1033,13 @@ mod tests {
         std::fs::write(&one, "").unwrap();
         std::fs::write(&two, "").unwrap();
 
+        let mounts = crate::mounts::all(&crate::mounts::table());
         let back = vec![(one.clone(), b.clone()), (two.clone(), a.clone())];
-        assert!(Footprint::only_renames(&back, false));
-        assert!(!Footprint::only_renames(&back, true));
+        assert!(Footprint::only_renames(&back, false, &mounts));
+        assert!(!Footprint::only_renames(&back, true, &mounts));
         // /proc is no temporary folder's filesystem.
         let across = vec![(one, b), (two, PathBuf::from("/proc"))];
-        assert!(!Footprint::only_renames(&across, false));
+        assert!(!Footprint::only_renames(&across, false, &mounts));
     }
 
     #[test]

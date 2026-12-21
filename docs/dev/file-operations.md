@@ -329,7 +329,12 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     (`startable`, pure). A disk is the whole device behind a filesystem (`disk_of`: sysfs
     leads a partition to its disk, a dm-crypt or LVM volume on one device to what is under
     it), or the filesystem itself where there is no device — a gvfs mount, tmpfs. A move
-    that only renames writes no data and takes no turn.
+    that only renames writes no data and takes no turn. **The disks are asked once a
+    folder of sources** (`standing_for`), and of a source itself only where it may be a
+    filesystem of its own — a mount point, or at the top of one, as each server is in gvfs's
+    FUSE mount: 5000 files from a server were 5000 questions, and as many again for a
+    move, the plan asking them all once more after. Until the disks are known the operation
+    says "Preparing..." (`waiting_line`); it said its disk was busy, with nothing on it.
   - **The questions come first.** A copy always asked about names taken before it began; a
     move used to ask item by item as it went, which in the background would have put a
     question up in the middle of whatever the user had gone on to do. Now it asks them all,

@@ -9,6 +9,7 @@
 //! named in another encoding — made the whole of it unreadable, and a search went into
 //! every FUSE and network mount there was.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -48,6 +49,11 @@ fn points(mounts: &[u8]) -> impl Iterator<Item = (PathBuf, bool)> + '_ {
         let point = PathBuf::from(OsString::from_vec(unescape_field(point)));
         Some((point, is_far(kind)))
     })
+}
+
+/// Every mount point in `mounts`.
+pub fn all(mounts: &[u8]) -> HashSet<PathBuf> {
+    points(mounts).map(|(point, _)| point).collect()
 }
 
 /// The mount points in `mounts` whose files are far away.

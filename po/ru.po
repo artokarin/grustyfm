@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 01:38+0300\n"
+"POT-Creation-Date: 2026-12-22 02:34+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -329,7 +329,7 @@ msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
 #: src/app/checksum_window.rs:622 src/app/properties.rs:391
-#: src/operations.rs:380
+#: src/operations.rs:414
 msgid "{} of {}"
 msgstr "{} из {}"
 
@@ -1265,7 +1265,7 @@ msgstr "Отменено"
 msgid "Undone in part"
 msgstr "Отменено частично"
 
-#: src/app/history_window.rs:158 src/operations.rs:368
+#: src/app/history_window.rs:158 src/operations.rs:402
 msgid "Cancelled"
 msgstr "Прервано"
 
@@ -1636,7 +1636,7 @@ msgid "{}% done"
 msgstr "Готово на {}%"
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:622 src/operations.rs:375
+#: src/app/operations_view.rs:622 src/operations.rs:391 src/operations.rs:409
 #: src/progress_dialog.rs:264 src/progress_dialog.rs:426
 msgid "Preparing..."
 msgstr "Подготовка..."
@@ -3552,69 +3552,69 @@ msgstr "Такого имени у файла быть не может; оста
 msgid "No text editor is installed"
 msgstr "Не установлено ни одного текстового редактора"
 
-#: src/operations.rs:366 src/progress_dialog.rs:413
+#: src/operations.rs:393
 msgid "Waiting: the disk is busy"
 msgstr "В очереди: диск занят"
 
-#: src/operations.rs:369
+#: src/operations.rs:403
 msgid "Done"
 msgstr "Готово"
 
-#: src/operations.rs:370
+#: src/operations.rs:404
 msgid "Cancelling..."
 msgstr "Отмена..."
 
-#: src/operations.rs:371 src/progress_dialog.rs:443
+#: src/operations.rs:405 src/progress_dialog.rs:443
 msgid "Paused"
 msgstr "Приостановлено"
 
-#: src/operations.rs:384
+#: src/operations.rs:418
 msgid "Deleted {} of {}"
 msgstr "Удалено {} из {}"
 
-#: src/operations.rs:385
+#: src/operations.rs:419
 msgid "Restored {} of {}"
 msgstr "Восстановлено {} из {}"
 
-#: src/operations.rs:403
+#: src/operations.rs:437
 msgid "Verifying checksums: {} of {}"
 msgstr "Проверка контрольных сумм: {} из {}"
 
-#: src/operations.rs:549
+#: src/operations.rs:583
 msgid "Copying is done"
 msgstr "Копирование завершено"
 
-#: src/operations.rs:552
+#: src/operations.rs:586
 msgid "Moving is done"
 msgstr "Перемещение завершено"
 
-#: src/operations.rs:555
+#: src/operations.rs:589
 msgid "Deleting is done"
 msgstr "Удаление завершено"
 
-#: src/operations.rs:558
+#: src/operations.rs:592
 msgid "Restoring is done"
 msgstr "Восстановление завершено"
 
-#: src/operations.rs:560
+#: src/operations.rs:594
 msgid "Copying failed"
 msgstr "Копирование не удалось"
 
-#: src/operations.rs:561
+#: src/operations.rs:595
 msgid "Moving failed"
 msgstr "Перемещение не удалось"
 
-#: src/operations.rs:563
+#: src/operations.rs:597
 msgid "Deleting failed"
 msgstr "Удаление не удалось"
 
-#: src/operations.rs:566
+#: src/operations.rs:600
 msgid "Restoring failed"
 msgstr "Восстановление не удалось"
 
 #. One for every operation unfinished, whatever each is: a move held it as
 #. much as a copy, and was said to be copying.
-#: src/operations.rs:693
+#: src/operations.rs:727
 msgid "File operations are under way"
 msgstr "Идут операции с файлами"
 
