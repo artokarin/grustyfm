@@ -36,6 +36,26 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   only at `reporter.checkpoint()`, which every loop that used to ask `is_cancelled` now asks
   instead (between 1 MB blocks, between files, between checksums); it looks at the
   cancellation flag every 100 ms while parked, so Cancel still stops a paused copy at once.
+- **Every call to GIO on a worker carries a cancellable**, the one that whoever waits for
+  the answer cancels: the panel's read, the operation's, the dialog's. Three ways round it
+  were in this code, each found after it held a thread or a Cancel for as long as a server
+  liked:
+  - **gio-rs's iterator over a `FileEnumerator`**, which asks `next_file` with none: a
+    folder left was read to its end. Every listing goes through `gfile::listing`, and
+    `clippy.toml` refuses `enumerate_children` anywhere else.
+  - **`None` in an operation's reads**: the MD5 pass after a copy read both copies with
+    none and looked at Cancel only between files, so Cancel waited for the end of a file of
+    60 GB, and on an sftp that went quiet for ever. An operation's every call takes its
+    `progress.cancellable`, and a loop over blocks asks `checkpoint` after each.
+  - **A task without one in the shared pool**: the links made from the menu (now on a
+    thread of their own) and the wastebasket's listing, which held a thread of the pool for
+    every visit while gvfsd-trash did not answer (now with the panel's read's).
+
+  Tests ask each with a cancellable cancelled before the call, which GIO answers at once,
+  with gvfs or without it: `a_listing_through_gio_reads_the_folder_unless_called_off` and
+  `a_wastebasket_called_off_comes_back_with_nothing` in
+  [directory.rs](../../src/file_panel/directory.rs), `a_file_is_verified_unless_the_pass_is_called_off`
+  in [checksum.rs](../../src/app/checksum.rs).
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
   empty, which is exactly what an empty directory looks like. **One read only in part is
@@ -66,7 +86,7 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   it touch widgets directly, with no `ThreadGuard`.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
-- **File operations**: a copy, a move, the MD5 pass and a deletion past the wastebasket on a thread of their own (`thread_pool::spawn_own`); the short ones — a listing, the links from the menu — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
+- **File operations**: a copy, a move, the MD5 pass and a deletion past the wastebasket on a thread of their own (`thread_pool::spawn_own`); the short ones — a listing, the wastebasket's included, with the read's cancellable — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
 - **Panel refresh**: happens in those completion callbacks, when the folder's watch
   reports a change (see "The panel's folder is watched" in [navigation.md](navigation.md)), and by hand — never on a timer. By hand is each panel's
   button between the history's and the path, and Ctrl+R (Total Commander's, Double

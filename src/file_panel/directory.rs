@@ -124,11 +124,11 @@ pub(super) fn read_listing(
     // A share is read through gvfs, everything else through the filesystem. See
     // `read_remote_entries` for what that is worth — on a server, a great deal.
     //
-    // The cancellable reaches the remote reader and nowhere else, which is where the
+    // The cancellable reaches the remote reader and the wastebasket's, which is where the
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
-    // round trip that a dead server never answers.
+    // round trip that a dead server never answers, and the wastebasket's is gvfsd-trash's.
     let (mut entries, error, sniff, denied) = if crate::trash::is_top(path) {
-        match read_trash_entries(show_hidden) {
+        match read_trash_entries(show_hidden, cancellable) {
             Ok(entries) => (entries, None, true, false),
             Err(error) => (Vec::new(), Some(error), false, false),
         }
@@ -161,9 +161,19 @@ pub(super) fn read_listing(
 /// by the name it had, with where it was and when it went in, its columns read from its
 /// file as any file's are. A hidden item is by the name it had. Without gvfs there is
 /// nothing to list, and the error says so.
-fn read_trash_entries(show_hidden: bool) -> Result<Vec<EntryData>, String> {
-    let items = crate::trash::list(None)
-        .map_err(|error| tr!("The wastebasket cannot be read: {}", error))?;
+///
+/// The listing is gvfsd-trash's answer, and a daemon that does not give it held a thread
+/// of the shared pool for every visit: `cancellable` is the panel's read's, called off by
+/// the next one. Called off, it is nothing, and no failure to tell of.
+fn read_trash_entries(
+    show_hidden: bool,
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<Vec<EntryData>, String> {
+    let items = match crate::trash::list(cancellable) {
+        Ok(items) => items,
+        Err(error) if crate::gfile::is_cancelled(&error) => return Ok(Vec::new()),
+        Err(error) => return Err(tr!("The wastebasket cannot be read: {}", error)),
+    };
     let mut owners = Owners::default();
     let mut entries = Vec::new();
     for item in items {
@@ -1045,5 +1055,18 @@ mod tests {
         let (entries, error) = read_remote_entries(tmp.path(), false, Some(&cancellable));
         assert!(entries.is_empty());
         assert_eq!(error, None);
+    }
+
+    /// The wastebasket's listing is called off as a server's is: GIO answers a cancellable
+    /// cancelled before it is asked, with gvfs or without it.
+    #[test]
+    fn a_wastebasket_called_off_comes_back_with_nothing() {
+        let cancellable = gio::Cancellable::new();
+        cancellable.cancel();
+        let top = crate::trash::home_trash().join("files");
+        assert!(crate::trash::is_top(&top));
+        let listing = read_listing(&top, false, SortOrder::default(), Some(&cancellable));
+        assert!(listing.entries.is_empty());
+        assert_eq!(listing.error, None);
     }
 }
