@@ -801,8 +801,8 @@ impl FilePanel {
 
         // The standard places
         let home = glib::home_dir();
-        let desktop =
-            glib::user_special_dir(glib::UserDirectory::Desktop).filter(|desktop| desktop.is_dir());
+        let desktop = glib::user_special_dir(glib::UserDirectory::Desktop)
+            .filter(|desktop| crate::gfile::may_be_dir(desktop));
         for (place, path) in standard_places(&home, desktop.as_deref(), &crate::trash::root()) {
             volumes.push(VolumeItem::new_standard(place, path.as_deref()));
         }

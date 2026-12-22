@@ -121,13 +121,28 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// A folder the system has mounted. One that is far away — the search began in a folder of
+    /// NFS's, sshfs's, rclone's — is read so that it can be let go: "Stop" ends a search there
+    /// whether the server answers or not.
     fn local_folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Vec<PathBuf> {
-        let Ok(read_dir) = std::fs::read_dir(dir) else {
-            self.unreadable += 1;
-            return Vec::new();
+        let far = crate::gfile::is_far(dir);
+        let folder = dir.to_path_buf();
+        let read = crate::gfile::reach(far, self.cancellable, move |cancellable| {
+            // The kind readdir gives, with no stat: a link to a folder is a link, and is
+            // not walked into.
+            let read = std::fs::read_dir(folder)?.flatten();
+            let read = read.take_while(|_| !cancellable.is_cancelled());
+            Ok(read.map(|entry| (entry.file_type(), entry)).collect::<Vec<_>>())
+        });
+        let read_dir = match read {
+            Ok(read_dir) => read_dir,
+            Err(error) => {
+                self.could_not_read(crate::gfile::is_cancelled(&error));
+                return Vec::new();
+            }
         };
         let mut subfolders = Vec::new();
-        for dir_entry in read_dir.flatten() {
+        for (kind, dir_entry) in read_dir {
             if self.cancellable.is_cancelled() {
                 break;
             }
@@ -136,9 +151,7 @@ impl<'a> Walk<'a> {
             if !self.query.hidden && utils::is_hidden_name(&name) {
                 continue;
             }
-            // The kind readdir gives, with no stat: a link to a folder is a link, and is
-            // not walked into.
-            let Ok(kind) = dir_entry.file_type() else {
+            let Ok(kind) = kind else {
                 continue;
             };
             let path = dir_entry.path();
@@ -148,7 +161,12 @@ impl<'a> Walk<'a> {
             if !self.query.matches_name(&name_key(&name)) {
                 continue;
             }
-            let Ok(entry) = directory::read_entry(&dir_entry, &mut self.owners) else {
+            let entry = if far {
+                directory::entry_of(&dir_entry.path(), self.cancellable)
+            } else {
+                directory::read_entry(&dir_entry, &mut self.owners)
+            };
+            let Ok(entry) = entry else {
                 continue;
             };
             if self.answers(&entry) {
@@ -156,6 +174,11 @@ impl<'a> Walk<'a> {
             }
         }
         subfolders
+    }
+
+    /// Counts a folder that would not be read — not one the search was stopped in.
+    fn could_not_read(&mut self, stopped: bool) {
+        self.unreadable += u64::from(!stopped);
     }
 
     /// A folder on a server, in one enumeration. Asked without following links, so that a
@@ -169,8 +192,8 @@ impl<'a> Walk<'a> {
             self.cancellable,
         ) {
             Ok(listing) => listing,
-            Err(_) => {
-                self.unreadable += 1;
+            Err(error) => {
+                self.could_not_read(error.matches(gio::IOErrorEnum::Cancelled));
                 return Vec::new();
             }
         };
@@ -179,8 +202,8 @@ impl<'a> Walk<'a> {
         for info in &mut listing {
             let info = match info {
                 Ok(info) => info,
-                Err(_) => {
-                    self.unreadable += 1;
+                Err(error) => {
+                    self.could_not_read(error.matches(gio::IOErrorEnum::Cancelled));
                     break;
                 }
             };
@@ -388,25 +411,22 @@ fn recently_used() -> Vec<Used> {
     used
 }
 
-/// Where a recent file is not asked after: every FUSE filesystem and the network's
-/// (`mounts::far`), and the runtime directory, where gvfs and the document portal are. A
-/// `stat` there waits on a daemon or a server; a FUSE mount held four threads so, for
-/// good, and the list never came.
-fn far_places() -> Vec<PathBuf> {
-    let mut far = crate::mounts::far(&crate::mounts::table());
-    far.push(glib::user_runtime_dir());
-    far
+/// Whether a recent file is not asked after: one in a far away place, or in the runtime
+/// directory, where the document portal's are. A `stat` there waits on a daemon or a server; a
+/// FUSE mount held four threads so, for good, and the list never came.
+fn unasked(path: &Path) -> bool {
+    path.starts_with(glib::user_runtime_dir()) || crate::gfile::is_far(path)
 }
 
 /// The rows of the recent files: on this machine's own disks those that are still there,
 /// each asked after; on a far one as GTK's list knows it, unasked — no size, and perhaps
 /// gone. Off the main thread: each near one is a `stat`.
-fn recent_entries(used: Vec<Used>, far: &[PathBuf]) -> Vec<EntryData> {
+fn recent_entries(used: Vec<Used>, unasked: impl Fn(&Path) -> bool) -> Vec<EntryData> {
     // Only near ones are asked after, on a thread of the reading's own.
     let nobody = gio::Cancellable::new();
     used.into_iter()
         .filter_map(|used| {
-            let mut entry = if far.iter().any(|place| used.path.starts_with(place)) {
+            let mut entry = if unasked(&used.path) {
                 as_listed(&used)
             } else {
                 // A folder its application wrote down as something else is still a folder.
@@ -436,9 +456,8 @@ fn as_listed(used: &Used) -> EntryData {
 /// of this machine can hang too — and hands them to `done` on the main thread.
 fn read_recent(done: impl FnOnce(Vec<EntryData>) + Send + 'static) {
     let used = recently_used();
-    let far = far_places();
     let spawned = std::thread::Builder::new().name("recent".to_string()).spawn(move || {
-        let rows = recent_entries(used, &far);
+        let rows = recent_entries(used, unasked);
         glib::idle_add_once(move || done(rows));
     });
     if let Err(error) = spawned {
@@ -820,7 +839,7 @@ impl FilePanel {
         }));
         imp.results_stop.set_visible(running && !run.recent);
         imp.results_edit.set_visible(!run.recent);
-        if !more && directory::reading_is_local(run.root()) {
+        if !more && !crate::gfile::is_far(run.root()) {
             self.learn_unclaimed_types();
         }
         more
@@ -1078,6 +1097,17 @@ mod tests {
         let exact =
             Fields { text: "needle".to_string(), case_sensitive: true, ..Fields::default() };
         assert_eq!(found(&query(tmp.path(), exact)), ["src/lib.rs"]);
+    }
+
+    /// A search begun in a far away place — rclone's, NFS's — reads it aside, and finds what it
+    /// always does.
+    #[test]
+    fn a_far_folder_is_searched_as_a_near_one() {
+        let tmp = tree();
+        let _far = crate::mounts::pretended::mounted_at(tmp.path());
+        assert_eq!(found(&query(tmp.path(), named("*.rs"))), ["main.rs", "src/lib.rs"]);
+        let fields = Fields { text: "needle".to_string(), ..Fields::default() };
+        assert_eq!(found(&query(tmp.path(), fields)), ["src/deep/notes.txt", "src/lib.rs"]);
     }
 
     /// A FIFO among the files is passed over, not opened: `open` waited for a writer for

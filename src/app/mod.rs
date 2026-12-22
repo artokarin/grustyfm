@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 use tr::tr;
 
-use crate::file_entry::FileEntry;
+use crate::file_entry::{FileEntry, Named};
 use crate::file_panel::FilePanel;
 use crate::file_panel::columns::Column;
 use crate::file_panel::sorting::{self, SortBy};
@@ -456,9 +456,7 @@ impl AppWindow {
                 self,
                 #[weak]
                 panel,
-                move |sources, names, place, action| {
-                    window.handle_drop(&panel, sources, names, place, action)
-                }
+                move |sources, place, action| window.handle_drop(&panel, sources, place, action)
             ));
         }
 
@@ -883,14 +881,8 @@ impl AppWindow {
                 true,
             );
         } else {
-            let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
-            Self::show_copy_dialog_multiple(
-                window,
-                &selected_files,
-                &selected_names,
-                &target_path,
-                &target,
-            );
+            let named: Vec<Named> = selected.iter().map(Named::from).collect();
+            Self::show_copy_dialog_multiple(window, &named, &target_path, &target);
         }
     }
 
@@ -936,11 +928,10 @@ impl AppWindow {
                 true,
             );
         } else {
-            let selected_names: Vec<String> = selected.iter().map(FileEntry::name).collect();
+            let named: Vec<Named> = selected.iter().map(Named::from).collect();
             Self::show_move_dialog(
                 self.upcast_ref::<ApplicationWindow>(),
-                &selected_files,
-                &selected_names,
+                &named,
                 &target_path,
                 &active,
                 &target,

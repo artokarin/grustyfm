@@ -70,15 +70,40 @@ impl AppWindow {
         }
     }
 
-    /// Runs `work` on a thread of its own — a server may never answer — and hands what it
-    /// found to `then` on the main thread: `None` if it panicked. Should it take longer than
-    /// a moment, a toast says `saying`, with a "Cancel" that cancels the `Cancellable`
-    /// `work` is handed; what a cancelled look comes to is `work`'s to say.
+    /// Looks at the disk with `work` on a thread of its own — a server may never answer — and
+    /// hands what it found to `then` on the main thread. Should it take longer than a moment, a
+    /// toast says `saying`, with a "Cancel" that cancels the `Cancellable` `work` is handed.
+    ///
+    /// Called off, or if `work` panicked, `then` gets `None`, and nothing is to follow. Called
+    /// off by the button, whatever `work` came to: the answer may have been on its way as the
+    /// button was pressed, and what had been called off began.
     pub(crate) fn look_aside<T: Send + 'static>(
         &self,
         saying: String,
         work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
         then: impl FnOnce(Option<T>) + 'static,
+    ) {
+        self.run_aside(saying, work, |found, called_off| then(found.filter(|_| !called_off)));
+    }
+
+    /// [`Self::look_aside`] for work that changes something as it goes: `then` is handed what it
+    /// came to, called off or not — what was done by then is done — and `None` only if it
+    /// panicked.
+    pub(crate) fn work_aside<T: Send + 'static>(
+        &self,
+        saying: String,
+        work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
+        then: impl FnOnce(Option<T>) + 'static,
+    ) {
+        self.run_aside(saying, work, |done, _| then(done));
+    }
+
+    /// Hands `then` what `work` came to, and whether it was called off.
+    fn run_aside<T: Send + 'static>(
+        &self,
+        saying: String,
+        work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
+        then: impl FnOnce(Option<T>, bool) + 'static,
     ) {
         let cancellable = gio::Cancellable::new();
         let toast = crate::ui::toast(&saying);
@@ -111,13 +136,16 @@ impl AppWindow {
         // to the idle callback, which runs there.
         let back = glib::thread_guard::ThreadGuard::new((then, toast, looked));
         crate::thread_pool::spawn_own("look", move || {
-            let found =
+            let came =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&cancellable))).ok();
+            if came.is_none() {
+                tracing::error!("What was being done aside panicked");
+            }
             glib::idle_add_once(move || {
                 let (then, toast, looked) = back.into_inner();
                 looked.set(true);
                 toast.dismiss();
-                then(found);
+                then(came, cancellable.is_cancelled());
             });
         });
     }
@@ -148,19 +176,12 @@ impl AppWindow {
                     shown.show_toast(&block.message());
                     then(None);
                 }
-                Some(Err(error)) if crate::gfile::is_cancelled(&error) => {
-                    tracing::debug!("Called off while the items were looked at");
-                    then(None);
-                }
                 Some(Err(error)) => {
                     tracing::warn!(%error, "The items could not be looked at");
                     shown.show_toast(&tr!("The files could not be checked: {}", error));
                     then(None);
                 }
-                None => {
-                    tracing::error!("Looking at the items panicked");
-                    then(None);
-                }
+                None => then(None),
             },
         );
     }

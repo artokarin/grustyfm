@@ -11,8 +11,10 @@ deleted nothing, a cancelled copy wrote nothing more. There is nothing to wait f
 the time it would have taken.
 """
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -21,7 +23,7 @@ import urllib.parse
 import pytest
 
 from driver import (
-    App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, gvfs_dir, has_action, keyboard_supported,
+    App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, gvfs_dir, has_action, keyboard_supported,
     role_of, tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
 )
 
@@ -7196,3 +7198,160 @@ def test_a_file_opened_here_joins_the_recent_files():
         assert app.wait_for_opened("fake") == [app.path("a.txt")]
         app.go_to("recent:///")
         _wait_for_files(app, ["..", "a.txt"])
+
+
+# --- a server that has stopped answering --------------------------------------
+#
+# The share's daemon is stopped with a signal: it takes every request and answers none, as a
+# server does whose network has gone, and the window and the operations have to do without.
+
+
+def _localtest_daemons():
+    """The localtest daemons of this run's session, told by their runtime directory: those of
+    a run beside this one, or of the desktop, are nobody's to stop."""
+    ours = f"XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}".encode()
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/comm") as comm, open(f"/proc/{pid}/environ", "rb") as environ:
+                # The kernel keeps 15 letters of a name.
+                if comm.read().strip() == "gvfsd-localtest"[:15] and ours in environ.read().split(b"\0"):
+                    found.append(int(pid))
+        except OSError:
+            continue
+    return found
+
+
+@contextlib.contextmanager
+def _share_silent():
+    daemons = _localtest_daemons()
+    assert daemons, "no daemon serves the share"
+    for pid in daemons:
+        os.kill(pid, signal.SIGSTOP)
+    try:
+        yield
+    finally:
+        for pid in daemons:
+            os.kill(pid, signal.SIGCONT)
+
+
+def _call_off(app, saying):
+    """Presses "Отмена" on the toast that says `saying`, and waits until the toast has gone: a
+    button pressed over AT-SPI is clicked a quarter of a second later, and a share that goes on
+    before that answers what was not called off yet."""
+    assert app.find("label", saying), f"no toast says {saying!r}"
+    app.click("Отмена")
+    _wait_until(
+        lambda: not any(label.get_name() == saying for label in app.find_all("label")),
+        f"{saying!r} was not called off",
+    )
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_share_that_stopped_answering_does_not_freeze_the_window(tmp_path):
+    """F5's dialog comes up on a file of it, and F9 can be called off: both asked the share on
+    the main thread, and the window stood still until it answered."""
+    script, ran_in = _fake_terminal(tmp_path)
+    with App(
+        files=["subdir/alpha.txt"],
+        settings={"recent-servers": f"['{SHARE}']", "terminal": f"'{script}'"},
+    ) as app:
+        _share_subdir_on_the_left(app, then_switch=False)
+        app.focus_row("alpha.txt")
+        with _share_silent():
+            app.press("F5")
+            dialog = app.wait_for_dialog("Копировать файлы")
+            assert app.find("label", 'Копировать файл "alpha.txt" в:', root=dialog)
+            app.click("Отмена", root=dialog)
+            app.wait_for_dialog_closed("Копировать файлы")
+
+            app.press("F9")
+            _call_off(app, "Открываю терминал...")
+        time.sleep(1)
+        assert not ran_in.exists(), "the terminal was called off and came up"
+
+        app.press("F9")
+        _wait_until(ran_in.exists, "the terminal never ran")
+        assert ran_in.read_text().strip().endswith("/subdir")
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_quick_drop_onto_a_silent_share_does_not_freeze_the_window():
+    """Let go before the share has said whether the files are there already: the drop asked it
+    then and there, on the main thread."""
+    with App(
+        files=["alpha.txt", "beta.txt", "gamma.txt", "subdir/inside.txt"],
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        geometry = app.row_geometry("alpha.txt", "gamma.txt")
+        _share_subdir_on_the_left(app)
+        with _share_silent():
+            app.drag(app.row_point(geometry, "alpha.txt", side=1), app.empty_point(geometry, side=0))
+            _call_off(app, "Проверяю, что уже есть в папке назначения...")
+        time.sleep(1)
+        assert not app.exists("subdir", "alpha.txt"), "the copy was called off and was made"
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_search_on_a_silent_share_is_stopped():
+    """Escape ends the search whatever the share does: it was in the middle of reading a file,
+    and what it had to say at its end was asked of the share on the main thread."""
+    with App(files={"subdir/long.txt": "x" * 65536}, settings={"recent-servers": f"['{SHARE}']"}) as app:
+        # Not a text the search passes over at its first zeros, and long enough to be read still.
+        with open(app.path("subdir", "long.txt"), "r+b") as handle:
+            handle.truncate(1 << 40)
+        _share_subdir_on_the_left(app, then_switch=False)
+        dialog = app.open_search()
+        app.type_into(app.search_field(dialog, "Текст внутри"), "needle")
+        app.click("Найти", root=dialog, depth=DIALOG_DEPTH)
+        app.wait_for_dialog_closed("Поиск файлов")
+        _wait_until(app.search_statuses, "the search never began")
+        with _share_silent():
+            time.sleep(0.5)
+            assert SEARCH_RUNNING in app.search_statuses()[0], "the search was over before the share was"
+            app.press("Escape")
+            assert app.wait_for_search().endswith(" · остановлен")
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_copy_from_a_silent_share_is_cancelled_and_lets_the_next_one_go():
+    """The copy waits for the share in the middle of a file. "Отменить" did nothing to it, and
+    the disks it held kept the copy after it waiting for good."""
+    with App(
+        files={"alpha.txt": "alpha", "gamma.log": "", "subdir/inside.txt": ""},
+        copy_limit=COPY_LIMIT,
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        with open(app.path("gamma.log"), "wb") as handle:
+            handle.truncate(BIG)
+        _right_panel_into_subdir(app)
+        _open_the_share(app)
+        _into_the_home_on_the_share(app)
+        _wait_until(lambda: "gamma.log" in app.panel_files(0), "the share does not show the file")
+        app.focus_row("gamma.log")
+        app.press("F5")
+        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.wait_for_dialog_closed("Копировать файлы")
+        _wait_until(lambda: app.exists("subdir", "gamma.log"), "the copy never began")
+
+        # The next one has nothing to do with the share, but for the disk they both write to.
+        app.go_to(app.home)
+        _wait_for_path(app, app.home, side=0)
+        app.focus_row("alpha.txt")
+        app.press("F5")
+        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.open_operations()
+        _wait_until(
+            lambda: 'Начать сейчас: Копирование "alpha.txt"' in app.operation_buttons(),
+            f"the second copy is not waiting: {app.operation_buttons()}",
+        )
+        with _share_silent():
+            time.sleep(0.5)
+            app.click_operation("Отменить", GAMMA_COPY)
+            _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the next copy waits still", timeout=15)
+            app.wait_for_operations_done()
+            assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "inside.txt"]

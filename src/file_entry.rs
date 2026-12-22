@@ -32,6 +32,42 @@ pub struct EntryData {
     pub sort_key: crate::file_panel::sorting::SortKey,
 }
 
+/// A file on its way out of the list — into a dialog, onto another panel — as its row knew it:
+/// what is said of it needs no question to a disk that may not answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub path: PathBuf,
+    /// What the row says: see [`EntryData::name`].
+    pub name: String,
+    /// Whether it is a folder, a link to one being a link. `None` for a file dropped by
+    /// another program, which no row of ours is about.
+    pub folder: Option<bool>,
+}
+
+impl Named {
+    /// A file no row says anything of: by the last component of its path.
+    pub fn by_path(path: PathBuf) -> Self {
+        let name =
+            path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        Named { path, name, folder: None }
+    }
+}
+
+impl From<&FileEntry> for Named {
+    fn from(row: &FileEntry) -> Self {
+        Named {
+            path: row.path(),
+            name: row.name(),
+            folder: Some(row.is_dir() && !row.is_symlink()),
+        }
+    }
+}
+
+/// The paths alone, for what asks nothing else.
+pub fn paths_of(files: &[Named]) -> Vec<PathBuf> {
+    files.iter().map(|file| file.path.clone()).collect()
+}
+
 /// What the list's columns show besides the name — of the link's target, for a link
 /// that resolves. Any of it may be unknown: a folder has no size worth showing, WebDAV
 /// keeps no modes, a name with no extension says nothing about the type.

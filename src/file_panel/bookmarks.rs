@@ -190,7 +190,7 @@ impl FilePanel {
         ]
         .into_iter()
         .filter_map(|(kind, name, icon)| {
-            let dir = glib::user_special_dir(kind).filter(|dir| dir.is_dir())?;
+            let dir = glib::user_special_dir(kind).filter(|dir| crate::gfile::may_be_dir(dir))?;
             let bookmark = Bookmark { name, place: Place::Path(dir) };
             Some(Entry { bookmark, icon, ask_for_title: false })
         })

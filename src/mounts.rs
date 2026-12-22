@@ -167,18 +167,19 @@ enum Led {
 /// may ask. `statfs`, which answered this before, goes to the server itself, and a search that
 /// ended in a folder whose server had gone froze the window.
 pub fn is_far(path: &Path) -> bool {
-    point_of(path, true).is_some()
+    far_point(path, true).is_some()
 }
 
 /// Whether what is at `path` itself lies in one: a link there not followed, wherever it leads.
 /// What asks nothing of the disk, once the folder is known: a copy asks it of a file at every
 /// step, and the `readlink` that following takes was a third of the time a small file took.
 pub fn is_far_itself(path: &Path) -> bool {
-    point_of(path, false).is_some()
+    far_point(path, false).is_some()
 }
 
 /// The mount point of the far away place `path` lies in — `None` for one on this machine's disks.
-fn point_of(path: &Path, follow: bool) -> Option<PathBuf> {
+/// `follow` as in [`is_far`], or not, as in [`is_far_itself`]; asks as little.
+pub fn far_point(path: &Path, follow: bool) -> Option<PathBuf> {
     let known = known();
     let led = match (path.parent(), path.file_name()) {
         (Some(folder), Some(name)) => {

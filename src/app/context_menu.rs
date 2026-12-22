@@ -620,20 +620,40 @@ impl AppWindow {
         }
     }
 
+    /// A folder that is far away is asked after first, off the main thread: a program is started
+    /// in a folder by going there, and the main thread waits for that — for good, with a server
+    /// that has stopped answering. The toast that says so has a "Cancel".
     fn open_terminal_in(&self, dir: &std::path::Path) {
+        // An administrator's place has no path a shell could start in; the terminal is the
+        // user's, in the folder it stands for.
+        let folder = crate::admin::local_of(dir).unwrap_or_else(|| dir.to_path_buf());
+        if !crate::gfile::is_far(&folder) {
+            self.start_terminal(&folder);
+            return;
+        }
+        let (window, asked) = (self.clone(), folder.clone());
+        self.look_aside(
+            tr!("Opening the terminal..."),
+            move |cancellable| crate::gfile::query(&asked, true, cancellable).map(|_| ()),
+            move |answer| match answer {
+                Some(Ok(())) => window.start_terminal(&folder),
+                Some(Err(error)) => {
+                    window.show_toast(&tr!("Could not open the folder: {}", error));
+                }
+                None => {}
+            },
+        );
+    }
+
+    fn start_terminal(&self, folder: &std::path::Path) {
         let setting = self
             .imp()
             .settings
             .get()
             .map(|settings| settings.string(crate::terminal::TERMINAL_KEY).to_string())
             .unwrap_or_default();
-        // An administrator's place has no path a shell could start in; the terminal is the
-        // user's, in the folder it stands for.
-        let local = crate::admin::local_of(dir);
         let context = crate::ui::launch_context(self);
-        if let Err(message) =
-            crate::terminal::open_in(local.as_deref().unwrap_or(dir), &setting, &context)
-        {
+        if let Err(message) = crate::terminal::open_in(folder, &setting, &context) {
             self.show_toast(&message);
         }
     }

@@ -28,7 +28,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use tr::tr;
 
-use crate::utils;
+use crate::file_entry::Named;
+use crate::{gfile, mounts, utils};
 
 use super::FilePanel;
 use super::context_menu::Spot;
@@ -89,12 +90,11 @@ impl DropAction {
     }
 }
 
-/// Reports a drop: the files, their names as rows show them, the folder they go to, and
-/// what to do.
-pub(super) type DropCallback = Box<dyn Fn(Vec<PathBuf>, Vec<String>, PathBuf, DropAction)>;
+/// Reports a drop: the files, the folder they go to, and what to do.
+pub(super) type DropCallback = Box<dyn Fn(Vec<Named>, PathBuf, DropAction)>;
 
-/// A drop waiting for the menu's answer: the files, their names, where they go.
-pub(super) type PendingDrop = (Vec<PathBuf>, Vec<String>, PathBuf);
+/// A drop waiting for the menu's answer: the files, and where they go.
+pub(super) type PendingDrop = (Vec<Named>, PathBuf);
 
 /// What a drop at some place comes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,11 +108,11 @@ enum Decision {
 }
 
 thread_local! {
-    /// The rows a drag of ours carries, `(path, name, is a folder)`, from its start to its
-    /// end: a drop onto the other panel names them as the rows did — a title on Google
-    /// Drive, where the path ends in an id — and the picture under the pointer is drawn
+    /// The rows a drag of ours carries, each with whether it is drawn as a folder, from its
+    /// start to its end: a drop onto the other panel names them as the rows did — a title on
+    /// Google Drive, where the path ends in an id — and the picture under the pointer is drawn
     /// from what the row knew, with no `stat` of a path that may have none.
-    static DRAGGED: RefCell<Vec<(PathBuf, String, bool)>> = const { RefCell::new(Vec::new()) };
+    static DRAGGED: RefCell<Vec<(Named, bool)>> = const { RefCell::new(Vec::new()) };
     /// A drag of ours under way with the right button, which asks: whether it may move.
     static ASKING: Cell<Option<bool>> = const { Cell::new(None) };
     /// What the disk said of the places the drag under way went over.
@@ -127,22 +127,19 @@ struct PlaceFacts {
     /// main thread, once a place for as long as the drag lasts ([`hover_facts`]); it used to
     /// be asked again at every move of the pointer, and the drag stood still.
     blocked: bool,
-    /// On the first file's disk: what `by-location` moves within. Two `lstat`s whatever the
-    /// number of files, asked at once, once a place: the action a hover shows is what the
-    /// drop takes — on Wayland the compositor settles it while the pointer moves — and a
-    /// hover that showed a copy while the disk was asked made a quick drop copy what it
-    /// should have moved.
+    /// On the first file's disk: what `by-location` moves within. Two `stat`s whatever the
+    /// number of files, and none far away ([`same_place`]), asked at once, once a place: the
+    /// action a hover shows is what the drop takes — on Wayland the compositor settles it
+    /// while the pointer moves — and a hover that showed a copy while the disk was asked made
+    /// a quick drop copy what it should have moved.
     same: bool,
 }
 
 impl PlaceFacts {
-    /// Blocking: on a server, a round trip or more a file.
-    fn look(sources: &[PathBuf], place: &Path) -> Self {
-        PlaceFacts {
-            blocked: utils::transfer_block_reason(sources, place, &gio::Cancellable::new())
-                .is_some(),
-            same: same_as_the_first(sources, place),
-        }
+    /// What is known with nothing asked of a server: a place is open until the disk has said
+    /// otherwise.
+    fn at_once(sources: &[PathBuf], place: &Path) -> Self {
+        PlaceFacts { blocked: false, same: same_as_the_first(sources, place) }
     }
 }
 
@@ -163,7 +160,29 @@ struct Hovered {
     /// The drag they are for, by its `gdk::Drop`, held weakly: once it is gone, a new one
     /// at the same address is still another drag.
     drop: glib::WeakRef<gdk::Drop>,
+    /// Calls off what is still asked for that drag.
+    asking: gio::Cancellable,
     places: HashMap<PathBuf, Seen>,
+}
+
+impl Hovered {
+    /// Makes this about `drop`: what was asked for the drag before it is of no use, and not
+    /// left waiting for a server.
+    fn turn_to(&mut self, drop: &gdk::Drop) {
+        if self.drop.upgrade().as_ref() == Some(drop) {
+            return;
+        }
+        self.asking.cancel();
+        self.drop.set(Some(drop));
+        self.asking = gio::Cancellable::new();
+        self.places.clear();
+        // Nor once this one is over, let go or taken elsewhere: with the last reference to it.
+        drop.add_weak_ref_notify_local(glib::clone!(
+            #[strong(rename_to = asking)]
+            self.asking,
+            move || asking.cancel()
+        ));
+    }
 }
 
 /// What `place` comes to for `drop`, the drag carrying `sources`. Asked of a place for the
@@ -171,12 +190,9 @@ struct Hovered {
 /// answers, the place is taken for open, as a drag is while what it carries is still being
 /// read, and the move of the pointer after the answer shows it.
 fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFacts {
-    let seen = HOVERED.with_borrow_mut(|hovered| {
-        if hovered.drop.upgrade().as_ref() != Some(drop) {
-            hovered.drop.set(Some(drop));
-            hovered.places.clear();
-        }
-        hovered.places.get(place).copied()
+    let (seen, asking) = HOVERED.with_borrow_mut(|hovered| {
+        hovered.turn_to(drop);
+        (hovered.places.get(place).copied(), hovered.asking.clone())
     });
     let seen = seen.unwrap_or_else(|| {
         let seen = Seen { blocked: None, same: same_as_the_first(sources, place) };
@@ -186,8 +202,7 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
         let asked_for = drop.downgrade();
         glib::spawn_future_local(async move {
             let looked = gio::spawn_blocking(move || {
-                utils::transfer_block_reason(&sources, &looked_at, &gio::Cancellable::new())
-                    .is_some()
+                utils::transfer_block_reason(&sources, &looked_at, &asking).is_some()
             });
             let Ok(blocked) = looked.await else { return };
             HOVERED.with_borrow_mut(|hovered| {
@@ -204,15 +219,22 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
     PlaceFacts { blocked: seen.blocked.unwrap_or(false), same: seen.same }
 }
 
-/// What `place` came to for `drop`, if the disk has answered.
-fn known_facts(drop: &gdk::Drop, place: &Path) -> Option<PlaceFacts> {
-    HOVERED.with_borrow(|hovered| {
-        if hovered.drop.upgrade().as_ref() != Some(drop) {
+/// What a drop at `place` goes by: what the hover found out, or what is known at once. One let
+/// go before the disk has answered goes on as open: whoever carries it out looks at that before
+/// anything is written — a transfer with no dialog together with its items
+/// ([`crate::transfer_look`]), the dialog as it judges its path. Asked here, on the main thread,
+/// a quick drop onto a server that had stopped answering froze the window.
+fn drop_facts(drop: Option<&gdk::Drop>, sources: &[PathBuf], place: &Path) -> PlaceFacts {
+    let seen = HOVERED.with_borrow(|hovered| {
+        if drop.is_none() || hovered.drop.upgrade().as_ref() != drop {
             return None;
         }
-        let seen = hovered.places.get(place)?;
-        Some(PlaceFacts { blocked: seen.blocked?, same: seen.same })
-    })
+        hovered.places.get(place).copied()
+    });
+    match seen {
+        Some(seen) => PlaceFacts { blocked: seen.blocked.unwrap_or(false), same: seen.same },
+        None => PlaceFacts::at_once(sources, place),
+    }
 }
 
 /// Whether a drop asks what to do, and then whether moving is on offer. A drag of ours with
@@ -244,31 +266,29 @@ pub(super) fn drop_action(
     }
 }
 
-/// Where a path lives, for telling whether a move stays on one disk: a gvfs mount by its
-/// directory — every gvfs mount shares one `st_dev`, so the number says nothing there —
-/// and anything else by the device, which needs a `stat`.
-#[derive(Debug, PartialEq, Eq)]
-enum Place<'a> {
-    Mount(&'a std::ffi::OsStr),
-    Local,
+/// The gvfs mount `path` lies in, by its directory.
+fn gvfs_mount<'a>(path: &'a Path, gvfs_root: &Path) -> Option<&'a std::ffi::OsStr> {
+    path.strip_prefix(gvfs_root).ok()?.iter().next()
 }
 
-fn place_of<'a>(path: &'a Path, gvfs_root: &Path) -> Place<'a> {
-    path.strip_prefix(gvfs_root)
-        .ok()
-        .and_then(|rest| rest.iter().next())
-        .map_or(Place::Local, Place::Mount)
-}
-
-/// Whether `from` and `to` are on one disk, as far as a move goes. Asks no server: a
-/// mount is told by its directory, and a local path by `lstat`, which is quick.
+/// Whether the file `from` and the folder `to` are on one disk, as far as a move goes.
+///
+/// Asks nothing of a far away place, for the main thread asks this: it is told by where it is
+/// mounted — a gvfs mount by its directory, all of them sharing one `st_dev`, so the number
+/// would say nothing there either. On this machine the device tells: of the file itself, a link
+/// moving as one, and of what `to` leads to, which is where the files go.
 fn same_place(from: &Path, to: &Path) -> bool {
     let root = crate::remote::gvfs_root();
-    match (place_of(from, &root), place_of(to, &root)) {
-        (Place::Mount(a), Place::Mount(b)) => a == b,
-        (Place::Local, Place::Local) => {
-            let device = |path: &Path| std::fs::symlink_metadata(path).map(|meta| meta.dev());
-            matches!((device(from), device(to)), (Ok(a), Ok(b)) if a == b)
+    match (gvfs_mount(from, &root), gvfs_mount(to, &root)) {
+        (Some(a), Some(b)) => return a == b,
+        (None, None) => {}
+        _ => return false,
+    }
+    match (mounts::far_point(from, false), mounts::far_point(to, true)) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => {
+            let (from, to) = (from.symlink_metadata(), to.metadata());
+            matches!((from, to), (Ok(from), Ok(to)) if from.dev() == to.dev())
         }
         _ => false,
     }
@@ -280,7 +300,7 @@ fn same_place(from: &Path, to: &Path) -> bool {
 fn paths_of(value: &glib::Value) -> Vec<PathBuf> {
     value
         .get::<gdk::FileList>()
-        .map(|list| list.files().iter().filter_map(crate::gfile::path_of).collect())
+        .map(|list| list.files().iter().filter_map(gfile::path_of).collect())
         .unwrap_or_default()
 }
 
@@ -343,7 +363,7 @@ impl FilePanel {
     /// Who carries a drop out: the window, which owns copying and moving.
     pub fn set_on_drop_callback<F>(&self, callback: F)
     where
-        F: Fn(Vec<PathBuf>, Vec<String>, PathBuf, DropAction) + 'static,
+        F: Fn(Vec<Named>, PathBuf, DropAction) + 'static,
     {
         *self.imp().on_drop_callback.borrow_mut() = Some(Box::new(callback));
     }
@@ -402,11 +422,8 @@ impl FilePanel {
         ASKING.set(asking.then_some(actions.contains(gdk::DragAction::MOVE)));
 
         let files: Vec<gio::File> =
-            entries.iter().map(|entry| crate::gfile::file(&entry.path())).collect();
-        DRAGGED.with_borrow_mut(|dragged| {
-            *dragged =
-                entries.iter().map(|entry| (entry.path(), entry.name(), entry.is_dir())).collect();
-        });
+            entries.iter().map(|entry| gfile::file(&entry.path())).collect();
+        DRAGGED.set(entries.iter().map(|entry| (Named::from(entry), entry.is_dir())).collect());
         Some(gdk::ContentProvider::for_value(&gdk::FileList::from_array(&files).to_value()))
     }
 
@@ -480,7 +497,7 @@ impl FilePanel {
         let sources = paths_of(&value);
         let facts = match target.current_drop() {
             Some(drop) => hover_facts(&drop, &sources, place),
-            None => PlaceFacts { blocked: false, same: same_as_the_first(&sources, place) },
+            None => PlaceFacts::at_once(&sources, place),
         };
         match self.drop_decision(target, &sources, place, facts) {
             Some(Decision::Act(action)) => action.as_gdk(),
@@ -571,49 +588,34 @@ impl FilePanel {
         if sources.is_empty() {
             return false;
         }
-        // What the hover found out, or, let go before the disk answered, asked now: once.
-        let facts = target
-            .current_drop()
-            .and_then(|drop| known_facts(&drop, &place))
-            .unwrap_or_else(|| PlaceFacts::look(&sources, &place));
+        let facts = drop_facts(target.current_drop().as_ref(), &sources, &place);
         let Some(decision) = self.drop_decision(target, &sources, &place, facts) else {
             return false;
         };
-        let names = DRAGGED.with_borrow(|dragged| {
+        // By the rows they were dragged from, if they are of ours.
+        let files: Vec<Named> = DRAGGED.with_borrow(|dragged| {
+            let rows = || dragged.iter().map(|(row, _)| row);
             sources
-                .iter()
-                .map(|path| {
-                    dragged
-                        .iter()
-                        .find(|(dragged, ..)| dragged == path)
-                        .map(|(_, name, _)| name.clone())
-                        .unwrap_or_else(|| {
-                            path.file_name().map_or_else(String::new, |name| {
-                                name.to_string_lossy().into_owned()
-                            })
-                        })
+                .into_iter()
+                .map(|path| match rows().find(|row| row.path == path) {
+                    Some(row) => row.clone(),
+                    None => Named::by_path(path),
                 })
                 .collect()
         });
         match decision {
-            Decision::Act(action) => self.carry_out_drop(sources, names, place, action),
+            Decision::Act(action) => self.carry_out_drop(files, place, action),
             Decision::Ask { copy, r#move } => {
-                self.imp().pending_drop.replace(Some((sources, names, place)));
+                self.imp().pending_drop.replace(Some((files, place)));
                 self.ask_about_drop(copy, r#move, at.0, at.1);
             }
         }
         true
     }
 
-    fn carry_out_drop(
-        &self,
-        sources: Vec<PathBuf>,
-        names: Vec<String>,
-        place: PathBuf,
-        action: DropAction,
-    ) {
+    fn carry_out_drop(&self, files: Vec<Named>, place: PathBuf, action: DropAction) {
         if let Some(callback) = self.imp().on_drop_callback.borrow().as_ref() {
-            callback(sources, names, place, action);
+            callback(files, place, action);
         }
     }
 
@@ -630,8 +632,8 @@ impl FilePanel {
                 self,
                 move |_, _| {
                     let pending = panel.imp().pending_drop.take();
-                    if let (Some((sources, names, place)), Some(action)) = (pending, action) {
-                        panel.carry_out_drop(sources, names, place, action);
+                    if let (Some((files, place)), Some(action)) = (pending, action) {
+                        panel.carry_out_drop(files, place, action);
                     }
                 }
             ));
@@ -689,7 +691,7 @@ impl FilePanel {
 /// The picture under the pointer: the first row's icon and name, or how many there are.
 fn drag_icon(drag: &gdk::Drag) {
     let (count, first) = DRAGGED.with_borrow(|dragged| (dragged.len(), dragged.first().cloned()));
-    let Some((_, name, is_dir)) = first else { return };
+    let Some((Named { name, .. }, is_dir)) = first else { return };
     let icon_name = utils::get_file_icon(Path::new(&name), is_dir, false);
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     // Dark and rounded whatever it passes over: a bare label is lost on a list of names.
@@ -787,9 +789,9 @@ mod tests {
         let sftp = Path::new("/run/user/1000/gvfs/sftp:host=a/home/u/f");
         let same_host = Path::new("/run/user/1000/gvfs/sftp:host=a/tmp");
         let other = Path::new("/run/user/1000/gvfs/sftp:host=b/tmp");
-        assert_eq!(place_of(sftp, root), place_of(same_host, root));
-        assert_ne!(place_of(sftp, root), place_of(other, root));
-        assert_eq!(place_of(Path::new("/home/u"), root), Place::Local);
+        assert_eq!(gvfs_mount(sftp, root), gvfs_mount(same_host, root));
+        assert_ne!(gvfs_mount(sftp, root), gvfs_mount(other, root));
+        assert_eq!(gvfs_mount(Path::new("/home/u"), root), None);
     }
 
     #[test]
@@ -799,24 +801,37 @@ mod tests {
         assert!(!same_place(&dir, Path::new("/no/such/place")));
     }
 
-    /// What the disk has to be asked about a place: where the files already are and into
-    /// one of them is refused, a folder beside them is not; and whether it is on their disk.
+    /// A far away place is told by where it is mounted, and nothing in it is asked: what is said
+    /// here of files that are not there, their device could not have said.
     #[test]
-    fn a_place_is_refused_where_the_files_are_and_inside_them() {
+    fn a_far_place_is_told_by_its_mount_point() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (here, server) = (tmp.path().join("here"), tmp.path().join("server"));
+        std::fs::create_dir(&here).unwrap();
+        std::fs::create_dir(&server).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&server, &link).unwrap();
+        let _far = mounts::pretended::mounted_at(&server);
+
+        assert!(same_place(&server.join("not/there"), &server.join("nor/this")));
+        assert!(!same_place(&server.join("not/there"), &here));
+        assert!(!same_place(&here, &server));
+        // Files go where a link to a folder leads; the link moves as the file it is.
+        assert!(!same_place(&here, &link));
+        assert!(same_place(&server.join("not/there"), &link));
+        assert!(same_place(&link, &here));
+    }
+
+    /// Let go before the disk has answered, a drop goes on: the files' own folder is refused by
+    /// the one who carries it out.
+    #[test]
+    fn a_place_is_open_until_the_disk_says_otherwise() {
         let tmp = tempfile::TempDir::new().unwrap();
         let folder = tmp.path().join("folder");
-        std::fs::create_dir_all(folder.join("inside")).unwrap();
-        let beside = tmp.path().join("beside");
-        std::fs::create_dir(&beside).unwrap();
-        let sources = [folder.clone()];
-
+        std::fs::create_dir(&folder).unwrap();
         assert_eq!(
-            PlaceFacts::look(&sources, tmp.path()),
-            PlaceFacts { blocked: true, same: true },
-            "where it already is"
+            PlaceFacts::at_once(&[folder], tmp.path()),
+            PlaceFacts { blocked: false, same: true }
         );
-        assert!(PlaceFacts::look(&sources, &folder.join("inside")).blocked, "into itself");
-        assert_eq!(PlaceFacts::look(&sources, &beside), PlaceFacts { blocked: false, same: true });
-        assert!(!PlaceFacts::look(&sources, Path::new("/no/such/place")).same);
     }
 }

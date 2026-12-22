@@ -49,7 +49,7 @@ impl AppWindow {
                 continue;
             }
             let here = panel.current_path();
-            if crate::trash::is_top(&here) || here.is_dir() {
+            if crate::trash::is_top(&here) || crate::gfile::may_be_dir(&here) {
                 panel.refresh();
             } else {
                 panel.navigate_to(&crate::trash::root());
@@ -185,17 +185,16 @@ impl AppWindow {
     pub(super) fn empty_wastebasket(&self, panel: &FilePanel) {
         let window = self.clone();
         let panel = panel.clone();
-        let gather = |cancellable: &gio::Cancellable| {
+        let gather = |cancellable: &gio::Cancellable| -> std::io::Result<Vec<Doomed>> {
             let items = crate::trash::list(cancellable)?;
             let named = |path: &Path| named_as_it_was(path, cancellable);
-            Ok(items.iter().map(|item| named(&item.path)).collect::<Vec<Doomed>>())
+            Ok(items.iter().map(|item| named(&item.path)).collect())
         };
         self.look_aside(tr!("Looking through the wastebasket..."), gather, move |gathered| {
-            let Some(gathered) = gathered else { return };
             let doomed = match gathered {
-                Ok(doomed) => doomed,
-                Err(error) if crate::gfile::is_cancelled(&error) => return,
-                Err(error) => {
+                None => return,
+                Some(Ok(doomed)) => doomed,
+                Some(Err(error)) => {
                     window.show_toast(&tr!("The wastebasket cannot be read: {}", error));
                     return;
                 }

@@ -35,7 +35,9 @@ pub(super) struct DirectoryListing {
     /// travels back with the listing and the panel says it.
     pub error: Option<String>,
     /// Whether the files whose names say nothing may be opened to tell their type: on a
-    /// disk of this machine only (see [`reading_is_local`]).
+    /// disk of this machine only. In a far away place ([`crate::gfile::is_far`]) — an archive,
+    /// a share, rclone, sshfs, NFS — every open is a request to a daemon and often across the
+    /// network: there the type is told by the name alone.
     pub sniff: bool,
     /// Whether the error is the user's want of permission, on this machine: what the
     /// administrator could open.
@@ -141,8 +143,9 @@ pub(super) fn read_listing(
         }
         (entries, error, false, false)
     } else {
-        let (entries, error, denied) = read_local_entries(path, show_hidden);
-        (entries, error, reading_is_local(path), denied)
+        let far = crate::gfile::is_far(path);
+        let (entries, error, denied) = read_mounted_entries(path, show_hidden, far, cancellable);
+        (entries, error, !far, denied)
     };
 
     // In the order the panel will show them, so that the model's own sort — a TimSort,
@@ -195,22 +198,45 @@ fn read_trash_entries(
     Ok(entries)
 }
 
-/// Reads a directory on this machine: the entries, why there are none if there are none,
+/// Reads a directory the system has mounted: the entries, why there are none if there are none,
 /// and whether that is for want of permission.
-fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option<String>, bool) {
-    let mut entries = Vec::new();
-
-    let read_dir = match std::fs::read_dir(path) {
-        Ok(read_dir) => read_dir,
+///
+/// A `far` one — NFS, sshfs, rclone — is read so that it can be let go ([`crate::aside`]): it
+/// may never answer, and held a thread of the shared pool for every visit. Called off, it is
+/// nothing, and no failure to tell of.
+fn read_mounted_entries(
+    path: &Path,
+    show_hidden: bool,
+    far: bool,
+    cancellable: &gio::Cancellable,
+) -> (Vec<EntryData>, Option<String>, bool) {
+    let folder = path.to_path_buf();
+    let read = crate::gfile::reach(far, cancellable, move |cancellable| {
+        read_local_entries(&folder, show_hidden, cancellable)
+    });
+    match read {
+        Ok(entries) => (entries, None, false),
+        Err(error) if crate::gfile::is_cancelled(&error) => (Vec::new(), None, false),
         Err(error) => {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
             let denied = error.kind() == std::io::ErrorKind::PermissionDenied;
-            return (entries, Some(tr!("Could not open the folder: {}", error)), denied);
+            (Vec::new(), Some(tr!("Could not open the folder: {}", error)), denied)
         }
-    };
+    }
+}
 
+fn read_local_entries(
+    path: &Path,
+    show_hidden: bool,
+    cancellable: &gio::Cancellable,
+) -> std::io::Result<Vec<EntryData>> {
+    let mut entries = Vec::new();
     let mut owners = Owners::default();
-    for dir_entry in read_dir.flatten() {
+    for dir_entry in std::fs::read_dir(path)?.flatten() {
+        // Nobody waits for the rest: each entry is a call or two more.
+        if cancellable.is_cancelled() {
+            break;
+        }
         match read_entry(&dir_entry, &mut owners) {
             Ok(entry) => {
                 if !show_hidden && utils::is_hidden_file(&entry.path) {
@@ -226,7 +252,7 @@ fn read_local_entries(path: &Path, show_hidden: bool) -> (Vec<EntryData>, Option
         }
     }
 
-    (entries, None, false)
+    Ok(entries)
 }
 
 /// Everything one enumeration has to bring back, so that no entry needs a query of its
@@ -595,34 +621,6 @@ fn sniff_content_type(name: &str, path: &Path) -> Option<String> {
     Some(content_type.to_string())
 }
 
-/// Whether opening a file in `dir` costs a read from a disk of this machine and nothing
-/// more. On FUSE — an archive, a gvfs share, rclone, sshfs — every open is a request to a
-/// daemon and often across the network, and NFS and SMB are the network outright: there
-/// the type is told by the name alone, as on a share listed through gvfs.
-pub(super) fn reading_is_local(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-
-    const FUSE: u32 = 0x6573_5546;
-    const NFS: u32 = 0x6969;
-    const SMB: u32 = 0x517b;
-    const CIFS: u32 = 0xff53_4d42;
-    const SMB2: u32 = 0xfe53_4d42;
-
-    let Ok(dir) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: all zeroes is a valid statfs, and the call fills it in or fails.
-    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: a NUL-terminated path and a live struct of the right type.
-    if unsafe { libc::statfs(dir.as_ptr(), &mut stat) } != 0 {
-        return false;
-    }
-    // The magic is 32 bits whatever the width of the field, which is signed on some
-    // architectures: CIFS's would come out negative there.
-    let magic = stat.f_type as u32;
-    ![FUSE, NFS, SMB, CIFS, SMB2].contains(&magic)
-}
-
 /// The names of users and groups, each looked up once per listing: a directory is
 /// usually one owner's from top to bottom.
 #[derive(Default)]
@@ -807,6 +805,27 @@ mod tests {
 
         let listing = read(tmp.path());
         assert!(listing.error.is_none());
+    }
+
+    /// A folder of rclone's or NFS's is listed as any other, but its files are not opened to tell
+    /// their types; and a listing called off has nothing to say, not that it failed.
+    #[test]
+    fn a_far_directory_is_listed_and_can_be_called_off() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), "a").unwrap();
+        std::fs::create_dir(tmp.path().join("folder")).unwrap();
+        let near = read(tmp.path());
+        let _far = crate::mounts::pretended::mounted_at(tmp.path());
+
+        let far = read(tmp.path());
+        assert_eq!(far.entries, near.entries);
+        assert!(near.sniff && !far.sniff);
+        assert!(read(&tmp.path().join("nowhere")).error.is_some());
+
+        let cancelled = gio::Cancellable::new();
+        cancelled.cancel();
+        let called_off = read_listing(tmp.path(), false, SortOrder::default(), &cancelled);
+        assert!(called_off.entries.is_empty() && called_off.error.is_none());
     }
 
     /// Permission, not absence: the branch a user actually meets when they walk into a

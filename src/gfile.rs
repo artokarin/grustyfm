@@ -130,6 +130,12 @@ pub fn is_far_itself(path: &Path) -> bool {
     is_in_gvfs(path) || crate::mounts::is_far_itself(path)
 }
 
+/// Whether a folder is at `path`, as far as the main thread may ask: one that is far away is
+/// taken to be there, and going to it says if it is not.
+pub fn may_be_dir(path: &Path) -> bool {
+    is_far(path) || path.is_dir()
+}
+
 fn is_in_gvfs(path: &Path) -> bool {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     path.starts_with(ROOT.get_or_init(crate::remote::gvfs_root))

@@ -20,8 +20,8 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
   `has_attribute` first, since GLib ≥ 2.76 complains about a getter for one the info does
   not hold and backends differ (WebDAV keeps no modes). The type is **guessed from the
   name first**, and from the contents only where the name says nothing — a regular,
-  non-empty file, on a disk of this machine (`reading_is_local`: not FUSE, so not an
-  archive, gvfs, rclone or sshfs, and not NFS or SMB, where an open is a round trip). That
+  non-empty file, on a disk of this machine (`gfile::is_far` says no: not an archive, gvfs,
+  rclone or sshfs, and not NFS or SMB, where an open is a round trip). That
   is a **second pass**, after the listing has landed (`sniff_types_async`): the time goes
   not into reading 4 KB (~3.5 µs a file, `O_NOATIME` so the "Accessed" column stays put)
   but into GIO matching the bytes against every type's magic, ~40–170 µs a file, and
@@ -259,8 +259,11 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
   - **The action is the source's and the compositor's to narrow down**: Ctrl leaves only
     copying, Shift only moving — GTK does it on X11, Mutter on Wayland. With both left,
     `drop-action` decides: `copy` (Total Commander's) or `by-location` (Nautilus's: move
-    within a disk). "Within a disk" asks no server: a gvfs mount by its directory (every
-    gvfs mount shares one `st_dev`), a local path by `lstat`. `drop_action` is pure.
+    within a disk). "Within a disk" asks no server (`same_place`): a gvfs mount goes by its
+    directory (every gvfs mount shares one `st_dev`), a network or FUSE filesystem the system
+    mounted by its mount point (`mounts::far_point`), and only two places on this machine's
+    disks by their device — the folder's where a link to it leads, since that is where the
+    files go. `drop_action` is pure.
   - **Where**: a folder's row is that folder, ".." the parent, anything else the panel's
     folder — and a breadcrumb is its own folder (`crumb_drop_target`, the same decision and
     the same mark; checked on screen, as a breadcrumb's place cannot be measured as a
@@ -271,11 +274,17 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
     drag by its `gdk::Drop`): whether it is where the files are or inside one of them asks
     three calls and more a file — on a server each a round trip, and the drag stood still —
     so it is asked off the main thread, the place taken for open until it answers; whether
-    the place is on the files' disk is two `lstat`s whatever their number, and asked at
-    once. Not later: the action a hover shows is the drop's — on Wayland the compositor
+    the place is on the files' disk is two `stat`s whatever their number, none of them of a
+    far away place, and asked at once. Not later: the action a hover shows is the drop's — on Wayland the compositor
     settles it while the pointer moves — and a hover that showed a copy while the disk
     answered made a quick `by-location` drop copy what it should have moved. A drop let go
-    before the answer asks the disk then, once, as F5 does.
+    before the answer goes on as if the place were open, and whoever carries it out looks at
+    that off the main thread (`transfer_look` with `check_blocks`, or the dialog as it judges
+    its path). It used to ask then and there, and a quick drop onto a server that had stopped
+    answering froze the window. **What a drop and the F5 and F6 dialogs say of a file is its
+    row's word** (`file_entry::Named`: the name, and whether it is a folder), with no question
+    to the disk; of a file another program dropped it is not known, and the dialog says
+    `Copy "…" to:` with neither "file" nor "folder".
   - **The marks are classes of our own** (`install_drop_css`): libadwaita draws nothing for
     `:drop(active)` on a list or a row, and GTK sets that flag on the column view itself.
     The list is outlined in its scrolled window, so the mark stays on screen; a folder's row

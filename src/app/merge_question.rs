@@ -79,7 +79,6 @@ impl AppWindow {
             move |found| match found {
                 Some(Ok(found)) if found.is_empty() => then(Some(Answer::default())),
                 Some(Ok(found)) => ask(&window, &folders, found, then),
-                Some(Err(error)) if error.is_cancelled() => then(None),
                 // Not looked at to the end — a folder that cannot be read, say. The copy
                 // meets the same trouble and says so properly; what it finds there already
                 // is kept, which is what an answer that never came amounts to.
@@ -87,7 +86,7 @@ impl AppWindow {
                     tracing::warn!(%error, "The folders merged into could not be looked at");
                     then(Some(Answer::default()));
                 }
-                None => then(Some(Answer::default())),
+                None => then(None),
             },
         );
     }

@@ -17,6 +17,7 @@ use super::copy_ops::{CopyOptions, KindClash, ReplaceAll, clash_message};
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
 use crate::destination::Arrival;
+use crate::file_entry::{self, Named};
 use crate::gfile::{Info, Kind};
 use crate::journal::Journalled;
 use crate::merge::{Clash, Mismatch};
@@ -500,28 +501,26 @@ impl AppWindow {
     /// as the panel the files left.
     pub(crate) fn show_move_dialog(
         parent_window: &ApplicationWindow,
-        source_paths: &[PathBuf],
-        source_names: &[String],
+        sources: &[Named],
         target_dir: &Path,
         source_panel: &FilePanel,
         target_panel: &FilePanel,
     ) {
-        let sources = source_paths.to_vec();
+        let paths = file_entry::paths_of(sources);
         let source_panel = source_panel.clone();
         let fallback = target_panel.clone();
         let window = parent_window.clone();
         Self::show_transfer_dialog(
             parent_window,
             Transfer::Move,
-            source_paths,
-            source_names,
+            sources,
             target_dir,
             target_panel,
             move |options, arrival| {
                 let panel = Self::panel_at(&window, &arrival.folder).unwrap_or(fallback);
                 // The dialog has judged where the files go: no second look at that.
                 Self::move_files_multiple(
-                    &sources,
+                    &paths,
                     &arrival,
                     &source_panel,
                     &panel,

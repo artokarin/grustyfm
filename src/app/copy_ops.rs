@@ -32,6 +32,7 @@ pub(crate) struct CopyOptions {
 }
 
 use crate::destination::Arrival;
+use crate::file_entry::{self, Named};
 use crate::gfile::{Info, Kind};
 use crate::merge::{Clash, Mismatch};
 use crate::transfer_look::Looked;
@@ -451,26 +452,24 @@ impl AppWindow {
     /// path is edited. The panel read again afterwards is the one showing where it went.
     pub(crate) fn show_copy_dialog_multiple(
         parent_window: &ApplicationWindow,
-        source_paths: &[PathBuf],
-        source_names: &[String],
+        sources: &[Named],
         target_dir: &Path,
         target_panel: &FilePanel,
     ) {
-        let sources = source_paths.to_vec();
+        let paths = file_entry::paths_of(sources);
         let fallback = target_panel.clone();
         let window = parent_window.clone();
         Self::show_transfer_dialog(
             parent_window,
             Transfer::Copy,
-            source_paths,
-            source_names,
+            sources,
             target_dir,
             target_panel,
             move |options, arrival| {
                 let panel = Self::panel_at(&window, &arrival.folder).unwrap_or(fallback);
                 // The dialog has judged where the files go: no second look at that.
                 Self::check_file_conflicts_and_copy(
-                    &sources, &arrival, &panel, options, &window, false,
+                    &paths, &arrival, &panel, options, &window, false,
                 )
             },
         );

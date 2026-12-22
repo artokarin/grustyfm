@@ -69,7 +69,6 @@ impl AppWindow {
         let window = self.clone();
         self.look_aside(tr!("Reading the properties..."), read, move |read| match read {
             Some(Ok(items)) => window.present_properties(items),
-            Some(Err(error)) if crate::gfile::is_cancelled(&error) => {}
             Some(Err(error)) => window.show_toast(&failed(&error)),
             None => {}
         });

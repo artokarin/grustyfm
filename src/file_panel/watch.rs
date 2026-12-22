@@ -18,12 +18,13 @@ use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tr::tr;
 use tracing::warn;
 
 use crate::file_entry::{EntryData, FileEntry};
+use crate::gfile::{self, Kind};
 
 use super::FilePanel;
 use super::directory::read_listing;
@@ -65,6 +66,21 @@ pub(super) fn changes(old: &[Option<&EntryData>], new: &[EntryData]) -> Changes 
         }
     }
     Changes { gone, new: (0..new.len()).filter(|&i| !kept[i]).collect() }
+}
+
+/// Whether there is no folder at `path` any more, by an answer: a folder that would not be looked
+/// at — no permission, a server that says nothing — is not one that is gone.
+fn no_longer_there(path: &Path, cancellable: &gio::Cancellable) -> bool {
+    match gfile::query(path, true, cancellable) {
+        Ok(found) => found.kind != Kind::Dir,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// The nearest folder above `path` that is there.
+fn nearest_there(path: &Path, cancellable: &gio::Cancellable) -> Option<PathBuf> {
+    let above = path.ancestors().skip(1);
+    above.map(Path::to_path_buf).find(|folder| gfile::leads_to_dir(folder, cancellable))
 }
 
 impl FilePanel {
@@ -170,6 +186,10 @@ impl FilePanel {
 
         crate::thread_pool::spawn(move || {
             let listing = read_listing(&path, show_hidden, order, &cancellable);
+            // Asked here, not on the main thread: what cannot be read may be a server's that
+            // has stopped answering.
+            let gone = listing.error.is_some() && no_longer_there(&path, &cancellable);
+            let go_to = gone.then(|| nearest_there(&path, &cancellable)).flatten();
             glib::idle_add_once(move || {
                 // The panel has left the folder: nobody waits for this.
                 if cancellable.is_cancelled() {
@@ -189,8 +209,12 @@ impl FilePanel {
                 if moot {
                     return;
                 }
-                if listing.error.is_some() {
-                    panel.folder_unreadable(&path, listing.error.as_deref());
+                if gone {
+                    panel.folder_gone(&path, go_to.as_deref());
+                    return;
+                }
+                if let Some(message) = &listing.error {
+                    panel.report_error(message);
                     return;
                 }
                 let sniff = listing.sniff;
@@ -202,20 +226,14 @@ impl FilePanel {
         });
     }
 
-    /// The folder could not be read again. Gone — deleted, or moved away — the panel goes
-    /// up to the nearest folder still there; there being no reading it any more, it says so.
-    fn folder_unreadable(&self, path: &Path, error: Option<&str>) {
-        if path.is_dir() {
-            if let Some(message) = error {
-                self.report_error(message);
-            }
-            return;
-        }
+    /// The folder is gone — deleted, or moved away: the panel says so, and goes up to the
+    /// nearest folder still there.
+    fn folder_gone(&self, path: &Path, still_there: Option<&Path>) {
         let name = path
             .file_name()
             .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
         self.report_error(&tr!("The folder \"{}\" is no longer there", name));
-        if let Some(still_there) = path.ancestors().skip(1).find(|place| place.is_dir()) {
+        if let Some(still_there) = still_there {
             self.navigate_to(still_there);
         }
     }
@@ -290,6 +308,27 @@ mod tests {
 
     fn rows(entries: &[EntryData]) -> Vec<Option<&EntryData>> {
         std::iter::once(None).chain(entries.iter().map(Some)).collect()
+    }
+
+    /// A folder is gone by an answer only. The panel went up out of one on a mount that had
+    /// stopped answering, saying it was no longer there.
+    #[test]
+    fn a_folder_that_does_not_answer_is_not_gone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = tmp.path().join("a/b");
+        std::fs::create_dir_all(&folder).unwrap();
+        let nowhere = folder.join("c/d");
+        let never = gfile::never();
+        assert!(!no_longer_there(&folder, &never));
+        assert!(no_longer_there(&nowhere, &never));
+        assert_eq!(nearest_there(&nowhere, &never), Some(folder.clone()));
+        std::fs::write(folder.join("file"), "").unwrap();
+        assert!(no_longer_there(&folder.join("file"), &never), "a file in its place");
+
+        let cancelled = gio::Cancellable::new();
+        cancelled.cancel();
+        assert!(!no_longer_there(&nowhere, &cancelled));
+        assert_eq!(nearest_there(&nowhere, &cancelled), None);
     }
 
     #[test]

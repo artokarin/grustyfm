@@ -67,6 +67,9 @@ What goes to and comes from the rest of the desktop: the previewer, the terminal
   themselves, GNOME's first; the preferences say which. A folder on a server opens through
   its gvfs mount, the path the panel holds: a shell on this machine, not an ssh session.
   F9 is the folder the panel stands in; a folder's menu has its own item for that folder.
+  **A folder that is far away is asked after first**, off the main thread, with a toast and a
+  "Cancel" (`open_terminal_in`): `set_cwd` is a `chdir` in the child, and the parent waits in
+  `spawn` until it is done — with a server that had stopped answering, for good.
 - **What other programs hand over goes to the panels there are**
   ([opening.rs](../../src/app/opening.rs)): `grustyfm <path>` — which is what "Open with" on a
   folder and the default application for folders run, `%U` in the desktop file, which

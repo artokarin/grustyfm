@@ -309,7 +309,9 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   The reading neither bumps
   the generation — it would call off a navigation under way — nor runs while one is in
   flight, and shows no spinner. A folder gone from under the panel leads it up to the
-  nearest one still there, with a toast. Refreshes after the application's own operations
+  nearest one still there, with a toast — gone by an answer (`no_longer_there`), asked by the
+  worker that could not read it: a mount that has stopped answering says nothing, and the
+  panel stays where it is. Refreshes after the application's own operations
   still replace the list, keeping the marks and the cursor by path — the cursor's row
   compared as the *object* (`restore_place`): with every row replaced, GTK keeps the
   selection's position and sends the focus to the first row, "..", so a row of the same

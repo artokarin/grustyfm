@@ -34,6 +34,7 @@ use crate::aside::Latest;
 use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
 use crate::destination::{self, Arrival, Destination, Refusal};
+use crate::file_entry::{self, Named};
 use crate::file_panel::FilePanel;
 use crate::links::{self, LinkKind};
 use crate::location::Target;
@@ -131,14 +132,12 @@ struct Dialog {
 
 impl AppWindow {
     /// The F5 or the F6 dialog, opened on `target_dir` in `target_panel`; `start` is handed
-    /// what was chosen once the dialog has closed. `source_names` are what the source
-    /// panel shows for `source_paths`, in the same order — on Google Drive titles, where
-    /// the paths end in ids.
+    /// what was chosen once the dialog has closed. The sources are named as their rows were —
+    /// on Google Drive by titles, where the paths end in ids.
     pub(crate) fn show_transfer_dialog(
         parent_window: &ApplicationWindow,
         transfer: Transfer,
-        source_paths: &[PathBuf],
-        source_names: &[String],
+        sources: &[Named],
         target_dir: &Path,
         target_panel: &FilePanel,
         start: impl FnOnce(CopyOptions, Arrival) + 'static,
@@ -146,22 +145,20 @@ impl AppWindow {
         Self::show_path_dialog(
             parent_window,
             Purpose::Transfer(transfer),
-            source_paths,
-            source_names,
+            sources,
             target_dir,
             target_panel,
             Start::Transfer(Box::new(start)),
         );
     }
 
-    /// The dialog of a link of `kind` to each of `source_paths`, opened on `target_dir` in
+    /// The dialog of a link of `kind` to each of `sources`, opened on `target_dir` in
     /// `target_panel`; `start` is handed whether a symbolic link's path is relative, and
     /// where the links go, once the dialog has closed.
     pub(crate) fn show_link_dialog(
         parent_window: &ApplicationWindow,
         kind: LinkKind,
-        source_paths: &[PathBuf],
-        source_names: &[String],
+        sources: &[Named],
         target_dir: &Path,
         target_panel: &FilePanel,
         start: impl FnOnce(bool, Arrival) + 'static,
@@ -169,8 +166,7 @@ impl AppWindow {
         Self::show_path_dialog(
             parent_window,
             Purpose::Link(kind),
-            source_paths,
-            source_names,
+            sources,
             target_dir,
             target_panel,
             Start::Link(Box::new(start)),
@@ -180,21 +176,26 @@ impl AppWindow {
     fn show_path_dialog(
         parent_window: &ApplicationWindow,
         purpose: Purpose,
-        source_paths: &[PathBuf],
-        source_names: &[String],
+        sources: &[Named],
         target_dir: &Path,
         target_panel: &FilePanel,
         start: Start,
     ) {
         // The whole prompt per case. Assembling it from "copy" + a noun + "to" left
         // the noun in a shape the translator could not choose.
-        let count = source_paths.len();
-        let one_folder =
-            count == 1 && crate::gfile::is_dir(&source_paths[0], &gio::Cancellable::new());
-        let name = source_names.first().map(String::as_str).unwrap_or_default();
+        let count = sources.len();
+        let name = sources.first().map(|source| source.name.as_str()).unwrap_or_default();
+        // As the row had it, and not asked of the disk, here on the main thread: a server that
+        // had stopped answering kept the dialog from coming up, and the window from anything.
+        let folder = sources.first().and_then(|source| source.folder);
+        let one_folder = folder == Some(true);
         let prompt = match (purpose, count) {
             (Purpose::Transfer(Transfer::Copy), 1) if one_folder => {
                 tr!("Copy the folder \"{}\" to:", name)
+            }
+            (Purpose::Transfer(Transfer::Copy), 1) if folder.is_none() => {
+                // A file or a folder: another program's drop does not say which.
+                tr!("Copy \"{}\" to:", name)
             }
             (Purpose::Transfer(Transfer::Copy), 1) => tr!("Copy the file \"{}\" to:", name),
             (Purpose::Transfer(Transfer::Copy), _) => {
@@ -202,6 +203,10 @@ impl AppWindow {
             }
             (Purpose::Transfer(Transfer::Move), 1) if one_folder => {
                 tr!("Move the folder \"{}\" to:", name)
+            }
+            (Purpose::Transfer(Transfer::Move), 1) if folder.is_none() => {
+                // A file or a folder: another program's drop does not say which.
+                tr!("Move \"{}\" to:", name)
             }
             (Purpose::Transfer(Transfer::Move), 1) => tr!("Move the file \"{}\" to:", name),
             (Purpose::Transfer(Transfer::Move), _) => {
@@ -263,8 +268,8 @@ impl AppWindow {
             scrolled.set_propagate_natural_height(true);
 
             let files_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            for file_name in source_names {
-                let file_label = gtk::Label::new(Some(file_name));
+            for source in sources {
+                let file_label = gtk::Label::new(Some(&source.name));
                 file_label.set_halign(gtk::Align::Start);
                 file_label.add_css_class("monospace");
                 files_box.append(&file_label);
@@ -310,7 +315,7 @@ impl AppWindow {
         let dialog = Rc::new(Dialog {
             purpose,
             window: window.downgrade(),
-            sources: source_paths.to_vec(),
+            sources: file_entry::paths_of(sources),
             panel: target_panel.clone(),
             entry: entry.clone(),
             verdict,
