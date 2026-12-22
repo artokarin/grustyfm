@@ -929,8 +929,16 @@ class App:
                 continue
         return titles
 
-    def main_window(self):
-        return self._accessible.get_child_at_index(0)
+    def main_window(self, timeout=ACTION_TIMEOUT):
+        """The main window, the first the application opened.
+
+        AT-SPI hands it back as None for a moment now and then, as it does any child
+        (`_children`), and a walk begun from None failed a run in CI."""
+        for _ in _deadline(timeout):
+            window = self._accessible.get_child_at_index(0)
+            if window is not None:
+                return window
+        raise Timeout("the application shows no main window")
 
     def app_root(self):
         """The application root: its children are every open window.
@@ -1507,12 +1515,17 @@ class App:
         """The file names in a panel: 0 is the left one, 1 the right."""
         return [cells[0] for cells in self.panel_rows(side, timeout)]
 
-    def row_cells(self, name, side=0):
-        """The text of every cell in the row of `name`, the name first."""
-        for cells in self.panel_rows(side):
-            if cells[0] == name:
-                return cells
-        raise AssertionError(f"no row {name!r} in panel {side}")
+    def row_cells(self, name, side=0, timeout=ACTION_TIMEOUT):
+        """The text of every cell in the row of `name`, the name first.
+
+        Waits for the row: one read again — its file changed, its column shown another way
+        — is a new row, which reaches AT-SPI with the next layout, and until then there is
+        none of that name. On a slow machine a look fell in between."""
+        for _ in _deadline(timeout):
+            for cells in self.panel_rows(side):
+                if cells[0] == name:
+                    return cells
+        raise Timeout(f"no row {name!r} in panel {side}")
 
     def volume_label(self, side=0):
         """What a panel's volumes dropdown says: 0 is the left one, 1 the right.

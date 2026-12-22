@@ -3709,6 +3709,12 @@ def test_with_the_history_off_no_journal_is_written():
 
 
 def _undo(app):
+    """Ctrl+Z, once what it undoes is over for the application too.
+
+    A file is where it was moved to a moment before the application hears that the move is
+    done and journals it, and a key pressed in between comes first: "Nothing to undo", as a
+    slow CI machine said."""
+    app.wait_for_operations_done()
     app.press("z", mods=["ctrl"])
 
 

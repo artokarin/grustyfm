@@ -42,6 +42,19 @@ with App(files=["a.txt"], dirs=["sub"], links={"broken.link": "/nowhere"}) as ap
 on a row, back once the panel has read where it leads), `wait_for_new_listing`,
 `wait_for_dialog`. A pause is left only before an assertion that nothing happened; anything
 else was too short on a slow run and time thrown away on every other.
+**And for what the application says, where it says it**: the disk is ahead of it. A file is
+there while still empty, a moved one is there before its move is journalled for Ctrl+Z
+(`_undo` waits for the operations), and a row read again is in no list until the next layout
+(`row_cells` waits for it). Each passed here and failed in CI.
+
+**A failure that comes only in CI is looked for on a slow machine**, and a CPU quota makes
+one of this without loading it: at 45% of a core a session takes the time CI's does, so
+several may go at once. It repeated one of the failures of CI at once, and a race it does
+not hit is found by holding a process still (`SIGSTOP`) at the moment in question.
+
+```bash
+systemd-run --user --scope -p CPUQuota=45% tests/gui/wayland-session.sh pytest tests/gui/ -v -k undo
+```
 
 Available: read panel contents (`panel_files`, or `panel_rows`/`row_cells` for every
 column, and `panel_columns` for the headers), find widgets by role/label, click
