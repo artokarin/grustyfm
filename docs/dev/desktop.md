@@ -47,8 +47,14 @@ What goes to and comes from the rest of the desktop: the previewer, the terminal
   extensions it used to go by is gone: a PDF named otherwise was shown as text. **Text is
   UTF-8 if it is**, a character cut by the end of the reading aside, UTF-16 by its mark, and
   otherwise in the encoding this language's old files were written in by Windows
-  (`legacy_encoding`: Windows-1251 for Russian, 1252 by default), said under the title. No
-  detector, a dependency of its own: KOI8-R and CP866 come out wrong.
+  (`legacy_encoding`: Windows-1251 for Russian, 1252 by default), said under the title.
+  **UTF-8 with a stray byte is UTF-8** while its characters of more than one byte outnumber
+  the sequences that are none (`Utf8Read`): each such sequence is "�", and the line under
+  the title says the bytes were replaced. One byte of Windows-1251 — a "©" in a header —
+  read a Russian text in UTF-8 whole as Windows-1251; a text in a legacy encoding makes a
+  valid sequence of UTF-8 by chance alone, and ASCII with one byte of Windows has none, so
+  the byte is its character. No detector, a dependency of its own: KOI8-R and CP866 come
+  out wrong.
 - **A terminal is handed the folder as its working directory, and nothing else**
   ([terminal.rs](../../src/terminal.rs)). Every terminal starts its shell where it was started,
   while each spells "start in this folder" its own way (`--working-directory`, `--workdir`,

@@ -23,6 +23,9 @@ pub(crate) struct Text {
     pub text: String,
     /// The encoding it was read in when it was not UTF-8, named for the user.
     pub encoding: Option<&'static str>,
+    /// Read as UTF-8 though not all of it is: each sequence of bytes that is no character
+    /// is U+FFFD.
+    pub mended: bool,
 }
 
 /// Whether the start of a file is not text: a NUL byte in the first 8 KB — but for UTF-16
@@ -61,23 +64,70 @@ fn utf16_order(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// The text in `bytes`: UTF-8 if they are — the last character cut short by the end of what
-/// was read included — UTF-16 by its byte order mark, and otherwise `legacy`, an encoding
+/// was read left out — UTF-16 by its byte order mark, and otherwise `legacy`, an encoding
 /// from [`legacy_encoding`]. A byte the encoding has no character for is U+FFFD.
+///
+/// **UTF-8 with a stray byte is UTF-8**, the byte U+FFFD ([`Text::mended`]), while its
+/// characters of more than one byte outnumber the sequences that are none: one byte of
+/// Windows-1251 in a Russian text in UTF-8 — a "©" in a header, a log's rubbish — read the
+/// whole of it as Windows-1251, every letter two letters of another. Text in a legacy
+/// encoding makes a valid sequence of UTF-8 only by chance, and hardly a letter of it that
+/// is not broken; and in ASCII with one byte of Windows, which has no valid one, that byte
+/// is its character.
 pub(crate) fn decode(bytes: &[u8], legacy: Legacy) -> Text {
     if let Some(order) = utf16_order(bytes) {
         let units = &bytes[2..];
         let even = &units[..units.len() & !1];
-        return Text { text: convert_lossy(even, order), encoding: Some(order) };
+        return Text { text: convert_lossy(even, order), encoding: Some(order), mended: false };
     }
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    match std::str::from_utf8(bytes) {
-        Ok(text) => Text { text: text.to_owned(), encoding: None },
-        // Cut in the middle of its last character, by the end of the reading.
-        Err(error) if error.error_len().is_none() && bytes.len() - error.valid_up_to() < 4 => {
-            let text = std::str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or_default();
-            Text { text: text.to_owned(), encoding: None }
+    let read = Utf8Read::of(bytes);
+    let whole = &bytes[..read.end];
+    if read.broken == 0 {
+        let text = std::str::from_utf8(whole).unwrap_or_default();
+        return Text { text: text.to_owned(), encoding: None, mended: false };
+    }
+    if read.long > read.broken {
+        let text = String::from_utf8_lossy(whole).into_owned();
+        return Text { text, encoding: None, mended: true };
+    }
+    Text { text: convert_lossy(bytes, legacy.iconv), encoding: Some(legacy.name), mended: false }
+}
+
+/// What `bytes` are as UTF-8.
+#[derive(Debug, PartialEq, Eq)]
+struct Utf8Read {
+    /// The characters of more than one byte.
+    long: usize,
+    /// The sequences of bytes that are no character: what `from_utf8_lossy` puts one
+    /// U+FFFD for each of.
+    broken: usize,
+    /// Where a character cut short by the end of the reading begins — the end of `bytes`
+    /// where none is.
+    end: usize,
+}
+
+impl Utf8Read {
+    fn of(bytes: &[u8]) -> Self {
+        let mut read = Self { long: 0, broken: 0, end: bytes.len() };
+        let mut at = 0;
+        for chunk in bytes.utf8_chunks() {
+            read.long += chunk.valid().chars().filter(|c| c.len_utf8() > 1).count();
+            at += chunk.valid().len();
+            let invalid = chunk.invalid();
+            if invalid.is_empty() {
+                continue;
+            }
+            let cut = at + invalid.len() == bytes.len()
+                && std::str::from_utf8(invalid).is_err_and(|error| error.error_len().is_none());
+            if cut {
+                read.end = at;
+            } else {
+                read.broken += 1;
+            }
+            at += invalid.len();
         }
-        Err(_) => Text { text: convert_lossy(bytes, legacy.iconv), encoding: Some(legacy.name) },
+        read
     }
 }
 
@@ -199,17 +249,61 @@ mod tests {
     #[test]
     fn utf8_is_utf8_and_a_character_cut_by_the_end_is_left_out() {
         let text = decode("caf\u{e9}".as_bytes(), CYRILLIC);
-        assert_eq!(text, Text { text: "caf\u{e9}".to_owned(), encoding: None });
+        assert_eq!(text, Text { text: "caf\u{e9}".to_owned(), encoding: None, mended: false });
         // "é" is two bytes; the reading ended after the first.
-        assert_eq!(decode(b"caf\xc3", CYRILLIC), Text { text: "caf".to_owned(), encoding: None });
+        let cut = decode(b"caf\xc3", CYRILLIC);
+        assert_eq!(cut, Text { text: "caf".to_owned(), encoding: None, mended: false });
         // The byte order mark is no character of the text.
         assert_eq!(decode(b"\xef\xbb\xbfhi", CYRILLIC).text, "hi");
+    }
+
+    /// A Russian text in UTF-8 with one byte of Windows-1251 in it — a "©" — is UTF-8, the
+    /// byte U+FFFD, and said to be mended: it was read whole as Windows-1251.
+    #[test]
+    fn utf8_with_a_stray_byte_is_utf8_mended() {
+        let mut bytes = "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} ".as_bytes().to_vec();
+        bytes.push(0xa9);
+        bytes.extend("\u{43c}\u{438}\u{440}\n".as_bytes());
+        let text = decode(&bytes, CYRILLIC);
+        let expected = "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{fffd}\u{43c}\u{438}\u{440}\n";
+        assert_eq!(text, Text { text: expected.to_owned(), encoding: None, mended: true });
+
+        // ...and with its last character cut by the end of the reading, which is no stray.
+        bytes.extend(&"\u{44f}".as_bytes()[..1]);
+        assert_eq!(decode(&bytes, CYRILLIC).text, expected);
+    }
+
+    /// Where the bytes that are not UTF-8 are as many as its characters of more than one
+    /// byte, or more, it is not UTF-8: Windows-1251 makes a valid sequence by chance alone;
+    /// and ASCII with one byte from Windows has none, and the byte is its "©".
+    #[test]
+    fn what_has_as_much_broken_as_whole_is_the_languages_encoding() {
+        let copyright = decode(b"(c) \xa9 2026 example-server\n", CYRILLIC);
+        assert_eq!(copyright.text, "(c) \u{a9} 2026 example-server\n");
+        assert_eq!(copyright.encoding, Some("Windows-1251"));
+
+        // A word in Windows-1251 after a letter in UTF-8: one whole, the rest broken.
+        let mut bytes = "\u{44f} ".as_bytes().to_vec();
+        bytes.extend(b"\xcf\xf0\xe8\xe2\xe5\xf2");
+        assert_eq!(decode(&bytes, CYRILLIC).encoding, Some("Windows-1251"));
+    }
+
+    #[test]
+    fn utf8_is_counted_by_its_long_characters_and_its_broken_sequences() {
+        let read = |bytes: &[u8]| Utf8Read::of(bytes);
+        assert_eq!(read(b"abc"), Utf8Read { long: 0, broken: 0, end: 3 });
+        assert_eq!(read("\u{e9}t\u{e9}".as_bytes()), Utf8Read { long: 2, broken: 0, end: 5 });
+        // Each byte that begins no character is a sequence of its own; one cut by the end
+        // of the reading is none, and the end is before it.
+        assert_eq!(read(b"a\xff\xfeb\xc3"), Utf8Read { long: 0, broken: 2, end: 4 });
+        assert_eq!(read(b"\xe2\x82"), Utf8Read { long: 0, broken: 0, end: 0 });
     }
 
     #[test]
     fn utf16_is_read_by_its_byte_order_mark() {
         let little = decode(b"\xff\xfeh\0i\0\n\0x", CYRILLIC);
-        assert_eq!(little, Text { text: "hi\n".to_owned(), encoding: Some("UTF-16LE") });
+        let read = Text { text: "hi\n".to_owned(), encoding: Some("UTF-16LE"), mended: false };
+        assert_eq!(little, read);
         assert_eq!(decode(b"\xfe\xff\0h\0i", CYRILLIC).text, "hi");
         assert!(!is_binary(b"\xff\xfeh\0i\0"), "its NULs are half its characters");
     }

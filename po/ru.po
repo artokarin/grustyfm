@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 02:34+0300\n"
+"POT-Creation-Date: 2026-12-22 02:53+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1115,15 +1115,19 @@ msgstr "Чтение…"
 msgid "Encoding: {}"
 msgstr "Кодировка: {}"
 
-#: src/app/file_view_edit.rs:168
+#: src/app/file_view_edit.rs:166
+msgid "Encoding: UTF-8, invalid bytes replaced with �"
+msgstr "Кодировка: UTF-8, неверные байты заменены знаком �"
+
+#: src/app/file_view_edit.rs:170
 msgid "The file is large, only its beginning is shown: {} of {}"
 msgstr "Файл большой, показано только начало: {} из {}"
 
-#: src/app/file_view_edit.rs:175
+#: src/app/file_view_edit.rs:177
 msgid "The file is empty"
 msgstr "Файл пуст"
 
-#: src/app/file_view_edit.rs:177
+#: src/app/file_view_edit.rs:179
 msgid ""
 "\"{}\" is not text: {}, {}.\n"
 "\n"
@@ -1135,14 +1139,14 @@ msgstr ""
 "Встроенный просмотр показывает только текст. F4 откроет файл в другой "
 "программе, Enter — в программе, которую для него выбрала система."
 
-#: src/app/file_view_edit.rs:183
+#: src/app/file_view_edit.rs:185
 msgid ""
 "\"{}\" is an online document or a special file: there are no contents in it "
 "to show."
 msgstr ""
 "\"{}\" — онлайн-документ или специальный файл: показывать в нём нечего."
 
-#: src/app/file_view_edit.rs:186
+#: src/app/file_view_edit.rs:188
 msgid "Error reading the file: {}"
 msgstr "Ошибка чтения файла: {}"
 

@@ -1578,6 +1578,18 @@ def test_the_built_in_viewer_reads_text_not_in_utf8_in_the_languages_encoding():
 
 
 @NEEDS_KEYBOARD
+def test_the_built_in_viewer_reads_utf8_with_a_stray_byte_as_utf8():
+    """A Russian text in UTF-8 with one byte of Windows-1251 in it — a "©" in a header —
+    was read whole as Windows-1251. It is UTF-8, the byte a replacement character, and the
+    line under the title says so."""
+    with App() as app:
+        viewer, text = _viewed(app, "log.txt", "Привет, мир\n".encode() + b"\xa9 example-server\n")
+        assert text == "Привет, мир\n\ufffd example-server\n"
+        mended = "Кодировка: UTF-8, неверные байты заменены знаком \ufffd"
+        assert app.find("label", mended, root=viewer, depth=DIALOG_DEPTH)
+
+
+@NEEDS_KEYBOARD
 def test_the_built_in_viewer_shows_the_beginning_of_a_large_file_and_says_so():
     """Over a megabyte it used to show nothing but "too large"; now the first megabyte, in
     whole lines, with a banner that says how much of how much."""

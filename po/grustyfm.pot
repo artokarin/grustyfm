@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 02:34+0300\n"
+"POT-Creation-Date: 2026-12-22 02:53+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1043,15 +1043,19 @@ msgstr ""
 msgid "Encoding: {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:168
+#: src/app/file_view_edit.rs:166
+msgid "Encoding: UTF-8, invalid bytes replaced with �"
+msgstr ""
+
+#: src/app/file_view_edit.rs:170
 msgid "The file is large, only its beginning is shown: {} of {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:175
+#: src/app/file_view_edit.rs:177
 msgid "The file is empty"
 msgstr ""
 
-#: src/app/file_view_edit.rs:177
+#: src/app/file_view_edit.rs:179
 msgid ""
 "\"{}\" is not text: {}, {}.\n"
 "\n"
@@ -1059,13 +1063,13 @@ msgid ""
 "application, or Enter to open it in the one the system has for it."
 msgstr ""
 
-#: src/app/file_view_edit.rs:183
+#: src/app/file_view_edit.rs:185
 msgid ""
 "\"{}\" is an online document or a special file: there are no contents in it "
 "to show."
 msgstr ""
 
-#: src/app/file_view_edit.rs:186
+#: src/app/file_view_edit.rs:188
 msgid "Error reading the file: {}"
 msgstr ""
 

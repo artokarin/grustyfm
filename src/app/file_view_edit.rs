@@ -162,6 +162,8 @@ impl Viewer {
                 text.set_text(&shown.text);
                 if let Some(encoding) = shown.encoding {
                     self.title.set_subtitle(&tr!("Encoding: {}", encoding));
+                } else if shown.mended {
+                    self.title.set_subtitle(&tr!("Encoding: UTF-8, invalid bytes replaced with �"));
                 }
                 if let Some(Cut { shown, size }) = cut {
                     self.banner.set_title(&tr!(
