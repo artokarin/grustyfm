@@ -1290,6 +1290,7 @@ def test_copy_into_same_folder_waits_for_another_name(app):
     app.click("Копировать", root=dialog)
 
     _wait_until(lambda: app.exists("gamma-copy.log"), "no copy beside it")
+    app.wait_for_operations_done()
     assert open(app.path("gamma.log"), "rb").read() == before, "the file was damaged"
     assert open(app.path("gamma-copy.log"), "rb").read() == before
 
@@ -3848,8 +3849,13 @@ def test_the_preferences_make_it_the_file_manager_and_give_that_back():
         switch.do_action(0)
         _wait_until(app.folders_open_in_it, "folders do not open in it")
         _wait_until(lambda: os.path.exists(app.file_manager_service()), "no service file")
-        with open(app.file_manager_service()) as fh:
-            assert "grustyfm' --gapplication-service" in fh.read()
+
+        # There, and empty, a moment before it is written.
+        def service():
+            with open(app.file_manager_service()) as fh:
+                return fh.read()
+
+        _wait_until(lambda: "grustyfm' --gapplication-service" in service(), "not the service's text")
         _wait_until(lambda: app.bus_name_owner(FILE_MANAGER) is not None, "the name is not held")
         switch.do_action(0)
         _wait_until(lambda: not app.folders_open_in_it(), "folders still open in it")
@@ -5419,10 +5425,10 @@ def test_the_checksums_are_saved_as_sha256sum_writes_them(monkeypatch):
         app.press("Return")
         app.wait_for_dialog_closed("Сохранить контрольные суммы")
         saved = app.path("box", "box.sha256")
-        _wait_until(lambda: os.path.exists(saved), "nothing was saved")
+        # Said once it is written: the file is there, and empty, a moment before.
+        _wait_for_text(app, f"Контрольные суммы сохранены в «{saved}»", "no word of where")
         with open(saved) as text:
             assert text.read().splitlines()[0] == f"{SHA256_ABC}  abc.txt"
-        _wait_for_text(app, f"Контрольные суммы сохранены в «{saved}»", "no word of where")
         if shutil.which("sha256sum"):
             check = subprocess.run(["sha256sum", "-c", "box.sha256"], cwd=app.path("box"), capture_output=True)
             assert check.returncode == 0, check.stdout
