@@ -17,7 +17,11 @@
 #   whatever D-Bus starts on demand — Sushi for F3 — has no WAYLAND_DISPLAY, the bus
 #   daemon having been started before the shell, and finds this shell by that name.
 # - PipeWire and WirePlumber: absolute pointer positions are given relative to a screen
-#   cast, and Mutter starts none without PipeWire. No frame of it is read.
+#   cast, and Mutter starts none without PipeWire. No frame of it is read. WirePlumber runs
+#   with its "policy" profile, which touches no hardware, and both with the shell's HOME:
+#   with the usual one every run opened the machine's own sound card and signed up with its
+#   bluetoothd, and three runs at once brought the kernel down — a NULL pointer in the
+#   sound driver, `sof_ipc4_widget_setup`, under this very wireplumber (7.0.0-48).
 # - The shell gets a HOME of its own, with settings in a keyfile there: an extension that
 #   turns unsafe mode on (Eval, which the driver asks where a window is and closes it
 #   with, answers nothing without it), no welcome dialog, no hot corner, no banners over
@@ -126,9 +130,9 @@ mkdir -p "$runtime/data/Trash/files" "$runtime/data/Trash/info"
 # when they are waited for (runtime-dir.sh).
 XDG_RUNTIME_DIR=$runtime XDG_DATA_HOME=$runtime/data GRUSTYFM_TEST_DATA_HOME=$runtime/data \
     dbus-run-session -- bash -c '
-    pipewire > "$WORK/pipewire.log" 2>&1 &
+    $SHELL_ENV pipewire > "$WORK/pipewire.log" 2>&1 &
     pipewire=$!
-    wireplumber > "$WORK/wireplumber.log" 2>&1 &
+    $SHELL_ENV wireplumber --profile=policy > "$WORK/wireplumber.log" 2>&1 &
     wireplumber=$!
     $SHELL_ENV gnome-shell --headless --wayland --no-x11 --virtual-monitor 1920x1080 \
         --wayland-display wayland-0 > "$WORK/shell.log" 2>&1 &

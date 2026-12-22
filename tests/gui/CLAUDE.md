@@ -91,6 +91,12 @@ says what each of its parts is for. Measured, not assumed:
   relative to a screen cast — so the session records the monitor (no frame is read), and
   that needs PipeWire and WirePlumber running in the session. One RemoteDesktop session
   serves the whole run.
+- **WirePlumber runs with its `policy` profile, which touches no hardware.** With the usual
+  one each run opened the machine's own sound card, and signed up with its bluetoothd, which
+  is on the system bus and so shared. Three runs begun together brought the whole machine
+  down (2026-12-22): a NULL pointer in the kernel's sound driver, `sof_ipc4_widget_setup`,
+  called by a run's wireplumber — kdump had it. Whatever a session starts must be kept to
+  what is its own: a bus and a runtime directory of its own do not keep it from `/dev`.
 - **A session's devices come into being with their first event.** Until a key was sent
   the seat had no keyboard, and GTK never took its window for active: the shell had given
   it the focus, yet nothing reported `FOCUSED`, and the first key only activated it. The
