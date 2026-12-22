@@ -3174,6 +3174,39 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
 
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
+def test_a_replacement_on_a_share_stopped_halfway_keeps_the_old_file():
+    """"Заменить" on a share, cancelled in the middle of the file.
+
+    A gvfs backend completes a file whatever is done about its stream: the copy left a
+    piece of the new file in the place, and nothing of the old one.
+    """
+    old = "the old content, all of it"
+    with App(
+        files={"gamma.log": "", "subdir/gamma.log": old},
+        copy_limit=COPY_LIMIT,
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        with open(app.path("gamma.log"), "wb") as handle:
+            handle.truncate(BIG)
+        _share_subdir_on_the_left(app)
+
+        app.focus_row("gamma.log")
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=dialog)
+        conflict = app.wait_for_dialog("Конфликт при копировании")
+        app.click("Заменить", root=conflict)
+        app.click_operation("Пауза", GAMMA_COPY)
+        app.click_operation("Отменить", GAMMA_COPY)
+        app.wait_for_operations_done()
+
+        with open(app.path("subdir", "gamma.log")) as f:
+            assert f.read(100) == old
+        assert os.listdir(app.path("subdir")) == ["gamma.log"]
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
 def test_moving_onto_a_share_and_back(app_on_a_share):
     """F6 onto a gvfs location and back again.
 

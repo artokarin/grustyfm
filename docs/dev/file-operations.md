@@ -63,10 +63,9 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   (`gfile::query(path, false, …)`). `is_dir()`/`is_file()` resolve the link, which is why a
   link the user picked directly ignored the chosen `SymlinkMode` and was copied as a plain
   file.
-- **A file is written with `g_file_replace`** (`Destination` in
-  [copy_manager.rs](../../src/copy_manager.rs), flags `PRIVATE | REPLACE_DESTINATION`). What that
-  does with a file already there is the backend's business and exactly what is wanted:
-  locally the content goes to `.goutputstream-XXXXXX` and replaces the old file only on
+- **A file on this machine is replaced with `g_file_replace`** (`Destination` in
+  [copy_manager.rs](../../src/copy_manager.rs), flags `PRIVATE | REPLACE_DESTINATION`), which
+  does exactly what is wanted: the content goes to `.goutputstream-XXXXXX` and replaces the old file only on
   `close`, so a cancelled or failed copy leaves the previous version as it was; and
   `REPLACE_DESTINATION` replaces a link rather than writing through it (without it GIO
   opens what the link points at — checked). A **new** file is written under its own name
@@ -79,11 +78,25 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   **The stream must be closed, never dropped, on a failure**: its finalizer would close it
   normally and complete the replacement with the partial content. `Drop` closes it with an
   already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
-  `a_replacement_cancelled_halfway_keeps_the_old_content` is the test). The file is 0600
+  `a_replacement_cancelled_halfway_keeps_the_old_content` is the test).
+  **On a server there is no giving a file up**: gvfsd takes the client's going for the end of
+  the file and completes the replacement with what had come, whatever was done about the stream
+  (`g_vfs_channel_connection_closed` in `gvfschannel.c`; measured on `localtest://`, and every
+  backend's `close_write` is alike). "Replace" there, stopped halfway, left a piece of the new
+  file and nothing of the old one. So what replaces a file there is written beside it, under a
+  name of its own, and goes to its place whole (`put_in_place`): the old one renamed aside, the
+  new one to its name, the old one deleted — renames within one folder, which every backend
+  does. In an administrator's place the last step is one `rename(2)` instead: a file of the
+  system's is not to be missing for a moment. **Google Drive and OneDrive are the exception**
+  (`remote::keeps_versions`): a file put in another's place there is another file, and the links
+  people have to it go nowhere; so it is written over, and a copy that stops says that the
+  version before is in the drive's own history. A stream given up on a server is closed
+  *normally*, and the file deleted after: a camera and WebDAV take the whole file up on `close`,
+  and a deletion sent before that would come first. The file is 0600
   until complete; its permissions are set after `close`, not fatally. Directory modes come
   last, deepest first: a `0555` directory applied on the way down would refuse its own
-  contents. There used to be a temporary file of our own and a `rename` into place — the
-  mtp failure above.
+  contents. Every file once went through a temporary one of our own and a `rename` into place,
+  over FUSE, which is a *move* there — the mtp failure above.
 
   **The permissions are `cp`'s for a copy and `mv`'s for a move** (`modes::carried`, told
   which by `Carry`). A copy — F5, Shift+F5, a drop — takes the source's reading, writing

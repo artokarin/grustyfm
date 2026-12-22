@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::copy_manager::{Places, Standing, WriteMode};
+use crate::copy_manager::{LeftAside, Places, Standing, WriteMode};
 use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
@@ -432,9 +432,9 @@ struct MoveRun {
     mismatches: Vec<Mismatch>,
     /// What the copies left out — online documents, special files — said in a toast each.
     skipped: Vec<String>,
-    /// What replacing a folder left beside its place under a hidden name: not put back
-    /// after a failure, not deleted after success.
-    left_aside: Vec<String>,
+    /// What the move left for the user to see to: a folder beside its place under a hidden
+    /// name, not put back after a failure, not deleted after success.
+    left_aside: LeftAside,
     cancelled: bool,
 }
 
@@ -446,7 +446,7 @@ impl MoveRun {
             left: Vec::new(),
             mismatches: Vec::new(),
             skipped: Vec::new(),
-            left_aside: Vec::new(),
+            left_aside: LeftAside::default(),
             cancelled,
         }
     }
@@ -886,7 +886,7 @@ impl AppWindow {
                         &item.source,
                         &item.target,
                         over,
-                        &mut run.left_aside,
+                        &run.left_aside,
                     ) {
                         Ok(()) => {
                             info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
@@ -1003,7 +1003,7 @@ impl AppWindow {
             progress,
             write_mode,
             &mut places,
-            &mut run.left_aside,
+            &run.left_aside,
         );
         let source = &item.source;
         // Its place taken while it waited: nothing was copied, so nothing goes from the source.
@@ -1086,9 +1086,10 @@ impl AppWindow {
         // to show it rather than closing over it. After a move that went through, it is a
         // toast.
         let stopped_short = run.cancelled || run.tally.failed > 0;
-        let left_aside = (stopped_short && !run.left_aside.is_empty()).then(|| {
+        let left_messages = run.left_aside.into_messages();
+        let left_aside = (stopped_short && !left_messages.is_empty()).then(|| {
             let reasons: Vec<&str> =
-                run.tally.first_error.iter().chain(&run.left_aside).map(String::as_str).collect();
+                run.tally.first_error.iter().chain(&left_messages).map(String::as_str).collect();
             reasons.join("\n\n")
         });
         let outcome = match (&run.tally.first_error, &left_aside) {
@@ -1099,7 +1100,7 @@ impl AppWindow {
         };
         crate::operations::end(id, outcome);
         if let (Some(app_window), Some(_)) = (app_window, &left_aside) {
-            app_window.report_failed_operation(&run.left_aside.join("\n"));
+            app_window.report_failed_operation(&left_messages.join("\n"));
         }
 
         // A half-done move is the one outcome the toast cannot express: it has to name the
@@ -1131,7 +1132,7 @@ impl AppWindow {
             app_window.show_toast(message);
         }
         if !stopped_short {
-            for message in &run.left_aside {
+            for message in &left_messages {
                 app_window.show_toast(message);
             }
         }
@@ -1891,7 +1892,7 @@ mod tests {
             &crate::progress_dialog::MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut places,
-            &mut Vec::new(),
+            &LeftAside::default(),
         )
         .unwrap();
         (source, copy, plan, places)

@@ -110,6 +110,17 @@ fn names_by_id_under(path: &Path, gvfs_root: &Path) -> bool {
     scheme_under(path, gvfs_root) == Some(GOOGLE_DRIVE_SCHEME)
 }
 
+/// Whether the place is an online drive's, which keeps the versions of each file by itself: a
+/// file there is written over and never replaced by another, since that is what other people
+/// have links to.
+pub fn keeps_versions(path: &Path) -> bool {
+    keeps_versions_under(path, &gvfs_root())
+}
+
+fn keeps_versions_under(path: &Path, gvfs_root: &Path) -> bool {
+    matches!(scheme_under(path, gvfs_root), Some(GOOGLE_DRIVE_SCHEME | "onedrive"))
+}
+
 /// The directory the whole share appears under — or the phone, the archive or the
 /// administrator's place: every gvfs mount has one.
 pub(crate) fn mount_root_under(path: &Path, gvfs_root: &Path) -> Option<PathBuf> {
@@ -772,6 +783,11 @@ mod tests {
         assert!(!names_by_id_under(&under("sftp:host=example-server", "home/a.txt"), gvfs));
         assert!(!names_by_id_under(&under("mtp:host=Phone", "Download/a.jpg"), gvfs));
         assert!(!names_by_id_under(Path::new("/home/u/a.txt"), gvfs));
+
+        assert!(keeps_versions_under(&under(DRIVE_MOUNT, "0AbC/1AbC"), gvfs));
+        assert!(keeps_versions_under(&under("onedrive:host=x,user=u", "a.txt"), gvfs));
+        assert!(!keeps_versions_under(&under("sftp:host=example-server", "home/a.txt"), gvfs));
+        assert!(!keeps_versions_under(Path::new("/home/u/a.txt"), gvfs));
     }
 
     fn book_with(titles: &[(&str, &str)]) -> TitleBook {
