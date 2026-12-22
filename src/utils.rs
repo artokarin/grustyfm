@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use tr::tr;
+
+use crate::file_entry::Named;
 
 /// Whether the file is hidden (starts with a dot on Unix).
 pub fn is_hidden_file(path: &Path) -> bool {
@@ -59,21 +62,6 @@ pub fn is_same_file(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool 
     crate::gfile::same_file(a, b, cancellable)
 }
 
-/// Whether `inner` lies inside `outer` (or is `outer` itself).
-///
-/// An administrator's place is compared as the folder it stands for: copying `/a` into
-/// `admin:///a/b` is copying it into itself all the same. A path the user may not resolve
-/// — in a folder only the administrator can enter — is compared as it is written.
-pub fn is_inside(inner: &Path, outer: &Path, cancellable: &gio::Cancellable) -> bool {
-    let local = |path: &Path| crate::admin::local_of(path).unwrap_or_else(|| path.to_path_buf());
-    let (inner, outer) = (local(inner), local(outer));
-    let real = |path: &Path| crate::gfile::real_path(path, cancellable);
-    match (real(&inner), real(&outer)) {
-        (Ok(inner), Ok(outer)) => inner.starts_with(outer),
-        _ => inner.starts_with(&outer),
-    }
-}
-
 /// Why a transfer into the target directory is refused.
 ///
 /// A verdict rather than a message: the wording belongs to whoever shows it, and
@@ -97,32 +85,85 @@ impl TransferBlock {
     }
 }
 
-/// The reason these objects may not be transferred into `target_dir`.
+/// Asks the disk whether a transfer goes where the files are already, or into one of them.
 ///
-/// Copying a file onto itself is not merely pointless but destructive: the target is
-/// opened with truncation before the source is read, and the file is zeroed. The
-/// verdict follows from the paths alone rather than from a panel's current directory,
-/// which is what makes it testable without GTK.
-pub fn transfer_block_reason(
-    sources: &[std::path::PathBuf],
-    target_dir: &Path,
-    cancellable: &gio::Cancellable,
-) -> Option<TransferBlock> {
-    for source in sources {
-        if let Some(parent) = source.parent()
-            && is_same_file(parent, target_dir, cancellable)
-        {
-            return Some(TransferBlock::SameDirectory);
-        }
+/// About the folders and not about each file: the files marked in a panel are in one folder, as a
+/// rule, and what is known of it is known of them all. Asked file by file, F5 of two thousand
+/// photographs on a phone was four thousand requests as its dialog opened, as many for every edit
+/// of the path, and as many again for the button.
+pub struct Whereabouts<'a> {
+    cancellable: &'a gio::Cancellable,
+    /// Whether two folders are one.
+    same: HashMap<(PathBuf, PathBuf), bool>,
+    /// Folders with every link on the way resolved; `None` for one that cannot be.
+    real: HashMap<PathBuf, Option<PathBuf>>,
+}
 
-        if crate::gfile::leads_to_dir(source, cancellable)
-            && is_inside(target_dir, source, cancellable)
-        {
-            return Some(TransferBlock::IntoOwnSubtree);
+impl<'a> Whereabouts<'a> {
+    pub fn new(cancellable: &'a gio::Cancellable) -> Self {
+        Self { cancellable, same: HashMap::new(), real: HashMap::new() }
+    }
+
+    /// Whether `source` is in the folder `target_dir`.
+    ///
+    /// Copying a file onto itself is not merely pointless but destructive: the target is
+    /// opened with truncation before the source is read, and the file is zeroed.
+    pub fn already_in(&mut self, source: &Path, target_dir: &Path) -> bool {
+        let Some(folder) = source.parent() else { return false };
+        let cancellable = self.cancellable;
+        *self
+            .same
+            .entry((folder.to_path_buf(), target_dir.to_path_buf()))
+            .or_insert_with(|| is_same_file(folder, target_dir, cancellable))
+    }
+
+    /// Whether `target_dir` lies inside `folder`, or is it. `folder` is one itself, not a link
+    /// to one: that goes as a link, and may go anywhere.
+    ///
+    /// An administrator's place is compared as the folder it stands for: copying `/a` into
+    /// `admin:///a/b` is copying it into itself all the same. A path the user may not resolve
+    /// — in a folder only the administrator can enter — is compared as it is written.
+    pub fn inside(&mut self, target_dir: &Path, folder: &Path) -> bool {
+        let local =
+            |path: &Path| crate::admin::local_of(path).unwrap_or_else(|| path.to_path_buf());
+        let (target_dir, folder) = (local(target_dir), local(folder));
+        let real_folder = match (folder.parent(), folder.file_name()) {
+            (Some(above), Some(name)) => self.real(above).map(|above| above.join(name)),
+            _ => self.real(&folder),
+        };
+        match (self.real(&target_dir), real_folder) {
+            (Some(target_dir), Some(folder)) => target_dir.starts_with(folder),
+            _ => target_dir.starts_with(&folder),
         }
     }
 
-    None
+    fn real(&mut self, folder: &Path) -> Option<PathBuf> {
+        if !self.real.contains_key(folder) {
+            let real = crate::gfile::real_path(folder, self.cancellable).ok();
+            self.real.insert(folder.to_path_buf(), real);
+        }
+        self.real[folder].clone()
+    }
+}
+
+/// The reason these files may not be transferred into `target_dir`.
+///
+/// The verdict follows from the files alone rather than from a panel's current directory, which
+/// is what makes it testable without GTK. Whether one is a folder is its row's word; the disk is
+/// asked only of a file no row told of.
+pub fn transfer_block_reason(
+    sources: &[Named],
+    target_dir: &Path,
+    cancellable: &gio::Cancellable,
+) -> Option<TransferBlock> {
+    let mut whereabouts = Whereabouts::new(cancellable);
+    if sources.iter().any(|source| whereabouts.already_in(&source.path, target_dir)) {
+        return Some(TransferBlock::SameDirectory);
+    }
+    sources
+        .iter()
+        .any(|source| source.is_folder(cancellable) && whereabouts.inside(target_dir, &source.path))
+        .then_some(TransferBlock::IntoOwnSubtree)
 }
 
 /// Strips null bytes so the string is safe to hand to GTK.
@@ -291,8 +332,12 @@ mod tests {
         assert!(!is_same_file(&real, tmp.path(), &crate::gfile::never()));
     }
 
+    fn inside(inner: &Path, outer: &Path) -> bool {
+        Whereabouts::new(&crate::gfile::never()).inside(inner, outer)
+    }
+
     #[test]
-    fn is_inside_detects_subtree() {
+    fn a_folder_is_inside_the_ones_above_it() {
         let tmp = tempfile::TempDir::new().unwrap();
         let outer = tmp.path().join("outer");
         let inner = outer.join("inner");
@@ -300,34 +345,52 @@ mod tests {
         let sibling = tmp.path().join("sibling");
         std::fs::create_dir(&sibling).unwrap();
 
-        assert!(is_inside(&inner, &outer, &crate::gfile::never()));
-        assert!(is_inside(&outer, &outer, &crate::gfile::never()), "an exact match counts too");
-        assert!(!is_inside(&sibling, &outer, &crate::gfile::never()));
+        assert!(inside(&inner, &outer));
+        assert!(inside(&outer, &outer), "an exact match counts too");
+        assert!(!inside(&sibling, &outer));
+
+        // Through a link on the way, to either.
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path(), &link).unwrap();
+        assert!(inside(&link.join("outer/inner"), &outer));
+        assert!(inside(&inner, &link.join("outer")));
+        assert!(!inside(&link.join("sibling"), &outer));
 
         if let (Some(admin_inner), Some(admin_outer)) =
             (crate::admin::path_of(&inner), crate::admin::path_of(&outer))
         {
-            assert!(
-                is_inside(&admin_inner, &outer, &crate::gfile::never()),
-                "the administrator's place is the folder"
-            );
-            assert!(is_inside(&inner, &admin_outer, &crate::gfile::never()));
-            assert!(!is_inside(&sibling, &admin_outer, &crate::gfile::never()));
+            assert!(inside(&admin_inner, &outer), "the administrator's place is the folder");
+            assert!(inside(&inner, &admin_outer));
+            assert!(!inside(&sibling, &admin_outer));
         }
     }
 
     #[test]
-    fn is_inside_reads_a_path_it_cannot_resolve_as_written() {
-        assert!(is_inside(
-            Path::new("/nonexistent/a/b"),
-            Path::new("/nonexistent/a"),
-            &crate::gfile::never()
-        ));
-        assert!(!is_inside(
-            Path::new("/nonexistent/ab"),
-            Path::new("/nonexistent/a"),
-            &crate::gfile::never()
-        ));
+    fn a_path_that_cannot_be_resolved_is_read_as_written() {
+        assert!(inside(Path::new("/nonexistent/a/b"), Path::new("/nonexistent/a")));
+        assert!(!inside(Path::new("/nonexistent/ab"), Path::new("/nonexistent/a")));
+    }
+
+    /// However many files are marked, the disk is asked of the folder they are in: for each of
+    /// them it was two requests, and F5 on a server waited for them all.
+    #[test]
+    fn what_is_asked_does_not_grow_with_the_number_of_files() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        let asked = |count: usize| {
+            let sources: Vec<Named> = (0..count)
+                .map(|n| Named {
+                    path: tmp.path().join(format!("{n}")),
+                    name: format!("{n}"),
+                    folder: Some(n % 2 == 0),
+                })
+                .collect();
+            let before = crate::gfile::asked::count();
+            assert_eq!(transfer_block_reason(&sources, &target, &crate::gfile::never()), None);
+            crate::gfile::asked::count() - before
+        };
+        assert_eq!(asked(500), asked(2));
     }
 
     #[test]
@@ -337,7 +400,7 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
 
         assert_eq!(
-            transfer_block_reason(&[file], tmp.path(), &crate::gfile::never()),
+            transfer_block_reason(&[Named::by_path(file)], tmp.path(), &crate::gfile::never()),
             Some(TransferBlock::SameDirectory)
         );
     }
@@ -350,7 +413,10 @@ mod tests {
         let target = tmp.path().join("target");
         std::fs::create_dir(&target).unwrap();
 
-        assert_eq!(transfer_block_reason(&[file], &target, &crate::gfile::never()), None);
+        assert_eq!(
+            transfer_block_reason(&[Named::by_path(file)], &target, &crate::gfile::never()),
+            None
+        );
     }
 
     #[test]
@@ -361,7 +427,7 @@ mod tests {
         std::fs::create_dir_all(&inner).unwrap();
 
         assert_eq!(
-            transfer_block_reason(&[outer], &inner, &crate::gfile::never()),
+            transfer_block_reason(&[Named::by_path(outer)], &inner, &crate::gfile::never()),
             Some(TransferBlock::IntoOwnSubtree)
         );
     }
@@ -374,7 +440,10 @@ mod tests {
         let target = tmp.path().join("dst");
         std::fs::create_dir(&target).unwrap();
 
-        assert_eq!(transfer_block_reason(&[source_dir], &target, &crate::gfile::never()), None);
+        assert_eq!(
+            transfer_block_reason(&[Named::by_path(source_dir)], &target, &crate::gfile::never()),
+            None
+        );
     }
 
     // === sanitize_string_for_gtk ===

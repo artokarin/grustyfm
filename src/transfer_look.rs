@@ -24,7 +24,7 @@ use gio::prelude::*;
 
 use crate::destination::Arrival;
 use crate::gfile::{self, Info, Kind};
-use crate::utils::TransferBlock;
+use crate::utils::{TransferBlock, Whereabouts};
 
 /// One item, as the disk had it when it was looked at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,8 +67,7 @@ impl Looked {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Look {
     Items(Vec<Looked>),
-    /// Refused as a whole, before any item was looked at: see
-    /// [`crate::utils::transfer_block_reason`].
+    /// Refused as a whole: see [`Whereabouts`].
     Blocked(TransferBlock),
 }
 
@@ -83,20 +82,11 @@ pub fn look(
     check_blocks: bool,
     cancellable: &gio::Cancellable,
 ) -> io::Result<Look> {
+    let mut whereabouts = Whereabouts::new(cancellable);
     if check_blocks {
-        let mut by_folder: Vec<(&Path, Vec<PathBuf>)> = Vec::new();
-        for (source, arrival) in items {
-            match by_folder.iter_mut().find(|(folder, _)| *folder == arrival.folder) {
-                Some((_, sources)) => sources.push(source.clone()),
-                None => by_folder.push((&arrival.folder, vec![source.clone()])),
-            }
-        }
-        for (folder, sources) in by_folder {
-            stop_if_cancelled(cancellable)?;
-            if let Some(block) = crate::utils::transfer_block_reason(&sources, folder, cancellable)
-            {
-                return Ok(Look::Blocked(block));
-            }
+        let mut each = items.iter();
+        if each.any(|(source, arrival)| whereabouts.already_in(source, &arrival.folder)) {
+            return Ok(Look::Blocked(TransferBlock::SameDirectory));
         }
     }
 
@@ -110,6 +100,10 @@ pub fn look(
             Err(error) if gfile::is_cancelled(&error) => return Err(error),
             Err(_) => (None, gfile::Titles::default()),
         };
+        let is_folder = source_info.as_ref().is_some_and(|info| info.kind == Kind::Dir);
+        if check_blocks && is_folder && whereabouts.inside(&arrival.folder, source) {
+            return Ok(Look::Blocked(TransferBlock::IntoOwnSubtree));
+        }
         let fs_id = source_info.as_ref().and_then(|info| info.fs_id.clone());
 
         let same_filesystem = moving
@@ -273,7 +267,7 @@ mod tests {
     }
 
     /// With the check asked for, a transfer where the items are already, or into one of
-    /// them, is refused before anything is looked at; without it, it is not looked for.
+    /// them, is refused as a whole; without it, it is not looked for.
     #[test]
     fn a_transfer_into_itself_is_blocked_when_asked() {
         let tmp = tempfile::TempDir::new().unwrap();

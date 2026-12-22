@@ -28,6 +28,7 @@ use std::path::{Component, Path, PathBuf};
 use tr::tr;
 
 use crate::destination::{self, Arrival, Destination, Facts, Refusal};
+use crate::file_entry::{self, Named};
 use crate::gfile;
 
 /// Which link.
@@ -198,17 +199,17 @@ pub fn judge(
     kind: LinkKind,
     path: &Path,
     folder_meant: bool,
-    sources: &[PathBuf],
+    sources: &[Named],
     cancellable: &gio::Cancellable,
 ) -> Result<Destination, Refusal> {
     let destination = destination::resolve(&Facts::look(path, folder_meant, sources, cancellable))?;
     let arrival = destination.arrival();
-    if let Some(block) = block(kind, &Situation::look(kind, &arrival.folder, sources, cancellable))
-    {
+    let paths = file_entry::paths_of(sources);
+    if let Some(block) = block(kind, &Situation::look(kind, &arrival.folder, &paths, cancellable)) {
         return Err(Refusal::Link(block));
     }
     destination::check(&destination, sources, false, cancellable)?;
-    match taken(&arrival, sources, cancellable) {
+    match taken(&arrival, &paths, cancellable) {
         Some(block) => Err(Refusal::Link(block)),
         None => Ok(destination),
     }
@@ -475,7 +476,7 @@ mod tests {
         let source = base.join("a.txt");
         std::fs::write(&source, "data").unwrap();
         std::fs::create_dir(base.join("links")).unwrap();
-        let sources = [source.clone()];
+        let sources = [Named::by_path(source.clone())];
 
         let symbolic =
             judge(LinkKind::Symbolic, &base.join("links"), false, &sources, &gfile::never())

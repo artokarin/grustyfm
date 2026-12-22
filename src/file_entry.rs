@@ -51,6 +51,11 @@ impl Named {
             path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         Named { path, name, folder: None }
     }
+
+    /// Whether it is a folder, asked of the disk where no row has said.
+    pub fn is_folder(&self, cancellable: &gio::Cancellable) -> bool {
+        self.folder.unwrap_or_else(|| crate::gfile::is_dir(&self.path, cancellable))
+    }
 }
 
 impl From<&FileEntry> for Named {

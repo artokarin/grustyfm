@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use tr::tr;
 
+use crate::file_entry::{self, Named};
 use crate::gfile::{self, Kind};
 
 /// Where a transfer arrives.
@@ -93,7 +94,7 @@ impl Facts {
     pub fn look(
         path: &Path,
         folder_meant: bool,
-        sources: &[PathBuf],
+        sources: &[Named],
         cancellable: &gio::Cancellable,
     ) -> Facts {
         let at = |path: &Path| There::at(path, cancellable);
@@ -103,7 +104,7 @@ impl Facts {
             there: at(path),
             above: path.parent().map_or(There::Nothing, at),
             count: sources.len(),
-            single_is_folder: matches!(sources, [one] if gfile::is_dir(one, cancellable)),
+            single_is_folder: matches!(sources, [one] if one.is_folder(cancellable)),
         }
     }
 }
@@ -228,27 +229,26 @@ pub fn resolve(facts: &Facts) -> Result<Destination, Refusal> {
 /// Holds what is resolved to the refusals of every transfer; asks the disk.
 pub fn check(
     destination: &Destination,
-    sources: &[PathBuf],
+    sources: &[Named],
     is_move: bool,
     cancellable: &gio::Cancellable,
 ) -> Result<(), Refusal> {
     let arrival = destination.arrival();
-    if let Some(block) = crate::trash::transfer_block(sources, &arrival.folder) {
+    let paths = file_entry::paths_of(sources);
+    if let Some(block) = crate::trash::transfer_block(&paths, &arrival.folder) {
         return Err(Refusal::Wastebasket(block));
     }
     match (&arrival.rename, sources) {
         // One item, perhaps into its own folder: that is a copy beside it, unless the name
         // is its own too.
         (Some(name), [source]) => {
-            let at_home = source.parent().is_some_and(|parent| {
-                crate::utils::is_same_file(parent, &arrival.folder, cancellable)
-            });
-            if at_home && source.file_name() == Some(name.as_os_str()) {
+            let mut whereabouts = crate::utils::Whereabouts::new(cancellable);
+            if source.path.file_name() == Some(name.as_os_str())
+                && whereabouts.already_in(&source.path, &arrival.folder)
+            {
                 return Err(Refusal::Itself);
             }
-            if gfile::leads_to_dir(source, cancellable)
-                && crate::utils::is_inside(&arrival.folder, source, cancellable)
-            {
+            if source.is_folder(cancellable) && whereabouts.inside(&arrival.folder, &source.path) {
                 return Err(Refusal::Transfer(crate::utils::TransferBlock::IntoOwnSubtree));
             }
         }
@@ -260,7 +260,7 @@ pub fn check(
             }
         }
     }
-    match crate::archive::transfer_block_reason(sources, &arrival.folder, is_move) {
+    match crate::archive::transfer_block_reason(&paths, &arrival.folder, is_move) {
         Some(block) => Err(Refusal::Archive(block)),
         None => Ok(()),
     }
@@ -270,7 +270,7 @@ pub fn check(
 pub fn judge(
     path: &Path,
     folder_meant: bool,
-    sources: &[PathBuf],
+    sources: &[Named],
     is_move: bool,
     cancellable: &gio::Cancellable,
 ) -> Result<Destination, Refusal> {
@@ -379,13 +379,13 @@ mod tests {
         );
     }
 
-    fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    fn tree() -> (tempfile::TempDir, Named, Named) {
         let tmp = tempfile::TempDir::new().unwrap();
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, b"a").unwrap();
         let folder = tmp.path().join("box");
         std::fs::create_dir(&folder).unwrap();
-        (tmp, file, folder)
+        (tmp, Named::by_path(file), Named::by_path(folder))
     }
 
     /// A copy beside the original, as Total Commander's Shift+F5 makes one.
@@ -416,12 +416,12 @@ mod tests {
     #[test]
     fn a_folder_cannot_go_inside_itself_under_any_name() {
         let (_tmp, _, folder) = tree();
-        let inside = Destination::IntoNew(folder.join("new"));
+        let inside = Destination::IntoNew(folder.path.join("new"));
         assert_eq!(
             check(&inside, std::slice::from_ref(&folder), false, &gfile::never()),
             Err(Refusal::Transfer(crate::utils::TransferBlock::IntoOwnSubtree))
         );
-        let renamed = named(folder.to_str().unwrap(), "copy", false);
+        let renamed = named(folder.path.to_str().unwrap(), "copy", false);
         assert_eq!(
             check(&renamed, &[folder], false, &gfile::never()),
             Err(Refusal::Transfer(crate::utils::TransferBlock::IntoOwnSubtree))
@@ -433,21 +433,39 @@ mod tests {
         let (tmp, file, folder) = tree();
         assert_eq!(
             judge(
-                &folder.join("a-copy.txt"),
+                &folder.path.join("a-copy.txt"),
                 false,
                 std::slice::from_ref(&file),
                 false,
                 &gfile::never()
             ),
-            Ok(named(folder.to_str().unwrap(), "a-copy.txt", false))
+            Ok(named(folder.path.to_str().unwrap(), "a-copy.txt", false))
         );
         assert_eq!(
-            judge(&folder, false, std::slice::from_ref(&file), false, &gfile::never()),
-            Ok(Destination::Into(folder.clone()))
+            judge(&folder.path, false, std::slice::from_ref(&file), false, &gfile::never()),
+            Ok(Destination::Into(folder.path.clone()))
         );
         assert_eq!(
             judge(&tmp.path().join("new"), true, &[file], false, &gfile::never()),
             Ok(Destination::IntoNew(tmp.path().join("new")))
         );
+    }
+
+    /// The dialog judges its path at every pause in the typing: two files or two hundred out of
+    /// one folder, it asks the disk the same few things.
+    #[test]
+    fn a_verdict_asks_as_much_for_many_files_as_for_two() {
+        let (tmp, _, folder) = tree();
+        let asked = |count: usize| {
+            let file = |n| Named {
+                folder: Some(false),
+                ..Named::by_path(tmp.path().join(format!("{n}.jpg")))
+            };
+            let sources: Vec<Named> = (0..count).map(file).collect();
+            let before = gfile::asked::count();
+            assert!(judge(&folder.path, false, &sources, true, &gfile::never()).is_ok());
+            gfile::asked::count() - before
+        };
+        assert_eq!((asked(2), asked(200)), (4, 4));
     }
 }

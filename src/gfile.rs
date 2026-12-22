@@ -147,6 +147,25 @@ pub fn never() -> gio::Cancellable {
     gio::Cancellable::new()
 }
 
+/// How many questions about a path this thread has asked, so that a test can tell that they do
+/// not grow with the number of files: each is a round trip on a server.
+#[cfg(test)]
+pub mod asked {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub fn count() -> usize {
+        ASKED.get()
+    }
+
+    pub(super) fn note() {
+        ASKED.set(ASKED.get() + 1);
+    }
+}
+
 /// Makes a call, aside where it is to a `far` place: see the module's notes.
 pub(crate) fn reach<T: Send + 'static>(
     far: bool,
@@ -290,6 +309,8 @@ fn query_info<T: Send + 'static>(
     read: impl FnOnce(&gio::FileInfo) -> T + Send + 'static,
     cancellable: &gio::Cancellable,
 ) -> io::Result<T> {
+    #[cfg(test)]
+    asked::note();
     let far = if follow { is_far(path) } else { is_far_itself(path) };
     reach_known(path, far, cancellable, move |file, cancellable| {
         let ask = |flags| file.query_info(&attributes, flags, Some(cancellable));
@@ -1186,6 +1207,8 @@ pub fn make_hard_link(
 
 /// `path` with every link on the way resolved: `realpath`.
 pub fn real_path(path: &Path, cancellable: &gio::Cancellable) -> io::Result<PathBuf> {
+    #[cfg(test)]
+    asked::note();
     let path = path.to_path_buf();
     reach(is_far(&path), cancellable, move |_| path.canonicalize())
 }

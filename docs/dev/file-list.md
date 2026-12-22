@@ -271,13 +271,14 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
     files already are, into an archive (`transfer_block_reason`s) — is refused while the
     drag hovers, with the no-drop cursor and no mark. **What the disk has to say of a place
     is asked once a drag, not at every move of the pointer** (`hover_facts`, kept for the
-    drag by its `gdk::Drop`): whether it is where the files are or inside one of them asks
-    three calls and more a file — on a server each a round trip, and the drag stood still —
-    so it is asked off the main thread, the place taken for open until it answers; whether
+    drag by its `gdk::Drop`): whether it is where the files are or inside one of them
+    takes round trips on a server, and the drag stood still — so it is asked off the main
+    thread, the place taken for open until it answers; whether
     the place is on the files' disk is two `stat`s whatever their number, none of them of a
-    far away place, and asked at once. Not later: the action a hover shows is the drop's — on Wayland the compositor
-    settles it while the pointer moves — and a hover that showed a copy while the disk
-    answered made a quick `by-location` drop copy what it should have moved. A drop let go
+    far away place, and asked at once. Not later: the action a hover shows is the drop's — on
+    Wayland the compositor settles it while the pointer moves — and a hover that showed a copy
+    while the disk answered made a quick `by-location` drop copy what it should have moved. A
+    drop let go
     before the answer goes on as if the place were open, and whoever carries it out looks at
     that off the main thread (`transfer_look` with `check_blocks`, or the dialog as it judges
     its path). It used to ask then and there, and a quick drop onto a server that had stopped

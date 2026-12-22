@@ -122,9 +122,9 @@ thread_local! {
 /// What a place comes to for the files a drag carries, as far as the disk has to be asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PlaceFacts {
-    /// Refused whatever the action: where the files already are, or into one of them —
-    /// three calls and more a file, each a round trip on a server. A hover asks it off the
-    /// main thread, once a place for as long as the drag lasts ([`hover_facts`]); it used to
+    /// Refused whatever the action: where the files already are, or into one of them — a few
+    /// calls, each a round trip on a server, and one more for every file of another program's
+    /// ([`utils::transfer_block_reason`]). A hover asks it off the main thread, once a place for as long as the drag lasts ([`hover_facts`]); it used to
     /// be asked again at every move of the pointer, and the drag stood still.
     blocked: bool,
     /// On the first file's disk: what `by-location` moves within. Two `stat`s whatever the
@@ -197,7 +197,7 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
     let seen = seen.unwrap_or_else(|| {
         let seen = Seen { blocked: None, same: same_as_the_first(sources, place) };
         HOVERED.with_borrow_mut(|hovered| hovered.places.insert(place.to_path_buf(), seen));
-        let (sources, looked_at) = (sources.to_vec(), place.to_path_buf());
+        let (sources, looked_at) = (as_dragged(sources.to_vec()), place.to_path_buf());
         let place = place.to_path_buf();
         let asked_for = drop.downgrade();
         glib::spawn_future_local(async move {
@@ -302,6 +302,21 @@ fn paths_of(value: &glib::Value) -> Vec<PathBuf> {
         .get::<gdk::FileList>()
         .map(|list| list.files().iter().filter_map(gfile::path_of).collect())
         .unwrap_or_default()
+}
+
+/// The files a drop carries, by the rows they were dragged from, if those are of ours.
+fn as_dragged(files: Vec<PathBuf>) -> Vec<Named> {
+    DRAGGED.with_borrow(|dragged| {
+        let rows: HashMap<&Path, &Named> =
+            dragged.iter().map(|(row, _)| (row.path.as_path(), row)).collect();
+        files
+            .into_iter()
+            .map(|path| match rows.get(path.as_path()) {
+                Some(&row) => row.clone(),
+                None => Named::by_path(path),
+            })
+            .collect()
+    })
 }
 
 impl FilePanel {
@@ -592,17 +607,7 @@ impl FilePanel {
         let Some(decision) = self.drop_decision(target, &sources, &place, facts) else {
             return false;
         };
-        // By the rows they were dragged from, if they are of ours.
-        let files: Vec<Named> = DRAGGED.with_borrow(|dragged| {
-            let rows = || dragged.iter().map(|(row, _)| row);
-            sources
-                .into_iter()
-                .map(|path| match rows().find(|row| row.path == path) {
-                    Some(row) => row.clone(),
-                    None => Named::by_path(path),
-                })
-                .collect()
-        });
+        let files = as_dragged(sources);
         match decision {
             Decision::Act(action) => self.carry_out_drop(files, place, action),
             Decision::Ask { copy, r#move } => {

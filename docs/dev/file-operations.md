@@ -430,7 +430,12 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     window — and 2000 photographs on a phone held the window for minutes, a server that
     stopped answering for good. A copy or a move with no dialog to have judged where it goes
     (Shift+F5, Shift+F6, a drop) sees in the same pass whether that is where the items are
-    already, or into one of them (`check_blocks`); the archive's and the wastebasket's
+    already, or into one of them (`check_blocks`). **That is asked of the folders the items are
+    in, not of each item** (`utils::Whereabouts`): marked files are in one folder, as a rule.
+    Asked of each — whether its folder is the target, whether it is a folder itself — the dialog
+    of F5 on 2000 photographs made four thousand requests as it opened, as many after every
+    edit of the path, and as many again for the button; now it is four, whatever the number, and
+    whether an item is a folder is its row's word (`Named::folder`). The archive's and the wastebasket's
     refusals go by the paths alone and stay before it. An answer may be out of date by the
     time the user's is given: that is the case "Nothing is written over unless the user
     answered about it" covers. F2 asks nothing first: whether it is a folder comes from the row.

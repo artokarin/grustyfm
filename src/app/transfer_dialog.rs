@@ -34,7 +34,7 @@ use crate::aside::Latest;
 use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
 use crate::destination::{self, Arrival, Destination, Refusal};
-use crate::file_entry::{self, Named};
+use crate::file_entry::Named;
 use crate::file_panel::FilePanel;
 use crate::links::{self, LinkKind};
 use crate::location::Target;
@@ -108,7 +108,7 @@ struct RelativeSwitch {
 struct Dialog {
     purpose: Purpose,
     window: glib::WeakRef<gtk::Window>,
-    sources: Vec<PathBuf>,
+    sources: Vec<Named>,
     /// The panel the files go to by default: it reads what is typed.
     panel: FilePanel,
     entry: gtk::Entry,
@@ -315,7 +315,7 @@ impl AppWindow {
         let dialog = Rc::new(Dialog {
             purpose,
             window: window.downgrade(),
-            sources: file_entry::paths_of(sources),
+            sources: sources.to_vec(),
             panel: target_panel.clone(),
             entry: entry.clone(),
             verdict,
@@ -756,7 +756,7 @@ fn decide(
     purpose: Purpose,
     path: &Path,
     folder_meant: bool,
-    sources: &[PathBuf],
+    sources: &[Named],
     cancellable: &gio::Cancellable,
 ) -> Result<Destination, Refusal> {
     match purpose {
@@ -771,7 +771,7 @@ fn decide(
 fn judge(
     path: &Path,
     folder_meant: bool,
-    sources: &[PathBuf],
+    sources: &[Named],
     purpose: Purpose,
     relative: bool,
     cancellable: &gio::Cancellable,
@@ -796,7 +796,7 @@ fn judge(
         Purpose::Link(kind) => Verdict::Here {
             link_text: match (kind, sources, &judged) {
                 (LinkKind::Symbolic, [source], Ok(_)) => {
-                    Some(links::link_text(&folder, source, relative, cancellable))
+                    Some(links::link_text(&folder, &source.path, relative, cancellable))
                 }
                 _ => None,
             },
@@ -813,7 +813,7 @@ fn judge(
 /// there: it will be on that one's disk.
 fn nothing_written(
     folder: &Path,
-    sources: &[PathBuf],
+    sources: &[Named],
     moving: bool,
     cancellable: &gio::Cancellable,
 ) -> Option<String> {
@@ -821,13 +821,21 @@ fn nothing_written(
         folder.ancestors().find(|place| crate::gfile::exists(place, cancellable)).unwrap_or(folder);
     if crate::remote::writes_bypass_the_cache_anyway(there) {
         Some(tr!("Not needed here: this location is written to directly, without the cache"))
-    } else if moving
-        && sources.iter().all(|source| crate::gfile::same_filesystem(source, there, cancellable))
-    {
+    } else if moving && all_on_the_disk_of(there, sources, cancellable) {
         // Within one disk a move renames, and writes nothing. Merging a folder into
         // one already there copies even so, and then through the cache.
         Some(tr!("Not needed here: on one disk the files are only renamed"))
     } else {
         None
     }
+}
+
+/// Whether every one of `sources` is on the disk `there` is on. One of each folder answers for
+/// the rest in it: what is on another disk there is mounted there, and does not move at all.
+fn all_on_the_disk_of(there: &Path, sources: &[Named], cancellable: &gio::Cancellable) -> bool {
+    let mut folders = std::collections::HashSet::new();
+    sources
+        .iter()
+        .filter(|source| folders.insert(source.path.parent()))
+        .all(|source| crate::gfile::same_filesystem(&source.path, there, cancellable))
 }

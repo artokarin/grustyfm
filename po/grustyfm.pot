@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:50+0300\n"
+"POT-Creation-Date: 2026-12-23 01:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -856,13 +856,13 @@ msgstr ""
 #: src/app/merge_question.rs:144 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:299 src/app/undo.rs:364
-#: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:664
+#: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
 msgstr ""
 
 #: src/app/create_rename.rs:170 src/app/create_rename.rs:272
-#: src/app/create_rename.rs:374 src/links.rs:109
+#: src/app/create_rename.rs:374 src/links.rs:110
 msgid "\"{}\" is already in this folder"
 msgstr ""
 
@@ -1946,7 +1946,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/app/properties.rs:139 src/app/properties.rs:334
-#: src/file_panel/dnd.rs:703
+#: src/file_panel/dnd.rs:708
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
@@ -2581,7 +2581,7 @@ msgstr ""
 
 #. Within one disk a move renames, and writes nothing. Merging a folder into
 #. one already there copies even so, and then through the cache.
-#: src/app/transfer_dialog.rs:829
+#: src/app/transfer_dialog.rs:827
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
@@ -2966,35 +2966,35 @@ msgstr ""
 msgid "It is not in the wastebasket any more"
 msgstr ""
 
-#: src/destination.rs:149
+#: src/destination.rs:150
 msgid "The folder \"{}\" will be made"
 msgstr ""
 
-#: src/destination.rs:152
+#: src/destination.rs:153
 msgid "Under the name \"{}\""
 msgstr ""
 
-#: src/destination.rs:155
+#: src/destination.rs:156
 msgid "Under the name \"{}\", in the folder \"{}\" made for it"
 msgstr ""
 
-#: src/destination.rs:188
+#: src/destination.rs:189
 msgid "Type where to"
 msgstr ""
 
-#: src/destination.rs:189
+#: src/destination.rs:190
 msgid "\"{}\" is a file, not a folder"
 msgstr ""
 
-#: src/destination.rs:191
+#: src/destination.rs:192
 msgid "\"{}\" is a file, and a folder cannot take its place"
 msgstr ""
 
-#: src/destination.rs:193
+#: src/destination.rs:194
 msgid "There is no name here to give it"
 msgstr ""
 
-#: src/destination.rs:194
+#: src/destination.rs:195
 msgid "It is already here, under this very name"
 msgstr ""
 
@@ -3153,11 +3153,11 @@ msgstr ""
 msgid "Could not read the whole folder: {}"
 msgstr ""
 
-#: src/file_panel/dnd.rs:660
+#: src/file_panel/dnd.rs:665
 msgid "Copy here"
 msgstr ""
 
-#: src/file_panel/dnd.rs:661
+#: src/file_panel/dnd.rs:666
 msgid "Move here"
 msgstr ""
 
@@ -3428,31 +3428,31 @@ msgstr ""
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr ""
 
-#: src/links.rs:95
+#: src/links.rs:96
 msgid "A link cannot be made in an archive, and cannot lead into one"
 msgstr ""
 
-#: src/links.rs:98
+#: src/links.rs:99
 msgid ""
 "A hard link can only be made on this computer's own disks: not on a server "
 "and not as the administrator"
 msgstr ""
 
-#: src/links.rs:101
+#: src/links.rs:102
 msgid "A hard link can only be made on the same disk as the file"
 msgstr ""
 
-#: src/links.rs:104
+#: src/links.rs:105
 msgid "A link on a server can only lead to a file on the same server"
 msgstr ""
 
-#: src/links.rs:107
+#: src/links.rs:108
 msgid ""
 "A link on this computer cannot lead to a server: it would work only while "
 "the server is connected"
 msgstr ""
 
-#: src/links.rs:110
+#: src/links.rs:111
 msgid "{n} of these names is already in this folder"
 msgid_plural "{n} of these names are already in this folder"
 msgstr[0] ""
@@ -3771,10 +3771,10 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
-#: src/utils.rs:94
+#: src/utils.rs:82
 msgid "The source and the target are the same folder"
 msgstr ""
 
-#: src/utils.rs:95
+#: src/utils.rs:83
 msgid "A folder cannot be placed inside itself"
 msgstr ""

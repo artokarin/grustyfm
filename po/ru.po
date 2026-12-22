@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:50+0300\n"
+"POT-Creation-Date: 2026-12-23 01:08+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -924,13 +924,13 @@ msgstr "В имени не может быть \"/\""
 #: src/app/merge_question.rs:144 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:299 src/app/undo.rs:364
-#: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:664
+#: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
 msgstr "Отмена"
 
 #: src/app/create_rename.rs:170 src/app/create_rename.rs:272
-#: src/app/create_rename.rs:374 src/links.rs:109
+#: src/app/create_rename.rs:374 src/links.rs:110
 msgid "\"{}\" is already in this folder"
 msgstr "В этой папке уже есть \"{}\""
 
@@ -2081,7 +2081,7 @@ msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
 #: src/app/properties.rs:139 src/app/properties.rs:334
-#: src/file_panel/dnd.rs:703
+#: src/file_panel/dnd.rs:708
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] "{n} объект"
@@ -2738,7 +2738,7 @@ msgstr "Здесь не нужно: в это место запись и так 
 
 #. Within one disk a move renames, and writes nothing. Merging a folder into
 #. one already there copies even so, and then through the cache.
-#: src/app/transfer_dialog.rs:829
+#: src/app/transfer_dialog.rs:827
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr "Здесь не нужно: на одном диске файлы только переименовываются"
 
@@ -3183,35 +3183,35 @@ msgstr "Чтение директории {}"
 msgid "It is not in the wastebasket any more"
 msgstr "Этого уже нет в корзине"
 
-#: src/destination.rs:149
+#: src/destination.rs:150
 msgid "The folder \"{}\" will be made"
 msgstr "Будет создана папка \"{}\""
 
-#: src/destination.rs:152
+#: src/destination.rs:153
 msgid "Under the name \"{}\""
 msgstr "Под именем \"{}\""
 
-#: src/destination.rs:155
+#: src/destination.rs:156
 msgid "Under the name \"{}\", in the folder \"{}\" made for it"
 msgstr "Под именем \"{}\", в новой папке \"{}\""
 
-#: src/destination.rs:188
+#: src/destination.rs:189
 msgid "Type where to"
 msgstr "Укажите, куда"
 
-#: src/destination.rs:189
+#: src/destination.rs:190
 msgid "\"{}\" is a file, not a folder"
 msgstr "\"{}\" — это файл, а не папка"
 
-#: src/destination.rs:191
+#: src/destination.rs:192
 msgid "\"{}\" is a file, and a folder cannot take its place"
 msgstr "\"{}\" — это файл, папка не может встать на его место"
 
-#: src/destination.rs:193
+#: src/destination.rs:194
 msgid "There is no name here to give it"
 msgstr "Здесь нет имени, которое можно ему дать"
 
-#: src/destination.rs:194
+#: src/destination.rs:195
 msgid "It is already here, under this very name"
 msgstr "Он уже здесь, под этим же именем"
 
@@ -3370,11 +3370,11 @@ msgstr "Подключиться"
 msgid "Could not read the whole folder: {}"
 msgstr "Не удалось прочитать папку целиком: {}"
 
-#: src/file_panel/dnd.rs:660
+#: src/file_panel/dnd.rs:665
 msgid "Copy here"
 msgstr "Копировать сюда"
 
-#: src/file_panel/dnd.rs:661
+#: src/file_panel/dnd.rs:666
 msgid "Move here"
 msgstr "Переместить сюда"
 
@@ -3649,11 +3649,11 @@ msgstr "Это не отменить: перемещение слилось с �
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr "Ничего из этого не было сделано, отменять нечего"
 
-#: src/links.rs:95
+#: src/links.rs:96
 msgid "A link cannot be made in an archive, and cannot lead into one"
 msgstr "В архиве ссылку создать нельзя, и в архив ссылка вести не может"
 
-#: src/links.rs:98
+#: src/links.rs:99
 msgid ""
 "A hard link can only be made on this computer's own disks: not on a server "
 "and not as the administrator"
@@ -3661,15 +3661,15 @@ msgstr ""
 "Жёсткую ссылку можно создать только на дисках этого компьютера: не на "
 "сервере и не от имени администратора"
 
-#: src/links.rs:101
+#: src/links.rs:102
 msgid "A hard link can only be made on the same disk as the file"
 msgstr "Жёсткую ссылку можно создать только на том же диске, где лежит файл"
 
-#: src/links.rs:104
+#: src/links.rs:105
 msgid "A link on a server can only lead to a file on the same server"
 msgstr "Ссылка на сервере может вести только на файл на том же сервере"
 
-#: src/links.rs:107
+#: src/links.rs:108
 msgid ""
 "A link on this computer cannot lead to a server: it would work only while "
 "the server is connected"
@@ -3677,7 +3677,7 @@ msgstr ""
 "Ссылка на этом компьютере не может вести на сервер: она работала бы, только "
 "пока сервер подключён"
 
-#: src/links.rs:110
+#: src/links.rs:111
 msgid "{n} of these names is already in this folder"
 msgid_plural "{n} of these names are already in this folder"
 msgstr[0] "В этой папке уже есть {n} из этих имён"
@@ -4009,10 +4009,10 @@ msgstr "Не удалось вернуть \"{}\": {}"
 msgid "OK"
 msgstr "ОК"
 
-#: src/utils.rs:94
+#: src/utils.rs:82
 msgid "The source and the target are the same folder"
 msgstr "Источник и приёмник — одна и та же папка"
 
-#: src/utils.rs:95
+#: src/utils.rs:83
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
