@@ -189,11 +189,11 @@ to exist on the machine — see "the locale is pinned" in tests/gui/CLAUDE.md �
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 322 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 323 passed.
 # What a GNOME 50 session is; see "the Wayland run" in tests/gui/CLAUDE.md.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~26 min → 317 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~26 min → 318 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single

@@ -359,16 +359,10 @@ impl AppWindow {
                 "The copies are on a server and will be deleted permanently, without going to the wastebasket."
             ),
         };
-        let dialog = libadwaita::AlertDialog::new(Some(&tr!("Undo the copy?")), Some(&body));
         let take = if on_server { tr!("Delete") } else { tr!("Move to Wastebasket") };
-        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("take", &take)]);
-        dialog.set_response_appearance("take", libadwaita::ResponseAppearance::Destructive);
-        // Enter cancels: what goes may be somebody's work, or go for good.
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
         let window = self.clone();
-        dialog.choose(Some(self), gio::Cancellable::NONE, move |answer| {
-            if answer != "take" {
+        Self::ask_to_undo_copy(self.upcast_ref(), &body, &take, move |yes| {
+            if !yes {
                 journal::end_undo(id, None);
                 return;
             }
@@ -377,7 +371,27 @@ impl AppWindow {
         });
     }
 
+    /// Asks whether to take the copies away, `take` being the answer that does, and gives
+    /// `answer` the yes or the no.
+    pub(super) fn ask_to_undo_copy(
+        parent: &gtk::ApplicationWindow,
+        body: &str,
+        take: &str,
+        answer: impl FnOnce(bool) + 'static,
+    ) {
+        let dialog = libadwaita::AlertDialog::new(Some(&tr!("Undo the copy?")), Some(body));
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("take", take)]);
+        dialog.set_response_appearance("take", libadwaita::ResponseAppearance::Destructive);
+        // Enter cancels: what goes may be somebody's work, or go for good.
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
+            answer(response == "take");
+        });
+    }
+
     /// Takes the copies away: into the wastebasket, or on a server — asked already — for good.
+    /// Where the wastebasket turns out to refuse them, there being none, it asks then.
     fn take_copies_away(&self, id: u64, copies: Vec<PathBuf>, on_server: bool) {
         let panel = self.panel_showing(copies.first().and_then(|copy| copy.parent()));
         let window = self.clone().upcast::<gtk::ApplicationWindow>();

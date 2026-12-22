@@ -613,7 +613,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:363
+#: src/app/delete_ops.rs:354 src/app/shortcuts.rs:108 src/app/undo.rs:362
 msgid "Delete"
 msgstr ""
 
@@ -855,7 +855,7 @@ msgstr ""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:144 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
-#: src/app/transfer_dialog.rs:299 src/app/undo.rs:364
+#: src/app/transfer_dialog.rs:299 src/app/undo.rs:383
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
@@ -986,73 +986,79 @@ msgstr ""
 msgid "Empty the Wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:527
+#: src/app/delete_ops.rs:352
+msgid ""
+"There is no wastebasket where the copies are, so they will be deleted "
+"permanently."
+msgstr ""
+
+#: src/app/delete_ops.rs:531
 msgid "Deletion stopped: {} of {} deleted"
 msgstr ""
 
-#: src/app/delete_ops.rs:542
+#: src/app/delete_ops.rs:546
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:544
+#: src/app/delete_ops.rs:548
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:603 src/app/history_window.rs:116
+#: src/app/delete_ops.rs:607 src/app/history_window.rs:116
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:605 src/app/history_window.rs:112
+#: src/app/delete_ops.rs:609 src/app/history_window.rs:112
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:624
+#: src/app/delete_ops.rs:628
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:626
+#: src/app/delete_ops.rs:630
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:629
+#: src/app/delete_ops.rs:633
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/delete_ops.rs:647
+#: src/app/delete_ops.rs:702
 msgid "Emptying the wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:648
+#: src/app/delete_ops.rs:703
 msgid "Deleting \"{}\""
 msgstr ""
 
-#: src/app/delete_ops.rs:649
+#: src/app/delete_ops.rs:704
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:660
+#: src/app/delete_ops.rs:715
 msgid "To confirm, type the name of the folder:"
 msgstr ""
 
-#: src/app/delete_ops.rs:661
+#: src/app/delete_ops.rs:716
 msgid "To confirm, type the name of the file:"
 msgstr ""
 
-#: src/app/delete_ops.rs:662
+#: src/app/delete_ops.rs:717
 msgid "To confirm, type how many items are deleted:"
 msgstr ""
 
@@ -2690,55 +2696,55 @@ msgid ""
 msgstr ""
 
 #: src/app/undo.rs:362
-msgid "Undo the copy?"
-msgstr ""
-
-#: src/app/undo.rs:363
 msgid "Move to Wastebasket"
 msgstr ""
 
-#: src/app/undo.rs:501
+#: src/app/undo.rs:382
+msgid "Undo the copy?"
+msgstr ""
+
+#: src/app/undo.rs:515
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:516 src/app/undo.rs:550 src/app/undo.rs:577
-#: src/app/undo.rs:600 src/app/undo.rs:616
+#: src/app/undo.rs:530 src/app/undo.rs:564 src/app/undo.rs:591
+#: src/app/undo.rs:614 src/app/undo.rs:630
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:522 src/trash.rs:717
+#: src/app/undo.rs:536 src/trash.rs:717
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:554
+#: src/app/undo.rs:568
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:558
+#: src/app/undo.rs:572
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:566
+#: src/app/undo.rs:580
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:582
+#: src/app/undo.rs:596
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:589
+#: src/app/undo.rs:603
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr ""
 
-#: src/app/undo.rs:606
+#: src/app/undo.rs:620
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:639
+#: src/app/undo.rs:653
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 

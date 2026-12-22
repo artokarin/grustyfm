@@ -642,7 +642,7 @@ msgid "Edit as the administrator"
 msgstr "Изменить как администратор"
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:363
+#: src/app/delete_ops.rs:354 src/app/shortcuts.rs:108 src/app/undo.rs:362
 msgid "Delete"
 msgstr "Удалить"
 
@@ -923,7 +923,7 @@ msgstr "В имени не может быть \"/\""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:144 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
-#: src/app/transfer_dialog.rs:299 src/app/undo.rs:364
+#: src/app/transfer_dialog.rs:299 src/app/undo.rs:383
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
@@ -1059,39 +1059,45 @@ msgstr "Корзины здесь нет: вернуть их не получи�
 msgid "Empty the Wastebasket"
 msgstr "Очистить корзину"
 
-#: src/app/delete_ops.rs:527
+#: src/app/delete_ops.rs:352
+msgid ""
+"There is no wastebasket where the copies are, so they will be deleted "
+"permanently."
+msgstr "Там, где лежат копии, корзины нет: они будут удалены безвозвратно."
+
+#: src/app/delete_ops.rs:531
 msgid "Deletion stopped: {} of {} deleted"
 msgstr "Удаление остановлено: удалено {} из {}"
 
-#: src/app/delete_ops.rs:542
+#: src/app/delete_ops.rs:546
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] "Копирование отменено: удалена {n} копия"
 msgstr[1] "Копирование отменено: удалено {n} копии"
 msgstr[2] "Копирование отменено: удалено {n} копий"
 
-#: src/app/delete_ops.rs:544
+#: src/app/delete_ops.rs:548
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] "Копирование отменено: {n} копия перемещена в корзину"
 msgstr[1] "Копирование отменено: {n} копии перемещены в корзину"
 msgstr[2] "Копирование отменено: {n} копий перемещено в корзину"
 
-#: src/app/delete_ops.rs:603 src/app/history_window.rs:116
+#: src/app/delete_ops.rs:607 src/app/history_window.rs:116
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] "Безвозвратно удалён {n} элемент"
 msgstr[1] "Безвозвратно удалено {n} элемента"
 msgstr[2] "Безвозвратно удалено {n} элементов"
 
-#: src/app/delete_ops.rs:605 src/app/history_window.rs:112
+#: src/app/delete_ops.rs:609 src/app/history_window.rs:112
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] "В корзину перемещён {n} элемент"
 msgstr[1] "В корзину перемещено {n} элемента"
 msgstr[2] "В корзину перемещено {n} элементов"
 
-#: src/app/delete_ops.rs:624
+#: src/app/delete_ops.rs:628
 msgid ""
 "Could not delete:\n"
 "{}"
@@ -1099,7 +1105,7 @@ msgstr ""
 "Не удалось удалить:\n"
 "{}"
 
-#: src/app/delete_ops.rs:626
+#: src/app/delete_ops.rs:630
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
@@ -1107,34 +1113,34 @@ msgstr ""
 "Удалено {} из {}. Не удалось:\n"
 "{}"
 
-#: src/app/delete_ops.rs:629
+#: src/app/delete_ops.rs:633
 msgid "Deletion error"
 msgstr "Ошибка удаления"
 
-#: src/app/delete_ops.rs:647
+#: src/app/delete_ops.rs:702
 msgid "Emptying the wastebasket"
 msgstr "Очистка корзины"
 
-#: src/app/delete_ops.rs:648
+#: src/app/delete_ops.rs:703
 msgid "Deleting \"{}\""
 msgstr "Удаление \"{}\""
 
-#: src/app/delete_ops.rs:649
+#: src/app/delete_ops.rs:704
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] "Удаление {n} объекта"
 msgstr[1] "Удаление {n} объектов"
 msgstr[2] "Удаление {n} объектов"
 
-#: src/app/delete_ops.rs:660
+#: src/app/delete_ops.rs:715
 msgid "To confirm, type the name of the folder:"
 msgstr "Чтобы подтвердить, введите имя папки:"
 
-#: src/app/delete_ops.rs:661
+#: src/app/delete_ops.rs:716
 msgid "To confirm, type the name of the file:"
 msgstr "Чтобы подтвердить, введите имя файла:"
 
-#: src/app/delete_ops.rs:662
+#: src/app/delete_ops.rs:717
 msgid "To confirm, type how many items are deleted:"
 msgstr "Чтобы подтвердить, введите, сколько элементов удаляется:"
 
@@ -2862,50 +2868,50 @@ msgstr ""
 "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
 #: src/app/undo.rs:362
-msgid "Undo the copy?"
-msgstr "Отменить копирование?"
-
-#: src/app/undo.rs:363
 msgid "Move to Wastebasket"
 msgstr "В корзину"
 
-#: src/app/undo.rs:501
+#: src/app/undo.rs:382
+msgid "Undo the copy?"
+msgstr "Отменить копирование?"
+
+#: src/app/undo.rs:515
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:516 src/app/undo.rs:550 src/app/undo.rs:577
-#: src/app/undo.rs:600 src/app/undo.rs:616
+#: src/app/undo.rs:530 src/app/undo.rs:564 src/app/undo.rs:591
+#: src/app/undo.rs:614 src/app/undo.rs:630
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:522 src/trash.rs:717
+#: src/app/undo.rs:536 src/trash.rs:717
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
-#: src/app/undo.rs:554
+#: src/app/undo.rs:568
 msgid "\"{}\" is not a folder any more"
 msgstr "\"{}\" уже не папка"
 
-#: src/app/undo.rs:558
+#: src/app/undo.rs:572
 msgid "The folder \"{}\" is not empty any more"
 msgstr "Папка \"{}\" уже не пуста"
 
-#: src/app/undo.rs:566
+#: src/app/undo.rs:580
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] "Удалена {n} ссылка"
 msgstr[1] "Удалено {n} ссылки"
 msgstr[2] "Удалено {n} ссылок"
 
-#: src/app/undo.rs:582
+#: src/app/undo.rs:596
 msgid "\"{}\" is not a link any more"
 msgstr "\"{}\" — уже не ссылка"
 
-#: src/app/undo.rs:589
+#: src/app/undo.rs:603
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr "Ссылка \"{}\" оставлена: она ведёт не туда, куда вела созданная"
 
-#: src/app/undo.rs:606
+#: src/app/undo.rs:620
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
@@ -2913,7 +2919,7 @@ msgstr ""
 "Ссылка \"{}\" оставлена: исходный файл удалён или заменён, и данные могут "
 "остаться только в ней"
 
-#: src/app/undo.rs:639
+#: src/app/undo.rs:653
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
 

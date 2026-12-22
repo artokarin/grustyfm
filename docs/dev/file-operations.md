@@ -573,7 +573,10 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     trash folder can be made. For a deletion of the user's that is answered by offering to
     delete those files past it, as Nautilus does, with what did go into the wastebasket
     said after the answer; any other refusal is an error, as before. The GUI test deletes
-    in `/dev/shm`.
+    in `/dev/shm`. **Undoing a copy made in such a place asks the same**
+    (`ask_to_undo_copy`), as it does of a copy on a server: it ended in the error, and
+    Ctrl+Z, which goes no further than an operation it could not undo, came back to that
+    copy each time.
 - **F5 and F6 can do without their dialogs** (`copy_targets` and `move_targets` in
   [mod.rs](../../src/app/mod.rs)): Shift+F5 and Shift+F6, and a Shift+click or Ctrl+click on
   their buttons — noted by a capture-phase gesture, as on F8 — act at once with what the

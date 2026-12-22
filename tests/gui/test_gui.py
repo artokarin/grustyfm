@@ -4451,6 +4451,56 @@ def test_where_the_wastebasket_refuses_f8_offers_to_delete_permanently():
 
 
 @NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_undoing_a_copy_made_where_there_is_no_wastebasket_asks_to_delete_it():
+    """It used to end in an error with the copy still there, and Ctrl+Z went no further than
+    that copy ever after."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    copy = os.path.join(shm, "a.txt")
+    try:
+        with App(files=["a.txt"]) as app:
+            app.focus_row("a.txt")
+            app.press("F2")
+            app.type_into(app.find("text", root=app.wait_for_dialog("Переименовать файл")), "b.txt")
+            app.press("Return")
+            _wait_until(lambda: app.exists("b.txt"), "the file was never renamed")
+            app.wait_for_file_in_panel("b.txt")
+
+            app.focus_row("b.txt")
+            app.press("F5")
+            dialog = app.wait_for_dialog("Копировать файлы")
+            app.type_into(_destination_field(app, dialog), copy)
+            # Judged first: the button is grey until the disk has answered.
+            button = app.find("push button", "Копировать", root=dialog)
+            _wait_until(lambda: _sensitive(button), "the path was never let through")
+            app.click("Копировать", root=dialog)
+            _wait_until(lambda: os.path.exists(copy), "the file was never copied")
+            app.wait_for_dialog_closed("Копировать файлы")
+
+            app.press("z", mods=["ctrl"])
+            question = app.wait_for_dialog("Отменить копирование?")
+            assert app.find(
+                "label", "Там, где лежат копии, корзины нет: они будут удалены безвозвратно.", root=question
+            ), "the question does not say why it is asked"
+            app.press("Escape")
+            app.wait_for_dialog_closed("Отменить копирование?")
+            assert os.path.exists(copy), "the copy went without a yes"
+
+            app.press("z", mods=["ctrl"])
+            question = app.wait_for_dialog("Отменить копирование?")
+            app.click("Удалить", root=question)
+            _wait_until(lambda: not os.path.exists(copy), "the copy was never deleted")
+
+            # ...and Ctrl+Z goes on to what was done before it.
+            app.wait_for_dialog_closed("Отменить копирование?")
+            assert app.find("label", "Копирование отменено: удалена 1 копия")
+            app.press("z", mods=["ctrl"])
+            _wait_until(lambda: app.exists("a.txt"), "Ctrl+Z went no further than the copy")
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
+@NEEDS_KEYBOARD
 def test_delete_is_f8_and_shift_delete_is_shift_f8(app):
     """Total Commander's and Nautilus's: Delete into the wastebasket, Shift+Delete past it."""
     app.focus_row("alpha.txt")

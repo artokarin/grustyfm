@@ -292,7 +292,8 @@ impl AppWindow {
     /// room for a trash folder — a deletion of the user's offers to delete past it, as
     /// Nautilus does, rather than ending in an error with the file still there. What went
     /// into the wastebasket is said after the answer, and is undone as ever; what was
-    /// deleted past it is an operation of its own.
+    /// deleted past it is an operation of its own. The undoing of a copy asks the same in its
+    /// own words: it used to end in that error, and Ctrl+Z stayed on the copy for good.
     pub(super) fn move_to_wastebasket(
         doomed: Vec<Doomed>,
         source_panel: FilePanel,
@@ -310,7 +311,7 @@ impl AppWindow {
                     Ok(()) => info!(path = %each.path.display(), "File moved to trash"),
                     Err(error) => {
                         error!(path = %each.path.display(), %error, "Failed to move file to trash");
-                        if journalled == Journalled::New && no_wastebasket_there(&error) {
+                        if no_wastebasket_there(&error) {
                             refused.push(each.clone());
                         } else {
                             failures.push((each.path.clone(), error.to_string()));
@@ -325,64 +326,67 @@ impl AppWindow {
             if let Some(window) = parent_window.downcast_ref::<AppWindow>() {
                 window.refresh_wastebasket();
             }
-            let rest: Vec<PathBuf> = doomed
-                .iter()
-                .filter(|each| !refused.iter().any(|other: &Doomed| other.path == each.path))
-                .map(|each| each.path.clone())
-                .collect();
-            let finish = glib::clone!(
-                #[strong]
+            let ending = TrashEnding {
+                asked: doomed.len() - refused.len(),
+                gone: doomed
+                    .iter()
+                    .map(|each| &each.path)
+                    .filter(|path| !refused.iter().any(|other| other.path == **path))
+                    .filter(|path| !failures.iter().any(|(failed, _)| failed == *path))
+                    .cloned()
+                    .collect(),
+                failures,
+                journalled,
+                began,
                 parent_window,
-                #[strong]
                 toast_overlay,
-                move || {
-                    if !rest.is_empty() {
-                        let gone: Vec<PathBuf> = rest
-                            .iter()
-                            .filter(|path| !failures.iter().any(|(failed, _)| failed == *path))
-                            .cloned()
-                            .collect();
-                        Self::finish_deletion(
-                            journalled,
-                            Kind::Trash,
-                            began,
-                            Tally {
-                                asked: rest.len(),
-                                gone: &gone,
-                                // Into the wastebasket an item goes whole or not at all.
-                                in_part: &[],
-                                failures: &failures,
-                                stopped: None,
-                            },
-                            &parent_window,
-                            &toast_overlay,
-                        );
-                    }
-                }
-            );
+            };
             if refused.is_empty() {
-                finish();
+                ending.say();
+                return;
+            }
+
+            let window = ending.parent_window.clone();
+            if let Journalled::UndoOf(id) = journalled {
+                let body = tr!(
+                    "There is no wastebasket where the copies are, so they will be deleted permanently."
+                );
+                Self::ask_to_undo_copy(&window, &body, &tr!("Delete"), move |yes| {
+                    // An undoing ends once: with the deletion, or here.
+                    if yes {
+                        ending.say_failures();
+                        Self::delete_permanently(
+                            refused,
+                            Why::NoWastebasket,
+                            &source_panel,
+                            &ending.parent_window,
+                            journalled,
+                        );
+                    } else if ending.asked == 0 {
+                        crate::journal::end_undo(id, None);
+                    } else {
+                        crate::journal::undo_in_part();
+                        ending.say();
+                    }
+                });
                 return;
             }
 
             let to_delete = refused.clone();
-            Self::confirm_permanent(
-                &parent_window.clone(),
-                &refused,
-                Why::NoWastebasket,
-                move |yes| {
-                    if yes {
-                        Self::delete_permanently(
-                            to_delete,
-                            Why::NoWastebasket,
-                            &source_panel,
-                            &parent_window,
-                            Journalled::New,
-                        );
-                    }
-                    finish();
-                },
-            );
+            Self::confirm_permanent(&window, &refused, Why::NoWastebasket, move |yes| {
+                if yes {
+                    Self::delete_permanently(
+                        to_delete,
+                        Why::NoWastebasket,
+                        &source_panel,
+                        &ending.parent_window,
+                        Journalled::New,
+                    );
+                }
+                if ending.asked > 0 {
+                    ending.say();
+                }
+            });
         });
     }
 
@@ -639,6 +643,57 @@ struct Tally<'a> {
     in_part: &'a [PathBuf],
     failures: &'a [(PathBuf, String)],
     stopped: Option<(u64, u64)>,
+}
+
+/// What came of moving files to the wastebasket, but for those it refused for want of one:
+/// kept to be said once the question about them is answered.
+struct TrashEnding {
+    asked: usize,
+    gone: Vec<PathBuf>,
+    failures: Vec<(PathBuf, String)>,
+    journalled: Journalled,
+    began: i64,
+    parent_window: ApplicationWindow,
+    toast_overlay: ToastOverlay,
+}
+
+impl TrashEnding {
+    fn tally(&self) -> Tally<'_> {
+        Tally {
+            asked: self.asked,
+            gone: &self.gone,
+            // Into the wastebasket an item goes whole or not at all.
+            in_part: &[],
+            failures: &self.failures,
+            stopped: None,
+        }
+    }
+
+    /// Journals it and says how it went.
+    fn say(&self) {
+        AppWindow::finish_deletion(
+            self.journalled,
+            Kind::Trash,
+            self.began,
+            self.tally(),
+            &self.parent_window,
+            &self.toast_overlay,
+        );
+    }
+
+    /// Says what could not be moved, if anything, of an undoing that goes on without it.
+    fn say_failures(&self) {
+        if !self.failures.is_empty() {
+            crate::journal::undo_in_part();
+            AppWindow::report_delete_result(
+                &self.parent_window,
+                &self.toast_overlay,
+                &self.tally(),
+                false,
+                None,
+            );
+        }
+    }
 }
 
 /// What the operations' list calls a permanent deletion.
