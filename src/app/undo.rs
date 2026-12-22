@@ -22,7 +22,8 @@
 //!   made to: with that file gone or replaced, the link may be all that is left of the data.
 //!
 //! Undoing is not journalled itself: it marks the operation undone, in part where only part
-//! of it could be. One undo runs at a time.
+//! of it could be. One undo runs at a time — and can be called off: what it waits for may be a
+//! server that has stopped answering, and every later Ctrl+Z was refused on its account.
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -36,8 +37,13 @@ use crate::destination::Arrival;
 use crate::gfile;
 use crate::journal::{self, Item, Journalled, Kind, Operation};
 use crate::links;
+use crate::trash::RestoreError;
 
 use super::AppWindow;
+
+/// What came of undoing one item: done, or why it was not — `None` where the undo was called off
+/// before it was done.
+type Answer = Result<(), Option<String>>;
 
 /// A toast with a button that undoes operation `id`.
 pub(crate) fn undo_toast(message: &str, id: u64) -> Toast {
@@ -130,11 +136,7 @@ impl AppWindow {
         }
     }
 
-    /// Undoes each item with `work`, on a thread of its own, then marks the operation undone
-    /// as far as that went and says how it went.
-    ///
-    /// Not on the shared pool: each item is a call to its backend, and a server that stops
-    /// answering would hold a thread that reading a folder needs.
+    /// Undoes each item with `work`: see [`Self::undo_items`].
     fn undo_each_item(
         &self,
         op: Operation,
@@ -142,41 +144,47 @@ impl AppWindow {
         done: fn(usize) -> String,
     ) {
         let each = move |items: &[Item], cancellable: &gio::Cancellable| {
-            items.iter().map(|item| work(item, cancellable)).collect()
+            undo_one_by_one(items, work, cancellable)
         };
         self.undo_items(op, each, done);
     }
 
-    /// [`Self::undo_each_item`] with one piece of work for all the items, which answers for
-    /// each in their order: what reads the wastebasket once for them all.
+    /// Undoes the items with one piece of work, which answers for each in their order, then
+    /// marks the operation undone as far as that went and says how it went.
+    ///
+    /// Off the main thread, and should it take longer than a moment, a toast has a "Cancel"
+    /// ([`Self::work_aside`]): each item is a call to its backend, which may never answer. Called
+    /// off, the operation is undone in part — or not at all, and can be undone yet.
     fn undo_items(
         &self,
         op: Operation,
-        work: impl FnOnce(&[Item], &gio::Cancellable) -> Vec<Result<(), String>> + Send + 'static,
+        work: impl FnOnce(&[Item], &gio::Cancellable) -> Vec<Answer> + Send + 'static,
         done: fn(usize) -> String,
     ) {
-        let window = glib::thread_guard::ThreadGuard::new(self.clone());
-        crate::thread_pool::spawn_own("undo", move || {
-            let failures: Vec<String> = work(&op.items, &gio::Cancellable::new())
-                .into_iter()
-                .filter_map(Result::err)
-                .collect();
-            glib::idle_add_once(move || {
-                let window = window.into_inner();
-                let undone = op.items.len() - failures.len();
-                journal::end_undo(op.id, (undone > 0).then_some(!failures.is_empty()));
+        let window = self.clone();
+        let (id, items) = (op.id, op.items);
+        let count = items.len();
+        self.work_aside(
+            tr!("Undoing the operation..."),
+            move |cancellable| work(&items, cancellable),
+            move |answers| {
+                let answers = answers.unwrap_or_default();
+                let undone = answers.iter().filter(|answer| answer.is_ok()).count();
+                let failures: Vec<String> =
+                    answers.into_iter().filter_map(|answer| answer.err().flatten()).collect();
+                journal::end_undo(id, (undone > 0).then_some(undone < count));
                 window.refresh_both_panels();
-                if failures.is_empty() {
-                    window.show_toast(&done(undone));
-                } else {
+                if !failures.is_empty() {
                     Self::show_error_dialog(
                         window.upcast_ref::<gtk::ApplicationWindow>(),
                         &tr!("Undo error"),
                         &failures.join("\n"),
                     );
+                } else if undone > 0 {
+                    window.show_toast(&done(undone));
                 }
-            });
-        });
+            },
+        );
     }
 
     /// Moves what was moved back where it came from, through the move itself: each item
@@ -229,10 +237,10 @@ impl AppWindow {
     /// server, worked on there for a week, went whole, past the wastebasket, when its copy
     /// was undone from the history.
     ///
-    /// Each copy is looked at first, on a thread of its own — the whole tree of it, which
-    /// on a server may take a while: what has been changed is kept, and said; what is gone
-    /// is let be; what nothing was noted of — a copy an earlier version recorded — is asked
-    /// about.
+    /// Each copy is looked at first, off the main thread — the whole tree of it, which on a
+    /// server may take a while, or for ever: a toast says so, with a "Cancel". What has been
+    /// changed is kept, and said; what is gone is let be; what nothing was noted of — a copy an
+    /// earlier version recorded — is asked about.
     fn undo_copy(&self, op: Operation) {
         let copies: Vec<(PathBuf, String, Option<u64>)> = op
             .items
@@ -242,18 +250,22 @@ impl AppWindow {
                 Some((item.to.clone()?, name_in(&item.to_title).to_owned(), item.made))
             })
             .collect();
-        let window = glib::thread_guard::ThreadGuard::new(self.clone());
-        let id = op.id;
-        crate::thread_pool::spawn_own("undo", move || {
-            let found: Vec<Found> = copies
-                .into_iter()
-                .map(|(path, name, made)| {
-                    let since = look_at_copy(&path, made, &gio::Cancellable::new());
+        let (window, id) = (self.clone(), op.id);
+        self.look_aside(
+            tr!("Checking whether the copies have been changed..."),
+            move |cancellable| {
+                let look = |(path, name, made): (PathBuf, String, Option<u64>)| {
+                    let since = look_at_copy(&path, made, cancellable);
                     Found { path, name, since }
-                })
-                .collect();
-            glib::idle_add_once(move || window.into_inner().undo_copy_as_found(id, found));
-        });
+                };
+                copies.into_iter().map(look).collect()
+            },
+            move |found| match found {
+                Some(found) => window.undo_copy_as_found(id, found),
+                // Called off: nothing has been taken away, and it can be undone yet.
+                None => journal::end_undo(id, None),
+            },
+        );
     }
 
     /// Goes on with undoing copy `id` once its copies have been looked at.
@@ -389,6 +401,22 @@ impl AppWindow {
         active.refresh();
         other.refresh();
     }
+}
+
+/// Undoes the items with `work` until it is called off: the rest are left as they are.
+fn undo_one_by_one(
+    items: &[Item],
+    work: impl Fn(&Item, &gio::Cancellable) -> Result<(), String>,
+    cancellable: &gio::Cancellable,
+) -> Vec<Answer> {
+    let undo = |item| {
+        if cancellable.is_cancelled() {
+            return Err(None);
+        }
+        // What fails once it is called off fails for that, whatever it says.
+        work(item, cancellable).map_err(|why| (!cancellable.is_cancelled()).then_some(why))
+    };
+    items.iter().map(undo).collect()
 }
 
 /// What became of a copy since it was made.
@@ -598,7 +626,7 @@ fn put_back_all(
     began: i64,
     ended: i64,
     cancellable: &gio::Cancellable,
-) -> Vec<Result<(), String>> {
+) -> Vec<Answer> {
     let known: Vec<(usize, PathBuf)> = items
         .iter()
         .enumerate()
@@ -606,13 +634,16 @@ fn put_back_all(
         .collect();
     let originals: Vec<PathBuf> = known.iter().map(|(_, original)| original.clone()).collect();
     let mut answers = crate::trash::restore_all(&originals, began, ended, cancellable).into_iter();
-    let mut results: Vec<Result<(), String>> = items
+    let mut results: Vec<Answer> = items
         .iter()
-        .map(|item| Err(tr!("Nothing is known of where \"{}\" was", item.name())))
+        .map(|item| Err(Some(tr!("Nothing is known of where \"{}\" was", item.name()))))
         .collect();
     for (index, _) in &known {
         if let Some(answer) = answers.next() {
-            results[*index] = answer.map_err(|error| error.message(&items[*index].name()));
+            results[*index] = answer.map_err(|error| {
+                let called_off = cancellable.is_cancelled() && matches!(error, RestoreError::Io(_));
+                (!called_off).then(|| error.message(&items[*index].name()))
+            });
         }
     }
     results
@@ -771,6 +802,34 @@ mod tests {
         std::fs::write(&original, "new").unwrap();
         assert!(remove_hard_link(&made(&original, &link), &gfile::never()).is_err());
         assert!(link.exists());
+    }
+
+    /// Called off in the middle, an undo leaves the rest as they were, and says nothing of
+    /// them: that nobody waited for an answer is no failure to tell of.
+    #[test]
+    fn an_undo_called_off_leaves_the_rest() {
+        let items: Vec<Item> =
+            ["a", "b", "c", "d"].map(|name| made(Path::new("/from"), Path::new(name))).to_vec();
+        let cancellable = gio::Cancellable::new();
+        let undone = std::cell::RefCell::new(Vec::new());
+        let answers = undo_one_by_one(
+            &items,
+            |item, cancellable| match item.to_title.as_str() {
+                "a" => Err("in its place already".to_owned()),
+                "c" => {
+                    cancellable.cancel();
+                    Err("Operation was cancelled".to_owned())
+                }
+                name => {
+                    undone.borrow_mut().push(name.to_owned());
+                    Ok(())
+                }
+            },
+            &cancellable,
+        );
+        assert_eq!(undone.into_inner(), ["b"]);
+        let failed = Err(Some("in its place already".to_owned()));
+        assert_eq!(answers, [failed, Ok(()), Err(None), Err(None)]);
     }
 
     /// A copy is taken away only as it was made: one changed since — deep inside, or by

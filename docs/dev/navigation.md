@@ -165,7 +165,7 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   replaced or merged into something takes that too; and **each only while it is as it was
   made**: a folder copied to a server and worked on there for a week went whole, past the
   wastebasket, when its copy was undone from the history. So every copy is looked at first,
-  on a thread of its own (`look_at_copy`): its fingerprint again, against `made`. Changed,
+  off the main thread (`look_at_copy`): its fingerprint again, against `made`. Changed,
   it is kept and a toast says so, and the operation is undone in part
   (`journal::undo_in_part`); gone, it is let be — a copy that is all gone counts as undone,
   and Ctrl+Z goes on past it; one with no `made` (a copy version 1 recorded) is asked
@@ -189,7 +189,11 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   operations back**, one per press, and stops at one it cannot undo rather than reaching
   past it; an operation from before is undone by its button in the history window, and a
   deletion's or a move's toast has one too (`app.undo-operation`). One undo runs at a time
-  (`journal::begin_undo`).
+  (`journal::begin_undo`), **and can be called off**: whatever it does goes through
+  `AppWindow::look_aside` or `work_aside`, so that one that takes longer than a moment has a toast with a
+  "Cancel". A server that had stopped answering kept the undo for good, and every later
+  Ctrl+Z was told that the one before it was still running. Called off while the copies are looked
+  at, or before any item was done, the operation can be undone yet; later, it is undone in part.
 
   **The history window is one timeline** ([history_window.rs](../../src/app/history_window.rs)):
   every visit the history keeps (ten per folder) and every operation shown, the latest

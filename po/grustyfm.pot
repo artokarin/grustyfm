@@ -79,7 +79,7 @@ msgstr ""
 msgid "Invert Marks"
 msgstr ""
 
-#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:45
+#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:51
 msgid "Undo"
 msgstr ""
 
@@ -613,7 +613,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:351
+#: src/app/shortcuts.rs:108 src/app/undo.rs:363
 msgid "Delete"
 msgstr ""
 
@@ -855,7 +855,7 @@ msgstr ""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:144 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
-#: src/app/transfer_dialog.rs:299 src/app/undo.rs:352
+#: src/app/transfer_dialog.rs:299 src/app/undo.rs:364
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:664
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
@@ -1680,7 +1680,7 @@ msgstr ""
 msgid "\"{}\" cannot be changed here"
 msgstr ""
 
-#: src/app/permissions.rs:458 src/app/undo.rs:94 src/file_panel/address.rs:391
+#: src/app/permissions.rs:458 src/app/undo.rs:100 src/file_panel/address.rs:391
 #: src/remote.rs:607
 msgid "Could not act as the administrator: {}"
 msgstr ""
@@ -2585,45 +2585,49 @@ msgstr ""
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
-#: src/app/undo.rs:62
+#: src/app/undo.rs:68
 msgid "Nothing to undo"
 msgstr ""
 
-#: src/app/undo.rs:101
+#: src/app/undo.rs:107
 msgid "Another undo is still running"
 msgstr ""
 
-#: src/app/undo.rs:105
+#: src/app/undo.rs:111
 msgid "Rename undone"
 msgstr ""
 
-#: src/app/undo.rs:107
+#: src/app/undo.rs:113
 msgid "The new folder is removed"
 msgstr ""
 
-#: src/app/undo.rs:115
+#: src/app/undo.rs:121
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:123
+#: src/app/undo.rs:129
 msgid "{n} item put back into the wastebasket"
 msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:174 src/app/undo.rs:305
+#: src/app/undo.rs:168
+msgid "Undoing the operation..."
+msgstr ""
+
+#: src/app/undo.rs:180 src/app/undo.rs:317
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:198
+#: src/app/undo.rs:206
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 
-#: src/app/undo.rs:202
+#: src/app/undo.rs:210
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -2632,105 +2636,109 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:279
+#: src/app/undo.rs:255
+msgid "Checking whether the copies have been changed..."
+msgstr ""
+
+#: src/app/undo.rs:291
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr ""
 
-#: src/app/undo.rs:283
+#: src/app/undo.rs:295
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr ""
 
-#: src/app/undo.rs:287
+#: src/app/undo.rs:299
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:297
+#: src/app/undo.rs:309
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 
-#: src/app/undo.rs:316
+#: src/app/undo.rs:328
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:320
+#: src/app/undo.rs:332
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:341
+#: src/app/undo.rs:353
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:344
+#: src/app/undo.rs:356
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
 "permanently, without going to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:347
+#: src/app/undo.rs:359
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:350
+#: src/app/undo.rs:362
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:351
+#: src/app/undo.rs:363
 msgid "Move to Wastebasket"
 msgstr ""
 
-#: src/app/undo.rs:473
+#: src/app/undo.rs:501
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:488 src/app/undo.rs:522 src/app/undo.rs:549
-#: src/app/undo.rs:572 src/app/undo.rs:588
+#: src/app/undo.rs:516 src/app/undo.rs:550 src/app/undo.rs:577
+#: src/app/undo.rs:600 src/app/undo.rs:616
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:494 src/trash.rs:717
+#: src/app/undo.rs:522 src/trash.rs:717
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:526
+#: src/app/undo.rs:554
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:530
+#: src/app/undo.rs:558
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:538
+#: src/app/undo.rs:566
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:554
+#: src/app/undo.rs:582
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:561
+#: src/app/undo.rs:589
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr ""
 
-#: src/app/undo.rs:578
+#: src/app/undo.rs:606
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:611
+#: src/app/undo.rs:639
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 

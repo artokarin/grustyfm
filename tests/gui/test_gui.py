@@ -7355,3 +7355,39 @@ def test_a_copy_from_a_silent_share_is_cancelled_and_lets_the_next_one_go():
             _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the next copy waits still", timeout=15)
             app.wait_for_operations_done()
             assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "inside.txt"]
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_undoing_on_a_silent_share_is_called_off_and_another_undo_goes_on():
+    """Ctrl+Z of a rename on the share waits for it, and says so. Called off, it leaves the
+    rename to be undone yet, and lets any other operation be undone: every undo after it was
+    refused, "Предыдущая отмена ещё не закончилась"."""
+    with App(
+        files={"beta.txt": "", "subdir/alpha.txt": "alpha"},
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        _rename(app, "beta.txt", "beta2.txt")
+        app.wait_for_dialog_closed("Переименовать файл")
+        _share_subdir_on_the_left(app, then_switch=False)
+        app.focus_row("alpha.txt")
+        app.press("F2")
+        dialog = app.wait_for_dialog("Переименовать файл")
+        app.type_into(app.find("text", root=dialog), "alpha2.txt")
+        app.click("Переименовать", root=dialog)
+        app.wait_for_dialog_closed("Переименовать файл")
+        _wait_until(lambda: "alpha2.txt" in app.panel_files(0), "the share does not show the new name")
+
+        with _share_silent():
+            app.press("z", mods=["ctrl"])
+            _call_off(app, "Отменяю операцию...")
+            window = _open_history(app)
+            app.click(
+                'Отменить: Переименовано: "beta.txt" → "beta2.txt"', root=window, depth=POPOVER_DEPTH
+            )
+            app.wait_for_dialog_closed("История")
+            _wait_until(lambda: app.exists("beta.txt"), "the other rename was not undone")
+            assert app.exists("subdir", "alpha2.txt")
+
+        app.press("z", mods=["ctrl"])
+        _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the rename can be undone no more")
