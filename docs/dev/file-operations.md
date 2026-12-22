@@ -103,6 +103,30 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   shared folder stays one; a `chmod` to the source's permissions took it away. The umask is
   read once from `/proc/self/status` (`modes::umask`): `umask(2)` tells it only by setting
   it, under every other thread's feet.
+- **A copy has its source's date** (`Dates` in [copy_manager.rs](../../src/copy_manager.rs)):
+  files, folders and links, F5's as F6's, as `mv` and Nautilus leave them. It had the day
+  of the copy, and two things went wrong. A folder a week old, copied to a stick today, was
+  newer than yesterday's work, and merged into it with "Replace older" it replaced that with
+  the contents of a week ago; and a move to another disk, which deletes the originals, lost
+  the dates for good.
+  - A file's is looked at **before it is read**: written to while it is copied, it leaves a
+    copy of the earlier date, which does not pass for the later contents.
+  - A folder's is given with its permissions, once everything is in it, deepest first
+    (`finish_directories`), and only to folders the copy made: one merged into was changed
+    now.
+  - **A link's goes past GIO**, through `utimensat` (`gfile::set_link_modified`): GIO sets the
+    time of the file the link points at, `NOFOLLOW_SYMLINKS` or not (measured, GLib 2.88).
+    So links on a server keep the day of the copy.
+  - **A move over a file dates the copy last**, once `remove_moved_items` has seen the source
+    unchanged and before it deletes it (`Tops::undated`). One file open by two ways, a share
+    under `/mnt` and through gvfs, is not known for one by `same_file`; moved onto itself, it
+    is told only by its own date, which writing the copy changed. Dated at once, it would
+    look untouched, and be deleted. A file made where nothing was cannot be its source.
+  - Not everywhere: sftp keeps whole seconds, which is why a merge compares no more than
+    those; **WebDAV through gvfs sets none** (both measured with `gvfs_probe` against
+    `rclone serve`). What is copied there has the day of the copy, and merged back with
+    "Replace older" goes over later work still. FAT keeps every second second: a folder
+    merged into its copy there again may find some files a second newer.
 - **The window names the call the copy is stuck in** (`Wait` in
   [progress_dialog.rs](../../src/progress_dialog.rs)). `copy_file_buffered` announces each
   `read`, `write` and `close` — and, written past the cache, the `fsync` before the
@@ -193,9 +217,9 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
 
   So merging a folder on one filesystem is **not instant**: a move can replace a
   directory but it cannot pour into one. It costs a full read and write, shows a progress
-  dialog, and loses what a move keeps for free — mtimes and ownership are not carried
-  over, hard links become separate files, sparse files are filled in, and the operation can
-  fail or be cancelled halfway. Replacing stays instant and keeps all of it. Avoiding this
+  dialog, and loses what a move keeps for free — ownership is not carried over, hard links
+  become separate files, sparse files are filled in, and the operation can fail or be
+  cancelled halfway. Replacing stays instant and keeps all of it. Avoiding this
   would take a recursive per-entry move walk, which is a second engine with its own
   conflict policy, progress and undo.
 

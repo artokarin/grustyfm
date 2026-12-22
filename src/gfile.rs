@@ -25,6 +25,7 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
@@ -55,14 +56,23 @@ pub struct Info {
     pub fs_id: Option<String>,
     /// Which object this is: `l<dev>:<ino>` locally. gvfs backends mostly leave it unset.
     pub file_id: Option<String>,
-    /// When it was last changed, in unix seconds — of a link, the link's own. Not every
-    /// backend keeps it.
-    pub modified: Option<u64>,
+    /// When it was last changed — of a link, the link's own. Not every backend keeps it.
+    pub modified: Option<Modified>,
+}
+
+/// When something was last changed: unix seconds, and the part of the second in nanoseconds,
+/// which is 0 where the backend keeps none (sftp). Two places are compared by the seconds
+/// ([`crate::merge`]), one file with itself by both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Modified {
+    pub seconds: u64,
+    pub nanos: u32,
 }
 
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
                                 standard::is-volatile,unix::mode,unix::uid,unix::gid,\
-                                id::filesystem,id::file,time::modified";
+                                id::filesystem,id::file,time::modified,\
+                                time::modified-usec,time::modified-nsec";
 
 /// The file a path names: an administrator's place as its `admin://` file (see
 /// [`crate::admin`] — it has no path of its own), anything else as GIO maps the path.
@@ -207,9 +217,14 @@ fn info_of(info: &gio::FileInfo) -> Info {
             .then(|| (info.attribute_uint32("unix::uid"), info.attribute_uint32("unix::gid"))),
         fs_id: string("id::filesystem"),
         file_id: string("id::file"),
-        modified: info
-            .has_attribute("time::modified")
-            .then(|| info.attribute_uint64("time::modified")),
+        modified: info.has_attribute("time::modified").then(|| Modified {
+            seconds: info.attribute_uint64("time::modified"),
+            // smb says microseconds and no nanoseconds; an attribute not there reads as 0.
+            nanos: match info.attribute_uint32("time::modified-nsec") {
+                0 => info.attribute_uint32("time::modified-usec").saturating_mul(1_000),
+                nanos => nanos,
+            },
+        }),
     }
 }
 
@@ -729,6 +744,48 @@ pub fn set_mode(path: &Path, mode: u32, cancellable: Option<&gio::Cancellable>) 
             cancellable,
         )
         .map_err(to_io)
+}
+
+/// Sets when a file or a folder was last changed — never a link, which has
+/// [`set_link_modified`]: GIO sets the time of what a link points at, told not to follow it
+/// or not (measured on GLib 2.88).
+///
+/// Two attributes, the seconds first. A backend that keeps whole seconds (sftp) refuses the
+/// second one, and the time is set all the same; one that sets no times (WebDAV) refuses the
+/// first, with `Unsupported`.
+pub fn set_modified(
+    path: &Path,
+    when: Modified,
+    cancellable: Option<&gio::Cancellable>,
+) -> io::Result<()> {
+    let file = file(path);
+    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+    file.set_attribute_uint64("time::modified", when.seconds, flags, cancellable).map_err(to_io)?;
+    if when.nanos != 0 {
+        let _ = file.set_attribute_uint32("time::modified-nsec", when.nanos, flags, cancellable);
+    }
+    Ok(())
+}
+
+/// Sets when the link at `path` was last changed, and not the file it points at: with the C
+/// library's `utimensat`, since GIO cannot (see [`set_modified`]). `Unsupported` for a link
+/// that is not a file of this machine's own.
+pub fn set_link_modified(path: &Path, when: Modified) -> io::Result<()> {
+    if !file(path).is_native() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let link = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let accessed = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT };
+    let modified = libc::timespec {
+        tv_sec: libc::time_t::try_from(when.seconds).map_err(io::Error::other)?,
+        tv_nsec: when.nanos.into(),
+    };
+    let times = [accessed, modified];
+    // SAFETY: the path ends in a NUL and the two times are there for the call to read.
+    let done = unsafe {
+        libc::utimensat(libc::AT_FDCWD, link.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW)
+    };
+    if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 #[cfg(test)]

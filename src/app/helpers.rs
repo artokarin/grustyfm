@@ -58,7 +58,7 @@ impl AppWindow {
 
         let modified = info
             .modified
-            .and_then(|seconds| glib::DateTime::from_unix_local(i64::try_from(seconds).ok()?).ok());
+            .and_then(|at| glib::DateTime::from_unix_local(i64::try_from(at.seconds).ok()?).ok());
         // Translatable because the order of the fields is not universal, and the context
         // names it for what it is: a strftime pattern (`g_date_time_format` takes
         // strftime's conversions), where only the arrangement and the separators may be

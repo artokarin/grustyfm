@@ -2163,6 +2163,30 @@ def test_merging_replaces_only_the_older_files_when_asked_to():
             assert handle.read() == "there", "the newer file there was replaced"
 
 
+@NEEDS_KEYBOARD
+def test_a_copy_keeps_its_date_and_merged_again_is_no_newer():
+    """A copy had the day it was made. The question before a merge then called the copy of
+    an old file newer than work done since, and "Заменить более старые" replaced the work
+    with the old contents. The same folder copied twice: its file has the same date there."""
+    long_ago = 1_500_000_000
+    with App(files={"tree/inner.txt": "inner"}, dirs=["dest"], mtimes={"tree/inner.txt": long_ago}) as app:
+        dialog = _copy_into_dest(app, "tree")
+        app.click("Копировать", root=dialog)
+        _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "tree was never copied into dest")
+        app.wait_for_operations_done()
+        assert os.path.getmtime(app.path("dest", "tree", "inner.txt")) == long_ago
+
+        app.focus_row("tree")
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=dialog)
+        app.click("Слить", root=app.wait_for_dialog("Конфликт при копировании"))
+        question = app.wait_for_dialog(MERGE_QUESTION)
+        assert app.find("label", "даты одинаковые", root=question, depth=DIALOG_DEPTH) is not None
+        app.click("Отмена", root=question)
+        app.wait_for_dialog_closed(MERGE_QUESTION)
+
+
 def _umask():
     """The umask the application inherits from the tests, as the kernel gives it."""
     with open("/proc/self/status") as status:

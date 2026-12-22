@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 
 use crate::errors::{FmError, FmResult, IoContext};
-use crate::gfile::{self, Kind};
+use crate::gfile::{self, Kind, Modified};
 
 /// How symbolic links are treated while copying.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub enum CopyItem {
     Directory { source: PathBuf, target: PathBuf },
     /// A symbolic link, recreated pointing at the same path as the original. `modified` is
     /// the link's own, as the walk found it.
-    Symlink { source: PathBuf, target: PathBuf, link_target: PathBuf, modified: Option<u64> },
+    Symlink { source: PathBuf, target: PathBuf, link_target: PathBuf, modified: Option<Modified> },
     /// A file whose contents are copied. `size` and `modified` as the walk found them: a
     /// merge compares the times ([`crate::merge`]), and a move takes the source away only
     /// while it is still what was copied.
@@ -47,7 +47,7 @@ pub enum CopyItem {
         target: PathBuf,
         display_name: String,
         size: u64,
-        modified: Option<u64>,
+        modified: Option<Modified>,
     },
 }
 

@@ -14,8 +14,9 @@
 //! - **permissions and owners**: a `chmod` changes nobody's data;
 //! - **access times**, which reading changes.
 //!
-//! A copy keeps no time of its source's ([`crate::copy_manager`] sets none), so a file's
-//! time is when the copy wrote it, and any later write changes it.
+//! A copy is given its source's dates ([`crate::copy_manager::Dates`]) before its print is
+//! taken, or keeps the time it was written at where none can be set. Either way any later
+//! write changes a file's time.
 //!
 //! A folder that cannot be listed — the copy gives a folder its source's permissions, `000`
 //! included — is no failure: it goes in as unreadable, the same each time it is looked at.

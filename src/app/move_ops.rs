@@ -203,13 +203,21 @@ enum SourceRemoval {
 /// source directory that can be emptied but not unlinked, because its *parent* is
 /// read-only.
 ///
-/// The target is never touched here, and that is the whole point. Deleting a tree is
+/// The target is never deleted here, and that is the whole point. Deleting a tree is
 /// not atomic — it can delete every entry and still fail to unlink the directory
 /// itself — so a failure says nothing about the source tree still being whole. Deleting
 /// the freshly made copy on this path used to destroy the last remaining copy of the
 /// data.
-fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
+///
+/// The copies in `undated` are given their source's date here, between the look at the source
+/// and its deletion: [`crate::copy_manager::Tops::undated`] says why not before.
+fn remove_moved_items(
+    plan: &CopyPlan,
+    source: &Path,
+    undated: &std::collections::HashSet<PathBuf>,
+) -> SourceRemoval {
     use crate::gfile::{self, Kind};
+    let dates = crate::copy_manager::Dates::default();
     let mut first_error = None;
 
     for item in &plan.items {
@@ -223,6 +231,12 @@ fn remove_moved_items(plan: &CopyPlan, source: &Path) -> SourceRemoval {
             }
             CopyItem::Directory { .. } => continue,
         };
+        if unchanged
+            && let CopyItem::File { target, modified, .. } = item
+            && undated.contains(target)
+        {
+            dates.carry(target, *modified, None);
+        }
         if unchanged && let Err(error) = gfile::delete(item.source(), None) {
             first_error.get_or_insert(error);
         }
@@ -1027,7 +1041,7 @@ impl AppWindow {
             // reach it by — stays, and is said.
             Ok(()) => {
                 run.skipped.extend(plan.left_out_messages());
-                match remove_moved_items(plan, source) {
+                match remove_moved_items(plan, source, &tops.undated) {
                     SourceRemoval::Removed => {
                         info!(source = %source.display(), target = %item.target.display(), "Moved by copying");
                         MoveOutcome::Moved
@@ -1578,6 +1592,11 @@ mod tests {
         assert_eq!(run.mismatches.len(), 1);
     }
 
+    /// [`remove_moved_items`] after a copy that wrote over nothing.
+    fn removed(plan: &CopyPlan, source: &Path) -> SourceRemoval {
+        remove_moved_items(plan, source, &std::collections::HashSet::new())
+    }
+
     fn plan_of(source: &Path) -> CopyPlan {
         let dest = source.parent().unwrap().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
@@ -1596,7 +1615,7 @@ mod tests {
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, b"data").unwrap();
 
-        assert!(matches!(remove_moved_items(&plan_of(&file), &file), SourceRemoval::Removed));
+        assert!(matches!(removed(&plan_of(&file), &file), SourceRemoval::Removed));
         assert!(!file.exists());
     }
 
@@ -1607,7 +1626,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("empty")).unwrap();
         std::fs::write(dir.join("a.txt"), b"data").unwrap();
 
-        assert!(matches!(remove_moved_items(&plan_of(&dir), &dir), SourceRemoval::Removed));
+        assert!(matches!(removed(&plan_of(&dir), &dir), SourceRemoval::Removed));
         assert!(!dir.exists());
     }
 
@@ -1623,7 +1642,7 @@ mod tests {
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        assert!(matches!(remove_moved_items(&plan_of(&link), &link), SourceRemoval::Removed));
+        assert!(matches!(removed(&plan_of(&link), &link), SourceRemoval::Removed));
         assert!(link.symlink_metadata().is_err());
         assert!(real.join("keep.txt").exists(), "the link's target was deleted");
     }
@@ -1639,7 +1658,7 @@ mod tests {
         let plan = plan_of(&dir);
         std::fs::write(dir.join("sub/new.txt"), b"arrived meanwhile").unwrap();
 
-        assert!(matches!(remove_moved_items(&plan, &dir), SourceRemoval::Left(1)));
+        assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
         assert!(!dir.join("a.txt").exists(), "what was copied stayed");
         assert_eq!(std::fs::read(dir.join("sub/new.txt")).unwrap(), b"arrived meanwhile");
     }
@@ -1653,8 +1672,69 @@ mod tests {
         let plan = plan_of(&dir);
         std::fs::write(dir.join("a.txt"), b"written to meanwhile").unwrap();
 
-        assert!(matches!(remove_moved_items(&plan, &dir), SourceRemoval::Left(1)));
+        assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"written to meanwhile");
+    }
+
+    /// A file moved over another by copying it, as far as the copy goes: the plan, and what is
+    /// left to be dated. The source is `dir/a.txt`, dated the start of 2020; the copy is at
+    /// `dest/a.txt` and holds the same.
+    fn copied_over(dir: &Path) -> (PathBuf, PathBuf, CopyPlan, crate::copy_manager::Tops) {
+        let source = dir.join("a.txt");
+        std::fs::write(&source, b"data").unwrap();
+        set_date(&source, in_2020());
+        let copy = dir.join("dest/a.txt");
+        std::fs::create_dir(dir.join("dest")).unwrap();
+        std::fs::write(&copy, b"what was there").unwrap();
+        let plan = plan_of(&source);
+        let mut tops = crate::copy_manager::Tops::default();
+        crate::copy_manager::execute_copy_part(
+            &plan,
+            &[],
+            &crate::progress_dialog::MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut Vec::new(),
+            &mut tops,
+        )
+        .unwrap();
+        (source, copy, plan, tops)
+    }
+
+    fn in_2020() -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::new(1_577_836_800, 500)
+    }
+
+    fn set_date(path: &Path, date: std::time::SystemTime) {
+        std::fs::File::open(path).unwrap().set_modified(date).unwrap();
+    }
+
+    #[test]
+    fn a_copy_moved_over_a_file_is_dated_as_its_source_goes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, copy, plan, tops) = copied_over(tmp.path());
+
+        let removal = remove_moved_items(&plan, &source, &tops.undated);
+
+        assert!(matches!(removal, SourceRemoval::Removed));
+        assert_eq!(copy.metadata().unwrap().modified().unwrap(), in_2020());
+    }
+
+    /// One file reached by two ways and moved onto itself: writing the copy changed the
+    /// source's date, by as little as a part of a second. Nothing is deleted, and the date
+    /// that tells it is left alone.
+    #[test]
+    fn a_source_dated_anew_by_its_own_copy_stays() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, copy, plan, tops) = copied_over(tmp.path());
+        set_date(&source, in_2020() + std::time::Duration::from_nanos(1_000));
+        let written = copy.metadata().unwrap().modified().unwrap();
+        assert_ne!(written, in_2020());
+
+        let removal = remove_moved_items(&plan, &source, &tops.undated);
+
+        assert!(matches!(removal, SourceRemoval::Left(1)));
+        assert_eq!(std::fs::read(&source).unwrap(), b"data");
+        assert_eq!(copy.metadata().unwrap().modified().unwrap(), written);
     }
 
     /// What a merge kept is out of the plan, and out of the removal with it: the source's
@@ -1669,7 +1749,7 @@ mod tests {
         let mut plan = plan_of(&dir);
         plan.items.retain(|item| !item.target().ends_with("kept.txt"));
 
-        assert!(matches!(remove_moved_items(&plan, &dir), SourceRemoval::Left(1)));
+        assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
         assert_eq!(std::fs::read(dir.join("kept.txt")).unwrap(), b"ours");
         assert!(!dir.join("moved.txt").exists());
     }
@@ -1692,7 +1772,7 @@ mod tests {
         let plan = plan_of(&source);
 
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let outcome = remove_moved_items(&plan, &source);
+        let outcome = removed(&plan, &source);
         // Restore write access before the assertions, so a failure still leaves a
         // removable temporary directory behind.
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();

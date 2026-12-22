@@ -445,6 +445,17 @@ fn copy_file_buffered(
         fresh,
         cancellable,
     )
+    .map(|_| ())
+}
+
+/// What a file copied leaves for its date to be set by ([`Dates`]).
+struct Written {
+    /// When the source was last changed, looked at before it was read: of a file written to
+    /// while it was copied the copy keeps the earlier time, and so does not pass for the
+    /// later contents it has not got.
+    modified: Option<gfile::Modified>,
+    /// Nothing was at the target: it was made, not written over.
+    created: bool,
 }
 
 /// Copies one file block by block, checking for cancellation and reporting progress.
@@ -466,7 +477,7 @@ fn copy_file(
     carry: Carry,
     fresh: bool,
     cancellable: Option<&gio::Cancellable>,
-) -> FmResult<()> {
+) -> FmResult<Written> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
     // paths: both a symbolic link and a hard link produce the same collision.
     if crate::utils::is_same_file(source_path, target_path) {
@@ -546,7 +557,7 @@ fn copy_file(
         );
     }
 
-    Ok(())
+    Ok(Written { modified: source_info.modified, created: destination.created })
 }
 
 /// Whether the copy at `target` has the owner and the group of the source `source` was
@@ -555,6 +566,58 @@ fn copy_file(
 fn same_owner(source: &gfile::Info, target: &Path, cancellable: Option<&gio::Cancellable>) -> bool {
     gfile::query(target, false, cancellable)
         .is_ok_and(|copy| copy.owner.is_some() && copy.owner == source.owner)
+}
+
+// === The dates of what is copied ===
+
+/// Gives what a copy made the date of its source, as `mv` and Nautilus do.
+///
+/// Without it everything copied was dated today. A folder a week old, copied to a stick, was
+/// then newer than yesterday's work: merged into it with "Replace older", it replaced that
+/// with the contents of a week ago. And a move to another disk, which deletes the originals,
+/// lost the dates for good.
+///
+/// A date that cannot be set is logged and no error, as with the permissions: the data is
+/// there. A place that sets none at all (WebDAV) is asked once in a plan, not for every file.
+#[derive(Default)]
+pub struct Dates {
+    refused: std::cell::Cell<bool>,
+}
+
+impl Dates {
+    /// Dates the file or the folder at `target`. Never a link: see [`gfile::set_modified`].
+    pub fn carry(
+        &self,
+        target: &Path,
+        modified: Option<gfile::Modified>,
+        cancellable: Option<&gio::Cancellable>,
+    ) {
+        let Some(modified) = Self::known(modified).filter(|_| !self.refused.get()) else {
+            return;
+        };
+        if let Err(error) = gfile::set_modified(target, modified, cancellable) {
+            self.refused.set(error.kind() == std::io::ErrorKind::Unsupported);
+            warn!(path = %target.display(), %error, "The copy could not be given its source's date");
+        }
+    }
+
+    /// Dates the link at `target` itself, where it is a file of this machine's own.
+    fn carry_to_link(target: &Path, modified: Option<gfile::Modified>) {
+        let Some(modified) = Self::known(modified) else {
+            return;
+        };
+        match gfile::set_link_modified(target, modified) {
+            Err(error) if error.kind() != std::io::ErrorKind::Unsupported => {
+                warn!(path = %target.display(), %error, "The link could not be given its source's date");
+            }
+            _ => {}
+        }
+    }
+
+    /// The start of 1970 is what a place that does not know the date says.
+    fn known(modified: Option<gfile::Modified>) -> Option<gfile::Modified> {
+        modified.filter(|modified| modified.seconds != 0)
+    }
 }
 
 // === Executing a copy plan ===
@@ -585,6 +648,15 @@ pub struct Tops {
     /// The places the copy did, in the plan's order: a file written, a link made, a folder
     /// made or poured into, whatever became of what is under it.
     pub done: Vec<PathBuf>,
+    /// The files a move wrote over what was there, not given their source's date yet: that is
+    /// done once the source has been seen to be what it was, just before it is deleted.
+    ///
+    /// One file can be reached by two ways that nothing tells apart — a share mounted under
+    /// `/mnt` and open through gvfs as well — and moved onto itself. What shows it then is that
+    /// writing the copy changed the source's own date, and dating the copy would put it back:
+    /// the source would pass for untouched and be deleted, the only one there is. A file the
+    /// move made where nothing was cannot be its own source, and is dated at once.
+    pub undated: std::collections::HashSet<PathBuf>,
 }
 
 impl Tops {
@@ -597,7 +669,7 @@ impl Tops {
             .filter(|item| sources.iter().any(|source| source == item.source()))
             .map(|item| item.target().to_path_buf())
             .collect();
-        Tops { folder: Some(folder.to_path_buf()), free, arrived: Vec::new(), done: Vec::new() }
+        Tops { folder: Some(folder.to_path_buf()), free, ..Tops::default() }
     }
 
     /// Whether `target` is left out with a place something turned up in.
@@ -616,9 +688,10 @@ impl Tops {
 /// Carries out everything the plan names, reporting progress as it goes.
 ///
 /// The plan lists directories before their contents, so the items are simply followed
-/// front to back. Directory permissions are the one thing that cannot be done in that
-/// pass: a directory copied as `0555` would refuse to accept its own contents, so the
-/// modes are applied afterwards, deepest first.
+/// front to back. The permissions and the dates of the directories are the one thing that
+/// cannot be done in that pass: a directory copied as `0555` would refuse to accept its own
+/// contents, and accepting them would change its date, so both are given afterwards, deepest
+/// first.
 ///
 /// A copy, F5's: the permissions are given as `cp` gives them ([`Carry::Copy`]).
 pub fn execute_copy_plan(
@@ -665,6 +738,7 @@ fn execute_copy_items(
     // The folders this copy made, as against those it merged into: only these are given
     // the source's permissions.
     let mut made = std::collections::HashSet::new();
+    let dates = Dates::default();
 
     // Aligned whatever the mode: it costs one extra page, and it keeps a single buffer
     // for both.
@@ -694,12 +768,14 @@ fn execute_copy_items(
                 }
                 Ok(())
             }
-            CopyItem::Symlink { target, link_target, .. } if free => {
-                gfile::make_symlink(target, link_target, cancellable)
-                    .io_ctx(|| tr!("Creating the symbolic link {}", target.display()))
-            }
-            CopyItem::Symlink { target, link_target, .. } => {
-                create_symlink(link_target, target, cancellable)
+            CopyItem::Symlink { target, link_target, modified, .. } => {
+                let made_here = if free {
+                    gfile::make_symlink(target, link_target, cancellable)
+                        .io_ctx(|| tr!("Creating the symbolic link {}", target.display()))
+                } else {
+                    create_symlink(link_target, target, cancellable)
+                };
+                made_here.map(|()| Dates::carry_to_link(target, *modified))
             }
             CopyItem::File { source, target, display_name, size, .. } => {
                 // The size comes straight off the plan, which measured it during the one
@@ -721,7 +797,13 @@ fn execute_copy_items(
                 // The file counts as dealt with whatever the outcome, so the dialog
                 // does not leave it spinning.
                 reporter.complete_current_file();
-                result
+                result.map(|written| {
+                    if carry == Carry::Move && !written.created {
+                        tops.undated.insert(target.clone());
+                    } else {
+                        dates.carry(target, written.modified, cancellable);
+                    }
+                })
             }
         };
         match done {
@@ -735,8 +817,7 @@ fn execute_copy_items(
         }
     }
 
-    apply_directory_modes(plan, &made, carry, cancellable)?;
-    Ok(())
+    finish_directories(plan, &made, carry, &dates, cancellable)
 }
 
 /// Makes a directory of the plan — or takes the one already there, a real one only — and
@@ -788,13 +869,14 @@ fn create_symlink(
     Ok(())
 }
 
-/// Gives the directories the copy made their permissions, deepest first — `made`, and only
-/// those: a folder merged into keeps its own, as `cp` and Nautilus leave it. It used to
-/// take the source folder's, so a folder of `0700` merged with one of `0755` was opened to
-/// everyone.
+/// Gives the directories the copy made their permissions and their dates, deepest first —
+/// `made`, and only those: a folder merged into keeps its own, as `cp` and Nautilus leave
+/// it. It used to take the source folder's, so a folder of `0700` merged with one of `0755`
+/// was opened to everyone.
 ///
 /// Deepest first because a read-only directory cannot be written into: applying the
-/// modes on the way down would lock the copy out of the very directories it is filling.
+/// modes on the way down would lock the copy out of the very directories it is filling. And
+/// after everything else, because each thing made in a directory changes its date.
 ///
 /// What a directory is given is [`modes::carried`], and for a copy the set-group-id bit it
 /// was made with, too: the kernel gives it to a folder made inside a folder that has it, and
@@ -806,10 +888,11 @@ fn create_symlink(
 /// A mode that cannot be applied is logged and not an error, for the same reason as for
 /// files in [`copy_file_buffered`]: the directories are there, and a destination that
 /// keeps no permissions of its own has not failed at anything.
-fn apply_directory_modes(
+fn finish_directories(
     plan: &CopyPlan,
     made: &std::collections::HashSet<&Path>,
     carry: Carry,
+    dates: &Dates,
     cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<()> {
     for item in plan.items.iter().rev() {
@@ -821,33 +904,45 @@ fn apply_directory_modes(
         }
         let info = gfile::query(source, true, cancellable)
             .io_ctx(|| tr!("Metadata of {}", source.display()))?;
-        let made_as = match gfile::query(target, false, cancellable) {
-            Ok(made_as) => made_as,
-            Err(error) => {
-                warn!(path = %target.display(), %error, "The copied directory could not be looked at");
-                continue;
-            }
-        };
-        let Some(now) = made_as.mode else {
-            continue;
-        };
-        let same_owner = made_as.owner.is_some() && made_as.owner == info.owner;
-        let mut permissions = modes::carried(info.mode, 0o777, carry, same_owner, modes::umask());
-        if carry == Carry::Copy {
-            permissions |= now & modes::SET_GROUP_ID;
-        }
-        if permissions == now & modes::PERMISSION_BITS {
-            continue;
-        }
-        if let Err(error) = gfile::set_mode(target, permissions, cancellable) {
-            warn!(
-                path = %target.display(),
-                %error,
-                "The permissions could not be applied to the copied directory"
-            );
-        }
+        apply_directory_mode(&info, target, carry, cancellable);
+        dates.carry(target, info.modified, cancellable);
     }
     Ok(())
+}
+
+/// Gives the directory at `target`, a copy of the one `source` tells of, its permissions: one
+/// of the steps of [`finish_directories`], which says what they are.
+fn apply_directory_mode(
+    source: &gfile::Info,
+    target: &Path,
+    carry: Carry,
+    cancellable: Option<&gio::Cancellable>,
+) {
+    let made_as = match gfile::query(target, false, cancellable) {
+        Ok(made_as) => made_as,
+        Err(error) => {
+            warn!(path = %target.display(), %error, "The copied directory could not be looked at");
+            return;
+        }
+    };
+    let Some(now) = made_as.mode else {
+        return;
+    };
+    let same_owner = made_as.owner.is_some() && made_as.owner == source.owner;
+    let mut permissions = modes::carried(source.mode, 0o777, carry, same_owner, modes::umask());
+    if carry == Carry::Copy {
+        permissions |= now & modes::SET_GROUP_ID;
+    }
+    if permissions == now & modes::PERMISSION_BITS {
+        return;
+    }
+    if let Err(error) = gfile::set_mode(target, permissions, cancellable) {
+        warn!(
+            path = %target.display(),
+            %error,
+            "The permissions could not be applied to the copied directory"
+        );
+    }
 }
 
 // === Replacing a directory that is already at the destination ===
@@ -2310,6 +2405,172 @@ mod tests {
         assert_eq!(mode_of(&dst.join("tree/open")), 0o666);
     }
 
+    /// `days` after the epoch, and a part of a second.
+    fn on_day(days: u64) -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::new(days * 86_400, 123_456_789)
+    }
+
+    /// Dates a file or a folder; a folder after what is in it.
+    fn set_date(path: &Path, date: std::time::SystemTime) {
+        std::fs::File::open(path).unwrap().set_modified(date).unwrap();
+    }
+
+    /// The date of what is at `path` itself, a link's its own.
+    fn date_of(path: &Path) -> std::time::SystemTime {
+        std::fs::symlink_metadata(path).unwrap().modified().unwrap()
+    }
+
+    /// Carries out the plan of `sources` into `target_dir` as F5 does, or as the part of an
+    /// F6 that copies, where whatever is there may be written over.
+    fn copy_or_move(sources: &[PathBuf], target_dir: &Path, carry: Carry) -> (CopyPlan, Tops) {
+        let plan =
+            crate::copy_plan::build_copy_plan(sources, target_dir, SymlinkMode::Preserve, None)
+                .unwrap();
+        let reporter = MultiFileProgressReporter::detached();
+        let mut tops = Tops::default();
+        match carry {
+            Carry::Copy => execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut tops),
+            Carry::Move => execute_copy_part(
+                &plan,
+                &[],
+                &reporter,
+                WriteMode::Cached,
+                &mut Vec::new(),
+                &mut tops,
+            ),
+        }
+        .unwrap();
+        (plan, tops)
+    }
+
+    /// Everything copied was dated today, and a move to another disk lost the dates for good.
+    /// The file a link points at keeps its own: GIO, asked to date the link, dates that file.
+    #[test]
+    fn a_copy_keeps_the_dates_of_its_source() {
+        for carry in [Carry::Copy, Carry::Move] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let outsider = make_temp_file(tmp.path(), "outsider", b"not in the tree");
+            set_date(&outsider, on_day(1_000));
+            let tree = make_temp_dir(tmp.path(), "tree");
+            let sub = make_temp_dir(&tree, "sub");
+            let file = make_temp_file(&sub, "a.txt", b"aaa");
+            make_symlink(&outsider, &tree.join("link"));
+            let on = on_day(2_000).duration_since(std::time::UNIX_EPOCH).unwrap();
+            let on = gfile::Modified { seconds: on.as_secs(), nanos: on.subsec_nanos() };
+            gfile::set_link_modified(&tree.join("link"), on).unwrap();
+            set_date(&file, on_day(3_000));
+            set_mode_of(&file, 0o444);
+            set_date(&sub, on_day(4_000));
+            set_mode_of(&sub, 0o555);
+            set_date(&tree, on_day(5_000));
+            let dst = make_temp_dir(tmp.path(), "dst");
+
+            copy_or_move(std::slice::from_ref(&tree), &dst, carry);
+
+            let copy = dst.join("tree");
+            let dates = ["link", "sub/a.txt", "sub", ""].map(|name| date_of(&copy.join(name)));
+            // Open again before asserting, for the temporary folder to be removable.
+            for sub in [&sub, &copy.join("sub")] {
+                set_mode_of(sub, 0o755);
+            }
+            assert_eq!(dates, [2_000, 3_000, 4_000, 5_000].map(on_day), "{carry:?}");
+            assert_eq!(date_of(&outsider), on_day(1_000), "{carry:?}: the link was followed");
+        }
+    }
+
+    /// A folder poured into is not the source's: what went into it changed it now.
+    #[test]
+    fn a_folder_merged_into_does_not_take_the_date_of_the_source() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = make_temp_dir(tmp.path(), "tree");
+        make_temp_file(&tree, "a.txt", b"merged in");
+        set_date(&tree, on_day(1_000));
+        let dst = make_temp_dir(tmp.path(), "dst");
+        make_temp_dir(&dst, "tree");
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+
+        copy_or_move(&[tree], &dst, Carry::Copy);
+
+        assert!(date_of(&dst.join("tree")) > before);
+    }
+
+    /// The start of 1970 is no date but the want of one, and today's is no worse.
+    #[test]
+    fn a_date_a_place_does_not_know_is_not_carried() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = make_temp_file(tmp.path(), "a.txt", b"aaa");
+        set_date(&file, std::time::UNIX_EPOCH);
+        let dst = make_temp_dir(tmp.path(), "dst");
+
+        copy_or_move(&[file], &dst, Carry::Copy);
+
+        assert!(date_of(&dst.join("a.txt")) > on_day(1_000));
+    }
+
+    /// A project a week old is copied to a stick, worked on yesterday, and the stick merged
+    /// back with "Replace older": the copy, dated the day it was made, was the newer one, and
+    /// yesterday's work was replaced with the contents of a week ago.
+    #[test]
+    fn an_old_copy_merged_back_does_not_replace_later_work() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+        let now = std::time::SystemTime::now();
+        let project = make_temp_dir(&make_temp_dir(tmp.path(), "home"), "project");
+        let file = make_temp_file(&project, "a.txt", b"a week ago");
+        set_date(&file, now - 7 * day);
+        let stick = make_temp_dir(tmp.path(), "stick");
+        copy_or_move(std::slice::from_ref(&project), &stick, Carry::Copy);
+        std::fs::write(&file, "yesterday").unwrap();
+        set_date(&file, now - day);
+
+        let back = crate::copy_plan::build_copy_plan(
+            &[stick.join("project")],
+            project.parent().unwrap(),
+            SymlinkMode::Preserve,
+            None,
+        )
+        .unwrap();
+        let settled = crate::merge::settle(
+            back,
+            std::slice::from_ref(&project),
+            crate::merge::ExistingFiles::ReplaceOlder,
+            None,
+        )
+        .unwrap();
+        execute_copy_plan(
+            &settled.plan,
+            &MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut Tops::default(),
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "yesterday");
+        assert_eq!(settled.kept, [file]);
+    }
+
+    /// A move over a file leaves the copy's date for later: see [`Tops::undated`]. A copy has
+    /// no source to delete, and a file made where nothing was cannot be its own source.
+    #[test]
+    fn a_move_over_a_file_leaves_its_date_until_the_source_is_looked_at() {
+        for (carry, waits) in [(Carry::Copy, false), (Carry::Move, true)] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let over = make_temp_file(tmp.path(), "over.txt", b"new");
+            let fresh = make_temp_file(tmp.path(), "fresh.txt", b"new");
+            for file in [&over, &fresh] {
+                set_date(file, on_day(1_000));
+            }
+            let dst = make_temp_dir(tmp.path(), "dst");
+            make_temp_file(&dst, "over.txt", b"old");
+
+            let (_, tops) = copy_or_move(&[over, fresh], &dst, carry);
+
+            assert_eq!(tops.undated.contains(&dst.join("over.txt")), waits, "{carry:?}");
+            assert_eq!(date_of(&dst.join("over.txt")) == on_day(1_000), !waits, "{carry:?}");
+            assert_eq!(date_of(&dst.join("fresh.txt")), on_day(1_000), "{carry:?}");
+        }
+    }
+
     /// A folder merged into keeps its own permissions, a copy's as a move's: it used to take
     /// the source folder's, and a private folder merged with an open one was opened to all.
     #[cfg(unix)]
@@ -2707,6 +2968,14 @@ mod tests {
         std::fs::create_dir_all(tree.join("empty")).unwrap();
         std::fs::write(tree.join("a.txt"), b"aaa").unwrap();
         std::fs::write(tree.join("sub/b.txt"), b"bbb").unwrap();
+        for name in ["a.txt", "sub/b.txt", "sub", "empty", ""] {
+            set_date(&tree.join(name), on_day(18_000));
+        }
+        let seconds = on_day(18_000).duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let kept = |path: &Path| {
+            let dated = gfile::query(path, false, None).unwrap().modified;
+            if dated.is_some_and(|dated| dated.seconds == seconds) { "kept" } else { "not kept" }
+        };
         let copy_tree = || {
             let plan = crate::copy_plan::build_copy_plan(
                 std::slice::from_ref(&tree),
@@ -2726,6 +2995,12 @@ mod tests {
         let started = Instant::now();
         copy_tree();
         println!("copy of a folder tree onto the device: {:?}", started.elapsed());
+        let there = child_titled(&remote, "tree");
+        println!(
+            "the dates there: a file's {}, a folder's {}",
+            kept(&child_titled(&there, "a.txt")),
+            kept(&child_titled(&there, "sub"))
+        );
 
         // "Replace" on that folder, the way `copy_async` does it: the old one aside, the
         // copy, then the old one gone. One "tree" must be left, and nothing beside it.
@@ -2772,6 +3047,11 @@ mod tests {
         assert_eq!(std::fs::read(back.join("tree/a.txt")).unwrap(), b"aaa");
         assert_eq!(std::fs::read(back.join("tree/sub/b.txt")).unwrap(), b"bbb");
         assert!(back.join("tree/empty").is_dir());
+        println!(
+            "the dates back here: a file's {}, a folder's {}",
+            kept(&back.join("tree/a.txt")),
+            kept(&back.join("tree/sub"))
+        );
 
         // F8.
         let started = Instant::now();

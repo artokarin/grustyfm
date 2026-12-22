@@ -27,7 +27,7 @@ use tr::tr;
 
 use crate::copy_plan::{CopyItem, CopyPlan};
 use crate::errors::{FmResult, IoContext};
-use crate::gfile::{self, Kind};
+use crate::gfile::{self, Kind, Modified};
 
 /// What to do with a file a merge finds already where it puts one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,9 +105,11 @@ fn inside(target: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| target != root && target.starts_with(root))
 }
 
-/// Which of two modification times is later, where both are known.
-fn newer(copied: Option<u64>, there: Option<u64>) -> Option<Ordering> {
-    Some(copied?.cmp(&there?))
+/// Which of two modification times is later, where both are known: by the seconds alone. A
+/// place that keeps no more than those (sftp) would have the copy of every file older than
+/// the file.
+fn newer(copied: Option<Modified>, there: Option<Modified>) -> Option<Ordering> {
+    Some(copied?.seconds.cmp(&there?.seconds))
 }
 
 /// Looks at the destination of every item of `plan` inside `roots`, the folders merged
