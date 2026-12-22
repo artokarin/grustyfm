@@ -88,13 +88,15 @@ jobs:
   # The GUI tests, as tests/gui/CLAUDE.md runs them: the X11 run on both Ubuntus — 24.04's
   # GTK 4.14 and libatspi 2.52 are what the suite was written against — and the Wayland run,
   # a headless GNOME Shell of its own, on 26.04 alone: it is written for GNOME 50.
+  # The hour is the tests' own, and stops a run that hangs. The job has two: Ubuntu's mirror
+  # has taken 19 minutes over the packages, and 34, and the tests were cut off for it.
   gui-x11:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@v7
     - name: Install deps
@@ -108,11 +110,12 @@ jobs:
     - name: Build
       run: cargo build
     - name: GUI tests on X11
+      timeout-minutes: 60
       run: tests/gui/x11-session.sh python3 -m pytest tests/gui/ -v
 
   gui-wayland:
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@v7
     # The shell without what it recommends: gdm3 among it would start a greeter here.
@@ -134,6 +137,7 @@ jobs:
     - name: Build
       run: cargo build
     - name: GUI tests on Wayland
+      timeout-minutes: 60
       run: tests/gui/wayland-session.sh python3 -m pytest tests/gui/ -v
     # The session's logs stay in /tmp when the run fails; the wrapper says where.
     - name: Keep the session's logs
