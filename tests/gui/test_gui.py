@@ -4340,7 +4340,8 @@ def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
     on a server took minutes, and a few such left no thread to read a folder with.
     """
     files = {f"heap/f{number:03}": "x" for number in range(300)}
-    with App(files=files, delete_pace=30) as app:
+    # Half a minute of it, for a slow CI machine to get as far as the pause: see the restore's.
+    with App(files=files, delete_pace=10) as app:
         heap = app.path("heap")
         app.focus_row("heap")
         app.press("F8", mods=["shift"])
@@ -4359,6 +4360,7 @@ def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
         time.sleep(0.5)
         held = len(os.listdir(heap))
         time.sleep(1.5)
+        assert held > 0, "the deletion was over before the pause"
         assert len(os.listdir(heap)) == held, "the deletion went on through the pause"
 
         app.click_operation("Отменить", 'Удаление "heap"')
@@ -6721,7 +6723,9 @@ def test_restoring_is_an_operation_that_pauses_and_stops():
     screen and no way to stop it: thousands of items took tens of minutes.
     """
     names = [f"f{number:02}.txt" for number in range(60)]
-    with App(restore_pace=10) as app:
+    # Half a minute of it, of which the test waits for a few seconds: at ten a second it was
+    # over in six, before a slow CI machine had got as far as the pause.
+    with App(restore_pace=2) as app:
         _plant_in_the_wastebasket(app, names)
         app.go_to(WASTEBASKET)
         _wait_until(lambda: any(name in app.panel_files(0) for name in names),
@@ -6745,6 +6749,7 @@ def test_restoring_is_an_operation_that_pauses_and_stops():
         time.sleep(0.5)
         held = back()
         time.sleep(1.5)
+        assert held < 60, "the restore was over before the pause"
         assert back() == held, "the restore went on through the pause"
 
         app.click_operation("Отменить", "Восстановление 60 элементов")
