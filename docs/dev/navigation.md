@@ -309,7 +309,13 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   compared as the *object* (`restore_place`): with every row replaced, GTK keeps the
   selection's position and sends the focus to the first row, "..", so a row of the same
   path at the same place looked put back while the arrows went on from "..". Found by the
-  refresh button's test; every refresh of a focused list did it. **Only this machine's folders are watched**: on a gvfs
-  mount, making a monitor is a synchronous D-Bus call to the backend — a hung server would
-  hold the main thread — and `gio::FileMonitor` is not `Send`, so it cannot be made on a
-  worker and handed over without `unsafe`.
+  refresh button's test; every refresh of a focused list did it. **The keyboard is put on
+  the row by a scroll and a grab** (`put_keyboard`): the scroll alone moves it only in an
+  active window, so a list that changed behind another one — the history window, or F8's
+  question not yet closed while its deletion was already read — got it back on the volumes
+  dropdown, and no arrow moved the cursor. Found by a CI run, slower than any of ours, and
+  repeated on X11 with the window manager held still as the question was answered. **Only
+  this machine's folders are watched**: on a gvfs mount, making a monitor is a synchronous
+  D-Bus call to the backend — a hung server would hold the main thread — and
+  `gio::FileMonitor` is not `Send`, so it cannot be made on a worker and handed over without
+  `unsafe`.

@@ -792,14 +792,8 @@ impl FilePanel {
     }
 
     /// Puts the cursor on the row of `path`, if the listing has one, and the keyboard with
-    /// it.
-    ///
-    /// The scroll moves the keyboard only while the list holds it in an active window, and
-    /// here it may hold neither: the rows it had are the ones the listing has just replaced,
-    /// and the window may not be active yet — on Wayland the history window, closing, hands
-    /// the focus back after the listing has landed, and the keyboard then went to the first
-    /// widget that takes it, the volumes dropdown. The scroll puts the list's own focus on
-    /// the row all the same, and the grab after it gives the row the window's.
+    /// it — whether or not the list has it: the rows it was on are the ones the listing has
+    /// just replaced (`put_keyboard`).
     fn focus_row_of(&self, path: &Path, take_keyboard: bool) {
         let imp = self.imp();
         let model = imp.selection_model();
@@ -809,16 +803,11 @@ impl FilePanel {
                 .and_downcast::<FileEntry>()
                 .is_some_and(|entry| !entry.is_parent() && entry.path() == path)
         });
-        if let Some(position) = position {
-            let flags = if take_keyboard {
-                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT
-            } else {
-                gtk::ListScrollFlags::SELECT
-            };
-            imp.column_view.scroll_to(position, None, flags, None);
-            if take_keyboard {
-                imp.column_view.grab_focus();
-            }
+        let Some(position) = position else { return };
+        if take_keyboard {
+            self.put_keyboard(position, gtk::ListScrollFlags::SELECT);
+        } else {
+            imp.column_view.scroll_to(position, None, gtk::ListScrollFlags::SELECT, None);
         }
     }
 

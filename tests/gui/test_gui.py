@@ -5610,6 +5610,45 @@ def test_the_cursor_and_the_marks_stay_through_changes_made_elsewhere(app):
 
 
 @NEEDS_KEYBOARD
+@pytest.mark.parametrize("style", ["marks", "selection"])
+@pytest.mark.parametrize("behind", ["history", "question"])
+def test_the_keyboard_comes_back_to_a_list_that_changed_behind_a_window(behind, style):
+    """The cursor's row is replaced, or goes, while another window has the keyboard. It used
+    to come back to the volumes dropdown, and no arrow moved the cursor any more."""
+    names = ["a.txt", "b.txt", "c.txt", "d.txt"]
+    with App(files=names, settings={"selection-style": f"'{style}'"}) as app:
+
+        def with_a_window_up(change, expected):
+            if behind == "history":
+                _open_history(app)
+            else:
+                app.press("F8")
+                app.find("push button", "Отмена", root=app.app_root())
+            change()
+            _wait_until(expected, "the list did not follow the change")
+            if behind == "history":
+                app.close_dialog_gracefully("История")
+                app.wait_for_dialog_closed("История")
+            else:
+                app.click("Отмена", root=app.app_root())
+
+        def grow():
+            with open(app.path("b.txt"), "a") as file:
+                file.write("x" * 5000)
+
+        app.focus_row("b.txt")
+        before = app.row_cells("b.txt")
+        with_a_window_up(grow, lambda: app.row_cells("b.txt") != before)
+        _wait_until(lambda: app.focused_row() == "b.txt", "the keyboard left the changed row")
+
+        with_a_window_up(
+            lambda: os.remove(app.path("b.txt")), lambda: "b.txt" not in app.panel_files(0)
+        )
+        _wait_until(lambda: app.focused_row() == "c.txt", "the keyboard left the list with its row")
+        app.focus_row("d.txt")  # The arrows move the cursor.
+
+
+@NEEDS_KEYBOARD
 def test_a_folder_deleted_under_the_panel_leads_up_to_where_it_was():
     with App(dirs=["sub/inner"]) as app:
         app.focus_row("sub")

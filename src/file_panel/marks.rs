@@ -604,13 +604,27 @@ impl FilePanel {
     }
 
     fn put_cursor_focused(&self, position: u32, focused: bool) {
-        let imp = self.imp();
-        let flags = if focused {
-            gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT
+        if focused {
+            self.put_keyboard(position, gtk::ListScrollFlags::SELECT);
         } else {
-            gtk::ListScrollFlags::SELECT
-        };
-        imp.column_view.scroll_to(position, None, flags, None);
+            let column_view = &self.imp().column_view;
+            column_view.scroll_to(position, None, gtk::ListScrollFlags::SELECT, None);
+        }
+    }
+
+    /// Puts the keyboard on the row at `position`, with whatever else `flags` ask for.
+    ///
+    /// The scroll moves the keyboard only while the list holds it in an active window, and
+    /// it may hold neither: the row it was on may be one just replaced, and the window not
+    /// active — another of the application's has the keyboard, or is closing and has not
+    /// handed it back yet. The keyboard then came back to the first widget that takes it,
+    /// the volumes dropdown, and no arrow moved the cursor any more. The scroll puts the
+    /// list's own focus on the row all the same, and the grab after it gives the row the
+    /// window's, which is not the same as taking the keyboard from another window.
+    pub(super) fn put_keyboard(&self, position: u32, flags: gtk::ListScrollFlags) {
+        let column_view = &self.imp().column_view;
+        column_view.scroll_to(position, None, flags | gtk::ListScrollFlags::FOCUS, None);
+        column_view.grab_focus();
     }
 
     /// Gives the list the keyboard, on the cursor's row. The focus is grabbed first: before
@@ -732,7 +746,7 @@ impl FilePanel {
             SelectionStyle::Marks => self.put_cursor_focused(position, kept.focused),
             // GTK's cursor is its focus there, and putting it back takes the keyboard.
             SelectionStyle::Selection if kept.focused => {
-                self.imp().column_view.scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
+                self.put_keyboard(position, gtk::ListScrollFlags::empty());
             }
             SelectionStyle::Selection => {}
         }
