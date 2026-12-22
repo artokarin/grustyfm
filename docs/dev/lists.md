@@ -150,6 +150,11 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
     answer as the folder's watch does (`merge_entries`, the rows of other folders left out
     of it), so the marks and the cursor stay: what F8 and F6 took goes, what F2 renamed stays if it
     still answers; a file known to hold the text is not read again while it is as it was.
+    **A folder that could not be read this time says nothing of its rows** (`Again::read`,
+    `not_read`): they stay, and the line says how many such folders there were, as it does of
+    the search's own. Ctrl+R just before the network was back emptied the list, and the search
+    had to be made anew. "No such folder" takes the rows away only while the folder that was
+    searched is there: a server let go of and a disk taken out say it of every folder.
     **It has a thread of its own and a cancellable of its own** (`results_refresh`), which
     the next refresh calls off, and a new search, and leaving the results; one called off
     merges nothing, since what it found is no answer for the folders it did not come to. It

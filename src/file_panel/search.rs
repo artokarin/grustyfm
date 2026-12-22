@@ -75,6 +75,8 @@ pub(super) struct Progress {
     at: Mutex<PathBuf>,
     /// Folders that could not be listed.
     unreadable: AtomicU64,
+    /// Folders of the rows that the last refresh could not read: their rows stay as they were.
+    not_read_again: AtomicU64,
     done: AtomicBool,
 }
 
@@ -88,6 +90,33 @@ struct Walk<'a> {
     /// Rows known to hold the text already, as they were: what a refresh need not read.
     known: Option<&'a HashMap<PathBuf, EntryData>>,
     unreadable: u64,
+}
+
+/// What came of looking through one folder.
+#[derive(Default)]
+struct Looked {
+    subfolders: Vec<PathBuf>,
+    /// Why it could not be read, or not to its end.
+    failed: Option<std::io::Error>,
+}
+
+impl Looked {
+    fn failed(error: std::io::Error) -> Self {
+        Looked { subfolders: Vec::new(), failed: Some(error) }
+    }
+
+    /// Whether what stood in the folder may stand there yet, unseen: it could not be read, for
+    /// any reason but its being there no more.
+    fn may_hold_more(&self) -> bool {
+        self.failed.as_ref().is_some_and(|error| !is_gone(error))
+    }
+}
+
+/// Whether the error says there is no such file or folder — rather than that it could not be
+/// reached or read.
+fn is_gone(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(error.kind(), NotFound | NotADirectory)
 }
 
 impl<'a> Walk<'a> {
@@ -112,37 +141,56 @@ impl<'a> Walk<'a> {
     }
 
     /// Looks through one folder: what in it answers goes to `found`, and its subfolders
-    /// come back to be looked through.
-    fn folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Vec<PathBuf> {
-        if crate::remote::is_remote(dir) {
+    /// come back to be looked through. One that would not be read is counted — not one the
+    /// search was stopped in.
+    fn folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Looked {
+        let looked = if crate::remote::is_remote(dir) {
             self.remote_folder(dir, found)
         } else {
             self.local_folder(dir, found)
+        };
+        let failed = looked.failed.as_ref();
+        self.unreadable +=
+            u64::from(failed.is_some_and(|error| !crate::gfile::is_cancelled(error)));
+        looked
+    }
+
+    /// The row of `path` as it was, for a refresh that could learn nothing of the file now:
+    /// `None` for one that is gone, and for a file no row stood for.
+    fn as_it_was(&self, path: &Path, error: &std::io::Error) -> Option<EntryData> {
+        if is_gone(error) {
+            return None;
         }
+        self.known?.get(path).cloned()
     }
 
     /// A folder the system has mounted. One that is far away — the search began in a folder of
     /// NFS's, sshfs's, rclone's — is read so that it can be let go: "Stop" ends a search there
     /// whether the server answers or not.
-    fn local_folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Vec<PathBuf> {
+    fn local_folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Looked {
         let far = crate::gfile::is_far(dir);
         let folder = dir.to_path_buf();
         let read = crate::gfile::reach(far, self.cancellable, move |cancellable| {
-            // The kind readdir gives, with no stat: a link to a folder is a link, and is
-            // not walked into.
-            let read = std::fs::read_dir(folder)?.flatten();
-            let read = read.take_while(|_| !cancellable.is_cancelled());
-            Ok(read.map(|entry| (entry.file_type(), entry)).collect::<Vec<_>>())
-        });
-        let read_dir = match read {
-            Ok(read_dir) => read_dir,
-            Err(error) => {
-                self.could_not_read(crate::gfile::is_cancelled(&error));
-                return Vec::new();
+            let mut entries = Vec::new();
+            for entry in std::fs::read_dir(folder)? {
+                if cancellable.is_cancelled() {
+                    break;
+                }
+                match entry {
+                    // The kind readdir gives, with no stat: a link to a folder is a link, and
+                    // is not walked into.
+                    Ok(entry) => entries.push((entry.file_type(), entry)),
+                    Err(error) => return Ok((entries, Some(error))),
+                }
             }
+            Ok((entries, None))
+        });
+        let (entries, failed) = match read {
+            Ok(read) => read,
+            Err(error) => return Looked::failed(error),
         };
         let mut subfolders = Vec::new();
-        for (kind, dir_entry) in read_dir {
+        for (kind, dir_entry) in entries {
             if self.cancellable.is_cancelled() {
                 break;
             }
@@ -151,10 +199,14 @@ impl<'a> Walk<'a> {
             if !self.query.hidden && utils::is_hidden_name(&name) {
                 continue;
             }
-            let Ok(kind) = kind else {
-                continue;
-            };
             let path = dir_entry.path();
+            let kind = match kind {
+                Ok(kind) => kind,
+                Err(error) => {
+                    self.as_it_was(&path, &error).map(&mut *found);
+                    continue;
+                }
+            };
             if kind.is_dir() && !self.skipped.contains(&path) {
                 subfolders.push(path);
             }
@@ -166,25 +218,21 @@ impl<'a> Walk<'a> {
             } else {
                 directory::read_entry(&dir_entry, &mut self.owners)
             };
-            let Ok(entry) = entry else {
-                continue;
-            };
-            if self.answers(&entry) {
-                found(entry);
+            match entry {
+                Ok(entry) if self.answers(&entry) => found(entry),
+                Ok(_) => {}
+                Err(error) => {
+                    self.as_it_was(&dir_entry.path(), &error).map(&mut *found);
+                }
             }
         }
-        subfolders
-    }
-
-    /// Counts a folder that would not be read — not one the search was stopped in.
-    fn could_not_read(&mut self, stopped: bool) {
-        self.unreadable += u64::from(!stopped);
+        Looked { subfolders, failed }
     }
 
     /// A folder on a server, in one enumeration. Asked without following links, so that a
     /// link to a folder is not walked into; a link that answers by name is asked again,
     /// following, for what it stands for — one round trip, for a match only.
-    fn remote_folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Vec<PathBuf> {
+    fn remote_folder(&mut self, dir: &Path, found: &mut dyn FnMut(EntryData)) -> Looked {
         let mut listing = match crate::gfile::listing(
             &crate::gfile::file(dir),
             directory::REMOTE_ATTRIBUTES,
@@ -192,18 +240,15 @@ impl<'a> Walk<'a> {
             self.cancellable,
         ) {
             Ok(listing) => listing,
-            Err(error) => {
-                self.could_not_read(error.matches(gio::IOErrorEnum::Cancelled));
-                return Vec::new();
-            }
+            Err(error) => return Looked::failed(crate::gfile::to_io(error)),
         };
-        let mut subfolders = Vec::new();
+        let mut looked = Looked::default();
         let mut titles = Vec::new();
         for info in &mut listing {
             let info = match info {
                 Ok(info) => info,
                 Err(error) => {
-                    self.could_not_read(error.matches(gio::IOErrorEnum::Cancelled));
+                    looked.failed = Some(crate::gfile::to_io(error));
                     break;
                 }
             };
@@ -219,7 +264,7 @@ impl<'a> Walk<'a> {
             }
             let kind = info.file_type();
             if kind == gio::FileType::Directory {
-                subfolders.push(path.clone());
+                looked.subfolders.push(path.clone());
             }
             if !self.query.matches_name(&name_key(&display_name)) {
                 continue;
@@ -238,7 +283,7 @@ impl<'a> Walk<'a> {
         // called: it is counted with what could not be read.
         self.unreadable += listing.passed_over().len() as u64;
         crate::remote::learn_titles(titles);
-        subfolders
+        looked
     }
 
     /// Whether an entry the name let through answers the rest: its kind, size and date,
@@ -268,32 +313,64 @@ fn walk(query: &Query, progress: &Progress, cancellable: &gio::Cancellable) {
             break;
         }
         progress.at.lock().unwrap().clone_from(&dir);
-        let subfolders = walk.folder(&dir, &mut |entry| progress.found.lock().unwrap().push(entry));
+        let looked = walk.folder(&dir, &mut |entry| progress.found.lock().unwrap().push(entry));
         progress.unreadable.store(walk.unreadable, Ordering::Relaxed);
         // Reversed, so the first comes off the stack first.
-        stack.extend(subfolders.into_iter().rev());
+        stack.extend(looked.subfolders.into_iter().rev());
     }
     progress.done.store(true, Ordering::Release);
+}
+
+/// What a refresh of results brings.
+#[derive(Default)]
+struct Again {
+    found: Vec<EntryData>,
+    /// The folders `found` answers for: those read to the end, and those that are gone.
+    read: BTreeSet<PathBuf>,
+    /// How many could not be read: nothing is known of what is in them now.
+    not_read: u64,
 }
 
 /// Looks through `folders` again, each on its own and none below it: a refresh of results.
 /// Called off, it stops before the next folder; what it found by then is no answer for the
 /// folders it did not come to, and the caller drops it.
+///
+/// A folder that could not be read this time says nothing of its rows, which stay. Nor does
+/// "no such folder" from a server that has been let go of or a disk taken out: every folder
+/// there says that, the one that was searched too — so that one is asked before any of them
+/// is believed.
 fn search_again(
     query: &Query,
     folders: &[PathBuf],
     known: &HashMap<PathBuf, EntryData>,
     cancellable: &gio::Cancellable,
-) -> Vec<EntryData> {
+) -> Again {
     let mut walk = Walk::new(query, cancellable, Some(known));
-    let mut found = Vec::new();
+    let mut again = Again::default();
+    let mut gone = Vec::new();
     for folder in folders {
         if cancellable.is_cancelled() {
             break;
         }
-        walk.folder(folder, &mut |entry| found.push(entry));
+        let mut found = Vec::new();
+        let looked = walk.folder(folder, &mut |entry| found.push(entry));
+        if looked.may_hold_more() {
+            again.not_read += 1;
+        } else if looked.failed.is_some() {
+            gone.push(folder.clone());
+        } else {
+            again.found.append(&mut found);
+            again.read.insert(folder.clone());
+        }
     }
-    found
+    if !gone.is_empty() {
+        if crate::gfile::leads_to_dir(&query.root, cancellable) {
+            again.read.extend(gone);
+        } else {
+            again.not_read += gone.len() as u64;
+        }
+    }
+    again
 }
 
 /// A search started in a panel: what was asked, and what has been found.
@@ -363,6 +440,11 @@ impl Run {
 
     fn is_running(&self) -> bool {
         !self.progress.done.load(Ordering::Acquire)
+    }
+
+    /// How many it has found, in the list already or not.
+    fn found_so_far(&self) -> usize {
+        self.progress.found.lock().unwrap().len()
     }
 
     fn stop(&self) {
@@ -821,7 +903,8 @@ impl FilePanel {
                 more,
                 run.cancellable.is_cancelled(),
                 &at,
-                run.progress.unreadable.load(Ordering::Relaxed),
+                run.progress.unreadable.load(Ordering::Relaxed)
+                    + run.progress.not_read_again.load(Ordering::Relaxed),
             )
         };
         imp.results_label.set_text(&utils::sanitize_string_for_gtk(&status));
@@ -924,7 +1007,7 @@ impl FilePanel {
         // for good, and a few of them left no folder anywhere to be read.
         crate::thread_pool::spawn_own("search", move || {
             let folders: Vec<PathBuf> = folders.into_iter().collect();
-            let fresh = search_again(&query, &folders, &known, &cancellable);
+            let again = search_again(&query, &folders, &known, &cancellable);
             if cancellable.is_cancelled() {
                 return;
             }
@@ -939,13 +1022,19 @@ impl FilePanel {
                 if !still || cancellable.is_cancelled() {
                     return;
                 }
-                let read: BTreeSet<PathBuf> = folders.into_iter().collect();
-                panel.merge_entries(fresh, |row| {
-                    row.data().path.parent().is_some_and(|parent| read.contains(parent))
+                panel.merge_entries(again.found, |row| {
+                    row.data().path.parent().is_some_and(|parent| again.read.contains(parent))
                 });
-                if !panel.imp().results.borrow().as_ref().is_some_and(|run| run.is_running()) {
+                let Some(run) = panel.imp().results.borrow().clone() else {
+                    return;
+                };
+                run.progress.not_read_again.store(again.not_read, Ordering::Relaxed);
+                // While some of what it found is yet to come into the list, the timer that
+                // brings it says the rest.
+                if !run.is_running() && panel.imp().results_taken.get() == run.found_so_far() {
                     // Done: what the list holds now is what the search found.
                     panel.keep_rows_as_found();
+                    panel.take_found();
                 }
             });
         });
@@ -1216,8 +1305,8 @@ mod tests {
         let cancellable = gio::Cancellable::new();
         let mut walk = Walk::new(&query, &cancellable, None);
         walk.skipped = skipped_places(tmp.path(), Some(&runtime), &[]);
-        let subfolders = walk.folder(tmp.path(), &mut |_| {});
-        assert!(!subfolders.contains(&runtime));
+        let looked = walk.folder(tmp.path(), &mut |_| {});
+        assert!(!looked.subfolders.contains(&runtime));
     }
 
     #[test]
@@ -1230,7 +1319,7 @@ mod tests {
             &HashMap::new(),
             &gio::Cancellable::new(),
         );
-        let mut names: Vec<String> = again.iter().map(|entry| entry.name.clone()).collect();
+        let mut names: Vec<String> = again.found.iter().map(|entry| entry.name.clone()).collect();
         names.sort();
         assert_eq!(names, ["deep", "lib.rs"]);
     }
@@ -1247,7 +1336,81 @@ mod tests {
             &HashMap::new(),
             &cancellable,
         );
-        assert!(again.is_empty(), "{again:?}");
+        assert!(again.found.is_empty() && again.read.is_empty(), "{:?}", again.found);
+    }
+
+    /// The rows of a search, as a refresh takes them: those known, and the folders they are in.
+    fn rows_of(query: &Query) -> (HashMap<PathBuf, EntryData>, Vec<PathBuf>) {
+        let progress = Progress::default();
+        walk(query, &progress, &crate::gfile::never());
+        let known: HashMap<PathBuf, EntryData> =
+            progress.found.into_inner().unwrap().into_iter().map(|e| (e.path.clone(), e)).collect();
+        let folders: BTreeSet<PathBuf> =
+            known.keys().filter_map(|path| path.parent().map(Path::to_path_buf)).collect();
+        (known, folders.into_iter().collect())
+    }
+
+    /// The rows of a folder that could not be read this time went from the list, though the
+    /// files were there: a refresh of a search on a server just as the network came back.
+    #[test]
+    fn a_folder_that_could_not_be_read_again_answers_for_none_of_its_rows() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tree();
+        let src = tmp.path().join("src");
+        let query = query(tmp.path(), named("*.rs"));
+        let (known, folders) = rows_of(&query);
+        assert_eq!(folders, [tmp.path().to_path_buf(), src.clone()]);
+
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it anyway: then there is nothing to see.
+        let readable = fs::read_dir(&src).is_ok();
+        let again = search_again(&query, &folders, &known, &crate::gfile::never());
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o755)).unwrap();
+        if readable {
+            return;
+        }
+        assert_eq!(again.read.into_iter().collect::<Vec<_>>(), [tmp.path()]);
+        assert_eq!(again.not_read, 1);
+    }
+
+    /// Its names could be read and nothing about the files: they are there, as they were.
+    #[test]
+    fn a_file_nothing_could_be_learned_of_keeps_its_row() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tree();
+        let src = tmp.path().join("src");
+        let query = query(tmp.path(), named("lib.rs"));
+        let (known, folders) = rows_of(&query);
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o444)).unwrap();
+        let again = search_again(&query, &folders, &known, &crate::gfile::never());
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o755)).unwrap();
+        let paths: Vec<PathBuf> = again.found.into_iter().map(|entry| entry.path).collect();
+        assert_eq!(paths, [src.join("lib.rs")]);
+    }
+
+    /// "No such folder" is believed while the folder that was searched is there: from a server
+    /// let go of, a disk taken out, every folder says so.
+    #[test]
+    fn a_folder_is_gone_only_while_the_one_searched_is_there() {
+        let tmp = tree();
+        let root = tmp.path().join("root");
+        fs::create_dir(&root).unwrap();
+        fs::rename(tmp.path().join("src"), root.join("src")).unwrap();
+        let query = query(&root, named("*.rs"));
+        let (known, folders) = rows_of(&query);
+        assert_eq!(folders, [root.join("src")]);
+
+        fs::rename(&root, tmp.path().join("away")).unwrap();
+        let again = search_again(&query, &folders, &known, &crate::gfile::never());
+        assert!(again.read.is_empty(), "{:?}", again.read);
+        assert_eq!(again.not_read, 1);
+
+        fs::create_dir(&root).unwrap();
+        let again = search_again(&query, &folders, &known, &crate::gfile::never());
+        assert_eq!(again.read.into_iter().collect::<Vec<_>>(), folders);
+        assert_eq!((again.found.len(), again.not_read), (0, 0));
     }
 
     #[test]
@@ -1263,12 +1426,13 @@ mod tests {
             &HashMap::new(),
             &cancellable,
         )
+        .found
         .into_iter()
         .map(|entry| (entry.path.clone(), entry))
         .collect();
         let text = query(tmp.path(), Fields { text: "needle".to_string(), ..Fields::default() });
-        let names = |found: Vec<EntryData>| {
-            let mut names: Vec<String> = found.into_iter().map(|entry| entry.name).collect();
+        let names = |again: Again| {
+            let mut names: Vec<String> = again.found.into_iter().map(|entry| entry.name).collect();
             names.sort();
             names
         };

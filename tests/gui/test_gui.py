@@ -6681,6 +6681,35 @@ def test_what_is_deleted_from_the_results_leaves_them():
 
 
 @NEEDS_KEYBOARD
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_a_folder_not_read_on_a_refresh_keeps_its_rows_in_the_results():
+    """Ctrl+R emptied the list of what was in a folder that could not be read just then."""
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        found = _names(app)
+        assert "notes.txt" in found
+        folder = os.path.join(app.home, "src", "app")
+        os.chmod(folder, 0)
+        try:
+            os.remove(os.path.join(app.home, "top.txt"))
+            app.press("r", mods=["ctrl"])
+            # What went elsewhere is seen to have gone, so the refresh is over.
+            left = [name for name in found if name != "top.txt"]
+            _wait_until(lambda: _names(app) == left, f"the panel has {_names(app)}")
+            _wait_until(
+                lambda: any("1 папку не удалось прочитать" in status for status in app.search_statuses()),
+                f"nothing says a folder was not read: {app.search_statuses()}",
+            )
+        finally:
+            os.chmod(folder, 0o755)
+        os.remove(os.path.join(folder, "notes.txt"))
+        app.press("r", mods=["ctrl"])
+        left.remove("notes.txt")
+        _wait_until(lambda: _names(app) == left, f"the panel has {_names(app)}")
+        assert not any("не удалось" in status for status in app.search_statuses()), app.search_statuses()
+
+
+@NEEDS_KEYBOARD
 def test_nothing_is_copied_or_made_into_the_results():
     with App(**SEARCH_TREE) as app:
         app.search("*.txt")

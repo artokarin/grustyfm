@@ -3021,7 +3021,7 @@ msgstr ""
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:422
 #: src/file_panel/address.rs:444 src/file_panel/address.rs:477
-#: src/file_panel/search.rs:1026
+#: src/file_panel/search.rs:1115
 msgid "Not found: {}"
 msgstr ""
 
@@ -3296,50 +3296,50 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""
 
-#: src/file_panel/search.rs:361
+#: src/file_panel/search.rs:438
 msgid "Recent files"
 msgstr ""
 
-#: src/file_panel/search.rs:361
+#: src/file_panel/search.rs:438
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:511
+#: src/file_panel/search.rs:593
 msgid "Found: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:513
+#: src/file_panel/search.rs:595
 msgid "searching in {}…"
 msgstr ""
 
-#: src/file_panel/search.rs:513
+#: src/file_panel/search.rs:595
 msgid "searching…"
 msgstr ""
 
-#: src/file_panel/search.rs:515
+#: src/file_panel/search.rs:597
 msgid "stopped"
 msgstr ""
 
-#: src/file_panel/search.rs:519
+#: src/file_panel/search.rs:601
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:812
+#: src/file_panel/search.rs:894
 msgid "Recent files: {}"
 msgstr ""
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:817
+#: src/file_panel/search.rs:899
 msgid "{} in {}"
 msgstr ""
 
-#: src/file_panel/search.rs:1009
+#: src/file_panel/search.rs:1098
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:1025
+#: src/file_panel/search.rs:1114
 msgid "Not a folder: {}"
 msgstr ""
 

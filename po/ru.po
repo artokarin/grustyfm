@@ -3238,7 +3238,7 @@ msgstr "Источник и цель — один и тот же файл: {}"
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:422
 #: src/file_panel/address.rs:444 src/file_panel/address.rs:477
-#: src/file_panel/search.rs:1026
+#: src/file_panel/search.rs:1115
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -3515,51 +3515,51 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr "помечен"
 
-#: src/file_panel/search.rs:361
+#: src/file_panel/search.rs:438
 msgid "Recent files"
 msgstr "Недавние файлы"
 
-#: src/file_panel/search.rs:361
+#: src/file_panel/search.rs:438
 msgid "Search: {}"
 msgstr "Поиск: {}"
 
-#: src/file_panel/search.rs:511
+#: src/file_panel/search.rs:593
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:513
+#: src/file_panel/search.rs:595
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:513
+#: src/file_panel/search.rs:595
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:515
+#: src/file_panel/search.rs:597
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:519
+#: src/file_panel/search.rs:601
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:812
+#: src/file_panel/search.rs:894
 msgid "Recent files: {}"
 msgstr "Недавние файлы: {}"
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:817
+#: src/file_panel/search.rs:899
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:1009
+#: src/file_panel/search.rs:1098
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:1025
+#: src/file_panel/search.rs:1114
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
