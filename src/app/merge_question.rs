@@ -110,10 +110,9 @@ fn look_all(
             folder,
             Some(name),
             symlink_mode,
-            Some(cancellable),
+            cancellable,
         )?;
-        let findings =
-            crate::merge::look(&plan, std::slice::from_ref(&pour.target), Some(cancellable))?;
+        let findings = crate::merge::look(&plan, std::slice::from_ref(&pour.target), cancellable)?;
         let below = if single { pour.target.as_path() } else { folder };
         found.extend(findings.meetings.into_iter().map(|meeting| {
             let shown = meeting.target.strip_prefix(below).unwrap_or(&meeting.target);

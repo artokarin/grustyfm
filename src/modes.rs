@@ -278,11 +278,11 @@ pub struct Walk {
 const KEPT_ERRORS: usize = 5;
 
 impl Walk {
-    fn fail(&self, path: &Path, error: &glib::Error) {
+    fn fail(&self, path: &Path, error: impl ToString) {
         self.failed.fetch_add(1, Ordering::Relaxed);
         let mut errors = self.errors.lock().unwrap_or_else(|poison| poison.into_inner());
         if errors.len() < KEPT_ERRORS {
-            errors.push((path.to_path_buf(), error.message().to_string()));
+            errors.push((path.to_path_buf(), error.to_string()));
         }
     }
 }
@@ -370,13 +370,13 @@ fn contents(
         &crate::gfile::file(dir),
         "standard::type,unix::mode",
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-        Some(cancellable),
+        cancellable,
     );
     let mut children = match children {
         Ok(children) => children,
         Err(error) => {
             if !cancellable.is_cancelled() {
-                walk.fail(dir, &error);
+                walk.fail(dir, error);
             }
             return Vec::new();
         }
@@ -392,7 +392,7 @@ fn contents(
             }
             Err(error) => {
                 if !cancellable.is_cancelled() {
-                    walk.fail(dir, &error);
+                    walk.fail(dir, error);
                 }
                 break;
             }
@@ -401,11 +401,7 @@ fn contents(
     // An archive's `..`, or anything else no file could be called, is no way into what it
     // stands for: it keeps its permissions, and that is said with the failures.
     for name in children.passed_over() {
-        let error = glib::Error::new(
-            gio::IOErrorEnum::InvalidFilename,
-            &tr!("No file can have this name; it was left as it was"),
-        );
-        walk.fail(&dir.join(name), &error);
+        walk.fail(&dir.join(name), tr!("No file can have this name; it was left as it was"));
     }
     entries
 }
@@ -422,19 +418,13 @@ fn set_mode(
     if new == old & PERMISSION_BITS {
         return;
     }
-    let (attribute, value) = Change::Mode(new).attribute();
-    match crate::gfile::file(path).set_attribute_uint32(
-        attribute,
-        value,
-        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-        Some(cancellable),
-    ) {
+    match crate::gfile::set_mode(path, new, cancellable) {
         Ok(()) => {
             walk.changed.fetch_add(1, Ordering::Relaxed);
         }
         Err(error) => {
             if !cancellable.is_cancelled() {
-                walk.fail(path, &error);
+                walk.fail(path, error);
             }
         }
     }

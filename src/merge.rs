@@ -161,7 +161,7 @@ fn newer(copied: Option<Modified>, there: Option<Modified>) -> Option<Ordering> 
 pub fn look(
     plan: &CopyPlan,
     roots: &[PathBuf],
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<Findings> {
     let mut findings = Findings::default();
     if roots.is_empty() {
@@ -218,7 +218,7 @@ pub fn settle(
     plan: CopyPlan,
     roots: &[PathBuf],
     answer: &Answer,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<Settled> {
     if roots.is_empty() {
         return Ok(Settled::unchanged(plan));
@@ -299,14 +299,16 @@ mod tests {
                 std::slice::from_ref(&self.source),
                 self.dest.parent().unwrap(),
                 SymlinkMode::Preserve,
-                None,
+                &crate::gfile::never(),
             )
             .unwrap()
         }
 
         /// The answer `policy` about what is there now.
         fn answer(&self, policy: ExistingFiles) -> Answer {
-            let found = look(&self.plan(), std::slice::from_ref(&self.dest), None).unwrap();
+            let found =
+                look(&self.plan(), std::slice::from_ref(&self.dest), &crate::gfile::never())
+                    .unwrap();
             let about = found.meetings.into_iter().map(|met| (met.target, met.there)).collect();
             Answer { policy, about }
         }
@@ -316,7 +318,8 @@ mod tests {
         }
 
         fn settle_by(&self, answer: &Answer) -> Settled {
-            settle(self.plan(), std::slice::from_ref(&self.dest), answer, None).unwrap()
+            settle(self.plan(), std::slice::from_ref(&self.dest), answer, &crate::gfile::never())
+                .unwrap()
         }
 
         fn targets(settled: &Settled) -> Vec<PathBuf> {
@@ -337,7 +340,8 @@ mod tests {
         changed_at(&merge.source.join("sub/b.txt"), 1_000);
         changed_at(&merge.dest.join("sub/b.txt"), 2_000);
 
-        let findings = look(&merge.plan(), std::slice::from_ref(&merge.dest), None).unwrap();
+        let findings =
+            look(&merge.plan(), std::slice::from_ref(&merge.dest), &crate::gfile::never()).unwrap();
         let met: Vec<_> =
             findings.meetings.iter().map(|met| (met.target.clone(), met.newer)).collect();
         assert_eq!(
@@ -498,7 +502,7 @@ mod tests {
 
         let plan = merge.plan();
         let count = plan.items.len();
-        let settled = settle(plan, &[], &Answer::default(), None).unwrap();
+        let settled = settle(plan, &[], &Answer::default(), &crate::gfile::never()).unwrap();
         assert_eq!(settled.plan.items.len(), count);
         assert!(settled.kept.is_empty());
     }

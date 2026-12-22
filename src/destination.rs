@@ -42,10 +42,10 @@ impl Arrival {
 
     /// The name `source` arrives under: the one given, or what its copy is called
     /// ([`crate::copy_plan::arrival_name`]).
-    pub fn name_of(&self, source: &Path) -> Option<OsString> {
+    pub fn name_of(&self, source: &Path, cancellable: &gio::Cancellable) -> Option<OsString> {
         match &self.rename {
             Some(name) => Some(name.clone()),
-            None => crate::copy_plan::arrival_name(source, None),
+            None => crate::copy_plan::arrival_name(source, cancellable),
         }
     }
 }
@@ -62,8 +62,8 @@ pub enum There {
 
 impl There {
     /// Asked of the disk, links followed: a link to a folder is a folder to put things in.
-    pub fn at(path: &Path) -> There {
-        match gfile::query(path, true, None) {
+    pub fn at(path: &Path, cancellable: &gio::Cancellable) -> There {
+        match gfile::query(path, true, cancellable) {
             Ok(info) if info.kind == Kind::Dir => There::Folder,
             Ok(_) => There::File,
             Err(_) => There::Nothing,
@@ -90,14 +90,20 @@ pub struct Facts {
 impl Facts {
     /// Asks the disk about `path` and `sources`: off the main thread, as on a server each
     /// question is a round trip.
-    pub fn look(path: &Path, folder_meant: bool, sources: &[PathBuf]) -> Facts {
+    pub fn look(
+        path: &Path,
+        folder_meant: bool,
+        sources: &[PathBuf],
+        cancellable: &gio::Cancellable,
+    ) -> Facts {
+        let at = |path: &Path| There::at(path, cancellable);
         Facts {
             path: path.to_path_buf(),
             folder_meant,
-            there: There::at(path),
-            above: path.parent().map_or(There::Nothing, There::at),
+            there: at(path),
+            above: path.parent().map_or(There::Nothing, at),
             count: sources.len(),
-            single_is_folder: matches!(sources, [one] if gfile::is_dir(one)),
+            single_is_folder: matches!(sources, [one] if gfile::is_dir(one, cancellable)),
         }
     }
 }
@@ -220,7 +226,12 @@ pub fn resolve(facts: &Facts) -> Result<Destination, Refusal> {
 }
 
 /// Holds what is resolved to the refusals of every transfer; asks the disk.
-pub fn check(destination: &Destination, sources: &[PathBuf], is_move: bool) -> Result<(), Refusal> {
+pub fn check(
+    destination: &Destination,
+    sources: &[PathBuf],
+    is_move: bool,
+    cancellable: &gio::Cancellable,
+) -> Result<(), Refusal> {
     let arrival = destination.arrival();
     if let Some(block) = crate::trash::transfer_block(sources, &arrival.folder) {
         return Err(Refusal::Wastebasket(block));
@@ -229,18 +240,22 @@ pub fn check(destination: &Destination, sources: &[PathBuf], is_move: bool) -> R
         // One item, perhaps into its own folder: that is a copy beside it, unless the name
         // is its own too.
         (Some(name), [source]) => {
-            let at_home = source
-                .parent()
-                .is_some_and(|parent| crate::utils::is_same_file(parent, &arrival.folder));
+            let at_home = source.parent().is_some_and(|parent| {
+                crate::utils::is_same_file(parent, &arrival.folder, cancellable)
+            });
             if at_home && source.file_name() == Some(name.as_os_str()) {
                 return Err(Refusal::Itself);
             }
-            if gfile::leads_to_dir(source) && crate::utils::is_inside(&arrival.folder, source) {
+            if gfile::leads_to_dir(source, cancellable)
+                && crate::utils::is_inside(&arrival.folder, source, cancellable)
+            {
                 return Err(Refusal::Transfer(crate::utils::TransferBlock::IntoOwnSubtree));
             }
         }
         _ => {
-            if let Some(block) = crate::utils::transfer_block_reason(sources, &arrival.folder) {
+            if let Some(block) =
+                crate::utils::transfer_block_reason(sources, &arrival.folder, cancellable)
+            {
                 return Err(Refusal::Transfer(block));
             }
         }
@@ -257,9 +272,10 @@ pub fn judge(
     folder_meant: bool,
     sources: &[PathBuf],
     is_move: bool,
+    cancellable: &gio::Cancellable,
 ) -> Result<Destination, Refusal> {
-    let destination = resolve(&Facts::look(path, folder_meant, sources))?;
-    check(&destination, sources, is_move)?;
+    let destination = resolve(&Facts::look(path, folder_meant, sources, cancellable))?;
+    check(&destination, sources, is_move, cancellable)?;
     Ok(destination)
 }
 
@@ -377,16 +393,21 @@ mod tests {
     fn one_item_may_go_into_its_own_folder_under_another_name() {
         let (tmp, file, _) = tree();
         let beside = named(tmp.path().to_str().unwrap(), "b.txt", false);
-        assert_eq!(check(&beside, std::slice::from_ref(&file), false), Ok(()));
+        assert_eq!(check(&beside, std::slice::from_ref(&file), false, &gfile::never()), Ok(()));
         let itself = named(tmp.path().to_str().unwrap(), "a.txt", false);
-        assert_eq!(check(&itself, &[file], false), Err(Refusal::Itself));
+        assert_eq!(check(&itself, &[file], false, &gfile::never()), Err(Refusal::Itself));
     }
 
     #[test]
     fn into_their_own_folder_under_their_names_is_refused() {
         let (tmp, file, folder) = tree();
         assert_eq!(
-            check(&Destination::Into(tmp.path().to_path_buf()), &[file, folder], false),
+            check(
+                &Destination::Into(tmp.path().to_path_buf()),
+                &[file, folder],
+                false,
+                &gfile::never()
+            ),
             Err(Refusal::Transfer(crate::utils::TransferBlock::SameDirectory))
         );
     }
@@ -397,12 +418,12 @@ mod tests {
         let (_tmp, _, folder) = tree();
         let inside = Destination::IntoNew(folder.join("new"));
         assert_eq!(
-            check(&inside, std::slice::from_ref(&folder), false),
+            check(&inside, std::slice::from_ref(&folder), false, &gfile::never()),
             Err(Refusal::Transfer(crate::utils::TransferBlock::IntoOwnSubtree))
         );
         let renamed = named(folder.to_str().unwrap(), "copy", false);
         assert_eq!(
-            check(&renamed, &[folder], false),
+            check(&renamed, &[folder], false, &gfile::never()),
             Err(Refusal::Transfer(crate::utils::TransferBlock::IntoOwnSubtree))
         );
     }
@@ -411,15 +432,21 @@ mod tests {
     fn the_disk_is_asked_through_the_same_rules() {
         let (tmp, file, folder) = tree();
         assert_eq!(
-            judge(&folder.join("a-copy.txt"), false, std::slice::from_ref(&file), false),
+            judge(
+                &folder.join("a-copy.txt"),
+                false,
+                std::slice::from_ref(&file),
+                false,
+                &gfile::never()
+            ),
             Ok(named(folder.to_str().unwrap(), "a-copy.txt", false))
         );
         assert_eq!(
-            judge(&folder, false, std::slice::from_ref(&file), false),
+            judge(&folder, false, std::slice::from_ref(&file), false, &gfile::never()),
             Ok(Destination::Into(folder.clone()))
         );
         assert_eq!(
-            judge(&tmp.path().join("new"), true, &[file], false),
+            judge(&tmp.path().join("new"), true, &[file], false, &gfile::never()),
             Ok(Destination::IntoNew(tmp.path().join("new")))
         );
     }

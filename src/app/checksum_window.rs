@@ -895,7 +895,7 @@ fn read_one(
         }
     };
     // Asked first, and not only for the size: a FIFO would hold the read for ever.
-    let info = match gfile::query(path, true, Some(cancellable)) {
+    let info = match gfile::query(path, true, cancellable) {
         Ok(info) => info,
         Err(error) => return failed(error),
     };
@@ -907,7 +907,7 @@ fn read_one(
         Kind::Other => return Some(Outcome::Failed(tr!("Not a regular file"))),
     }
     shared.size.store(info.size, Ordering::Relaxed);
-    match checksum::of_file(path, algorithm, &shared.done, Some(cancellable)) {
+    match checksum::of_file(path, algorithm, &shared.done, cancellable) {
         Ok(digest) => Some(Outcome::Digest(digest)),
         Err(error) => failed(error),
     }

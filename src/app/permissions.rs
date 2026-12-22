@@ -69,23 +69,17 @@ impl Target {
 }
 
 /// Reads what the editor needs of each path. Blocking: on a server each is a round trip.
-fn read_targets(items: &[(PathBuf, String)]) -> Vec<Target> {
+fn read_targets(items: &[(PathBuf, String)], cancellable: &gio::Cancellable) -> Vec<Target> {
     items
         .iter()
         .filter_map(|(path, name)| {
-            let file = crate::gfile::file(path);
-            let info = file
-                .query_info(
-                    "standard::type,unix::mode,unix::uid,unix::gid",
-                    gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-                    gio::Cancellable::NONE,
-                )
-                .ok()?;
+            let attributes = "standard::type,unix::mode,unix::uid,unix::gid";
+            let info = crate::gfile::info(path, false, attributes, cancellable).ok()?;
             if info.file_type() == gio::FileType::SymbolicLink || !info.has_attribute("unix::mode")
             {
                 return None;
             }
-            let settable = file.query_settable_attributes(gio::Cancellable::NONE).ok();
+            let settable = crate::gfile::settable(path, cancellable).ok();
             // What is in the wastebasket is kept as it went in.
             let kept = crate::trash::is_inside(path);
             let can = |attribute: &str| {
@@ -155,15 +149,18 @@ struct Editor {
     window: glib::WeakRef<adw::Window>,
     toasts: glib::WeakRef<adw::ToastOverlay>,
     app: glib::WeakRef<AppWindow>,
+    /// Cancelled as the window goes.
+    closed: gio::Cancellable,
 }
 
 /// The ownership and permission groups for `items`, or `None` when none of them can have
-/// any: links only, or a backend with no modes.
+/// any: links only, or a backend with no modes. `closed` is cancelled as the window goes.
 pub(super) fn groups(
     app: &AppWindow,
     window: &adw::Window,
     toasts: &adw::ToastOverlay,
     items: &[EntryData],
+    closed: &gio::Cancellable,
 ) -> Option<(adw::PreferencesGroup, adw::PreferencesGroup)> {
     let editable: Vec<&EntryData> =
         items.iter().filter(|item| !item.is_symlink && item.details.mode.is_some()).collect();
@@ -228,6 +225,7 @@ pub(super) fn groups(
         window: window.downgrade(),
         toasts: toasts.downgrade(),
         app: app.downgrade(),
+        closed: closed.clone(),
     });
 
     // Not in an administrator's place: the contents are never walked as root (see
@@ -335,11 +333,12 @@ impl Editor {
     /// time, the users and groups too.
     fn reload(self: &Rc<Self>, first: bool) {
         let paths = self.paths.clone();
+        let closed = self.closed.clone();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let read = gio::spawn_blocking(move || {
                 let names = first.then(|| (modes::all_users(), modes::all_groups()));
-                (read_targets(&paths), names)
+                (read_targets(&paths, &closed), names)
             })
             .await;
             let (Some(editor), Ok((targets, names))) = (weak.upgrade(), read) else { return };

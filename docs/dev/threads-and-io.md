@@ -36,26 +36,39 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   only at `reporter.checkpoint()`, which every loop that used to ask `is_cancelled` now asks
   instead (between 1 MB blocks, between files, between checksums); it looks at the
   cancellation flag every 100 ms while parked, so Cancel still stops a paused copy at once.
-- **Every call to GIO on a worker carries a cancellable**, the one that whoever waits for
-  the answer cancels: the panel's read, the operation's, the dialog's. Three ways round it
-  were in this code, each found after it held a thread or a Cancel for as long as a server
-  liked:
-  - **gio-rs's iterator over a `FileEnumerator`**, which asks `next_file` with none: a
-    folder left was read to its end. Every listing goes through `gfile::listing`, and
-    `clippy.toml` refuses `enumerate_children` anywhere else.
-  - **`None` in an operation's reads**: the MD5 pass after a copy read both copies with
-    none and looked at Cancel only between files, so Cancel waited for the end of a file of
-    60 GB, and on an sftp that went quiet for ever. An operation's every call takes its
-    `progress.cancellable`, and a loop over blocks asks `checkpoint` after each.
-  - **A task without one in the shared pool**: the links made from the menu (now on a
-    thread of their own) and the wastebasket's listing, which held a thread of the pool for
-    every visit while gvfsd-trash did not answer (now with the panel's read's).
+- **A call that may never be answered can be let go** ([aside.rs](../../src/aside.rs)). Every
+  function of [gfile.rs](../../src/gfile.rs) takes a `&Cancellable` — not an `Option`, so that
+  leaving it out does not compile; a test that has no use for one has `gfile::never()`. It is
+  the one that whoever waits for the answer cancels: the panel's read, the operation's, the
+  dialog's (`Latest`, where every letter typed makes the last question of no use). With an
+  `Option` there was always one more `None`: the MD5 pass, the links made from the menu, the
+  fingerprint after a copy, each found after it held a thread or a Cancel for as long as a
+  server liked.
 
-  Tests ask each with a cancellable cancelled before the call, which GIO answers at once,
-  with gvfs or without it: `a_listing_through_gio_reads_the_folder_unless_called_off` and
-  `a_wastebasket_called_off_comes_back_with_nothing` in
-  [directory.rs](../../src/file_panel/directory.rs), `a_file_is_verified_unless_the_pass_is_called_off`
-  in [checksum.rs](../../src/app/checksum.rs).
+  **And a `Cancellable` is not enough**, which the notes here used to say it was. Of gvfs's
+  calls it ends those made over D-Bus — a query, a deletion, a rename. Cancelled in the middle
+  of a read, a write or a close, the client asks the server to cancel and then waits for *that*
+  answer with none; `next_file` never looks at the one it is given; and a system call on a
+  folder the system mounted (NFS, sshfs, rclone) is ended by nothing. Measured with the
+  daemon stopped by a signal: the read, the write and the close were waiting still two seconds
+  after the cancellation. So where the path is far away (`gfile::is_far`: gvfs, a FUSE or a
+  network filesystem by `/proc/self/mounts`) the call is made by a helper thread, one for each
+  thread that calls (gvfs keeps a connection for each thread, and would open one a call), and
+  let go a tenth of a second after the cancellation: the helper stays in the call, the next one
+  gets a new helper. A local path is called directly. What it costs: some ten microseconds a
+  call, against half a millisecond for the quickest of gvfs's.
+
+  Rules that follow. **"No" is not "no answer"**: a query cancelled fails, and `gfile::exists`
+  says no. What deletes by the answer, or reports by it, asks `gfile::absent` or looks at the
+  error's kind — a move whose server had gone silent counted its source as deleted. **What
+  comes out of a call that was let go is dealt with where it comes** (`aside::call_or`): a
+  stream dropped by whoever is about would be closed there, waiting. **Whether a place is far is
+  asked of no server** (`mounts::is_far`): the way is gone down from the root, a link on it
+  followed, up to the first far mount point, so the main thread may ask; `statfs`, which it
+  replaced, froze the window. `silent_server_probe` in
+  [copy_manager.rs](../../src/copy_manager.rs) stops a real daemon in the middle of each kind of
+  operation; `mounts::pretended` has a folder of this machine's taken for a far one in a unit
+  test.
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
   empty, which is exactly what an empty directory looks like. **One read only in part is

@@ -408,6 +408,7 @@ fn class(pattern: &[char], open: usize, c: char) -> Option<(bool, usize)> {
 }
 
 /// Finds a piece of text in what a file holds.
+#[derive(Clone)]
 pub struct TextMatcher {
     regex: regex::bytes::Regex,
     /// How much of a block is kept for the next, so that text across the join is found:
@@ -484,13 +485,13 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize
 /// one on this machine — an archive's too, over its FUSE mount — by [`open_regular`].
 pub fn file_contains(path: &Path, matcher: &TextMatcher, cancellable: &gio::Cancellable) -> bool {
     let found = if crate::remote::is_remote(path) {
-        crate::gfile::file(path).read(Some(cancellable)).map_err(crate::gfile::to_io).and_then(
-            |stream| {
-                matcher.find_in(GioReader { stream, cancellable: cancellable.clone() }, cancellable)
-            },
-        )
+        crate::gfile::read(path, cancellable)
+            .and_then(|reader| matcher.find_in(reader, cancellable))
     } else {
-        open_regular(path).and_then(|file| matcher.find_in(file, cancellable))
+        let (opened, matcher) = (path.to_path_buf(), matcher.clone());
+        crate::gfile::reach(crate::gfile::is_far(path), cancellable, move |cancellable| {
+            matcher.find_in(open_regular(&opened)?, cancellable)
+        })
     };
     found.unwrap_or(false)
 }
@@ -527,18 +528,6 @@ fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
         return Err(std::io::Error::last_os_error());
     }
     Ok(file)
-}
-
-/// A GIO stream as a `Read`, with a cancellable that reaches the backend.
-struct GioReader {
-    stream: gio::FileInputStream,
-    cancellable: gio::Cancellable,
-}
-
-impl Read for GioReader {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        self.stream.read(buffer, Some(&self.cancellable)).map_err(crate::gfile::to_io)
-    }
 }
 
 #[cfg(test)]

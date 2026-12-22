@@ -108,6 +108,8 @@ impl NameQuestion {
 
         let question = Rc::new(self);
         let generation = Rc::new(Cell::new(0u64));
+        // The next letter makes the last name's question of no use, and so does the answer.
+        let asks = Rc::new(crate::aside::Latest::default());
         let say: Rc<Say> = {
             let (dialog, verdict) = (dialog.downgrade(), verdict.clone());
             Rc::new(move |text: &str, wrong: bool| {
@@ -129,6 +131,8 @@ impl NameQuestion {
             #[strong]
             generation,
             #[strong]
+            asks,
+            #[strong]
             say,
             move |entry| {
                 let now = generation.get().wrapping_add(1);
@@ -142,21 +146,22 @@ impl NameQuestion {
                 say("", false);
                 // Taken? Asked of the disk once the typing rests, off the main thread: on
                 // a server every look is a round trip.
-                let (question, generation, say) =
-                    (question.clone(), generation.clone(), say.clone());
+                let (question, generation, asks, say) =
+                    (question.clone(), generation.clone(), asks.clone(), say.clone());
                 glib::timeout_add_local_once(LOOK_DELAY, move || {
                     if generation.get() != now {
                         return;
                     }
                     let candidate = question.folder.join(&name);
                     let itself = question.renaming.as_ref().map(|(path, _)| path.clone());
+                    let cancellable = asks.ask();
                     glib::spawn_future_local(async move {
                         let taken = gio::spawn_blocking(move || {
-                            crate::gfile::exists(&candidate)
+                            crate::gfile::exists(&candidate, &cancellable)
                                 // On a disk that does not tell case apart, "Report" for
                                 // "report" finds the file itself.
                                 && !itself.is_some_and(|itself| {
-                                    crate::gfile::same_file(&candidate, &itself)
+                                    crate::gfile::same_file(&candidate, &itself, &cancellable)
                                 })
                         })
                         .await
@@ -184,6 +189,7 @@ impl NameQuestion {
                 #[strong]
                 question,
                 move |_, response| {
+                    asks.no_more();
                     if response != GO {
                         return;
                     }

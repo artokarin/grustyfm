@@ -166,7 +166,7 @@ impl<'a> Walk<'a> {
             &crate::gfile::file(dir),
             directory::REMOTE_ATTRIBUTES,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            Some(self.cancellable),
+            self.cancellable,
         ) {
             Ok(listing) => listing,
             Err(_) => {
@@ -202,7 +202,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let entry = if kind == gio::FileType::SymbolicLink {
-                directory::entry_of(&path)
+                directory::entry_of(&path, self.cancellable)
                     .unwrap_or_else(|_| directory::entry_from_info(path, &info))
             } else {
                 directory::entry_from_info(path, &info)
@@ -402,13 +402,15 @@ fn far_places() -> Vec<PathBuf> {
 /// each asked after; on a far one as GTK's list knows it, unasked — no size, and perhaps
 /// gone. Off the main thread: each near one is a `stat`.
 fn recent_entries(used: Vec<Used>, far: &[PathBuf]) -> Vec<EntryData> {
+    // Only near ones are asked after, on a thread of the reading's own.
+    let nobody = gio::Cancellable::new();
     used.into_iter()
         .filter_map(|used| {
             let mut entry = if far.iter().any(|place| used.path.starts_with(place)) {
                 as_listed(&used)
             } else {
                 // A folder its application wrote down as something else is still a folder.
-                directory::entry_of(&used.path).ok().filter(|entry| !entry.is_dir)?
+                directory::entry_of(&used.path, &nobody).ok().filter(|entry| !entry.is_dir)?
             };
             entry.details.used = Some(used.at);
             Some(entry)
@@ -969,7 +971,14 @@ impl FilePanel {
 
     /// Reads a folder typed into the search dialog against where this panel stands, as the
     /// path entry reads one, and answers with the folder or why it is not one.
-    pub fn folder_for(&self, text: &str, answer: impl FnOnce(Result<PathBuf, String>) + 'static) {
+    ///
+    /// Nothing is answered once `cancellable` is cancelled.
+    pub fn folder_for(
+        &self,
+        text: &str,
+        cancellable: &gio::Cancellable,
+        answer: impl FnOnce(Result<PathBuf, String>) + 'static,
+    ) {
         let text = text.trim();
         if text.is_empty() {
             answer(Ok(self.current_path()));
@@ -981,12 +990,16 @@ impl FilePanel {
                 answer(Err(tr!("Connect to \"{}\" first", uri)))
             }
             Some(crate::location::Target::Local(path)) => {
+                let cancellable = cancellable.clone();
                 glib::spawn_future_local(async move {
-                    let asked = path.clone();
+                    let (asked, given) = (path.clone(), cancellable.clone());
                     let kind = gio::spawn_blocking(move || {
-                        crate::gfile::query(&asked, true, None).map(|info| info.kind)
+                        crate::gfile::query(&asked, true, &given).map(|info| info.kind)
                     })
                     .await;
+                    if cancellable.is_cancelled() {
+                        return;
+                    }
                     let shown = utils::format_path_for_display(&path);
                     answer(match kind {
                         Ok(Ok(crate::gfile::Kind::Dir)) => Ok(path),

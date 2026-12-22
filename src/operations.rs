@@ -105,7 +105,7 @@ pub enum Footprint {
 }
 
 impl Footprint {
-    fn disks(&self) -> Vec<Disk> {
+    fn disks(&self, cancellable: &gio::Cancellable) -> Vec<Disk> {
         let mounts = crate::mounts::all(&crate::mounts::table());
         let paths: Vec<&Path> = match self {
             Footprint::Copy { sources, destination } => sources
@@ -114,7 +114,7 @@ impl Footprint {
                 .chain(std::iter::once(destination.as_path()))
                 .collect(),
             Footprint::Move { moves, merges } => {
-                if Self::only_renames(moves, *merges, &mounts) {
+                if Self::only_renames(moves, *merges, &mounts, cancellable) {
                     return Vec::new();
                 }
                 moves
@@ -128,7 +128,7 @@ impl Footprint {
         let mut disks = Vec::new();
         for path in paths {
             if asked.insert(path)
-                && let Some(disk) = disk_of(path)
+                && let Some(disk) = disk_of(path, cancellable)
                 && !disks.contains(&disk)
             {
                 disks.push(disk);
@@ -140,7 +140,12 @@ impl Footprint {
     /// Whether a move writes no data: every source is on its folder's filesystem, and no
     /// folder is merged into — a merge copies even there. Asked once a folder of sources
     /// and a folder they go to.
-    fn only_renames(moves: &[(PathBuf, PathBuf)], merges: bool, mounts: &HashSet<PathBuf>) -> bool {
+    fn only_renames(
+        moves: &[(PathBuf, PathBuf)],
+        merges: bool,
+        mounts: &HashSet<PathBuf>,
+        cancellable: &gio::Cancellable,
+    ) -> bool {
         if merges {
             return false;
         }
@@ -148,7 +153,9 @@ impl Footprint {
             .iter()
             .map(|(source, folder)| (standing_for(source, mounts), folder.as_path()))
             .collect();
-        pairs.into_iter().all(|(source, folder)| crate::gfile::same_filesystem(source, folder))
+        pairs
+            .into_iter()
+            .all(|(source, folder)| crate::gfile::same_filesystem(source, folder, cancellable))
     }
 }
 
@@ -165,8 +172,8 @@ fn standing_for<'a>(source: &'a Path, mounts: &HashSet<PathBuf>) -> &'a Path {
 
 /// The disk `path` is on; `None` where it cannot be asked — such an operation waits for
 /// nothing.
-pub fn disk_of(path: &Path) -> Option<Disk> {
-    let fs_id = crate::gfile::query(path, false, None).ok()?.fs_id?;
+pub fn disk_of(path: &Path, cancellable: &gio::Cancellable) -> Option<Disk> {
+    let fs_id = crate::gfile::query(path, false, cancellable).ok()?.fs_id?;
     Some(disk_for(&fs_id, Path::new("/sys/dev/block")))
 }
 
@@ -529,8 +536,10 @@ pub fn begin(
     });
 
     let weak = Rc::downgrade(&operation);
+    let cancellable = operation.progress.cancellable.clone();
     glib::spawn_future_local(async move {
-        let disks = gio::spawn_blocking(move || footprint.disks()).await.unwrap_or_default();
+        let disks =
+            gio::spawn_blocking(move || footprint.disks(&cancellable)).await.unwrap_or_default();
         if let Some(operation) = weak.upgrade() {
             tracing::debug!(id = operation.id, ?disks, "An operation's disks");
             *operation.disks.borrow_mut() = Some(disks);
@@ -908,7 +917,7 @@ mod tests {
     /// A deletion writes no data: it waits for no disk, whatever is busy.
     #[test]
     fn a_deletion_takes_no_turn() {
-        assert!(Footprint::Delete.disks().is_empty());
+        assert!(Footprint::Delete.disks(&crate::gfile::never()).is_empty());
     }
 
     /// The disk of a source is asked of its folder, once for all in it — of the source
@@ -935,7 +944,10 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let sources: Vec<PathBuf> = (0..100).map(|n| tmp.path().join(format!("{n}.txt"))).collect();
         let copy = Footprint::Copy { sources, destination: tmp.path().to_path_buf() };
-        assert_eq!(copy.disks(), disk_of(tmp.path()).into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            copy.disks(&crate::gfile::never()),
+            disk_of(tmp.path(), &crate::gfile::never()).into_iter().collect::<Vec<_>>()
+        );
     }
 
     /// A queued operation whose disks are still being worked out says so, not that its disk
@@ -1035,11 +1047,11 @@ mod tests {
 
         let mounts = crate::mounts::all(&crate::mounts::table());
         let back = vec![(one.clone(), b.clone()), (two.clone(), a.clone())];
-        assert!(Footprint::only_renames(&back, false, &mounts));
-        assert!(!Footprint::only_renames(&back, true, &mounts));
+        assert!(Footprint::only_renames(&back, false, &mounts, &crate::gfile::never()));
+        assert!(!Footprint::only_renames(&back, true, &mounts, &crate::gfile::never()));
         // /proc is no temporary folder's filesystem.
         let across = vec![(one, b), (two, PathBuf::from("/proc"))];
-        assert!(!Footprint::only_renames(&across, false, &mounts));
+        assert!(!Footprint::only_renames(&across, false, &mounts, &crate::gfile::never()));
     }
 
     #[test]

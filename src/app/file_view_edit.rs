@@ -79,8 +79,7 @@ impl AppWindow {
         let legacy = crate::decoding::legacy_encoding_here();
         glib::spawn_future_local(async move {
             let read =
-                gio::spawn_blocking(move || read_beginning(&path, legacy, Some(&cancellable)))
-                    .await;
+                gio::spawn_blocking(move || read_beginning(&path, legacy, &cancellable)).await;
             if let Ok(read) = read {
                 viewer.fill(read);
             }
@@ -235,7 +234,7 @@ struct Cut {
 fn read_beginning(
     file_path: &Path,
     legacy: crate::decoding::Legacy,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> std::io::Result<Viewed> {
     use std::io::Read;
 
@@ -287,7 +286,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let file = tmp.path().join("a");
         std::fs::write(&file, content).unwrap();
-        read_beginning(&file, LATIN, None).unwrap()
+        read_beginning(&file, LATIN, &crate::gfile::never()).unwrap()
     }
 
     fn text_of(viewed: Viewed) -> (String, Option<Cut>) {
@@ -347,7 +346,7 @@ mod tests {
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(name.unwrap().as_ptr(), 0o600) }, 0);
         for path in [fifo.as_path(), tmp.path()] {
-            match read_beginning(path, LATIN, None) {
+            match read_beginning(path, LATIN, &crate::gfile::never()) {
                 Ok(Viewed::NoContents { name }) => {
                     assert_eq!(name, path.file_name().unwrap().to_string_lossy());
                 }
@@ -365,6 +364,6 @@ mod tests {
         std::fs::write(&file, b"hello").unwrap();
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-        assert!(read_beginning(&file, LATIN, Some(&cancellable)).is_err());
+        assert!(read_beginning(&file, LATIN, &cancellable).is_err());
     }
 }

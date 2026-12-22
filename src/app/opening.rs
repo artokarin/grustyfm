@@ -7,7 +7,7 @@
 //! window of its own, as a two-panel file manager is used: one window, its panels pointed
 //! where the work is.
 
-use gtk::{gio, glib};
+use gtk::gio;
 use std::path::PathBuf;
 use tr::tr;
 
@@ -76,23 +76,6 @@ impl AppWindow {
         if paths.is_empty() {
             return;
         }
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            async move {
-                let read = gio::spawn_blocking(move || {
-                    paths.iter().map(|path| crate::file_panel::entry_of(path)).collect()
-                })
-                .await;
-                match read {
-                    Ok(Ok(items)) => window.present_properties(items),
-                    Ok(Err(error)) => {
-                        let error: std::io::Error = error;
-                        window.show_toast(&tr!("Could not show the properties: {}", error))
-                    }
-                    Err(_) => {}
-                }
-            }
-        ));
+        self.read_properties(paths, |error| tr!("Could not show the properties: {}", error));
     }
 }

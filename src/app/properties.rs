@@ -51,21 +51,28 @@ impl AppWindow {
             return;
         }
 
-        let folder = panel.current_path();
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            async move {
-                let read = gio::spawn_blocking(move || crate::file_panel::entry_of(&folder)).await;
-                match read {
-                    Ok(Ok(data)) => window.present_properties(vec![data]),
-                    Ok(Err(error)) => {
-                        window.show_toast(&tr!("Could not read the folder: {}", error))
-                    }
-                    Err(_) => {}
-                }
-            }
-        ));
+        self.read_properties(vec![panel.current_path()], |error| {
+            tr!("Could not read the folder: {}", error)
+        });
+    }
+
+    /// The properties window for `paths`, which no row stands for: each is read first, off the
+    /// main thread. `failed` says why it did not come up.
+    pub(super) fn read_properties(
+        &self,
+        paths: Vec<PathBuf>,
+        failed: impl FnOnce(&std::io::Error) -> String + 'static,
+    ) {
+        let read = move |cancellable: &gio::Cancellable| -> std::io::Result<Vec<EntryData>> {
+            paths.iter().map(|path| crate::file_panel::entry_of(path, cancellable)).collect()
+        };
+        let window = self.clone();
+        self.look_aside(tr!("Reading the properties..."), read, move |read| match read {
+            Some(Ok(items)) => window.present_properties(items),
+            Some(Err(error)) if crate::gfile::is_cancelled(&error) => {}
+            Some(Err(error)) => window.show_toast(&failed(&error)),
+            None => {}
+        });
     }
 
     pub(super) fn present_properties(&self, items: Vec<EntryData>) {
@@ -85,9 +92,6 @@ impl AppWindow {
         let rows = adw::PreferencesGroup::new();
         page.add(&rows);
         let toasts = adw::ToastOverlay::new();
-        // Permissions, owner and group, changeable — or, for a link alone, nothing to change.
-        let editor = super::permissions::groups(self, &window, &toasts, &items);
-
         // Whatever is still being asked for stops when the window goes.
         let cancellable = gio::Cancellable::new();
         window.connect_close_request(glib::clone!(
@@ -98,6 +102,9 @@ impl AppWindow {
                 glib::Propagation::Proceed
             }
         ));
+
+        // Permissions, owner and group, changeable — or, for a link alone, nothing to change.
+        let editor = super::permissions::groups(self, &window, &toasts, &items, &cancellable);
 
         match items.as_slice() {
             [one] => fill_one(&rows, one, &cancellable, editor.is_none()),

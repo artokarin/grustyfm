@@ -20,8 +20,15 @@
 //! - `gvfsd-fuse` implements neither `fsync` nor `flush`, and a file reaches its backend's
 //!   `close` only on FUSE `RELEASE`, which the kernel sends after `close(2)` has returned.
 //!
-//! Every function here blocks and is meant for the thread pool, except where a caller on
-//! the main thread uses GIO's own `*_future` variant instead.
+//! Every function here blocks and is meant for a worker, except where a caller on the main
+//! thread uses GIO's own `*_future` variant instead. **Each takes a `Cancellable`, and none can
+//! be passed over**: a call to a server may never be answered, and one made without it was
+//! what "Cancel" could not stop, wherever it was made. It is what the call is waited for until,
+//! too: to a far away place ([`is_far`]) the call is made aside ([`crate::aside`]), and let go
+//! once it is cancelled, whatever GIO and the kernel go on waiting for.
+
+// The one place such calls are made: `clippy.toml` refuses them anywhere else.
+#![allow(clippy::disallowed_methods)]
 
 use std::ffi::OsString;
 use std::io;
@@ -29,6 +36,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
+
+use crate::aside;
 
 /// What kind of object a path names, without following a link unless asked to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +117,91 @@ pub fn path_of(file: &gio::File) -> Option<PathBuf> {
     })
 }
 
+/// Whether what is at `path` is reached through gvfs, or through a network or a FUSE filesystem
+/// the system mounted ([`crate::mounts::is_far`]): a call there may never be answered. Asks
+/// nothing of the place itself, so the main thread may ask it.
+pub fn is_far(path: &Path) -> bool {
+    is_in_gvfs(path) || crate::mounts::is_far(path)
+}
+
+/// [`is_far`] of what is at `path` itself, a link there not followed: for a call that is about
+/// the name and not about what it leads to — a deletion, a rename.
+pub fn is_far_itself(path: &Path) -> bool {
+    is_in_gvfs(path) || crate::mounts::is_far_itself(path)
+}
+
+fn is_in_gvfs(path: &Path) -> bool {
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    path.starts_with(ROOT.get_or_init(crate::remote::gvfs_root))
+}
+
+/// A `Cancellable` nobody cancels, for a test that has no use for one.
+#[cfg(test)]
+pub fn never() -> gio::Cancellable {
+    gio::Cancellable::new()
+}
+
+/// Makes a call, aside where it is to a `far` place: see the module's notes.
+pub(crate) fn reach<T: Send + 'static>(
+    far: bool,
+    cancellable: &gio::Cancellable,
+    work: impl FnOnce(&gio::Cancellable) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    if !far {
+        return work(cancellable);
+    }
+    let given = cancellable.clone();
+    aside::call(cancellable, move || work(&given)).unwrap_or_else(|| Err(let_go()))
+}
+
+/// [`reach`] for a call to one file, what GIO answers turned into this module's errors. The
+/// call is about what is at `path` itself; [`reach_through`] is for one that follows a link.
+fn reach_file<T: Send + 'static>(
+    path: &Path,
+    cancellable: &gio::Cancellable,
+    work: impl FnOnce(&gio::File, &gio::Cancellable) -> Result<T, glib::Error> + Send + 'static,
+) -> io::Result<T> {
+    reach_known(path, is_far_itself(path), cancellable, work)
+}
+
+/// [`reach_file`] for a call that goes where a link at `path` leads.
+fn reach_through<T: Send + 'static>(
+    path: &Path,
+    cancellable: &gio::Cancellable,
+    work: impl FnOnce(&gio::File, &gio::Cancellable) -> Result<T, glib::Error> + Send + 'static,
+) -> io::Result<T> {
+    reach_known(path, is_far(path), cancellable, work)
+}
+
+fn reach_known<T: Send + 'static>(
+    path: &Path,
+    far: bool,
+    cancellable: &gio::Cancellable,
+    work: impl FnOnce(&gio::File, &gio::Cancellable) -> Result<T, glib::Error> + Send + 'static,
+) -> io::Result<T> {
+    let file = file(path);
+    reach(far, cancellable, move |cancellable| work(&file, cancellable).map_err(to_io))
+}
+
+/// What a call that was let go answers: that it was cancelled, as GIO says it.
+fn let_go() -> io::Error {
+    to_io(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))
+}
+
+/// A GIO object on its way to the thread that makes a call aside, or back.
+struct Loose<T>(T);
+
+// SAFETY: a GObject counts its references atomically, and neither a file's stream nor what a
+// listing gives belongs to a thread: whoever has it may use it. One thread at a time has it
+// here — it is moved to the helper for the call, and moved back with the answer.
+unsafe impl<T> Send for Loose<T> {}
+
+impl<T> Loose<T> {
+    fn take(self) -> T {
+        self.0
+    }
+}
+
 /// Converts a GIO error, keeping it inside so its code can still be read.
 ///
 /// The kind is what the code above this module looks at (`NotFound`, `AlreadyExists`, …);
@@ -166,12 +260,8 @@ pub fn is_cancelled(error: &io::Error) -> bool {
 /// that way was a link: `delete_tree` deleted it without emptying it and got "directory not
 /// empty", `is_dir` said no to a folder that was there, and "Replace" on one quietly merged.
 /// Measured on a GOA-mounted Drive; no other backend sets the flag.
-pub fn query(
-    path: &Path,
-    follow: bool,
-    cancellable: Option<&gio::Cancellable>,
-) -> io::Result<Info> {
-    query_info(path, follow, QUERY_ATTRIBUTES, cancellable).map(|info| info_of(&info))
+pub fn query(path: &Path, follow: bool, cancellable: &gio::Cancellable) -> io::Result<Info> {
+    query_info(path, follow, QUERY_ATTRIBUTES.to_owned(), info_of, cancellable)
 }
 
 /// [`query`], and what the backend calls the entry besides its name — [`Titles`] — in the
@@ -179,34 +269,59 @@ pub fn query(
 pub fn query_titled(
     path: &Path,
     follow: bool,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<(Info, Titles)> {
     let attributes = format!("{QUERY_ATTRIBUTES},{TITLE_ATTRIBUTES}");
-    let info = query_info(path, follow, &attributes, cancellable)?;
-    Ok((info_of(&info), titles_of(&info)))
+    query_info(path, follow, attributes, |info| (info_of(info), titles_of(info)), cancellable)
 }
 
-/// The backend's answer about `path`, a volatile link followed: see [`query`].
-fn query_info(
+/// The backend's answer about `path`, a volatile link followed: see [`query`]. `read` takes
+/// what is wanted out of it.
+fn query_info<T: Send + 'static>(
+    path: &Path,
+    follow: bool,
+    attributes: String,
+    read: impl FnOnce(&gio::FileInfo) -> T + Send + 'static,
+    cancellable: &gio::Cancellable,
+) -> io::Result<T> {
+    let far = if follow { is_far(path) } else { is_far_itself(path) };
+    reach_known(path, far, cancellable, move |file, cancellable| {
+        let ask = |flags| file.query_info(&attributes, flags, Some(cancellable));
+        let mut info = ask(if follow {
+            gio::FileQueryInfoFlags::NONE
+        } else {
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS
+        })?;
+        if !follow
+            && info.file_type() == gio::FileType::SymbolicLink
+            && info.boolean("standard::is-volatile")
+        {
+            info = ask(gio::FileQueryInfoFlags::NONE)?;
+        }
+        Ok(read(&info))
+    })
+}
+
+/// [`query`] for whatever `attributes` a caller wants, as GIO has them.
+pub fn info(
     path: &Path,
     follow: bool,
     attributes: &str,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<gio::FileInfo> {
-    let flags = if follow {
-        gio::FileQueryInfoFlags::NONE
-    } else {
-        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS
-    };
-    let info = file(path).query_info(attributes, flags, cancellable).map_err(to_io)?;
+    let read = |info: &gio::FileInfo| Loose(info.clone());
+    query_info(path, follow, attributes.to_owned(), read, cancellable).map(Loose::take)
+}
 
-    if !follow
-        && info.file_type() == gio::FileType::SymbolicLink
-        && info.boolean("standard::is-volatile")
-    {
-        return query_info(path, true, attributes, cancellable);
-    }
-    Ok(info)
+/// Which attributes of `path` its backend lets be changed.
+pub fn settable(
+    path: &Path,
+    cancellable: &gio::Cancellable,
+) -> io::Result<gio::FileAttributeInfoList> {
+    reach_through(path, cancellable, |file, cancellable| {
+        file.query_settable_attributes(Some(cancellable)).map(Loose)
+    })
+    .map(Loose::take)
 }
 
 fn info_of(info: &gio::FileInfo) -> Info {
@@ -244,30 +359,31 @@ fn info_of(info: &gio::FileInfo) -> Info {
     }
 }
 
-/// Whether anything — a broken link included — is at `path`.
-pub fn exists(path: &Path) -> bool {
-    query(path, false, None).is_ok()
+/// Whether anything — a broken link included — is at `path`. A call cancelled, or not answered,
+/// says no: see [`absent`].
+pub fn exists(path: &Path, cancellable: &gio::Cancellable) -> bool {
+    query(path, false, cancellable).is_ok()
 }
 
 /// Whether the backend answered that nothing is at `path` — a broken link is something.
 ///
 /// Not `!exists`: that takes every failed look for an answer, and a look fails for more
-/// reasons than absence — a server timing out, a `stat` refused. What a decision to delete
+/// reasons than absence — a server timing out, a `stat` refused, a cancellation. What a decision to delete
 /// or to write over rests on is this answer, and nothing short of it: a copy that took a
 /// file it could not look at for one it had made deleted the file when it failed.
-pub fn absent(path: &Path, cancellable: Option<&gio::Cancellable>) -> bool {
+pub fn absent(path: &Path, cancellable: &gio::Cancellable) -> bool {
     query(path, false, cancellable).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 /// Whether `path` is a directory itself — a link to one is not.
-pub fn is_dir(path: &Path) -> bool {
-    query(path, false, None).is_ok_and(|info| info.kind == Kind::Dir)
+pub fn is_dir(path: &Path, cancellable: &gio::Cancellable) -> bool {
+    query(path, false, cancellable).is_ok_and(|info| info.kind == Kind::Dir)
 }
 
 /// Whether `path` leads to a directory, a link to one included — `Path::is_dir`, which an
 /// administrator's place cannot answer (see [`crate::admin`]).
-pub fn leads_to_dir(path: &Path) -> bool {
-    query(path, true, None).is_ok_and(|info| info.kind == Kind::Dir)
+pub fn leads_to_dir(path: &Path, cancellable: &gio::Cancellable) -> bool {
+    query(path, true, cancellable).is_ok_and(|info| info.kind == Kind::Dir)
 }
 
 /// Whether both paths lie on one filesystem, so that one can be renamed onto the other.
@@ -282,11 +398,11 @@ pub fn leads_to_dir(path: &Path) -> bool {
 ///
 /// An administrator's place and the user's are never one: the backend hands on the local
 /// file's own `id::filesystem`, but a move from one to the other is a copy in gvfs.
-pub fn same_filesystem(a: &Path, b: &Path) -> bool {
+pub fn same_filesystem(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
     if crate::admin::is_admin(a) != crate::admin::is_admin(b) {
         return false;
     }
-    match (query(a, false, None), query(b, false, None)) {
+    match (query(a, false, cancellable), query(b, false, cancellable)) {
         (Ok(a), Ok(b)) => a.fs_id.is_some() && a.fs_id == b.fs_id,
         _ => false,
     }
@@ -297,8 +413,8 @@ pub fn same_filesystem(a: &Path, b: &Path) -> bool {
 /// Locally `id::file` is the device and inode, which catches a hard link and a path taken
 /// through a symbolic link. gvfs backends mostly leave it unset; there the URIs are
 /// compared, which is all the backend lets anyone see.
-pub fn same_file(a: &Path, b: &Path) -> bool {
-    match (query(a, true, None), query(b, true, None)) {
+pub fn same_file(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
+    match (query(a, true, cancellable), query(b, true, cancellable)) {
         (Ok(ia), Ok(ib)) => match (ia.file_id, ib.file_id) {
             (Some(x), Some(y)) => x == y,
             _ => file(a).uri() == file(b).uri(),
@@ -351,22 +467,61 @@ pub fn can_be_a_name(name: &std::ffi::OsStr) -> bool {
 /// The one way into a listing through GIO: `clippy.toml` refuses `enumerate_children`
 /// anywhere else, so that no walk can meet such a name.
 pub struct Listing {
-    enumerator: gio::FileEnumerator,
-    cancellable: Option<gio::Cancellable>,
+    folder: gio::File,
+    entries: Entries,
     passed_over: Vec<OsString>,
 }
 
+/// Where a [`Listing`] has its entries from.
+enum Entries {
+    /// Each asked for as it is wanted.
+    Asked(gio::FileEnumerator, gio::Cancellable),
+    /// Read to the end beforehand: a far away folder. Asking for the next entry is the one
+    /// call of gvfs's that never looks at its `Cancellable`.
+    Read(std::vec::IntoIter<Entry>),
+}
+
+type Entry = Result<gio::FileInfo, glib::Error>;
+
 /// Lists `dir` with `attributes` — `standard::name` among them whatever is asked. The
 /// cancellable reaches each entry's read too, which gio-rs's own iterator does not pass on.
-#[allow(clippy::disallowed_methods)]
 pub fn listing(
     dir: &gio::File,
     attributes: &str,
     flags: gio::FileQueryInfoFlags,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> Result<Listing, glib::Error> {
-    let enumerator = dir.enumerate_children(&with_name(attributes), flags, cancellable)?;
-    Ok(Listing { enumerator, cancellable: cancellable.cloned(), passed_over: Vec::new() })
+    let attributes = with_name(attributes);
+    let far = !dir.is_native() || dir.path().is_some_and(|dir| crate::mounts::is_far(&dir));
+    let entries = if far {
+        let (folder, given) = (dir.clone(), cancellable.clone());
+        let read = move || {
+            let enumerator = folder.enumerate_children(&attributes, flags, Some(&given))?;
+            let asked = std::iter::from_fn(|| next_entry(&enumerator, &given));
+            let mut entries: Vec<Entry> = Vec::new();
+            for entry in asked {
+                let last = entry.is_err();
+                entries.push(entry);
+                if last {
+                    break;
+                }
+            }
+            Ok(Loose(entries))
+        };
+        let read: Result<Loose<Vec<Entry>>, glib::Error> = aside::call(cancellable, read)
+            .unwrap_or_else(|| {
+                Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))
+            });
+        Entries::Read(read?.take().into_iter())
+    } else {
+        let enumerator = dir.enumerate_children(&attributes, flags, Some(cancellable))?;
+        Entries::Asked(enumerator, cancellable.clone())
+    };
+    Ok(Listing { folder: dir.clone(), entries, passed_over: Vec::new() })
+}
+
+fn next_entry(enumerator: &gio::FileEnumerator, cancellable: &gio::Cancellable) -> Option<Entry> {
+    enumerator.next_file(Some(cancellable)).transpose()
 }
 
 impl Listing {
@@ -377,25 +532,24 @@ impl Listing {
 
     /// The file an entry of this listing is.
     pub fn child(&self, info: &gio::FileInfo) -> gio::File {
-        self.enumerator.child(info)
+        self.folder.child(info.name())
     }
 }
 
 /// Each entry, or the error that ends the listing — after which there is nothing more to
 /// ask: a cancelled read answers the same error again every time.
 impl Iterator for Listing {
-    type Item = Result<gio::FileInfo, glib::Error>;
+    type Item = Entry;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            match self.enumerator.next_file(self.cancellable.as_ref()) {
-                Ok(Some(info)) => {
-                    if admitted(&self.enumerator, &info, &mut self.passed_over) {
-                        return Some(Ok(info));
-                    }
-                }
-                Ok(None) => return None,
-                Err(error) => return Some(Err(error)),
+            let entry = match &mut self.entries {
+                Entries::Asked(enumerator, cancellable) => next_entry(enumerator, cancellable)?,
+                Entries::Read(entries) => entries.next()?,
+            };
+            match entry {
+                Ok(info) if !admitted(&self.folder, &info, &mut self.passed_over) => {}
+                entry => return Some(entry),
             }
         }
     }
@@ -408,7 +562,6 @@ pub struct ListingFuture {
 }
 
 /// [`listing`], asked on the main loop.
-#[allow(clippy::disallowed_methods)]
 pub async fn listing_future(
     dir: &gio::File,
     attributes: &str,
@@ -434,7 +587,7 @@ impl ListingFuture {
             }
             let admitted: Vec<_> = batch
                 .into_iter()
-                .filter(|info| admitted(&self.enumerator, info, &mut self.passed_over))
+                .filter(|info| admitted(&self.enumerator.container(), info, &mut self.passed_over))
                 .collect();
             if !admitted.is_empty() {
                 return Ok(admitted);
@@ -453,17 +606,13 @@ fn with_name(attributes: &str) -> String {
 }
 
 /// Whether an entry is let through, its name noted if not.
-fn admitted(
-    enumerator: &gio::FileEnumerator,
-    info: &gio::FileInfo,
-    passed_over: &mut Vec<OsString>,
-) -> bool {
+fn admitted(folder: &gio::File, info: &gio::FileInfo, passed_over: &mut Vec<OsString>) -> bool {
     let name = info.name();
     if can_be_a_name(name.as_os_str()) {
         return true;
     }
     tracing::warn!(
-        folder = %enumerator.container().uri(),
+        folder = %folder.uri(),
         name = ?name,
         "Passed over an entry whose name no file can have"
     );
@@ -488,7 +637,7 @@ impl Children {
 }
 
 /// What is in a directory, sorted by name, links not followed.
-pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Children> {
+pub fn list_children(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<Children> {
     let mut listing = listing(
         &file(dir),
         TITLE_ATTRIBUTES,
@@ -507,11 +656,11 @@ pub fn list_children(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::
 }
 
 /// The [`Titles`] of one path.
-pub fn titles(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Titles> {
-    let info = file(path)
-        .query_info(TITLE_ATTRIBUTES, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancellable)
-        .map_err(to_io)?;
-    Ok(titles_of(&info))
+pub fn titles(path: &Path, cancellable: &gio::Cancellable) -> io::Result<Titles> {
+    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+    reach_file(path, cancellable, move |file, cancellable| {
+        file.query_info(TITLE_ATTRIBUTES, flags, Some(cancellable)).map(|info| titles_of(&info))
+    })
 }
 
 fn titles_of(info: &gio::FileInfo) -> Titles {
@@ -522,35 +671,295 @@ fn titles_of(info: &gio::FileInfo) -> Titles {
     }
 }
 
+/// What `O_DIRECT` asks of every read and write: the buffer's address, the length and the file
+/// offset all multiples of the device's logical block. 4096 covers both block sizes in
+/// use (512 and 4096), and a buffer of a megabyte is a multiple of it.
+pub const DIRECT_ALIGN: usize = 4096;
+
+/// A buffer whose start is aligned for `O_DIRECT`.
+///
+/// `Vec<u8>` promises an alignment of 1, so the vector is over-allocated by one block
+/// and the aligned window inside it is what gets used.
+#[derive(Default)]
+pub struct AlignedBuffer {
+    storage: Vec<u8>,
+    offset: usize,
+    len: usize,
+}
+
+impl AlignedBuffer {
+    pub fn new(len: usize) -> Self {
+        let storage = vec![0u8; len + DIRECT_ALIGN];
+        let offset = storage.as_ptr().align_offset(DIRECT_ALIGN);
+        Self { storage, offset, len }
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.storage[self.offset..self.offset + self.len]
+    }
+
+    /// Itself where it holds `len` bytes, or one that does.
+    fn holding(self, len: usize) -> Self {
+        if self.len >= len { self } else { Self::new(len) }
+    }
+}
+
 /// A file opened for reading, as `std::io::Read`, with the `Cancellable` on every call.
 ///
 /// `InputStream::into_read` would do for the reading itself, but it passes no
-/// `Cancellable`, so a read stuck on a dead server could not be interrupted.
+/// `Cancellable`, so a read stuck on a dead server could not be interrupted. A far away file is
+/// read aside, into a block that goes there and back with the stream: what is left behind with
+/// a read that was let go must not be the caller's.
 pub struct Reader<'a> {
-    stream: gio::FileInputStream,
-    cancellable: Option<&'a gio::Cancellable>,
+    /// `None` once a call on it was let go: it is where that call is.
+    stream: Option<gio::FileInputStream>,
+    far: bool,
+    block: AlignedBuffer,
+    cancellable: &'a gio::Cancellable,
 }
 
 impl io::Read for Reader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.stream.read(buffer, self.cancellable).map_err(to_io)
+        if !self.far {
+            let stream = self.stream.as_ref().ok_or_else(let_go)?;
+            return stream.read(buffer, Some(self.cancellable)).map_err(to_io);
+        }
+        let wanted = buffer.len();
+        let mut block = std::mem::take(&mut self.block).holding(wanted);
+        let given = self.cancellable.clone();
+        let (block, read) = self.aside(move |stream| {
+            let read = stream.read(&mut block.as_mut_slice()[..wanted], Some(&given));
+            (block, read)
+        })?;
+        self.block = block;
+        let read = read.map_err(to_io)?;
+        buffer[..read].copy_from_slice(&self.block.as_mut_slice()[..read]);
+        Ok(read)
     }
 }
 
 impl Reader<'_> {
+    /// Makes a call on the stream, on the helper thread.
+    fn aside<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&gio::FileInputStream) -> T + Send + 'static,
+    ) -> io::Result<T> {
+        let stream = Loose(self.stream.take().ok_or_else(let_go)?);
+        let answer = aside::call_or(
+            self.cancellable,
+            move || {
+                let stream = stream.take();
+                let answer = work(&stream);
+                (Loose(stream), answer)
+            },
+            |(stream, _)| {
+                let _ = stream.take().close(Some(&cancelled()));
+            },
+        );
+        let (stream, answer) = answer.ok_or_else(let_go)?;
+        self.stream = Some(stream.take());
+        Ok(answer)
+    }
+
     /// The descriptor under the stream: there for a file of this machine's, `None` for one
     /// a gvfs backend reads.
     pub fn descriptor(&self) -> Option<std::os::fd::RawFd> {
-        use std::os::fd::AsRawFd;
-        self.stream
-            .dynamic_cast_ref::<gio_unix::FileDescriptorBased>()
-            .map(|based| based.as_raw_fd())
+        self.stream.as_ref().and_then(descriptor)
+    }
+
+    /// Has the kernel write out what of the file is not on the disk yet and forget what it has
+    /// of it, so that it is read from the disk. Allowed on a file opened for reading.
+    pub fn drop_from_cache(&mut self) -> io::Result<()> {
+        let drop_it = |stream: &gio::FileInputStream| {
+            let Some(fd) = descriptor(stream) else { return Ok(()) };
+            // SAFETY: plain calls on a descriptor the stream owns and keeps open.
+            unsafe {
+                if libc::fdatasync(fd) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED);
+            }
+            Ok(())
+        };
+        if self.far {
+            self.aside(drop_it)?
+        } else {
+            drop_it(self.stream.as_ref().ok_or_else(let_go)?)
+        }
     }
 }
 
-pub fn read<'a>(path: &Path, cancellable: Option<&'a gio::Cancellable>) -> io::Result<Reader<'a>> {
-    let stream = file(path).read(cancellable).map_err(to_io)?;
-    Ok(Reader { stream, cancellable })
+impl Drop for Reader<'_> {
+    /// Dropped, the stream would be closed with no `Cancellable`, and a server that had stopped
+    /// answering waited for after all. Waited for otherwise: a Windows share deletes no file
+    /// that is still open, and a move deletes the source next.
+    fn drop(&mut self) {
+        if self.far && self.stream.is_some() {
+            let given = self.cancellable.clone();
+            let _ = self.aside(move |stream| {
+                let _ = stream.close(Some(&given));
+            });
+        }
+    }
+}
+
+/// The descriptor under a stream, where there is one.
+fn descriptor(stream: &impl IsA<glib::Object>) -> Option<std::os::fd::RawFd> {
+    use std::os::fd::AsRawFd;
+    stream.dynamic_cast_ref::<gio_unix::FileDescriptorBased>().map(|based| based.as_raw_fd())
+}
+
+/// A `Cancellable` that is cancelled already.
+fn cancelled() -> gio::Cancellable {
+    let cancellable = gio::Cancellable::new();
+    cancellable.cancel();
+    cancellable
+}
+
+pub fn read<'a>(path: &Path, cancellable: &'a gio::Cancellable) -> io::Result<Reader<'a>> {
+    let far = is_far(path);
+    let opened = reach_known(path, far, cancellable, |file, cancellable| {
+        file.read(Some(cancellable)).map(Loose)
+    })?;
+    let stream = Some(opened.take());
+    Ok(Reader { stream, far, block: AlignedBuffer::default(), cancellable })
+}
+
+/// A file opened for writing. A far away one is written aside, as it is read ([`Reader`]).
+///
+/// Its calls are waited for until `until`, and not until the operation is cancelled: that ends
+/// the call, as GIO has it, but what is being written has to be finished with — its stream
+/// closed, and the file deleted — and a stream left behind in a call cannot be.
+/// ([`crate::aside::Patience`].)
+pub struct Writer {
+    /// `None` once a call on it was let go, or it is closed.
+    stream: Option<gio::FileOutputStream>,
+    far: bool,
+    block: AlignedBuffer,
+    until: gio::Cancellable,
+}
+
+impl Writer {
+    /// Opens the file at `path` with `open`. A cancelled `cancellable` stops it beforehand; once
+    /// asked for, it is waited for: a server that had made the file and was not listened to left
+    /// an empty one that nobody knew of.
+    fn open(
+        path: &Path,
+        cancellable: &gio::Cancellable,
+        until: &gio::Cancellable,
+        open: impl FnOnce(&gio::File, &gio::Cancellable) -> Result<gio::FileOutputStream, glib::Error>
+        + Send
+        + 'static,
+    ) -> io::Result<Self> {
+        if cancellable.is_cancelled() {
+            return Err(let_go());
+        }
+        let far = is_far_itself(path);
+        let opened = reach_known(path, far, until, |file, until| open(file, until).map(Loose))?;
+        Ok(Writer {
+            stream: Some(opened.take()),
+            far,
+            block: AlignedBuffer::default(),
+            until: until.clone(),
+        })
+    }
+
+    /// The descriptor under the stream: there for a file of this machine's, `None` for one
+    /// a gvfs backend writes.
+    pub fn descriptor(&self) -> Option<std::os::fd::RawFd> {
+        self.stream.as_ref().and_then(descriptor)
+    }
+
+    /// Makes a call on the stream, on the helper thread where the file is far away.
+    fn call<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&gio::FileOutputStream) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
+        if !self.far {
+            return work(self.stream.as_ref().ok_or_else(let_go)?);
+        }
+        let stream = Loose(self.stream.take().ok_or_else(let_go)?);
+        let answer = aside::call_or(
+            &self.until,
+            move || {
+                let stream = stream.take();
+                let answer = work(&stream);
+                (Loose(stream), answer)
+            },
+            |(stream, _)| {
+                let _ = stream.take().close(Some(&cancelled()));
+            },
+        );
+        let (stream, answer) = answer.ok_or_else(let_go)?;
+        self.stream = Some(stream.take());
+        answer
+    }
+
+    pub fn write_all(&mut self, bytes: &[u8], cancellable: &gio::Cancellable) -> io::Result<()> {
+        fn write(
+            stream: &gio::FileOutputStream,
+            bytes: &[u8],
+            cancellable: &gio::Cancellable,
+        ) -> io::Result<()> {
+            match stream.write_all(bytes, Some(cancellable)) {
+                Ok((_, None)) => Ok(()),
+                Ok((_, Some(error))) | Err(error) => Err(to_io(error)),
+            }
+        }
+        if !self.far {
+            return write(self.stream.as_ref().ok_or_else(let_go)?, bytes, cancellable);
+        }
+        let count = bytes.len();
+        let mut block = std::mem::take(&mut self.block).holding(count);
+        block.as_mut_slice()[..count].copy_from_slice(bytes);
+        let given = cancellable.clone();
+        self.block = self.call(move |stream| {
+            write(stream, &block.as_mut_slice()[..count], &given).map(|()| block)
+        })?;
+        Ok(())
+    }
+
+    /// Waits until what is written is on the disk: the `data` alone, or all there is about the
+    /// file. A gvfs stream has no descriptor, and its backend decides that itself.
+    pub fn sync(&mut self, data: bool) -> io::Result<()> {
+        self.call(move |stream| {
+            let Some(fd) = descriptor(stream) else { return Ok(()) };
+            // SAFETY: a descriptor the stream owns and keeps open until close.
+            let done = unsafe { if data { libc::fdatasync(fd) } else { libc::fsync(fd) } };
+            if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+        })
+    }
+
+    /// Completes the file, for the last call on it.
+    pub fn close(&mut self, cancellable: &gio::Cancellable) -> io::Result<()> {
+        let given = cancellable.clone();
+        let closed = self.call(move |stream| stream.close(Some(&given)).map_err(to_io));
+        self.stream = None;
+        closed
+    }
+
+    /// Closes the file unfinished, for the last call on it: nothing if that is done already.
+    ///
+    /// On this machine with a cancelled `Cancellable`: the stream's finalizer would close it
+    /// *normally*, completing the replacement with whatever had been written so far. Closed
+    /// cancelled, GIO discards the temporary file and the old content stays (checked).
+    ///
+    /// On a server it is closed normally. The backend completes it either way, and going before
+    /// it has would let the deletion that follows overtake it: a camera and WebDAV take the
+    /// whole file up as it is closed, and one that came after its own deletion would stay.
+    pub fn give_up(&mut self) {
+        if self.stream.is_none() {
+            return;
+        }
+        let how = if self.descriptor().is_some() { cancelled() } else { self.until.clone() };
+        let _ = self.close(&how);
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.give_up();
+    }
 }
 
 /// Opens `path` for writing its whole content anew.
@@ -565,22 +974,17 @@ pub fn read<'a>(path: &Path, cancellable: Option<&'a gio::Cancellable>) -> io::R
 /// its own name from the first byte — but a new file is made with [`create`], which says
 /// whether it was made.
 ///
-/// **The stream must be closed, never merely dropped, on a failure**: its finalizer
-/// closes it normally, which completes the replacement with whatever was written so far.
-/// Cancel the `Cancellable` and then close — GIO then discards the temporary file and the
-/// old content stays (checked).
+/// What was written so far must not go in the old one's place on a failure:
+/// [`Writer::give_up`]. `until`: see [`Writer`].
 pub fn replace(
     path: &Path,
-    cancellable: Option<&gio::Cancellable>,
-) -> io::Result<gio::FileOutputStream> {
-    file(path)
-        .replace(
-            None,
-            false,
-            gio::FileCreateFlags::PRIVATE | gio::FileCreateFlags::REPLACE_DESTINATION,
-            cancellable,
-        )
-        .map_err(to_io)
+    cancellable: &gio::Cancellable,
+    until: &gio::Cancellable,
+) -> io::Result<Writer> {
+    let flags = gio::FileCreateFlags::PRIVATE | gio::FileCreateFlags::REPLACE_DESTINATION;
+    Writer::open(path, cancellable, until, move |file, until| {
+        file.replace(None, false, flags, Some(until))
+    })
 }
 
 /// Opens a new file at `path` for writing: `g_file_create`, 0600 as [`replace`] makes one.
@@ -589,9 +993,12 @@ pub fn replace(
 /// fails may delete.
 pub fn create(
     path: &Path,
-    cancellable: Option<&gio::Cancellable>,
-) -> io::Result<gio::FileOutputStream> {
-    file(path).create(gio::FileCreateFlags::PRIVATE, cancellable).map_err(to_io)
+    cancellable: &gio::Cancellable,
+    until: &gio::Cancellable,
+) -> io::Result<Writer> {
+    Writer::open(path, cancellable, until, |file, until| {
+        file.create(gio::FileCreateFlags::PRIVATE, Some(until))
+    })
 }
 
 /// Renames within the same folder: `g_file_set_display_name`.
@@ -607,9 +1014,12 @@ pub fn create(
 pub fn rename_in_place(
     path: &Path,
     new_name: &str,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<()> {
-    file(path).set_display_name(new_name, cancellable).map(drop).map_err(to_io)
+    let new_name = new_name.to_owned();
+    reach_file(path, cancellable, move |file, cancellable| {
+        file.set_display_name(&new_name, Some(cancellable)).map(drop)
+    })
 }
 
 /// Renames `path` to `new_path`, which is in the same folder.
@@ -617,11 +1027,7 @@ pub fn rename_in_place(
 /// Through [`rename_in_place`] whenever the new name can be a display name, which is the
 /// only rename every backend does properly. A name that is not UTF-8 cannot be one; such
 /// names only occur on local disks, where [`move_to`] is a plain `rename(2)`.
-pub fn rename_to(
-    path: &Path,
-    new_path: &Path,
-    cancellable: Option<&gio::Cancellable>,
-) -> io::Result<()> {
+pub fn rename_to(path: &Path, new_path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
     match new_path.file_name().and_then(|name| name.to_str()) {
         Some(name) => rename_in_place(path, name, cancellable),
         None => move_to(path, new_path, cancellable),
@@ -633,21 +1039,23 @@ pub fn rename_to(
 /// `NO_FALLBACK_FOR_MOVE`: where the backend cannot move natively, this fails with
 /// `NotSupported` instead of quietly copying and deleting — the caller has a copy engine
 /// with progress, pause and cancel of its own to fall back to.
-pub fn move_to(
+pub fn move_to(source: &Path, target: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
+    move_with(source, target, gio::FileCopyFlags::OVERWRITE, cancellable)
+}
+
+fn move_with(
     source: &Path,
     target: &Path,
-    cancellable: Option<&gio::Cancellable>,
+    flags: gio::FileCopyFlags,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<()> {
-    file(source)
-        .move_(
-            &file(target),
-            gio::FileCopyFlags::OVERWRITE
-                | gio::FileCopyFlags::NOFOLLOW_SYMLINKS
-                | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE,
-            cancellable,
-            None,
-        )
-        .map_err(to_io)
+    let flags =
+        flags | gio::FileCopyFlags::NOFOLLOW_SYMLINKS | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE;
+    let far = is_far_itself(source) || is_far_itself(target);
+    let (source, target) = (file(source), file(target));
+    reach(far, cancellable, move |cancellable| {
+        source.move_(&target, flags, Some(cancellable), None).map_err(to_io)
+    })
 }
 
 /// Moves `source` to `target` only where nothing is there, never following a link: what
@@ -656,23 +1064,17 @@ pub fn move_to(
 ///
 /// GIO looks before it renames, locally an `lstat`, so something that turns up between the
 /// two is not seen; the window is that of one call, where it used to be the whole move.
-pub fn move_new(
-    source: &Path,
-    target: &Path,
-    cancellable: Option<&gio::Cancellable>,
-) -> io::Result<()> {
-    file(source)
-        .move_(
-            &file(target),
-            gio::FileCopyFlags::NOFOLLOW_SYMLINKS | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE,
-            cancellable,
-            None,
-        )
-        .map_err(to_io)
+pub fn move_new(source: &Path, target: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
+    move_with(source, target, gio::FileCopyFlags::NONE, cancellable)
 }
 
-pub fn delete(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
-    file(path).delete(cancellable).map_err(to_io)
+pub fn delete(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
+    reach_file(path, cancellable, |file, cancellable| file.delete(Some(cancellable)))
+}
+
+/// Puts `path` into the wastebasket.
+pub fn trash(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
+    reach_file(path, cancellable, |file, cancellable| file.trash(Some(cancellable)))
 }
 
 /// `path` and everything under it, each folder after its contents and those by name — the
@@ -685,7 +1087,7 @@ pub fn delete(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result
 /// it was, overflowed the thread's stack in a tree some thousands of folders deep.
 pub fn contents_first(
     path: &Path,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
     mut go_on: impl FnMut() -> bool,
 ) -> io::Result<Vec<PathBuf>> {
     let mut entries = Vec::new();
@@ -713,53 +1115,81 @@ pub fn contents_first(
 
 /// Deletes `path` and everything under it, `remove_dir_all` style, in the order
 /// [`contents_first`] gives — the whole tree read before anything goes, so that one that
-/// cannot be read is left whole.
-pub fn delete_tree(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
-    for entry in contents_first(path, cancellable, || true)? {
+/// cannot be read is left whole. `heard` is told of every answer on the way.
+pub fn delete_tree(
+    path: &Path,
+    cancellable: &gio::Cancellable,
+    heard: impl Fn(),
+) -> io::Result<()> {
+    let go_on = || {
+        heard();
+        true
+    };
+    for entry in contents_first(path, cancellable, go_on)? {
         delete(&entry, cancellable)?;
+        heard();
     }
     Ok(())
 }
 
 /// Creates a directory and any missing parents; an existing directory is not an error.
-pub fn make_dir_all(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
-    match file(path).make_directory_with_parents(cancellable) {
-        Ok(()) => Ok(()),
-        Err(error) if error.matches(gio::IOErrorEnum::Exists) => {
-            if query(path, true, cancellable)?.kind == Kind::Dir {
-                Ok(())
-            } else {
-                Err(to_io(error))
-            }
+pub fn make_dir_all(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
+    let made = reach_through(path, cancellable, |file, cancellable| {
+        file.make_directory_with_parents(Some(cancellable))
+    });
+    match made {
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && query(path, true, cancellable)?.kind == Kind::Dir =>
+        {
+            Ok(())
         }
-        Err(error) => Err(to_io(error)),
+        made => made,
     }
 }
 
 /// Makes the folder `path`, which must not be there yet — its parent must: anything
 /// already in its place, a folder too, fails with `AlreadyExists` (`g_file_make_directory`).
-pub fn make_dir(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
-    file(path).make_directory(cancellable).map_err(to_io)
+pub fn make_dir(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
+    reach_file(path, cancellable, |file, cancellable| file.make_directory(Some(cancellable)))
 }
 
 pub fn make_symlink(
     path: &Path,
     link_target: &Path,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<()> {
-    file(path).make_symbolic_link(link_target, cancellable).map_err(to_io)
+    let link_target = link_target.to_path_buf();
+    reach_file(path, cancellable, move |file, cancellable| {
+        file.make_symbolic_link(&link_target, Some(cancellable))
+    })
+}
+
+/// Makes another name for the file at `source`. GIO has no call for it: `linkat` with no flags,
+/// so a source that is a link is linked as itself, as `ln` does.
+pub fn make_hard_link(
+    source: &Path,
+    link: &Path,
+    cancellable: &gio::Cancellable,
+) -> io::Result<()> {
+    let (source, link) = (source.to_path_buf(), link.to_path_buf());
+    reach(is_far_itself(&source) || is_far_itself(&link), cancellable, move |_| {
+        std::fs::hard_link(source, link)
+    })
+}
+
+/// `path` with every link on the way resolved: `realpath`.
+pub fn real_path(path: &Path, cancellable: &gio::Cancellable) -> io::Result<PathBuf> {
+    let path = path.to_path_buf();
+    reach(is_far(&path), cancellable, move |_| path.canonicalize())
 }
 
 /// Sets the permission bits of `path` itself, never of what a link points at.
-pub fn set_mode(path: &Path, mode: u32, cancellable: Option<&gio::Cancellable>) -> io::Result<()> {
-    file(path)
-        .set_attribute_uint32(
-            "unix::mode",
-            mode & 0o7777,
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            cancellable,
-        )
-        .map_err(to_io)
+pub fn set_mode(path: &Path, mode: u32, cancellable: &gio::Cancellable) -> io::Result<()> {
+    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+    reach_file(path, cancellable, move |file, cancellable| {
+        file.set_attribute_uint32("unix::mode", mode & 0o7777, flags, Some(cancellable))
+    })
 }
 
 /// Sets when a file or a folder was last changed — never a link, which has
@@ -769,24 +1199,26 @@ pub fn set_mode(path: &Path, mode: u32, cancellable: Option<&gio::Cancellable>) 
 /// Two attributes, the seconds first. A backend that keeps whole seconds (sftp) refuses the
 /// second one, and the time is set all the same; one that sets no times (WebDAV) refuses the
 /// first, with `Unsupported`.
-pub fn set_modified(
-    path: &Path,
-    when: Modified,
-    cancellable: Option<&gio::Cancellable>,
-) -> io::Result<()> {
-    let file = file(path);
+pub fn set_modified(path: &Path, when: Modified, cancellable: &gio::Cancellable) -> io::Result<()> {
     let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
-    file.set_attribute_uint64("time::modified", when.seconds, flags, cancellable).map_err(to_io)?;
-    if when.nanos != 0 {
-        let _ = file.set_attribute_uint32("time::modified-nsec", when.nanos, flags, cancellable);
-    }
-    Ok(())
+    reach_file(path, cancellable, move |file, cancellable| {
+        let asked = Some(cancellable);
+        file.set_attribute_uint64("time::modified", when.seconds, flags, asked)?;
+        if when.nanos != 0 {
+            let _ = file.set_attribute_uint32("time::modified-nsec", when.nanos, flags, asked);
+        }
+        Ok(())
+    })
 }
 
 /// Sets when the link at `path` was last changed, and not the file it points at: with the C
 /// library's `utimensat`, since GIO cannot (see [`set_modified`]). `Unsupported` for a link
 /// that is not a file of this machine's own.
-pub fn set_link_modified(path: &Path, when: Modified) -> io::Result<()> {
+pub fn set_link_modified(
+    path: &Path,
+    when: Modified,
+    cancellable: &gio::Cancellable,
+) -> io::Result<()> {
     if !file(path).is_native() {
         return Err(io::ErrorKind::Unsupported.into());
     }
@@ -797,11 +1229,13 @@ pub fn set_link_modified(path: &Path, when: Modified) -> io::Result<()> {
         tv_nsec: when.nanos.into(),
     };
     let times = [accessed, modified];
-    // SAFETY: the path ends in a NUL and the two times are there for the call to read.
-    let done = unsafe {
-        libc::utimensat(libc::AT_FDCWD, link.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW)
-    };
-    if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    reach(is_far_itself(path), cancellable, move |_| {
+        let (link, times) = (link.as_ptr(), times.as_ptr());
+        // SAFETY: the path ends in a NUL and the two times are there for the call to read.
+        let done =
+            unsafe { libc::utimensat(libc::AT_FDCWD, link, times, libc::AT_SYMLINK_NOFOLLOW) };
+        if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    })
 }
 
 #[cfg(test)]
@@ -818,7 +1252,7 @@ mod tests {
         let top = deep::tree(tmp.path());
         let walked = top.clone();
         let entries =
-            deep::on_a_small_stack(move || contents_first(&walked, None, || true).unwrap());
+            deep::on_a_small_stack(move || contents_first(&walked, &never(), || true).unwrap());
         assert_eq!(entries.len(), deep::DEPTH + 1);
         assert!(entries[0].ends_with("leaf.txt"));
         assert_eq!(entries.last(), Some(&top));
@@ -838,14 +1272,14 @@ mod tests {
         let link = dir.path().join("link");
         std::os::unix::fs::symlink("f.txt", &link).unwrap();
 
-        let info = query(&file_path, false, None).unwrap();
+        let info = query(&file_path, false, &never()).unwrap();
         assert_eq!((info.kind, info.size), (Kind::File, 5));
-        assert_eq!(query(&sub, false, None).unwrap().kind, Kind::Dir);
+        assert_eq!(query(&sub, false, &never()).unwrap().kind, Kind::Dir);
 
-        let link_info = query(&link, false, None).unwrap();
+        let link_info = query(&link, false, &never()).unwrap();
         assert_eq!(link_info.kind, Kind::Symlink);
         assert_eq!(link_info.symlink_target.as_deref(), Some(Path::new("f.txt")));
-        assert_eq!(query(&link, true, None).unwrap().kind, Kind::File);
+        assert_eq!(query(&link, true, &never()).unwrap().kind, Kind::File);
     }
 
     /// Followed or not, a link that leads nowhere is still there — and still a link.
@@ -855,9 +1289,9 @@ mod tests {
         let link = dir.path().join("broken");
         std::os::unix::fs::symlink("/nowhere/at/all", &link).unwrap();
 
-        assert!(exists(&link));
-        assert_eq!(query(&link, false, None).unwrap().kind, Kind::Symlink);
-        assert_eq!(query(&link, true, None).unwrap().kind, Kind::Symlink);
+        assert!(exists(&link, &never()));
+        assert_eq!(query(&link, false, &never()).unwrap().kind, Kind::Symlink);
+        assert_eq!(query(&link, true, &never()).unwrap().kind, Kind::Symlink);
     }
 
     /// Absent is the backend's answer that nothing is there, and only that: a look that
@@ -870,27 +1304,81 @@ mod tests {
         let link = dir.path().join("broken");
         std::os::unix::fs::symlink("/nowhere/at/all", &link).unwrap();
 
-        assert!(absent(&dir.path().join("missing"), None));
-        assert!(!absent(&file, None));
-        assert!(!absent(&link, None));
+        assert!(absent(&dir.path().join("missing"), &never()));
+        assert!(!absent(&file, &never()));
+        assert!(!absent(&link, &never()));
         let through_a_file = file.join("inside");
-        assert!(query(&through_a_file, false, None).is_err());
-        assert!(!absent(&through_a_file, None));
+        assert!(query(&through_a_file, false, &never()).is_err());
+        assert!(!absent(&through_a_file, &never()));
     }
 
     #[test]
     fn a_missing_path_is_not_found() {
-        let error = query(Path::new("/nowhere/at/all"), false, None).unwrap_err();
+        let error = query(Path::new("/nowhere/at/all"), false, &never()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(gio_code(&error), Some(gio::IOErrorEnum::NotFound));
-        assert!(!exists(Path::new("/nowhere/at/all")));
+        assert!(!exists(Path::new("/nowhere/at/all"), &never()));
+    }
+
+    /// A call to a far away place that never comes back is let go once it is cancelled — here the
+    /// opening of a FIFO nobody writes to — and says that it was cancelled. What it was made on
+    /// goes with it: the next call is made all the same.
+    #[test]
+    fn a_far_call_that_never_ends_is_let_go() {
+        let dir = tmp();
+        let _far = crate::mounts::pretended::mounted_at(dir.path());
+        let fifo = dir.path().join("fifo");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: the path ends in a NUL.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+
+        let cancellable = gio::Cancellable::new();
+        let later = cancellable.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            later.cancel();
+        });
+        let error = read(&fifo, &cancellable).err().expect("a FIFO nobody writes to was opened");
+        assert!(is_cancelled(&error), "{error}");
+        assert!(exists(&fifo, &never()));
+
+        // It ends after all, so that the test leaves no thread behind in it.
+        drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    }
+
+    /// A stream is read, written and closed aside as it is directly, block by block.
+    #[test]
+    fn a_far_file_is_written_and_read_whole() {
+        use io::Read;
+        let dir = tmp();
+        let _far = crate::mounts::pretended::mounted_at(dir.path());
+        let path = dir.path().join("f");
+        let nobody = never();
+        let content: Vec<u8> = (0..100_000u32).map(|n| (n % 251) as u8).collect();
+
+        let mut writer = create(&path, &nobody, &nobody).unwrap();
+        for block in content.chunks(7_000) {
+            writer.write_all(block, &nobody).unwrap();
+        }
+        writer.sync(false).unwrap();
+        writer.close(&nobody).unwrap();
+        assert_eq!(
+            create(&path, &nobody, &nobody).err().unwrap().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+
+        let mut read_back = Vec::new();
+        read(&path, &nobody).unwrap().read_to_end(&mut read_back).unwrap();
+        assert!(read_back == content, "{} bytes of {}", read_back.len(), content.len());
+        let listed = list_children(dir.path(), &nobody).unwrap().entries;
+        assert_eq!(listed.iter().map(|child| &child.name).collect::<Vec<_>>(), ["f"]);
     }
 
     #[test]
     fn a_cancelled_call_says_so() {
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-        let error = query(Path::new("/"), false, Some(&cancellable)).unwrap_err();
+        let error = query(Path::new("/"), false, &cancellable).unwrap_err();
         assert!(is_cancelled(&error));
     }
 
@@ -900,7 +1388,7 @@ mod tests {
         for name in ["b", "a", "c"] {
             std::fs::write(dir.path().join(name), b"").unwrap();
         }
-        let children = list_children(dir.path(), None).unwrap();
+        let children = list_children(dir.path(), &never()).unwrap();
         let names: Vec<_> = children.entries.into_iter().map(|child| child.name).collect();
         assert_eq!(names, vec!["a", "b", "c"]);
         assert!(children.passed_over.is_empty());
@@ -931,7 +1419,7 @@ mod tests {
         std::fs::write(tree.join("inner/x.txt"), b"x").unwrap();
         std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
 
-        delete_tree(&tree, None).unwrap();
+        delete_tree(&tree, &never(), || ()).unwrap();
 
         assert!(!tree.exists());
         assert!(outside.join("keep.txt").exists());
@@ -941,8 +1429,8 @@ mod tests {
     fn making_a_directory_that_exists_is_not_an_error() {
         let dir = tmp();
         let nested = dir.path().join("a/b/c");
-        make_dir_all(&nested, None).unwrap();
-        make_dir_all(&nested, None).unwrap();
+        make_dir_all(&nested, &never()).unwrap();
+        make_dir_all(&nested, &never()).unwrap();
         assert!(nested.is_dir());
     }
 
@@ -951,7 +1439,7 @@ mod tests {
         let dir = tmp();
         let path = dir.path().join("f");
         std::fs::write(&path, b"").unwrap();
-        assert!(make_dir_all(&path, None).is_err());
+        assert!(make_dir_all(&path, &never()).is_err());
     }
 
     #[test]
@@ -964,12 +1452,12 @@ mod tests {
         let other = dir.path().join("other");
         std::fs::write(&other, b"").unwrap();
 
-        assert!(same_filesystem(&a, dir.path()));
-        assert!(same_file(&a, &hard));
-        assert!(!same_file(&a, &other));
+        assert!(same_filesystem(&a, dir.path(), &never()));
+        assert!(same_file(&a, &hard, &never()));
+        assert!(!same_file(&a, &other, &never()));
         // Decided before anything is asked: a query would reach for the admin backend.
         if let Some(admin) = crate::admin::path_of(dir.path()) {
-            assert!(!same_filesystem(&a, &admin));
+            assert!(!same_filesystem(&a, &admin, &never()));
         }
     }
 
@@ -998,7 +1486,7 @@ mod tests {
         let a = dir.path().join("a.txt");
         std::fs::write(&a, b"content").unwrap();
 
-        rename_in_place(&a, "b.txt", None).unwrap();
+        rename_in_place(&a, "b.txt", &never()).unwrap();
 
         assert!(!a.exists());
         assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"content");
@@ -1012,7 +1500,7 @@ mod tests {
         std::fs::write(&path, b"some content").unwrap();
 
         let mut content = Vec::new();
-        read(&path, None).unwrap().read_to_end(&mut content).unwrap();
+        read(&path, &never()).unwrap().read_to_end(&mut content).unwrap();
         assert_eq!(content, b"some content");
     }
 
@@ -1023,9 +1511,9 @@ mod tests {
         let path = dir.path().join("f");
         std::fs::write(&path, b"").unwrap();
 
-        set_mode(&path, 0o100640, None).unwrap();
+        set_mode(&path, 0o100640, &never()).unwrap();
 
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777, 0o640);
-        assert_eq!(query(&path, false, None).unwrap().mode.map(|m| m & 0o7777), Some(0o640));
+        assert_eq!(query(&path, false, &never()).unwrap().mode.map(|m| m & 0o7777), Some(0o640));
     }
 }

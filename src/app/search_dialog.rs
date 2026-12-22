@@ -225,6 +225,8 @@ struct SearchDialog {
     from: DateRow,
     to: DateRow,
     find: gtk::Button,
+    /// The window is closed: the folder still being asked after is not wanted.
+    closed: gio::Cancellable,
 }
 
 impl SearchDialog {
@@ -343,7 +345,16 @@ impl SearchDialog {
             from,
             to,
             find: find.clone(),
+            closed: gio::Cancellable::new(),
         });
+        dialog.window.connect_close_request(glib::clone!(
+            #[strong(rename_to = closed)]
+            dialog.closed,
+            move |_| {
+                closed.cancel();
+                glib::Propagation::Proceed
+            }
+        ));
         dialog.fill(fields);
         dialog.connect(&cancel);
         dialog.connect_past(&past_button, past);
@@ -493,7 +504,7 @@ impl SearchDialog {
         }
         self.find.set_sensitive(false);
         let dialog = Rc::clone(self);
-        self.panel.folder_for(&self.root.text(), move |folder| {
+        self.panel.folder_for(&self.root.text(), &self.closed, move |folder| {
             dialog.find.set_sensitive(true);
             let root = match folder {
                 Ok(root) => root,

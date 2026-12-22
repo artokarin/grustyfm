@@ -5,9 +5,10 @@
 //!
 //! What to copy is decided in [`crate::copy_plan`]; this module only does it.
 
+use crate::aside::Patience;
 use crate::copy_plan::{CopyItem, CopyPlan};
 use crate::errors::{FmError, FmResult, IoContext};
-use crate::gfile::{self, Info, Kind};
+use crate::gfile::{self, AlignedBuffer, DIRECT_ALIGN, Info, Kind, Writer};
 use crate::merge::{self, Clash, Mismatch, Settled};
 use crate::modes::{self, Carry};
 use crate::progress_dialog::{MultiFileProgressReporter, Wait};
@@ -16,17 +17,12 @@ use gtk::glib;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::ops::Range;
-use std::os::unix::io::{AsRawFd, RawFd};
+use std::os::unix::io::RawFd;
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, info, warn};
 
 const BUFFER_SIZE: usize = 1024 * 1024; // 1MB read buffer
-
-/// What `O_DIRECT` asks of every write: the buffer's address, the length and the file
-/// offset all multiples of the device's logical block. 4096 covers both block sizes in
-/// use (512 and 4096), and the 1 MB buffer is a multiple of it.
-const DIRECT_ALIGN: usize = 4096;
 
 /// How the copy's data reaches the disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -56,28 +52,6 @@ pub enum WriteMode {
     Direct,
 }
 
-/// A buffer whose start is aligned for `O_DIRECT`.
-///
-/// `Vec<u8>` promises an alignment of 1, so the vector is over-allocated by one block
-/// and the aligned window inside it is what gets used.
-pub(crate) struct AlignedBuffer {
-    storage: Vec<u8>,
-    offset: usize,
-    len: usize,
-}
-
-impl AlignedBuffer {
-    pub(crate) fn new(len: usize) -> Self {
-        let storage = vec![0u8; len + DIRECT_ALIGN];
-        let offset = storage.as_ptr().align_offset(DIRECT_ALIGN);
-        Self { storage, offset, len }
-    }
-
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
-        &mut self.storage[self.offset..self.offset + self.len]
-    }
-}
-
 /// Reads until `buffer` is full or the file ends, and says how much it got.
 ///
 /// A plain `read` may return less than asked for anywhere in a file — a network mount
@@ -100,25 +74,59 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize
 /// Distinguishes the temporary names of concurrent operations within one process.
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// What an operation left behind and the user has to see to: a folder beside its place under a
-/// hidden name, a file half-written. Whole sentences, said when the operation is over.
+/// What an operation clears away after itself — a file half-written, a folder it replaced — and
+/// what of that it could not: whole sentences, said to the user when the operation is over.
+///
+/// It is not cancelled with the operation: that is when most of it is done. A disk of this
+/// machine is waited for however long it takes, as it always was, and a far away place for as
+/// long as it answers ([`Patience`]).
 ///
 /// Shared rather than borrowed for writing: what replaces a folder holds it for as long as the
 /// folder stands aside, and the files copied meanwhile have things to say too.
 #[derive(Debug, Default)]
-pub struct LeftAside(std::cell::RefCell<Vec<String>>);
+pub struct Cleanup {
+    left: std::cell::RefCell<Vec<String>>,
+    patience: Patience,
+    never: gio::Cancellable,
+}
 
-impl LeftAside {
+impl Cleanup {
+    pub fn of(reporter: &MultiFileProgressReporter) -> Self {
+        Self { patience: reporter.patience.clone(), ..Self::default() }
+    }
+
     fn say(&self, message: String) {
-        self.0.borrow_mut().push(message);
+        self.left.borrow_mut().push(message);
     }
 
+    /// Until when what is to be cleared away at `path` is waited for.
+    pub fn until(&self, path: &Path) -> &gio::Cancellable {
+        if gfile::is_far_itself(path) { self.patience.over() } else { &self.never }
+    }
+
+    /// Something answered: see [`Patience::heard`].
+    pub fn heard(&self) {
+        self.patience.heard();
+    }
+
+    /// How much there is to say.
     pub fn len(&self) -> usize {
-        self.0.borrow().len()
+        self.left.borrow().len()
     }
 
+    /// What there is to say to the user.
     pub fn into_messages(self) -> Vec<String> {
-        self.0.into_inner()
+        self.left.into_inner()
+    }
+}
+
+/// Why something was not cleared away. A call given up is one that was cancelled, in GIO's
+/// words, and nobody cancelled this.
+pub fn why(error: &std::io::Error) -> String {
+    if gfile::is_cancelled(error) {
+        tr!("the server or the disk does not answer")
+    } else {
+        error.to_string()
     }
 }
 
@@ -147,7 +155,7 @@ impl LeftAside {
 /// within one folder — every copy onto a phone failed with EIO — and which gphoto2 carries
 /// out by downloading the file and uploading it again.
 struct Destination<'a> {
-    stream: Option<gio::FileOutputStream>,
+    writer: Writer,
     /// Where it is written.
     path: PathBuf,
     /// Where it goes once it is whole, and what the user answered about there: a file replaced
@@ -169,7 +177,7 @@ struct Destination<'a> {
     waits_for_the_disk: bool,
     /// Closed successfully; nothing is left for `Drop` to undo.
     finished: bool,
-    left_aside: &'a LeftAside,
+    cleanup: &'a Cleanup,
 }
 
 /// How a file is replaced at a place.
@@ -202,13 +210,13 @@ impl<'a> Destination<'a> {
         path: &Path,
         mode: WriteMode,
         over: Option<&Info>,
-        left_aside: &'a LeftAside,
-        cancellable: Option<&gio::Cancellable>,
+        cleanup: &'a Cleanup,
+        cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
         match over {
-            None => Self::open_new(path, mode, left_aside, cancellable),
+            None => Self::open_new(path, mode, cleanup, cancellable),
             Some(seen) => {
-                Self::open_over(path, mode, seen, Replacing::at(path), left_aside, cancellable)
+                Self::open_over(path, mode, seen, Replacing::at(path), cleanup, cancellable)
             }
         }
     }
@@ -219,20 +227,19 @@ impl<'a> Destination<'a> {
         mode: WriteMode,
         seen: &Info,
         replacing: Replacing,
-        left_aside: &'a LeftAside,
-        cancellable: Option<&gio::Cancellable>,
+        cleanup: &'a Cleanup,
+        cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
         if replacing == Replacing::Beside {
-            let mut beside =
-                Self::open_new(&temp_path_beside(path), mode, left_aside, cancellable)?;
+            let mut beside = Self::open_new(&temp_path_beside(path), mode, cleanup, cancellable)?;
             // Of its own whatever the backend can say about it: the name is nobody else's.
             beside.created = true;
             beside.place = Some((path.to_path_buf(), seen.clone()));
             return Ok(beside);
         }
-        let stream =
-            gfile::replace(path, cancellable).io_ctx(|| tr!("Creating {}", path.display()))?;
-        let mut over = Self::opened(path, stream, false, mode, left_aside)?;
+        let writer = gfile::replace(path, cancellable, cleanup.until(path))
+            .io_ctx(|| tr!("Creating {}", path.display()))?;
+        let mut over = Self::opened(path, writer, false, mode, cleanup)?;
         over.over_a_version = replacing == Replacing::Version;
         Ok(over)
     }
@@ -249,39 +256,38 @@ impl<'a> Destination<'a> {
     fn open_new(
         path: &Path,
         mode: WriteMode,
-        left_aside: &'a LeftAside,
-        cancellable: Option<&gio::Cancellable>,
+        cleanup: &'a Cleanup,
+        cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
         let context = || tr!("Creating {}", path.display());
-        let (stream, created) = match gfile::create(path, cancellable) {
-            Ok(stream) => (stream, true),
+        let until = cleanup.until(path);
+        let (writer, created) = match gfile::create(path, cancellable, until) {
+            Ok(writer) => (writer, true),
             Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
                 if !gfile::absent(path, cancellable) {
                     let there = std::io::Error::new(std::io::ErrorKind::AlreadyExists, error);
                     return Err(FmError::io(there, context()));
                 }
-                (gfile::replace(path, cancellable).io_ctx(context)?, false)
+                (gfile::replace(path, cancellable, until).io_ctx(context)?, false)
             }
             Err(error) => return Err(FmError::io(error, context())),
         };
-        Self::opened(path, stream, created, mode, left_aside)
+        Self::opened(path, writer, created, mode, cleanup)
     }
 
-    /// The destination around a stream just opened at `path`: `O_DIRECT` set where `mode`
+    /// The destination around a file just opened at `path`: `O_DIRECT` set where `mode`
     /// asks for it.
     fn opened(
         path: &Path,
-        stream: gio::FileOutputStream,
+        writer: Writer,
         created: bool,
         mode: WriteMode,
-        left_aside: &'a LeftAside,
+        cleanup: &'a Cleanup,
     ) -> FmResult<Self> {
-        let fd = stream
-            .dynamic_cast_ref::<gio_unix::FileDescriptorBased>()
-            .map(|based| based.as_raw_fd());
+        let fd = writer.descriptor();
 
         let mut destination = Self {
-            stream: Some(stream),
+            writer,
             path: path.to_path_buf(),
             place: None,
             over_a_version: false,
@@ -291,7 +297,7 @@ impl<'a> Destination<'a> {
             sync_each_block: false,
             waits_for_the_disk: mode == WriteMode::Direct && fd.is_some(),
             finished: false,
-            left_aside,
+            cleanup,
         };
 
         if let (WriteMode::Direct, Some(fd)) = (mode, fd) {
@@ -312,11 +318,7 @@ impl<'a> Destination<'a> {
     /// Writes one block, leaving `O_DIRECT` first if the block is not a whole number of
     /// sectors. That happens once, for the tail of the file — `read_full` sees to it — and
     /// the descriptor stays buffered afterwards, which costs nothing: there is nothing after.
-    fn write_block(
-        &mut self,
-        block: &[u8],
-        cancellable: Option<&gio::Cancellable>,
-    ) -> std::io::Result<()> {
+    fn write_block(&mut self, block: &[u8], cancellable: &gio::Cancellable) -> std::io::Result<()> {
         if self.direct && !block.len().is_multiple_of(DIRECT_ALIGN) {
             if let Some(fd) = self.fd {
                 set_direct(fd, false)?;
@@ -324,19 +326,8 @@ impl<'a> Destination<'a> {
             self.direct = false;
         }
 
-        let stream = self.stream.as_ref().expect("the stream is taken only by close");
-        match stream.write_all(block, cancellable) {
-            Ok((_, None)) => {}
-            Ok((_, Some(error))) | Err(error) => return Err(gfile::to_io(error)),
-        }
-
-        if let (true, Some(fd)) = (self.sync_each_block, self.fd) {
-            // SAFETY: a descriptor the stream owns and keeps open until close.
-            if unsafe { libc::fdatasync(fd) } != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        Ok(())
+        self.writer.write_all(block, cancellable)?;
+        if self.sync_each_block { self.writer.sync(true) } else { Ok(()) }
     }
 
     /// Waits until everything written has reached the disk — for a copy written past the
@@ -350,26 +341,18 @@ impl<'a> Destination<'a> {
     /// syncs the new content itself before its rename over the old (strace, GLib 2.88; a
     /// file it creates it does not). A gvfs stream has no descriptor; its backend decides
     /// when data is written, and `close` is where it finishes.
-    fn sync(&self) -> std::io::Result<()> {
-        match self.fd {
-            // SAFETY: as in write_block.
-            Some(fd) if unsafe { libc::fsync(fd) } != 0 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
-        }
+    fn sync(&mut self) -> std::io::Result<()> {
+        self.writer.sync(false)
     }
 
     /// Completes the file. Locally that is the rename of the temporary file over the old
     /// one; on a camera it is the whole upload (gphoto2 buffers everything until here). One
     /// written beside its place goes there ([`put_in_place`]).
-    fn close(&mut self, cancellable: Option<&gio::Cancellable>) -> FmResult<()> {
-        let stream = self.stream.take().expect("close runs once");
-        let context = |path: &Path| tr!("Writing {}", path.display());
-        if let Err(error) = stream.close(cancellable) {
-            let place = self.place.as_ref().map_or(&self.path, |(place, _)| place);
-            return Err(FmError::io(gfile::to_io(error), context(place)));
-        }
+    fn close(&mut self, cancellable: &gio::Cancellable) -> FmResult<()> {
+        let place = self.place.as_ref().map_or(&self.path, |(place, _)| place);
+        self.writer.close(cancellable).io_ctx(|| tr!("Writing {}", place.display()))?;
         if let Some((place, seen)) = &self.place {
-            put_in_place(&self.path, place, seen, self.left_aside)?;
+            put_in_place(&self.path, place, seen, self.cleanup)?;
         }
         self.finished = true;
         Ok(())
@@ -377,43 +360,33 @@ impl<'a> Destination<'a> {
 }
 
 impl Drop for Destination<'_> {
-    /// Every way out other than a successful `close`.
-    ///
-    /// Locally the stream is closed with a cancelled `Cancellable` rather than dropped: its
-    /// finalizer would close it *normally*, completing the replacement with whatever had
-    /// been written so far. Closed cancelled, GIO discards the temporary file and the old
-    /// content stays (checked).
-    ///
-    /// On a server it is closed normally. The backend completes it either way, and going
-    /// before it has would let the deletion below overtake it: a camera and WebDAV take the
-    /// whole file up as it is closed, and one that came after its own deletion would stay.
+    /// Every way out other than a successful `close`: [`Writer::give_up`], and what was made
+    /// here deleted. What cannot be is said: a piece of a file under the file's own name passes
+    /// for the whole of it.
     fn drop(&mut self) {
         if self.finished {
             return;
         }
-        if let Some(stream) = self.stream.take() {
-            let cancelled = self.fd.is_some().then(|| {
-                let cancelled = gio::Cancellable::new();
-                cancelled.cancel();
-                cancelled
-            });
-            let _ = stream.close(cancelled.as_ref());
-        }
+        self.writer.give_up();
         if self.over_a_version {
-            self.left_aside.say(tr!(
+            self.cleanup.say(tr!(
                 "The copy stopped while it was writing over \"{}\", and only a part of the new file is there now. The version before it is in the file's version history on the drive.",
                 self.path.display()
             ));
         }
-        if self.created
-            && let Err(error) = gfile::delete(&self.path, None)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            warn!(
-                path = %self.path.display(),
-                %error,
-                "Failed to remove the incomplete copy"
-            );
+        if !self.created {
+            return;
+        }
+        match gfile::delete(&self.path, self.cleanup.until(&self.path)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                warn!(path = %self.path.display(), %error, "Failed to remove the incomplete copy");
+                self.cleanup.say(tr!(
+                    "The unfinished copy \"{}\" was not deleted: {}",
+                    self.path.display(),
+                    why(&error)
+                ));
+            }
+            _ => self.cleanup.heard(),
         }
     }
 }
@@ -513,9 +486,9 @@ fn copy_file_buffered(
     on_wait: impl Fn(Option<Wait>),
     mode: WriteMode,
     carry: Carry,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<()> {
-    let over = gfile::query(target_path, false, None).ok();
+    let over = gfile::query(target_path, false, &gfile::never()).ok();
     copy_file(
         source_path,
         target_path,
@@ -526,7 +499,7 @@ fn copy_file_buffered(
         mode,
         carry,
         over.as_ref(),
-        &LeftAside::default(),
+        &Cleanup::default(),
         cancellable,
     )
     .map(|_| ())
@@ -561,13 +534,13 @@ fn copy_file(
     mode: WriteMode,
     carry: Carry,
     over: Option<&Info>,
-    left_aside: &LeftAside,
-    cancellable: Option<&gio::Cancellable>,
+    cleanup: &Cleanup,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<Written> {
     // Copying a file onto itself is refused outright. Objects are compared rather than
     // paths: both a symbolic link and a hard link produce the same collision. A new file is
     // nothing that was there before.
-    if over.is_some() && crate::utils::is_same_file(source_path, target_path) {
+    if over.is_some() && crate::utils::is_same_file(source_path, target_path, cancellable) {
         return Err(FmError::SameFile(source_path.to_path_buf()));
     }
 
@@ -578,7 +551,7 @@ fn copy_file(
     let mut reader = gfile::read(source_path, cancellable)
         .io_ctx(|| tr!("Opening {}", source_path.display()))?;
 
-    let mut destination = Destination::open(target_path, mode, over, left_aside, cancellable)?;
+    let mut destination = Destination::open(target_path, mode, over, cleanup, cancellable)?;
     let mut pace = test_pace().map(Pace::new);
 
     loop {
@@ -650,7 +623,7 @@ fn copy_file(
 /// Whether the copy at `target` has the owner and the group of the source `source` was
 /// read from — asked only where the answer decides anything: a move of something
 /// set-user-id, set-group-id or sticky.
-fn same_owner(source: &Info, target: &Path, cancellable: Option<&gio::Cancellable>) -> bool {
+fn same_owner(source: &Info, target: &Path, cancellable: &gio::Cancellable) -> bool {
     gfile::query(target, false, cancellable)
         .is_ok_and(|copy| copy.owner.is_some() && copy.owner == source.owner)
 }
@@ -677,7 +650,7 @@ impl Dates {
         &self,
         target: &Path,
         modified: Option<gfile::Modified>,
-        cancellable: Option<&gio::Cancellable>,
+        cancellable: &gio::Cancellable,
     ) {
         let Some(modified) = Self::known(modified).filter(|_| !self.refused.get()) else {
             return;
@@ -689,11 +662,15 @@ impl Dates {
     }
 
     /// Dates the link at `target` itself, where it is a file of this machine's own.
-    fn carry_to_link(target: &Path, modified: Option<gfile::Modified>) {
+    fn carry_to_link(
+        target: &Path,
+        modified: Option<gfile::Modified>,
+        cancellable: &gio::Cancellable,
+    ) {
         let Some(modified) = Self::known(modified) else {
             return;
         };
-        match gfile::set_link_modified(target, modified) {
+        match gfile::set_link_modified(target, modified, cancellable) {
             Err(error) if error.kind() != std::io::ErrorKind::Unsupported => {
                 warn!(path = %target.display(), %error, "The link could not be given its source's date");
             }
@@ -803,7 +780,7 @@ impl Places {
         folder: &Path,
         answers: &HashMap<PathBuf, Standing>,
         files: &merge::Answer,
-        cancellable: Option<&gio::Cancellable>,
+        cancellable: &gio::Cancellable,
     ) -> FmResult<(Settled, Self)> {
         let mut over = HashMap::new();
         let mut poured = Vec::new();
@@ -834,11 +811,12 @@ impl Places {
         &self,
         items: &[CopyItem],
         index: usize,
-        cancellable: Option<&gio::Cancellable>,
+        cancellable: &gio::Cancellable,
     ) -> FmResult<Way> {
         let target = items[index].target();
         let went = |earlier| !self.left_out.contains(&earlier);
-        if let Some(earlier) = taken_by(&self.twins, index, went, |index| items[index].target()) {
+        let target_of = |index: usize| items[index].target();
+        if let Some(earlier) = taken_by(&self.twins, index, went, target_of, cancellable) {
             return Ok(Way::LeftOut(Clash::OneName(name_of(earlier))));
         }
         if self.into.contains(target) {
@@ -931,7 +909,7 @@ impl Places {
         };
         for item in &plan.items {
             let target = item.target().to_path_buf();
-            match (item, gfile::query(&target, false, None)) {
+            match (item, gfile::query(&target, false, &gfile::never())) {
                 (_, Err(_)) => {}
                 (CopyItem::Directory { .. }, Ok(there)) if there.kind == Kind::Dir => {
                     places.into.insert(target);
@@ -979,11 +957,12 @@ pub(crate) fn taken_by<'a>(
     index: usize,
     went: impl Fn(usize) -> bool,
     target: impl Fn(usize) -> &'a Path,
+    cancellable: &gio::Cancellable,
 ) -> Option<&'a Path> {
     std::iter::successors(twins.get(&index), |earlier| twins.get(*earlier))
         .filter(|earlier| went(**earlier))
         .map(|earlier| target(*earlier))
-        .find(|earlier| one_place(target(index), earlier))
+        .find(|earlier| one_place(target(index), earlier, cancellable))
 }
 
 /// `path` with the case of the letters and the ways of writing an accent taken out of it.
@@ -999,9 +978,9 @@ fn folded(path: &Path) -> String {
 /// Whether two of the [`twins`] are one place, now that the earlier is there: the disk has one
 /// file for both names. Where it does not say which file is which, two that look the same are
 /// taken for one: the item is left out then, and nothing is lost by that.
-fn one_place(a: &Path, b: &Path) -> bool {
+fn one_place(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
     a == b
-        || match (gfile::query(a, false, None), gfile::query(b, false, None)) {
+        || match (gfile::query(a, false, cancellable), gfile::query(b, false, cancellable)) {
             (Ok(a), Ok(b)) if a.file_id.is_some() && b.file_id.is_some() => a.file_id == b.file_id,
             (Ok(a), Ok(b)) => a.still(&b),
             _ => false,
@@ -1017,16 +996,16 @@ fn one_place(a: &Path, b: &Path) -> bool {
 /// them would change its date, so both are given afterwards, deepest first.
 ///
 /// A copy, F5's: the permissions are given as `cp` gives them ([`Carry::Copy`]). What
-/// replacing a folder could not put back or clear away is said in `left_aside`.
+/// replacing a folder could not put back or clear away is said in `cleanup`.
 pub fn execute_copy_plan(
     plan: &CopyPlan,
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
     places: &mut Places,
-    left_aside: &LeftAside,
+    cleanup: &Cleanup,
 ) -> FmResult<()> {
     reporter.set_total(plan.total_bytes, plan.file_count());
-    Execution::of(plan, reporter, mode, Carry::Copy, places).run(left_aside)
+    Execution::of(plan, reporter, mode, Carry::Copy, places).run(cleanup)
 }
 
 /// Carries out a plan that is one part of a larger operation — a move of several items,
@@ -1037,9 +1016,9 @@ pub fn execute_copy_part(
     reporter: &MultiFileProgressReporter,
     mode: WriteMode,
     places: &mut Places,
-    left_aside: &LeftAside,
+    cleanup: &Cleanup,
 ) -> FmResult<()> {
-    Execution::of(plan, reporter, mode, Carry::Move, places).run(left_aside)
+    Execution::of(plan, reporter, mode, Carry::Move, places).run(cleanup)
 }
 
 /// A plan being carried out.
@@ -1075,7 +1054,7 @@ impl<'a> Execution<'a> {
         }
     }
 
-    fn run(mut self, left_aside: &LeftAside) -> FmResult<()> {
+    fn run(mut self, cleanup: &Cleanup) -> FmResult<()> {
         let mut start = 0;
         while start < self.items.len() {
             let under = self.items[start + 1..]
@@ -1083,7 +1062,7 @@ impl<'a> Execution<'a> {
                 .take_while(|item| item.target().parent() != Some(self.places.folder.as_path()))
                 .count();
             let end = start + 1 + under;
-            self.one_of_the_top(start..end, left_aside)?;
+            self.one_of_the_top(start..end, cleanup)?;
             start = end;
         }
         Ok(())
@@ -1095,23 +1074,23 @@ impl<'a> Execution<'a> {
     /// away as soon as the one that replaces it is whole. All of them used to be moved aside
     /// at the start: a copy stopped on the first of ten put the other nine back over whatever
     /// had come to their places meanwhile, and that was deleted.
-    fn one_of_the_top(&mut self, group: Range<usize>, left_aside: &LeftAside) -> FmResult<()> {
+    fn one_of_the_top(&mut self, group: Range<usize>, cleanup: &Cleanup) -> FmResult<()> {
         if self.reporter.checkpoint() {
             return Err(FmError::Cancelled);
         }
         let first = group.start;
         let top = &self.items[first];
         self.places.poured = None;
-        let mut way = self.places.way(self.items, first, Some(&self.reporter.cancellable))?;
+        let mut way = self.places.way(self.items, first, &self.reporter.cancellable)?;
         let mut displaced = None;
         if matches!((top, &way), (CopyItem::Directory { .. }, Way::Over)) {
-            displaced = Displaced::take(top.target(), left_aside)?;
+            displaced = Displaced::take(top.target(), cleanup)?;
             way = Way::New;
         }
 
         let mut made = Vec::new();
         let result = self
-            .copy_group(group, way, &mut made, left_aside)
+            .copy_group(group, way, &mut made, cleanup)
             .and_then(|()| self.finish_directories(&made));
 
         let Some(displaced) = displaced else { return result };
@@ -1133,7 +1112,7 @@ impl<'a> Execution<'a> {
         group: Range<usize>,
         way: Way,
         made: &mut Vec<usize>,
-        left_aside: &LeftAside,
+        cleanup: &Cleanup,
     ) -> FmResult<()> {
         let mut first = Some(way);
         let mut index = group.start;
@@ -1141,9 +1120,9 @@ impl<'a> Execution<'a> {
             let way = match first.take() {
                 Some(way) => way,
                 None if self.reporter.checkpoint() => return Err(FmError::Cancelled),
-                None => self.places.way(self.items, index, Some(&self.reporter.cancellable))?,
+                None => self.places.way(self.items, index, &self.reporter.cancellable)?,
             };
-            index = match self.copy_item(index, way, made, left_aside)? {
+            index = match self.copy_item(index, way, made, cleanup)? {
                 None => index + 1,
                 Some(clash) => self.places.leave_out(self.items, index, clash),
             };
@@ -1157,7 +1136,7 @@ impl<'a> Execution<'a> {
         index: usize,
         way: Way,
         made: &mut Vec<usize>,
-        left_aside: &LeftAside,
+        cleanup: &Cleanup,
     ) -> FmResult<Option<Clash>> {
         let (over, into) = match way {
             Way::LeftOut(clash) => return Ok(Some(clash)),
@@ -1166,15 +1145,16 @@ impl<'a> Execution<'a> {
             Way::Into => (false, true),
         };
         let item = &self.items[index];
-        let cancellable = Some(&self.reporter.cancellable);
+        let cancellable = &self.reporter.cancellable;
         let new = match item {
             CopyItem::Directory { target, .. } if into => make_directory(target, cancellable),
             CopyItem::Directory { target, .. } => gfile::make_dir(target, cancellable)
                 .io_ctx(|| tr!("Creating the directory {}", target.display()))
                 .map(|()| true),
             CopyItem::Symlink { target, link_target, modified, .. } => {
-                create_symlink(link_target, target, over, cancellable).map(|()| {
-                    Dates::carry_to_link(target, *modified);
+                let seen = self.places.over.get(target).filter(|_| over);
+                create_symlink(link_target, target, seen, cleanup, cancellable).map(|()| {
+                    Dates::carry_to_link(target, *modified, cancellable);
                     !over
                 })
             }
@@ -1194,7 +1174,7 @@ impl<'a> Execution<'a> {
                     self.mode,
                     self.carry,
                     seen,
-                    left_aside,
+                    cleanup,
                     cancellable,
                 );
                 // The file counts as dealt with whatever the outcome, so the dialog
@@ -1243,7 +1223,7 @@ impl<'a> Execution<'a> {
     /// files in [`copy_file`]: the directories are there, and a destination that
     /// keeps no permissions of its own has not failed at anything.
     fn finish_directories(&self, made: &[usize]) -> FmResult<()> {
-        let cancellable = Some(&self.reporter.cancellable);
+        let cancellable = &self.reporter.cancellable;
         for index in made.iter().rev() {
             let CopyItem::Directory { source, target } = &self.items[*index] else {
                 continue;
@@ -1262,7 +1242,7 @@ impl<'a> Execution<'a> {
 /// never walked into: merged into, a link to a folder poured the copy into wherever it led, far
 /// outside the folder copied into. A merge leaves such a place out beforehand
 /// ([`crate::merge::settle`]); this holds for anything that turned up in between.
-fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmResult<bool> {
+fn make_directory(target: &Path, cancellable: &gio::Cancellable) -> FmResult<bool> {
     let context = || tr!("Creating the directory {}", target.display());
     match gfile::query(target, false, cancellable) {
         Ok(info) if info.kind == Kind::Dir => Ok(false),
@@ -1274,7 +1254,8 @@ fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmRe
     }
 }
 
-/// Recreates a symbolic link — over the file or the link at `target`, where `over` says so.
+/// Recreates a symbolic link — over the file or the link at `target`, where `over` is what the
+/// user was shown of it.
 ///
 /// Making a link refuses an existing name, so there the link is made under a temporary name
 /// and moved over it — which also means an existing link is swapped as a whole rather than
@@ -1282,22 +1263,26 @@ fn make_directory(target: &Path, cancellable: Option<&gio::Cancellable>) -> FmRe
 fn create_symlink(
     link_target: &Path,
     target: &Path,
-    over: bool,
-    cancellable: Option<&gio::Cancellable>,
+    over: Option<&Info>,
+    cleanup: &Cleanup,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<()> {
     let context = || tr!("Creating the symbolic link {}", target.display());
 
-    if !over {
+    let Some(seen) = over else {
         return gfile::make_symlink(target, link_target, cancellable).io_ctx(context);
-    }
+    };
 
     let temp = temp_path_beside(target);
     gfile::make_symlink(&temp, link_target, cancellable).io_ctx(context)?;
-    if let Err(error) = gfile::move_to(&temp, target, cancellable) {
-        let _ = gfile::delete(&temp, None);
-        return Err(error).io_ctx(context);
+    let swapped = match Replacing::at(target) {
+        Replacing::AtOnce => gfile::move_to(&temp, target, cancellable).io_ctx(context),
+        _ => put_in_place(&temp, target, seen, cleanup),
+    };
+    if swapped.is_err() {
+        let _ = gfile::delete(&temp, cleanup.until(&temp));
     }
-    Ok(())
+    swapped
 }
 
 /// Gives the directory at `target`, a copy of the one `source` tells of, its permissions: one
@@ -1306,7 +1291,7 @@ fn apply_directory_mode(
     source: &Info,
     target: &Path,
     carry: Carry,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) {
     let made_as = match gfile::query(target, false, cancellable) {
         Ok(made_as) => made_as,
@@ -1347,7 +1332,7 @@ fn apply_directory_mode(
 /// ([`gfile::rename_to`]), which is what lets this work on a phone too.
 ///
 /// What it cannot do — put the folder back after a failure, delete the old one after
-/// success — goes into `left_aside`, the caller's to say: either way a folder is left
+/// success — goes into `cleanup`, the caller's to say: either way a folder is left
 /// beside its place under a hidden name, and only the user can see to it. It used to go to
 /// the log alone. `Drop` puts the folder back and says so too, so an early return loses
 /// nothing.
@@ -1357,15 +1342,15 @@ struct Displaced<'a> {
     original: PathBuf,
     /// It is a folder; a file or a link otherwise ([`put_in_place`]).
     folder: bool,
-    left_aside: &'a LeftAside,
+    cleanup: &'a Cleanup,
 }
 
 impl<'a> Displaced<'a> {
     /// Renames the folder at `target` aside. `None` where it is gone already: there is nothing
     /// in the way, and nothing to put back.
-    fn take(target: &Path, left_aside: &'a LeftAside) -> FmResult<Option<Self>> {
-        Self::take_with(target, true, left_aside, |target, aside| {
-            gfile::rename_to(target, aside, None)
+    fn take(target: &Path, cleanup: &'a Cleanup) -> FmResult<Option<Self>> {
+        Self::take_with(target, true, cleanup, |target, aside| {
+            gfile::rename_to(target, aside, cleanup.until(target))
         })
     }
 
@@ -1380,28 +1365,31 @@ impl<'a> Displaced<'a> {
     fn take_with(
         target: &Path,
         folder: bool,
-        left_aside: &'a LeftAside,
+        cleanup: &'a Cleanup,
         rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
     ) -> FmResult<Option<Self>> {
         let aside = temp_path_beside(target);
-        let displaced = |aside, left_aside| Self {
-            aside: Some(aside),
-            original: target.to_path_buf(),
-            folder,
-            left_aside,
-        };
+        let displaced =
+            |aside| Self { aside: Some(aside), original: target.to_path_buf(), folder, cleanup };
         let error = match rename(target, &aside) {
-            Ok(()) => return Ok(Some(displaced(aside, left_aside))),
+            Ok(()) => return Ok(Some(displaced(aside))),
             Err(error) => error,
         };
-        if !gfile::exists(target) && gfile::exists(&aside) {
+        let until = cleanup.until(target);
+        if gfile::is_cancelled(&error) {
+            cleanup.say(tr!(
+                "\"{}\" was being put aside when the server or the disk stopped answering. If it is not in its place, it is beside it, under the name \"{}\".",
+                target.display(),
+                name_of(&aside)
+            ));
+        } else if gfile::absent(target, until) && gfile::exists(&aside, until) {
             warn!(
                 path = %target.display(),
                 %error,
                 "It was moved aside though the rename said it failed"
             );
-            displaced(aside, left_aside).put_back(&[]);
-        } else if gfile::absent(target, None) {
+            displaced(aside).put_back(&[]);
+        } else if gfile::absent(target, until) {
             warn!(path = %target.display(), "What was to be replaced is gone already");
             return Ok(None);
         }
@@ -1419,26 +1407,27 @@ impl<'a> Displaced<'a> {
     /// deleted stays beside the new one, and is said.
     fn commit(mut self) {
         let Some(aside) = self.aside.take() else { return };
-        if let Err(error) = gfile::delete_tree(&aside, None) {
+        let until = self.cleanup.until(&aside);
+        if let Err(error) = gfile::delete_tree(&aside, until, || self.cleanup.heard()) {
             warn!(
                 path = %self.original.display(),
                 %error,
                 "Failed to remove what was replaced"
             );
             let (original, aside) = (self.original.display(), name_of(&aside));
-            self.left_aside.say(if self.folder {
+            self.cleanup.say(if self.folder {
                 tr!(
                     "The old folder \"{}\" could not be deleted: it is beside the new one, under the name \"{}\" ({})",
                     original,
                     aside,
-                    error
+                    why(&error)
                 )
             } else {
                 tr!(
                     "The old file \"{}\" could not be deleted: it is beside the new one, under the name \"{}\" ({})",
                     original,
                     aside,
-                    error
+                    why(&error)
                 )
             });
         }
@@ -1466,15 +1455,16 @@ impl<'a> Displaced<'a> {
     fn restore(&mut self, made: &[&Path]) {
         let Some(aside) = self.aside.take() else { return };
         let original = self.original.as_path();
+        let until = self.cleanup.until(original);
 
         let mut unfinished = None;
-        if gfile::exists(original) {
+        if gfile::exists(original, until) {
             if made.first() != Some(&original) {
                 warn!(
                     path = %original.display(),
                     "Something stands where what was replaced was; it is left beside it"
                 );
-                self.left_aside.say(if self.folder {
+                self.cleanup.say(if self.folder {
                     tr!(
                         "The folder \"{}\" was not put back: something else is in its place now, and the old one is beside it, under the name \"{}\"",
                         original.display(),
@@ -1490,42 +1480,42 @@ impl<'a> Displaced<'a> {
                 return;
             }
             let out_of_the_way = temp_path_beside(original);
-            match gfile::rename_to(original, &out_of_the_way, None) {
+            match gfile::rename_to(original, &out_of_the_way, until) {
                 Ok(()) => unfinished = Some(out_of_the_way),
                 // Whatever of it stays keeps the old folder out, which is said below.
-                Err(_) => drop(delete_made(made, original, original)),
+                Err(_) => drop(delete_made(made, original, original, self.cleanup)),
             }
         }
 
-        if let Err(error) = gfile::rename_to(&aside, original, None) {
+        if let Err(error) = gfile::rename_to(&aside, original, until) {
             warn!(
                 path = %original.display(),
                 %error,
                 "Failed to restore what was replaced after a failed copy"
             );
-            self.left_aside.say(if self.folder {
+            self.cleanup.say(if self.folder {
                 tr!(
                     "The folder \"{}\" could not be put back: the old one is beside it, under the name \"{}\" ({})",
                     original.display(),
                     name_of(&aside),
-                    error
+                    why(&error)
                 )
             } else {
                 tr!(
                     "The file \"{}\" could not be put back: the old one is beside it, under the name \"{}\" ({})",
                     original.display(),
                     name_of(&aside),
-                    error
+                    why(&error)
                 )
             });
         }
 
         let Some(unfinished) = unfinished else { return };
-        match delete_made(made, original, &unfinished) {
+        match delete_made(made, original, &unfinished, self.cleanup) {
             Ok(true) => {}
             Ok(false) => {
                 warn!(path = %unfinished.display(), "Files of others were in an unfinished copy");
-                self.left_aside.say(tr!(
+                self.cleanup.say(tr!(
                     "While the folder \"{}\" was being copied, other files turned up in it. They are beside it, under the name \"{}\".",
                     original.display(),
                     name_of(&unfinished)
@@ -1537,11 +1527,11 @@ impl<'a> Displaced<'a> {
                     %error,
                     "Failed to remove what a failed copy had written"
                 );
-                self.left_aside.say(tr!(
+                self.cleanup.say(tr!(
                     "The unfinished copy of \"{}\" could not be deleted: it is beside it, under the name \"{}\" ({})",
                     original.display(),
                     name_of(&unfinished),
-                    error
+                    why(&error)
                 ));
             }
         }
@@ -1559,27 +1549,37 @@ impl Drop for Displaced<'_> {
 /// Deletes what a copy `made` under `original`, all of it at `place` now: the last first, so
 /// that each folder comes after what is in it, and nothing else. A folder that something of
 /// somebody else's is in stays, with that. `false` where something is left at `place`.
-fn delete_made(made: &[&Path], original: &Path, place: &Path) -> std::io::Result<bool> {
+fn delete_made(
+    made: &[&Path],
+    original: &Path,
+    place: &Path,
+    cleanup: &Cleanup,
+) -> std::io::Result<bool> {
+    let until = cleanup.until(place);
     let mut first_error = None;
     for path in made.iter().rev() {
         let at = match path.strip_prefix(original) {
             Ok(below) if !below.as_os_str().is_empty() => place.join(below),
             _ => place.to_path_buf(),
         };
-        if let Err(error) = gfile::delete(&at, None)
+        if let Err(error) = gfile::delete(&at, until).inspect(|()| cleanup.heard())
             && error.kind() != std::io::ErrorKind::NotFound
         {
             // Not empty is said by each backend in words of its own, so it is asked.
             let holds_something =
-                gfile::list_children(&at, None).is_ok_and(|children| !children.is_empty());
+                gfile::list_children(&at, until).is_ok_and(|children| !children.is_empty());
             if !holds_something {
                 first_error.get_or_insert(error);
             }
         }
     }
-    match first_error {
-        Some(error) => Err(error),
-        None => Ok(!gfile::exists(place)),
+    if let Some(error) = first_error {
+        return Err(error);
+    }
+    match gfile::query(place, false, until) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
     }
 }
 
@@ -1610,7 +1610,7 @@ fn name_of(path: &Path) -> String {
 /// If the process dies between the displacement and the commit, the old folder survives as
 /// a `.grustyfm-tmp-*` entry beside the destination. That is already true of every F5
 /// replace, and it is the safe direction to fail in. What could not be put back or
-/// cleared away while the process lived is said in `left_aside`.
+/// cleared away while the process lived is said in `cleanup`.
 ///
 /// **A move that says it failed is believed only once the disk agrees**, as a rename aside
 /// is ([`Displaced::take_with`]): with the source gone and something in a place
@@ -1618,19 +1618,35 @@ fn name_of(path: &Path) -> String {
 /// done with as one. Putting the old folder back used to delete what stood there as an
 /// unfinished copy, and that was the source, moved. A file put over a file is not judged
 /// so: the file there before is no sign of anything.
+///
+/// `cancellable` stops it before the source is moved. The move itself is one request, which
+/// either happens or does not, and a cancellation in the middle of it says nothing of which: so
+/// it is waited for, as what is cleared away is ([`Cleanup::until`]).
 pub(crate) fn rename_over(
     source: &Path,
     target: &Path,
     over: Option<&Info>,
-    left_aside: &LeftAside,
+    cleanup: &Cleanup,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<()> {
-    rename_over_with(source, target, over, false, left_aside, |source, target, overwrite| {
+    let until =
+        if gfile::is_far_itself(source) { cleanup.until(source) } else { cleanup.until(target) };
+    let mv = |source: &Path, target: &Path, overwrite| {
         if overwrite {
-            gfile::move_to(source, target, None)
+            gfile::move_to(source, target, until)
         } else {
-            gfile::move_new(source, target, None)
+            gfile::move_new(source, target, until)
         }
-    })
+    };
+    let moved = rename_over_with(source, target, over, false, cleanup, cancellable, mv);
+    if moved.as_ref().is_err_and(FmError::is_cancelled) && until.is_cancelled() {
+        cleanup.say(tr!(
+            "\"{}\" was being moved when the server or the disk stopped answering. Look whether it is in its old place or in the new one: \"{}\".",
+            source.display(),
+            target.display()
+        ));
+    }
+    moved
 }
 
 /// Puts the file at `whole`, written beside its place on a server ([`Destination`]), there:
@@ -1642,13 +1658,14 @@ pub(crate) fn rename_over(
 /// there and then renames, mtp refuses one within a folder, and gphoto2 downloads the file and
 /// uploads it again. In an administrator's place it is a move after all, `rename(2)` by the
 /// backend: a file of the system's is not to be missing for a moment.
-fn put_in_place(whole: &Path, place: &Path, seen: &Info, left_aside: &LeftAside) -> FmResult<()> {
+fn put_in_place(whole: &Path, place: &Path, seen: &Info, cleanup: &Cleanup) -> FmResult<()> {
     let at_once = crate::admin::is_admin(place);
-    rename_over_with(whole, place, Some(seen), !at_once, left_aside, |whole, place, overwrite| {
-        if overwrite {
-            gfile::move_to(whole, place, None)
+    let until = cleanup.until(place);
+    rename_over_with(whole, place, Some(seen), !at_once, cleanup, until, |whole, place, over| {
+        if over {
+            gfile::move_to(whole, place, until)
         } else {
-            gfile::rename_to(whole, place, None)
+            gfile::rename_to(whole, place, until)
         }
     })
 }
@@ -1660,13 +1677,14 @@ fn rename_over_with(
     target: &Path,
     over: Option<&Info>,
     files_aside: bool,
-    left_aside: &LeftAside,
+    cleanup: &Cleanup,
+    cancellable: &gio::Cancellable,
     move_: impl Fn(&Path, &Path, bool) -> std::io::Result<()>,
 ) -> FmResult<()> {
     let context = || tr!("Moving {} to {}", source.display(), target.display());
     let there = match over {
         None => None,
-        Some(seen) => match gfile::query(target, false, None) {
+        Some(seen) => match gfile::query(target, false, cancellable) {
             Ok(there) if there.still(seen) => Some(there.kind),
             Ok(_) => {
                 return Err(FmError::io(std::io::ErrorKind::AlreadyExists.into(), context()));
@@ -1675,10 +1693,13 @@ fn rename_over_with(
             Err(error) => return Err(error).io_ctx(|| tr!("Metadata of {}", target.display())),
         },
     };
+    if cancellable.is_cancelled() {
+        return Err(FmError::Cancelled);
+    }
     let displaced = match there {
         Some(kind) if files_aside || kind == Kind::Dir => {
-            Displaced::take_with(target, kind == Kind::Dir, left_aside, |target, aside| {
-                gfile::rename_to(target, aside, None)
+            Displaced::take_with(target, kind == Kind::Dir, cleanup, |target, aside| {
+                gfile::rename_to(target, aside, cleanup.until(target))
             })?
         }
         _ => None,
@@ -1690,8 +1711,8 @@ fn rename_over_with(
     let moved = move_(source, target, overwrite);
     if let Err(error) = &moved
         && !overwrite
-        && gfile::absent(source, None)
-        && gfile::exists(target)
+        && gfile::absent(source, cleanup.until(source))
+        && gfile::exists(target, cleanup.until(target))
     {
         warn!(
             source = %source.display(),
@@ -1733,7 +1754,7 @@ pub struct CopyOutcome {
     /// What was not copied, its place at the destination being taken: a folder where a file
     /// is, something nobody was asked about, a name the disk takes for another's.
     pub mismatches: Vec<Mismatch>,
-    /// What the copy left for the user to see to ([`LeftAside`]).
+    /// What the copy left for the user to see to ([`Cleanup`]).
     pub left_aside: Vec<String>,
 }
 
@@ -1792,7 +1813,7 @@ pub fn copy_async<C>(
             &target_dir,
             rename.as_deref(),
             symlink_mode,
-            Some(&reporter.cancellable),
+            &reporter.cancellable,
         ) {
             Ok(plan) => plan,
             Err(error) => {
@@ -1806,7 +1827,7 @@ pub fn copy_async<C>(
             &target_dir,
             &answers.places,
             &answers.files,
-            Some(&reporter.cancellable),
+            &reporter.cancellable,
         );
         let (settled, mut places) = match settled {
             Ok(settled) => settled,
@@ -1816,13 +1837,12 @@ pub fn copy_async<C>(
             }
         };
 
-        let left_aside = LeftAside::default();
-        let result =
-            execute_copy_plan(&settled.plan, &reporter, write_mode, &mut places, &left_aside);
+        let cleanup = Cleanup::of(&reporter);
+        let result = execute_copy_plan(&settled.plan, &reporter, write_mode, &mut places, &cleanup);
 
         // What the copy did not come to, or took away itself — a file left half-written by a
         // stop — is not there to be taken away by an undo.
-        let created = made_by(std::mem::take(&mut places.made));
+        let created = made_by(std::mem::take(&mut places.made), &reporter);
         let mut plan = settled.plan;
         places.drop_left_out(&mut plan);
         let mut mismatches = settled.mismatches;
@@ -1836,7 +1856,7 @@ pub fn copy_async<C>(
                 created,
                 kept: settled.kept,
                 mismatches,
-                left_aside: left_aside.into_messages(),
+                left_aside: cleanup.into_messages(),
             });
         });
     });
@@ -1845,11 +1865,21 @@ pub fn copy_async<C>(
 /// What the copy `made`, each with what it is like now that the copy is over
 /// ([`crate::fingerprint`]); one no longer there is left out.
 ///
-/// Looked at with no `Cancellable`: a copy that was stopped still made what it made, and
-/// undoing it needs to know what that was like.
-fn made_by(made: Vec<PathBuf>) -> Vec<(PathBuf, Option<u64>)> {
+/// A copy that was stopped still made what it made, and undoing it needs to know what that was
+/// like: so of one it is looked at after all, but for no longer than its patience lasts, and
+/// all of it together. Stopped in the looking, a copy is still one that was made. What was not
+/// looked at in time is kept without its likeness, and undoing it asks.
+fn made_by(
+    made: Vec<PathBuf>,
+    reporter: &MultiFileProgressReporter,
+) -> Vec<(PathBuf, Option<u64>)> {
+    let until = if reporter.is_cancelled() {
+        reporter.patience.over().clone()
+    } else {
+        reporter.cancellable.clone()
+    };
     made.into_iter()
-        .filter_map(|target| match crate::fingerprint::of(&target, None) {
+        .filter_map(|target| match crate::fingerprint::of(&target, &until) {
             Ok(print) => Some((target, Some(print.value))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
@@ -1896,7 +1926,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            Some(&cancellable),
+            &cancellable,
         )
         .unwrap_err()
     }
@@ -1932,7 +1962,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "hello world");
@@ -1954,7 +1984,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
@@ -1979,7 +2009,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
@@ -2004,7 +2034,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap_err();
         assert!(matches!(err, FmError::SameFile(_)), "got: {err:?}");
@@ -2027,7 +2057,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap_err();
         assert!(err.is_cancelled());
@@ -2053,7 +2083,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap_err();
 
@@ -2078,7 +2108,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap_err();
 
@@ -2119,13 +2149,14 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let dst = make_temp_file(tmp.path(), "dst.bin", b"somebody else's");
 
-        let left_aside = LeftAside::default();
-        let open = |over| Destination::open(&dst, WriteMode::Cached, over, &left_aside, None);
+        let left_aside = Cleanup::default();
+        let open =
+            |over| Destination::open(&dst, WriteMode::Cached, over, &left_aside, &gfile::never());
         let refused = open(None).err().unwrap();
         assert!(refused.is_already_there(), "{refused}");
         {
             let mut destination = open(Some(&seen(&dst))).unwrap();
-            destination.write_block(&[7u8; 100], None).unwrap();
+            destination.write_block(&[7u8; 100], &gfile::never()).unwrap();
             // Dropped without close — as on a failure or a cancellation.
         }
 
@@ -2141,25 +2172,111 @@ mod tests {
         let dst = tmp.path().join("dst.bin");
 
         {
-            let left_aside = LeftAside::default();
+            let left_aside = Cleanup::default();
             let mut destination =
-                Destination::open(&dst, WriteMode::Cached, None, &left_aside, None).unwrap();
-            destination.write_block(&[7u8; 100], None).unwrap();
+                Destination::open(&dst, WriteMode::Cached, None, &left_aside, &gfile::never())
+                    .unwrap();
+            destination.write_block(&[7u8; 100], &gfile::never()).unwrap();
         }
 
         assert!(entries(tmp.path()).is_empty(), "the half-written copy stayed");
     }
 
+    /// Between two far away places a copy brings over what it does between two folders here: a
+    /// file of several blocks, an empty one, a link and the date, over a file that is there too.
+    #[test]
+    fn a_copy_between_far_places_is_the_copy_it_always_is() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let _far = crate::mounts::pretended::mounted_at(tmp.path());
+        let tree = make_temp_dir(tmp.path(), "tree");
+        let content: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
+        set_date(&make_temp_file(&tree, "big.bin", &content), on_day(3));
+        make_temp_file(&tree, "empty", b"");
+        std::os::unix::fs::symlink("big.bin", tree.join("link")).unwrap();
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let sources = [tree.clone()];
+
+        copy_by(&sources, &dst, &Answers::default()).result.unwrap();
+        let ran = copy_by(&sources, &dst, &replace(&sources, &dst));
+        ran.result.unwrap();
+
+        assert_eq!(ran.left_aside, Vec::<String>::new());
+        assert_eq!(entries(&dst), ["tree"]);
+        assert_eq!(entries(&dst.join("tree")), ["big.bin", "empty", "link"]);
+        assert!(std::fs::read(dst.join("tree/big.bin")).unwrap() == content);
+        assert_eq!(std::fs::read_link(dst.join("tree/link")).unwrap(), Path::new("big.bin"));
+        let when = |path: PathBuf| std::fs::metadata(path).unwrap().modified().unwrap();
+        assert_eq!(when(dst.join("tree/big.bin")), when(tree.join("big.bin")));
+    }
+
+    /// What a stopped copy has to clear away on a far disk is waited for while there is patience,
+    /// and after that nothing more is touched there: it is said what stays, and why.
+    #[test]
+    fn what_a_far_disk_does_not_let_go_of_in_time_is_said() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let _far = crate::mounts::pretended::mounted_at(tmp.path());
+        let dst = tmp.path().join("dst.bin");
+        let old = make_temp_dir(tmp.path(), "old");
+        let stopped = |patience_lost: bool| {
+            let cleanup = Cleanup::default();
+            {
+                let nobody = gfile::never();
+                let mut destination =
+                    Destination::open(&dst, WriteMode::Cached, None, &cleanup, &nobody).unwrap();
+                destination.write_block(b"a piece", &nobody).unwrap();
+                let _aside = Displaced::take(&old, &cleanup).unwrap().unwrap();
+                if patience_lost {
+                    cleanup.patience.over().cancel();
+                }
+            }
+            cleanup.into_messages()
+        };
+
+        assert_eq!(stopped(false), Vec::<String>::new());
+        assert_eq!(entries(tmp.path()), ["old"]);
+
+        let said = stopped(true);
+        let left = entries(tmp.path());
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].contains("old") && said[0].contains(&left[0]), "{said:?} {left:?}");
+        assert!(said[1].contains("dst.bin"), "{said:?}");
+        let why = "the server or the disk does not answer";
+        assert!(said.iter().all(|line| line.contains(why)), "{said:?}");
+        assert_eq!((left.len(), left[1].as_str()), (2, "dst.bin"));
+    }
+
+    /// A stopped copy whose server does not say in time what the copies are like is a copy all
+    /// the same: they are noted without it, and undoing them asks.
+    #[test]
+    fn a_copy_not_looked_at_in_time_is_noted_without_its_likeness() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let _far = crate::mounts::pretended::mounted_at(tmp.path());
+        let copy = make_temp_file(tmp.path(), "a.txt", b"a");
+        let mut reporter = MultiFileProgressReporter::detached();
+        assert!(matches!(made_by(vec![copy.clone()], &reporter)[..], [(_, Some(_))]));
+
+        reporter.cancel();
+        assert!(matches!(made_by(vec![copy.clone()], &reporter)[..], [(_, Some(_))]));
+        reporter.patience = Patience::lost();
+        assert_eq!(made_by(vec![copy.clone()], &reporter), [(copy, None)]);
+    }
+
     /// Replaces `dst` as on a server, by a file written beside it; what `then` does with it
     /// before it is closed or given up.
     fn replaced_beside(dst: &Path, then: impl FnOnce(&mut Destination)) -> Vec<String> {
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let shown = seen(dst);
         let mode = WriteMode::Cached;
-        let mut destination =
-            Destination::open_over(dst, mode, &shown, Replacing::Beside, &left_aside, None)
-                .unwrap();
-        destination.write_block(b"the new", None).unwrap();
+        let mut destination = Destination::open_over(
+            dst,
+            mode,
+            &shown,
+            Replacing::Beside,
+            &left_aside,
+            &gfile::never(),
+        )
+        .unwrap();
+        destination.write_block(b"the new", &gfile::never()).unwrap();
         then(&mut destination);
         drop(destination);
         left_aside.into_messages()
@@ -2180,7 +2297,8 @@ mod tests {
         assert_eq!(std::fs::read(&dst).unwrap(), b"the old");
         assert_eq!(entries(tmp.path()), ["dst.bin"]);
 
-        let left_when_whole = replaced_beside(&dst, |destination| destination.close(None).unwrap());
+        let left_when_whole =
+            replaced_beside(&dst, |destination| destination.close(&gfile::never()).unwrap());
         assert_eq!(std::fs::read(&dst).unwrap(), b"the new");
         assert_eq!(entries(tmp.path()), ["dst.bin"]);
         assert_eq!((left, left_when_whole), (Vec::new(), Vec::new()));
@@ -2195,7 +2313,7 @@ mod tests {
 
         replaced_beside(&dst, |destination| {
             std::fs::write(&dst, b"somebody else's work").unwrap();
-            let refused = destination.close(None).unwrap_err();
+            let refused = destination.close(&gfile::never()).unwrap_err();
             assert!(refused.is_already_there(), "{refused}");
         });
         assert_eq!(std::fs::read(&dst).unwrap(), b"somebody else's work");
@@ -2208,13 +2326,20 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let whole = make_temp_file(tmp.path(), "whole", b"the new");
         let dst = make_temp_file(tmp.path(), "dst.bin", b"the old");
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
 
-        let refused =
-            rename_over_with(&whole, &dst, Some(&seen(&dst)), true, &left_aside, |_, _, over| {
+        let refused = rename_over_with(
+            &whole,
+            &dst,
+            Some(&seen(&dst)),
+            true,
+            &left_aside,
+            &gfile::never(),
+            |_, _, over| {
                 assert!(!over && !dst.exists(), "the old one is still in the way");
                 Err(std::io::ErrorKind::PermissionDenied.into())
-            });
+            },
+        );
 
         assert!(refused.is_err());
         assert_eq!(std::fs::read(&dst).unwrap(), b"the old");
@@ -2233,9 +2358,8 @@ mod tests {
         let there = seen(tmp.path());
         for over in [None, Some(&there)] {
             let dst = tmp.path().join("dst.bin");
-            let left_aside = LeftAside::default();
-            let error =
-                Destination::open(&dst, WriteMode::Cached, over, &left_aside, Some(&cancelled));
+            let left_aside = Cleanup::default();
+            let error = Destination::open(&dst, WriteMode::Cached, over, &left_aside, &cancelled);
             assert!(error.err().unwrap().is_cancelled(), "over: {}", over.is_some());
         }
     }
@@ -2262,7 +2386,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap();
 
@@ -2295,7 +2419,7 @@ mod tests {
                 |_| {},
                 WriteMode::Cached,
                 Carry::Copy,
-                None,
+                &gfile::never(),
             )
             .unwrap();
 
@@ -2369,7 +2493,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap();
 
@@ -2398,7 +2522,7 @@ mod tests {
             },
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap();
 
@@ -2431,7 +2555,7 @@ mod tests {
                 },
                 mode,
                 Carry::Copy,
-                None,
+                &gfile::never(),
             )
             .unwrap();
             waits.into_inner().iter().filter(|wait| **wait == Some(Wait::Flushing)).count()
@@ -2472,7 +2596,7 @@ mod tests {
                 |_| {},
                 WriteMode::Direct,
                 Carry::Copy,
-                None,
+                &gfile::never(),
             )
             .unwrap();
 
@@ -2523,7 +2647,7 @@ mod tests {
             |_| {},
             WriteMode::Cached,
             Carry::Copy,
-            None,
+            &gfile::never(),
         )
         .unwrap();
         assert_eq!(std::fs::read(&dst).unwrap().len(), 0);
@@ -2537,7 +2661,7 @@ mod tests {
         target_dir: &Path,
         mode: SymlinkMode,
     ) -> FmResult<()> {
-        let plan = crate::copy_plan::build_copy_plan(sources, target_dir, mode, None)?;
+        let plan = crate::copy_plan::build_copy_plan(sources, target_dir, mode, &gfile::never())?;
         over_everything(&plan, target_dir)
     }
 
@@ -2548,7 +2672,7 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Places::over_everything(plan, folder),
-            &LeftAside::default(),
+            &Cleanup::default(),
         )
     }
 
@@ -2559,7 +2683,8 @@ mod tests {
         folder: &Path,
         standing: impl Fn(Info) -> Standing,
     ) -> HashMap<PathBuf, Standing> {
-        let there = |source: &PathBuf| gfile::query(&at(folder, source), false, None).ok();
+        let there =
+            |source: &PathBuf| gfile::query(&at(folder, source), false, &gfile::never()).ok();
         sources
             .iter()
             .filter_map(|source| Some((source.clone(), standing(there(source)?))))
@@ -2600,12 +2725,17 @@ mod tests {
         reporter: &MultiFileProgressReporter,
         planned: impl FnOnce(),
     ) -> Ran {
-        let plan = crate::copy_plan::build_copy_plan(sources, folder, SymlinkMode::Preserve, None)
-            .unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            sources,
+            folder,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
         let (settled, mut places) =
-            Places::settle(plan, folder, &answers.places, &answers.files, None).unwrap();
+            Places::settle(plan, folder, &answers.places, &answers.files, &gfile::never()).unwrap();
         planned();
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let result =
             execute_copy_plan(&settled.plan, reporter, WriteMode::Cached, &mut places, &left_aside);
         places.left.splice(0..0, settled.mismatches);
@@ -2742,8 +2872,13 @@ mod tests {
         let c = make_temp_file(tmp.path(), "c.txt", b"c");
         let dst = make_temp_dir(tmp.path(), "dst");
         let sources = [a, b.clone(), c];
-        let plan =
-            crate::copy_plan::build_copy_plan(&sources, &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            &sources,
+            &dst,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
         // Gone between the plan and the copy: the copy fails on it.
         std::fs::remove_file(&b).unwrap();
 
@@ -2753,15 +2888,18 @@ mod tests {
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut places,
-            &LeftAside::default(),
+            &Cleanup::default(),
         );
 
         assert!(result.is_err());
         assert_eq!(places.done, [dst.join("a.txt")]);
         // What the copy made and is there is noted with what it is like; what it did not
         // make, or made and took away again, is not.
-        let made = made_by(places.made.into_iter().chain([dst.join("b.txt")]).collect());
-        let print = crate::fingerprint::of(&dst.join("a.txt"), None).unwrap();
+        let made = made_by(
+            places.made.into_iter().chain([dst.join("b.txt")]).collect(),
+            &MultiFileProgressReporter::detached(),
+        );
+        let print = crate::fingerprint::of(&dst.join("a.txt"), &gfile::never()).unwrap();
         assert_eq!(made, vec![(dst.join("a.txt"), Some(print.value))]);
         assert!(!dst.join("b.txt").exists());
     }
@@ -2995,15 +3133,20 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let tree = special_tree(tmp.path());
         let dst = make_temp_dir(tmp.path(), "dst");
-        let plan =
-            crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            &[tree],
+            &dst,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
 
         execute_copy_part(
             &plan,
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Places::over_everything(&plan, &dst),
-            &LeftAside::default(),
+            &Cleanup::default(),
         )
         .unwrap();
 
@@ -3030,16 +3173,20 @@ mod tests {
     /// Carries out the plan of `sources` into `target_dir` as F5 does, or as the part of an
     /// F6 that copies, where whatever is there may be written over.
     fn copy_or_move(sources: &[PathBuf], target_dir: &Path, carry: Carry) -> (CopyPlan, Places) {
-        let plan =
-            crate::copy_plan::build_copy_plan(sources, target_dir, SymlinkMode::Preserve, None)
-                .unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            sources,
+            target_dir,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
         let reporter = MultiFileProgressReporter::detached();
         let mut places = Places::over_everything(&plan, target_dir);
         let execute = match carry {
             Carry::Copy => execute_copy_plan,
             Carry::Move => execute_copy_part,
         };
-        execute(&plan, &reporter, WriteMode::Cached, &mut places, &LeftAside::default()).unwrap();
+        execute(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default()).unwrap();
         (plan, places)
     }
 
@@ -3057,7 +3204,7 @@ mod tests {
             make_symlink(&outsider, &tree.join("link"));
             let on = on_day(2_000).duration_since(std::time::UNIX_EPOCH).unwrap();
             let on = gfile::Modified { seconds: on.as_secs(), nanos: on.subsec_nanos() };
-            gfile::set_link_modified(&tree.join("link"), on).unwrap();
+            gfile::set_link_modified(&tree.join("link"), on, &gfile::never()).unwrap();
             set_date(&file, on_day(3_000));
             set_mode_of(&file, 0o444);
             set_date(&sub, on_day(4_000));
@@ -3127,23 +3274,24 @@ mod tests {
             &[stick.join("project")],
             project.parent().unwrap(),
             SymlinkMode::Preserve,
-            None,
+            &gfile::never(),
         )
         .unwrap();
         let folder = project.parent().unwrap();
         let answers = HashMap::from([(stick.join("project"), Standing::Merge)]);
-        let findings = merge::look(&back, std::slice::from_ref(&project), None).unwrap();
+        let findings = merge::look(&back, std::slice::from_ref(&project), &gfile::never()).unwrap();
         let files = merge::Answer {
             policy: merge::ExistingFiles::ReplaceOlder,
             about: findings.meetings.into_iter().map(|met| (met.target, met.there)).collect(),
         };
-        let (settled, mut places) = Places::settle(back, folder, &answers, &files, None).unwrap();
+        let (settled, mut places) =
+            Places::settle(back, folder, &answers, &files, &gfile::never()).unwrap();
         execute_copy_plan(
             &settled.plan,
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut places,
-            &LeftAside::default(),
+            &Cleanup::default(),
         )
         .unwrap();
 
@@ -3191,15 +3339,20 @@ mod tests {
         assert_eq!(mode_of(&private), 0o700, "merged by a copy");
         assert!(private.join("a.txt").is_file());
 
-        let plan =
-            crate::copy_plan::build_copy_plan(&[tree], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            &[tree],
+            &dst,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
         std::fs::remove_dir(private.join("new")).unwrap();
         execute_copy_part(
             &plan,
             &MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut Places::over_everything(&plan, &dst),
-            &LeftAside::default(),
+            &Cleanup::default(),
         )
         .unwrap();
         assert_eq!(mode_of(&private), 0o700, "merged by a move");
@@ -3238,7 +3391,7 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"old");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let displaced = Displaced::take(&victim, &left_aside).unwrap().unwrap();
         assert!(!victim.exists(), "the old folder is still in the way");
 
@@ -3253,7 +3406,7 @@ mod tests {
     #[test]
     fn a_folder_gone_since_the_question_is_nothing_to_take_aside() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let taken = Displaced::take(&tmp.path().join("gone"), &left_aside).unwrap();
         assert!(taken.is_none());
         drop(taken);
@@ -3269,7 +3422,7 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         {
             let _displaced = Displaced::take(&victim, &left_aside).unwrap().unwrap();
             // Dropped without commit — as on an early return.
@@ -3287,7 +3440,7 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let displaced = Displaced::take(&victim, &left_aside).unwrap().unwrap();
         // The interrupted copy got as far as creating the directory and one file.
         std::fs::create_dir_all(&victim).unwrap();
@@ -3313,7 +3466,7 @@ mod tests {
         let victim = make_temp_dir(&parent, "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let displaced = Displaced::take(&victim, &left_aside).unwrap().unwrap();
         // The interrupted copy made the folder again; then the folder above it stopped
         // taking changes.
@@ -3347,7 +3500,7 @@ mod tests {
         make_temp_file(&locked, "x.txt", b"x");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         Displaced::take(&victim, &left_aside).unwrap().unwrap().commit();
 
         let aside = entries(tmp.path()).into_iter().find(|name| name.starts_with(".grustyfm-tmp-"));
@@ -3368,7 +3521,7 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let result = Displaced::take_with(&victim, true, &left_aside, |target, aside| {
             std::fs::rename(target, aside)?;
             Err(std::io::Error::other("the renamed file has no local path"))
@@ -3392,7 +3545,7 @@ mod tests {
         let victim = make_temp_dir(tmp.path(), "victim");
         make_temp_file(&victim, "old.txt", b"precious");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let result = Displaced::take_with(&victim, true, &left_aside, |_, aside| {
             std::fs::create_dir(aside)?;
             Err(std::io::Error::other("refused halfway"))
@@ -3410,13 +3563,14 @@ mod tests {
         let dst = make_temp_dir(tmp.path(), "dst");
 
         let plan =
-            crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+            crate::copy_plan::build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &gfile::never())
+                .unwrap();
         let err = execute_copy_plan(
             &plan,
             &MultiFileProgressReporter::detached_cancelled(),
             WriteMode::Cached,
             &mut Places::over_everything(&plan, &dst),
-            &LeftAside::default(),
+            &Cleanup::default(),
         )
         .unwrap_err();
 
@@ -3530,7 +3684,7 @@ mod tests {
             &[tree.to_path_buf()],
             dst,
             SymlinkMode::Preserve,
-            None,
+            &gfile::never(),
         )
         .unwrap();
         let [first, second] = names.map(|name| at(dst, tree).join(name));
@@ -3567,8 +3721,7 @@ mod tests {
                 Carry::Move => execute_copy_part,
             };
             let reporter = MultiFileProgressReporter::detached();
-            execute(&plan, &reporter, WriteMode::Cached, &mut places, &LeftAside::default())
-                .unwrap();
+            execute(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default()).unwrap();
             places.drop_left_out(&mut plan);
 
             assert_eq!(std::fs::read(dst.join("tree/a.jpg")).unwrap(), b"first", "{carry:?}");
@@ -3595,7 +3748,7 @@ mod tests {
         let mut places = Places::over_everything(&plan, &dst);
 
         let reporter = MultiFileProgressReporter::detached();
-        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &LeftAside::default())
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default())
             .unwrap();
         places.drop_left_out(&mut plan);
 
@@ -3623,7 +3776,7 @@ mod tests {
         let mut places = Places::over_everything(&plan, &dst);
 
         let reporter = MultiFileProgressReporter::detached();
-        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &LeftAside::default())
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default())
             .unwrap();
 
         assert_eq!(std::fs::read(dst.join("tree/a.jpg")).unwrap(), b"first.");
@@ -3665,7 +3818,7 @@ mod tests {
         let mut places = Places::over_everything(&plan, &dst);
 
         let reporter = MultiFileProgressReporter::detached();
-        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &LeftAside::default())
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default())
             .unwrap();
 
         assert_eq!(std::fs::read(dst.join("tree/A.jpg")).unwrap(), b"first.");
@@ -3707,7 +3860,10 @@ mod tests {
         };
         let base = &make_temp_dir(Path::new(&base), "copies");
         make_temp_file(base, "probe", b"");
-        assert!(gfile::exists(&base.join("PROBE")), "this one tells the case of letters");
+        assert!(
+            gfile::exists(&base.join("PROBE"), &gfile::never()),
+            "this one tells the case of letters"
+        );
 
         let tmp = tempfile::TempDir::new().unwrap();
         let tree = make_temp_dir(tmp.path(), "tree");
@@ -3733,9 +3889,14 @@ mod tests {
 
         // Again, merged into what is there with "Replace all": both names of each are in the
         // question, and one file is.
-        let plan =
-            crate::copy_plan::build_copy_plan(&sources, base, SymlinkMode::Preserve, None).unwrap();
-        let findings = merge::look(&plan, &[base.join("tree")], None).unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            &sources,
+            base,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
+        let findings = merge::look(&plan, &[base.join("tree")], &gfile::never()).unwrap();
         assert_eq!(findings.meetings.len(), 5, "{findings:?}");
         let answers = Answers {
             places: answered(&sources, base, |_| Standing::Merge),
@@ -3881,6 +4042,155 @@ mod tests {
         assert!(ran.left_aside[0].contains(&beside), "{}", ran.left_aside[0]);
     }
 
+    /// A server, or a disk the system mounted, that falls silent in the middle of an operation:
+    /// its daemon is stopped by a signal, and the operation cancelled. It has to end — at once
+    /// where it only reads, in [`Patience`]'s time where something is left to clear away — and
+    /// to say what it left; and what wakes with the daemon must delete nothing more.
+    ///
+    /// Off by default: it needs a mount of its own, in a session of its own, by its daemon's
+    /// process id, with the mounted folder on this machine.
+    ///
+    /// ```text
+    /// GRUSTYFM_FAR_DIR=<the folder as it is mounted> GRUSTYFM_FAR_BACK=<the same folder> \
+    ///   GRUSTYFM_FAR_PIDS=<pid,…> GRUSTYFM_TEST_COPY_MBPS=20 GRUSTYFM_TEST_DELETES_PER_SECOND=500 \
+    ///   cargo test silent_server_probe -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn silent_server_probe() {
+        use std::time::{Duration, Instant};
+
+        let setting = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let far = PathBuf::from(setting("GRUSTYFM_FAR_DIR"));
+        let back = PathBuf::from(setting("GRUSTYFM_FAR_BACK"));
+        let pids: Vec<i32> = setting("GRUSTYFM_FAR_PIDS")
+            .split(',')
+            .map(|pid| pid.trim().parse().unwrap())
+            .collect();
+        assert!(gfile::is_far(&far), "{} is not far away", far.display());
+        let signal = |signal| {
+            for pid in &pids {
+                // SAFETY: a plain call; the processes are the ones the probe was given.
+                assert_eq!(unsafe { libc::kill(*pid, signal) }, 0, "no process {pid}");
+            }
+        };
+
+        let here = tempfile::TempDir::new().unwrap();
+        let big = make_temp_file(here.path(), "big.bin", &vec![7u8; 100_000_000]);
+        make_temp_file(&back, "read.bin", &vec![7u8; 100_000_000]);
+        make_temp_file(&back, "old.bin", b"the old");
+        for tree in ["tree", "deleted"] {
+            for folder in 0..100 {
+                let folder = back.join(tree).join(folder.to_string());
+                std::fs::create_dir_all(&folder).unwrap();
+                for file in 0..20 {
+                    make_temp_file(&folder, &file.to_string(), b"x");
+                }
+            }
+        }
+
+        type Work = Box<dyn FnOnce(&MultiFileProgressReporter) -> String + Send>;
+        let copy = |sources: Vec<PathBuf>, folder: PathBuf, answers: Option<Answers>| -> Work {
+            Box::new(move |reporter| {
+                let nobody = gfile::never();
+                let mode = SymlinkMode::Preserve;
+                let plan =
+                    crate::copy_plan::build_copy_plan(&sources, &folder, mode, &nobody).unwrap();
+                let answers = answers.unwrap_or_default();
+                let (settled, mut places) =
+                    Places::settle(plan, &folder, &answers.places, &answers.files, &nobody)
+                        .unwrap();
+                let cleanup = Cleanup::of(reporter);
+                let plan = settled.plan;
+                let result =
+                    execute_copy_plan(&plan, reporter, WriteMode::Cached, &mut places, &cleanup);
+                format!("{result:?}, said {:?}", cleanup.into_messages())
+            })
+        };
+        let new_old = make_temp_file(&make_temp_dir(here.path(), "new"), "old.bin", &[7; 50 << 20]);
+        let answers = replace(std::slice::from_ref(&new_old), &far);
+        let (walked, printed) = (far.join("tree"), far.join("tree"));
+        let deleted = vec![far.join("deleted")];
+        let received = make_temp_dir(here.path(), "received");
+
+        let cases: Vec<(&str, u64, Work)> = vec![
+            ("a file written there", 12, copy(vec![big], far.clone(), None)),
+            ("a file replaced there", 12, copy(vec![new_old], far.clone(), Some(answers))),
+            ("a file read from there", 2, copy(vec![far.join("read.bin")], received.clone(), None)),
+            (
+                "a folder gone through",
+                2,
+                Box::new(move |reporter| {
+                    loop {
+                        let asked = &reporter.cancellable;
+                        let (folders, mode) =
+                            (std::slice::from_ref(&walked), SymlinkMode::Preserve);
+                        let plan =
+                            crate::copy_plan::build_copy_plan(folders, Path::new("/"), mode, asked);
+                        if let Err(error) = plan {
+                            break error.to_string();
+                        }
+                    }
+                }),
+            ),
+            (
+                "the copies looked at",
+                2,
+                Box::new(move |reporter| {
+                    loop {
+                        let made = made_by(vec![printed.clone()], reporter);
+                        if made[0].1.is_none() {
+                            break "noted without its likeness".to_owned();
+                        }
+                    }
+                }),
+            ),
+            (
+                "a folder deleted",
+                2,
+                Box::new(move |reporter| {
+                    format!("{:?}", crate::deletion::delete(&deleted, reporter))
+                }),
+            ),
+        ];
+        let count = |tree: &str| {
+            gfile::contents_first(&back.join(tree), &gfile::never(), || true)
+                .map_or(0, |entries| entries.len())
+        };
+
+        for (name, limit, work) in cases {
+            let reporter = std::sync::Arc::new(MultiFileProgressReporter::detached());
+            let (ended, end) = std::sync::mpsc::channel();
+            let given = reporter.clone();
+            std::thread::spawn(move || ended.send(work(&given)));
+            std::thread::sleep(Duration::from_millis(700));
+            signal(libc::SIGSTOP);
+            let early = end.recv_timeout(Duration::from_millis(600));
+            assert!(early.is_err(), "{name}: over before the server fell silent: {early:?}");
+
+            let cancelled = Instant::now();
+            reporter.cancel();
+            let outcome = end.recv_timeout(Duration::from_secs(30));
+            let took = cancelled.elapsed();
+            // The same names are somebody's again by the time the server wakes.
+            let left = count("deleted");
+            signal(libc::SIGCONT);
+            println!("{name}: {:.1} s, {outcome:?}", took.as_secs_f32());
+            assert!(took < Duration::from_secs(limit), "{name}: it went on for {took:?}");
+            assert!(outcome.is_ok(), "{name}: it never ended");
+
+            std::thread::sleep(Duration::from_millis(1500));
+            // At most the one deletion the server had been asked for.
+            let left_now = count("deleted");
+            assert!(
+                left - left_now <= 1,
+                "{name}: {left} before the server woke, {left_now} after"
+            );
+            assert_eq!(std::fs::read(back.join("old.bin")).unwrap(), b"the old", "{name}");
+            println!("    there now: {:?}; here: {:?}", entries(&back), entries(&received));
+        }
+    }
+
     /// A run of the real engine against a real gvfs location. Off by default: it needs a
     /// phone or a server plugged in, and it writes to it.
     ///
@@ -3903,8 +4213,8 @@ mod tests {
             panic!("set GRUSTYFM_GVFS_DIR to a writable folder on a gvfs mount");
         };
         let remote = Path::new(&base).join("grustyfm-probe");
-        assert!(!gfile::exists(&remote), "{} already exists", remote.display());
-        crate::gfile::make_dir_all(&remote, None).unwrap();
+        assert!(!gfile::exists(&remote, &gfile::never()), "{} already exists", remote.display());
+        crate::gfile::make_dir_all(&remote, &gfile::never()).unwrap();
 
         let local = tempfile::TempDir::new().unwrap();
         let source = local.path().join("probe.bin");
@@ -3916,7 +4226,7 @@ mod tests {
                 std::slice::from_ref(&source.to_path_buf()),
                 &remote,
                 SymlinkMode::Preserve,
-                None,
+                &gfile::never(),
             )
             .unwrap();
             let started = Instant::now();
@@ -3935,32 +4245,34 @@ mod tests {
 
         // F2.
         let started = Instant::now();
-        crate::gfile::rename_in_place(&remote.join("probe.bin"), "renamed.bin", None).unwrap();
+        crate::gfile::rename_in_place(&remote.join("probe.bin"), "renamed.bin", &gfile::never())
+            .unwrap();
         println!("rename: {:?}", started.elapsed());
-        assert!(gfile::exists(&remote.join("renamed.bin")));
-        assert!(!gfile::exists(&remote.join("probe.bin")));
+        assert!(gfile::exists(&remote.join("renamed.bin"), &gfile::never()));
+        assert!(!gfile::exists(&remote.join("probe.bin"), &gfile::never()));
 
         // F2 by the name the listing gives, and back as undoing it goes: on Drive that name
         // is an id, which F2 leaves as it is, and the title goes back on the same path
         // (`way_back` in app/undo.rs).
         let listed = child_titled(&remote, "renamed.bin");
-        crate::gfile::rename_in_place(&listed, "titled.bin", None).unwrap();
+        crate::gfile::rename_in_place(&listed, "titled.bin", &gfile::never()).unwrap();
         let titled = child_titled(&remote, "titled.bin");
         println!(
             "F2 by the listed name: the path {}",
             if titled == listed { "stayed" } else { "changed" }
         );
-        crate::gfile::rename_in_place(&titled, "renamed.bin", None).unwrap();
+        crate::gfile::rename_in_place(&titled, "renamed.bin", &gfile::never()).unwrap();
         child_titled(&remote, "renamed.bin");
 
         // F6 within the device: a native move into a subfolder, or the fallback. Under the
         // name the listing gives, as `transfer_look` names a move: on Drive that is the id,
         // and the title has to survive it.
-        crate::gfile::make_dir_all(&remote.join("inner"), None).unwrap();
+        crate::gfile::make_dir_all(&remote.join("inner"), &gfile::never()).unwrap();
         let inner = child_titled(&remote, "inner");
         let file = child_titled(&remote, "renamed.bin");
         let started = Instant::now();
-        match crate::gfile::move_to(&file, &inner.join(file.file_name().unwrap()), None) {
+        match crate::gfile::move_to(&file, &inner.join(file.file_name().unwrap()), &gfile::never())
+        {
             Ok(()) => {
                 println!("native move: {:?}", started.elapsed());
                 child_titled(&inner, "renamed.bin");
@@ -3983,7 +4295,7 @@ mod tests {
         }
         let seconds = on_day(18_000).duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         let kept = |path: &Path| {
-            let dated = gfile::query(path, false, None).unwrap().modified;
+            let dated = gfile::query(path, false, &gfile::never()).unwrap().modified;
             if dated.is_some_and(|dated| dated.seconds == seconds) { "kept" } else { "not kept" }
         };
         let copy_tree = || {
@@ -3991,7 +4303,7 @@ mod tests {
                 std::slice::from_ref(&tree),
                 &remote,
                 SymlinkMode::Preserve,
-                None,
+                &gfile::never(),
             )
             .unwrap();
             over_everything(&plan, &remote).unwrap();
@@ -4015,7 +4327,7 @@ mod tests {
         assert_eq!((ran.places.left, ran.left_aside), (Vec::new(), Vec::new()));
         println!("replacing the folder: {:?}", started.elapsed());
         child_titled(&remote, "tree");
-        let titles: Vec<String> = gfile::list_children(&remote, None)
+        let titles: Vec<String> = gfile::list_children(&remote, &gfile::never())
             .unwrap()
             .entries
             .into_iter()
@@ -4037,7 +4349,7 @@ mod tests {
             &[child_titled(&remote, "tree")],
             &back,
             SymlinkMode::Preserve,
-            None,
+            &gfile::never(),
         )
         .unwrap();
         over_everything(&plan, &back).unwrap();
@@ -4053,9 +4365,9 @@ mod tests {
 
         // F8.
         let started = Instant::now();
-        crate::gfile::delete_tree(&remote, None).unwrap();
+        crate::gfile::delete_tree(&remote, &gfile::never(), || {}).unwrap();
         println!("recursive delete: {:?}", started.elapsed());
-        assert!(!gfile::exists(&remote));
+        assert!(!gfile::exists(&remote, &gfile::never()));
     }
 
     /// What a listing calls an entry: its title where the backend has one.
@@ -4089,7 +4401,7 @@ mod tests {
     /// the listing gives — the id, on Google Drive.
     fn child_titled(dir: &Path, title: &str) -> PathBuf {
         eventually(&format!("\"{title}\" in {}", dir.display()), || {
-            gfile::list_children(dir, None)
+            gfile::list_children(dir, &gfile::never())
                 .unwrap()
                 .entries
                 .into_iter()
@@ -4102,7 +4414,7 @@ mod tests {
 
     /// What is at `path`, as a question would show it now.
     fn seen(path: &Path) -> Info {
-        gfile::query(path, false, None).unwrap()
+        gfile::query(path, false, &gfile::never()).unwrap()
     }
 
     /// "Replace" on a folder within one volume. `rename` alone refuses a destination
@@ -4117,7 +4429,8 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        rename_over(&source, &target, Some(&seen(&target)), &LeftAside::default()).unwrap();
+        rename_over(&source, &target, Some(&seen(&target)), &Cleanup::default(), &gfile::never())
+            .unwrap();
 
         assert!(!source.exists(), "the source was left where it was");
         assert!(target.join("new.txt").exists());
@@ -4135,7 +4448,8 @@ mod tests {
         make_temp_file(&target, "precious.txt", b"precious");
 
         let missing = tmp.path().join("no_such_source");
-        rename_over(&missing, &target, Some(&seen(&target)), &LeftAside::default()).unwrap_err();
+        rename_over(&missing, &target, Some(&seen(&target)), &Cleanup::default(), &gfile::never())
+            .unwrap_err();
 
         assert!(target.is_dir(), "the replaced folder was not put back");
         assert_eq!(std::fs::read_to_string(target.join("precious.txt")).unwrap(), "precious");
@@ -4147,7 +4461,7 @@ mod tests {
         let source = make_temp_file(tmp.path(), "a.txt", b"data");
         let target = tmp.path().join("b.txt");
 
-        rename_over(&source, &target, None, &LeftAside::default()).unwrap();
+        rename_over(&source, &target, None, &Cleanup::default(), &gfile::never()).unwrap();
 
         assert!(!source.exists());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "data");
@@ -4162,7 +4476,8 @@ mod tests {
         let source = make_temp_file(tmp.path(), "a.txt", b"second");
         let target = make_temp_file(tmp.path(), "b.txt", b"first");
 
-        let error = rename_over(&source, &target, None, &LeftAside::default()).unwrap_err();
+        let error =
+            rename_over(&source, &target, None, &Cleanup::default(), &gfile::never()).unwrap_err();
 
         assert!(error.is_already_there(), "{error}");
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "second");
@@ -4179,7 +4494,9 @@ mod tests {
         let target = dated(make_temp_file(tmp.path(), "target", b"asked"), 1);
         let asked = seen(&target);
         dated(make_temp_file(tmp.path(), "target", b"other"), 2);
-        let refused = rename_over(&file, &target, Some(&asked), &LeftAside::default()).unwrap_err();
+        let refused =
+            rename_over(&file, &target, Some(&asked), &Cleanup::default(), &gfile::never())
+                .unwrap_err();
         assert!(refused.is_already_there(), "{refused}");
         assert_eq!(std::fs::read(&target).unwrap(), b"other");
 
@@ -4188,13 +4505,14 @@ mod tests {
         let asked = seen(&target);
         make_temp_file(&target, "theirs.txt", b"theirs");
         let refused =
-            rename_over(&folder, &target, Some(&asked), &LeftAside::default()).unwrap_err();
+            rename_over(&folder, &target, Some(&asked), &Cleanup::default(), &gfile::never())
+                .unwrap_err();
         assert!(refused.is_already_there(), "{refused}");
         assert_eq!(entries(&target), ["theirs.txt"]);
         assert_eq!(entries(tmp.path()), ["file", "folder", "target"]);
 
         std::fs::remove_dir_all(&target).unwrap();
-        rename_over(&file, &target, Some(&asked), &LeftAside::default()).unwrap();
+        rename_over(&file, &target, Some(&asked), &Cleanup::default(), &gfile::never()).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"moved");
     }
 
@@ -4213,16 +4531,26 @@ mod tests {
         make_temp_file(&source, "new.txt", b"new");
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let there = seen(&target);
-        rename_over_with(&source, &target, Some(&there), false, &left_aside, said_failed).unwrap();
+        rename_over_with(
+            &source,
+            &target,
+            Some(&there),
+            false,
+            &left_aside,
+            &gfile::never(),
+            said_failed,
+        )
+        .unwrap();
         assert_eq!(std::fs::read_to_string(target.join("new.txt")).unwrap(), "new");
         assert_eq!(entries(tmp.path()), vec!["target"], "the old folder is still about");
         assert_eq!(left_aside.len(), 0, "{left_aside:?}");
 
         // Into a free place, the same.
         let free = tmp.path().join("free");
-        rename_over_with(&target, &free, None, false, &left_aside, said_failed).unwrap();
+        rename_over_with(&target, &free, None, false, &left_aside, &gfile::never(), said_failed)
+            .unwrap();
         assert_eq!(std::fs::read_to_string(free.join("new.txt")).unwrap(), "new");
     }
 
@@ -4240,7 +4568,8 @@ mod tests {
             &target,
             Some(&there),
             false,
-            &LeftAside::default(),
+            &Cleanup::default(),
+            &gfile::never(),
             |a, b, _| {
                 std::fs::rename(a, b)?;
                 Err(std::io::Error::other("the backend answered with an error"))
@@ -4262,14 +4591,21 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        let left_aside = LeftAside::default();
+        let left_aside = Cleanup::default();
         let there = seen(&target);
-        let result =
-            rename_over_with(&source, &target, Some(&there), false, &left_aside, |_, b, _| {
+        let result = rename_over_with(
+            &source,
+            &target,
+            Some(&there),
+            false,
+            &left_aside,
+            &gfile::never(),
+            |_, b, _| {
                 std::fs::create_dir(b)?;
                 std::fs::write(b.join("theirs.txt"), b"theirs")?;
                 Err(std::io::Error::other("refused"))
-            });
+            },
+        );
 
         assert!(result.is_err());
         assert_eq!(std::fs::read_to_string(source.join("new.txt")).unwrap(), "new");
@@ -4294,7 +4630,8 @@ mod tests {
         let target = make_temp_dir(tmp.path(), "target");
         make_temp_file(&target, "old.txt", b"old");
 
-        rename_over(&source, &target, Some(&seen(&target)), &LeftAside::default()).unwrap();
+        rename_over(&source, &target, Some(&seen(&target)), &Cleanup::default(), &gfile::never())
+            .unwrap();
 
         assert_eq!(entries(tmp.path()), vec!["target"]);
     }
@@ -4317,13 +4654,13 @@ mod tests {
             std::slice::from_ref(&source),
             &dest,
             SymlinkMode::Preserve,
-            None,
+            &gfile::never(),
         )
         .unwrap();
         let reporter = MultiFileProgressReporter::detached();
 
         let mut places = Places::over_everything(&plan, &dest);
-        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &LeftAside::default())
+        execute_copy_plan(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default())
             .unwrap();
 
         assert_eq!(reporter.file_count.load(std::sync::atomic::Ordering::Relaxed), 2);

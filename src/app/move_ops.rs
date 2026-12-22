@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::copy_manager::{LeftAside, Places, Standing, WriteMode};
+use crate::copy_manager::{Cleanup, Places, Standing, WriteMode};
 use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
@@ -112,12 +112,13 @@ impl MoveSituation {
         there: Option<&Info>,
         target_dir: &Path,
         existing_dir: ExistingDir,
+        cancellable: &gio::Cancellable,
     ) -> Self {
         Self {
             target_exists: there.is_some(),
             target_is_dir: there.is_some_and(|there| there.kind == Kind::Dir),
-            source_is_dir: crate::gfile::is_dir(source),
-            same_filesystem: crate::gfile::same_filesystem(source, target_dir),
+            source_is_dir: crate::gfile::is_dir(source, cancellable),
+            same_filesystem: crate::gfile::same_filesystem(source, target_dir, cancellable),
             existing_dir,
         }
     }
@@ -219,71 +220,89 @@ fn remove_moved_items(
     plan: &CopyPlan,
     source: &Path,
     undated: &std::collections::HashSet<PathBuf>,
+    cleanup: &Cleanup,
 ) -> SourceRemoval {
     use crate::gfile;
+    let until = cleanup.until(source);
     let dates = crate::copy_manager::Dates::default();
     let mut first_error = None;
 
     for item in &plan.items {
         let unchanged = match item {
-            CopyItem::File { source, size, modified, .. } => gfile::query(source, false, None)
+            CopyItem::File { source, size, modified, .. } => gfile::query(source, false, until)
                 .is_ok_and(|now| {
                     now.kind == Kind::File && now.size == *size && now.modified == *modified
                 }),
             CopyItem::Symlink { source, .. } => {
-                gfile::query(source, false, None).is_ok_and(|now| now.kind == Kind::Symlink)
+                gfile::query(source, false, until).is_ok_and(|now| now.kind == Kind::Symlink)
             }
             CopyItem::Directory { .. } => continue,
         };
+        // Given up: nothing more is looked at, and nothing deleted.
+        if until.is_cancelled() {
+            break;
+        }
+        cleanup.heard();
         if unchanged
             && let CopyItem::File { target, modified, .. } = item
             && undated.contains(target)
         {
-            dates.carry(target, *modified, None);
+            dates.carry(target, *modified, cleanup.until(target));
         }
-        if unchanged && let Err(error) = gfile::delete(item.source(), None) {
+        if unchanged && let Err(error) = gfile::delete(item.source(), until) {
             first_error.get_or_insert(error);
         }
     }
 
     for item in plan.items.iter().rev() {
         let CopyItem::Directory { source: folder, .. } = item else { continue };
-        if let Err(error) = gfile::delete(folder, None) {
+        if until.is_cancelled() {
+            break;
+        }
+        if let Err(error) = gfile::delete(folder, until) {
             // Not empty is what a folder with something left in it says — each backend in
             // words of its own, so it is asked rather than read off the error. Something
             // passed over for its name counts.
             let holds_something =
-                gfile::list_children(folder, None).is_ok_and(|children| !children.is_empty());
+                gfile::list_children(folder, until).is_ok_and(|children| !children.is_empty());
             if !holds_something && error.kind() != std::io::ErrorKind::NotFound {
                 first_error.get_or_insert(error);
             }
         }
+        if !until.is_cancelled() {
+            cleanup.heard();
+        }
     }
 
-    if !gfile::exists(source) {
-        return SourceRemoval::Removed;
-    }
-    match first_error {
-        Some(error) => SourceRemoval::Failed(error),
-        None => SourceRemoval::Left(files_under(source)),
+    // Gone only where the disk says so. That it could not be asked used to pass for that, and
+    // with a server that had stopped answering the move counted as done.
+    match gfile::query(source, false, until) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => SourceRemoval::Removed,
+        Err(error) => SourceRemoval::Failed(first_error.unwrap_or(error)),
+        Ok(_) => match first_error {
+            Some(error) => SourceRemoval::Failed(error),
+            None => SourceRemoval::Left(files_under(source, cleanup)),
+        },
     }
 }
 
 /// How many files and links are at `path` and under it. Blocking.
-fn files_under(path: &Path) -> usize {
+fn files_under(path: &Path, cleanup: &Cleanup) -> usize {
     use crate::gfile;
+    let until = cleanup.until(path);
     // A loop over a stack of its own: a call for each folder overflowed the thread's stack
     // in a tree some thousands of folders deep.
     let mut count = 0;
     let mut stack = vec![path.to_path_buf()];
     while let Some(entry) = stack.pop() {
-        match gfile::query(&entry, false, None) {
+        match gfile::query(&entry, false, until) {
             Ok(info) if info.kind == Kind::Dir => {
-                if let Ok(children) = gfile::list_children(&entry, None) {
+                if let Ok(children) = gfile::list_children(&entry, until) {
                     // What no name could reach stays as well, and is counted with the rest.
                     count += children.passed_over.len();
                     stack.extend(children.entries.into_iter().map(|child| entry.join(child.name)));
                 }
+                cleanup.heard();
             }
             Ok(_) => count += 1,
             Err(_) => {}
@@ -434,19 +453,23 @@ struct MoveRun {
     skipped: Vec<String>,
     /// What the move left for the user to see to: a folder beside its place under a hidden
     /// name, not put back after a failure, not deleted after success.
-    left_aside: LeftAside,
+    cleanup: Cleanup,
     cancelled: bool,
 }
 
 impl MoveRun {
-    fn stopped(tally: MoveTally, left_behind: Vec<(PathBuf, String)>, cancelled: bool) -> Self {
+    fn stopped(
+        tally: MoveTally,
+        progress: &crate::progress_dialog::MultiFileProgressReporter,
+        cancelled: bool,
+    ) -> Self {
         MoveRun {
             tally,
-            left_behind,
+            left_behind: Vec::new(),
             left: Vec::new(),
             mismatches: Vec::new(),
             skipped: Vec::new(),
-            left_aside: LeftAside::default(),
+            cleanup: Cleanup::of(progress),
             cancelled,
         }
     }
@@ -781,7 +804,7 @@ impl AppWindow {
         write_mode: WriteMode,
         files: &crate::merge::Answer,
     ) -> MoveRun {
-        let cancellable = Some(&progress.cancellable);
+        let cancellable = &progress.cancellable;
         // The plan of what copying `item` takes, settled by the answers: about its place, which
         // is the one the plan makes at the top, and about the files in a folder it is merged
         // into. Named only by a name the user gave: otherwise a copy's plan names it itself, as
@@ -808,9 +831,9 @@ impl AppWindow {
         let mut steps = Vec::with_capacity(planned.len());
         for item in planned {
             if progress.checkpoint() {
-                return MoveRun::stopped(tally, Vec::new(), true);
+                return MoveRun::stopped(tally, progress, true);
             }
-            let there = crate::gfile::query(&item.target, false, None).ok();
+            let there = crate::gfile::query(&item.target, false, cancellable).ok();
             if let Some(clash) = item.left_out(there.as_ref()) {
                 steps.push(Step::LeftOut(clash));
                 continue;
@@ -820,20 +843,22 @@ impl AppWindow {
                 there.as_ref(),
                 &item.arrival.folder,
                 item.existing_dir(),
+                cancellable,
             );
             steps.push(match choose_move_mechanism(situation) {
                 MoveMechanism::Rename => Step::Rename,
                 MoveMechanism::CopyThenDelete { merging } => match plan_of(item) {
                     Ok(settled) => Step::Copy { settled: Box::new(settled), merging },
                     Err(error) if error.is_cancelled() => {
-                        return MoveRun::stopped(tally, Vec::new(), true);
+                        return MoveRun::stopped(tally, progress, true);
                     }
                     Err(error) => Step::Refused(error.to_string()),
                 },
                 // Reachable even though the questions checked for this: the disk can
                 // change in between.
                 MoveMechanism::Refused(clash) => {
-                    Step::Refused(clash.message_at(&item.target, ConflictOperation::Move))
+                    let operation = ConflictOperation::Move;
+                    Step::Refused(clash.message_at(&item.target, operation, cancellable))
                 }
             });
         }
@@ -850,16 +875,17 @@ impl AppWindow {
         let twins = crate::copy_manager::twins(planned.iter().map(|item| item.target.as_path()));
         let mut went = std::collections::HashSet::new();
 
-        let mut run = MoveRun::stopped(tally, Vec::new(), false);
+        let mut run = MoveRun::stopped(tally, progress, false);
         for (index, (item, mut step)) in planned.iter().zip(steps).enumerate() {
             if progress.checkpoint() {
                 run.cancelled = true;
                 return run;
             }
             let arrived = |earlier| went.contains(&earlier);
-            if let Some(earlier) = crate::copy_manager::taken_by(&twins, index, arrived, |index| {
-                planned[index].target.as_path()
-            }) {
+            let target_of = |index: usize| planned[index].target.as_path();
+            if let Some(earlier) =
+                crate::copy_manager::taken_by(&twins, index, arrived, target_of, cancellable)
+            {
                 let name = earlier.file_name().unwrap_or_default().to_string_lossy();
                 step = Step::LeftOut(Clash::OneName(name.into_owned()));
             }
@@ -881,17 +907,19 @@ impl AppWindow {
                         Some(Standing::Replace(seen)) => Some(seen),
                         Some(Standing::Merge) | None => None,
                     };
-                    let aside_before = run.left_aside.len();
+                    let aside_before = run.cleanup.len();
                     match crate::copy_manager::rename_over(
                         &item.source,
                         &item.target,
                         over,
-                        &run.left_aside,
+                        &run.cleanup,
+                        cancellable,
                     ) {
                         Ok(()) => {
                             info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
                             MoveOutcome::Moved
                         }
+                        Err(error) if error.is_cancelled() => MoveOutcome::Cancelled,
                         // Turned up, or changed, between the look and the move.
                         Err(error) if error.is_already_there() => left_out(match item.standing {
                             Some(_) => Clash::Changed,
@@ -907,7 +935,7 @@ impl AppWindow {
                             let native = crate::gfile::file(&item.source).is_native();
                             // The old folder left beside its place: what stands in it is
                             // not ours, and a copy would replace it, and delete it after.
-                            let left_beside = run.left_aside.len() > aside_before;
+                            let left_beside = run.cleanup.len() > aside_before;
                             if falls_back_to_copying(code, native) && !left_beside {
                                 info!(source = %item.source.display(), %error, "The backend cannot move this; copying it instead");
                                 // rename_over has put back anything it displaced, so the
@@ -1003,7 +1031,7 @@ impl AppWindow {
             progress,
             write_mode,
             &mut places,
-            &run.left_aside,
+            &run.cleanup,
         );
         let source = &item.source;
         // Its place taken while it waited: nothing was copied, so nothing goes from the source.
@@ -1026,7 +1054,7 @@ impl AppWindow {
             // reach it by — stays, and is said.
             Ok(()) => {
                 run.skipped.extend(plan.left_out_messages());
-                match remove_moved_items(&plan, source, &places.undated) {
+                match remove_moved_items(&plan, source, &places.undated, &run.cleanup) {
                     SourceRemoval::Removed => {
                         info!(source = %source.display(), target = %item.target.display(), "Moved by copying");
                         MoveOutcome::Moved
@@ -1040,7 +1068,7 @@ impl AppWindow {
                         warn!(source = %source.display(), error = %err, "Copied but failed to remove the source; keeping the copy");
                         MoveOutcome::SourceLeftBehind {
                             source: source.clone(),
-                            error: err.to_string(),
+                            error: crate::copy_manager::why(&err),
                         }
                     }
                 }
@@ -1086,7 +1114,7 @@ impl AppWindow {
         // to show it rather than closing over it. After a move that went through, it is a
         // toast.
         let stopped_short = run.cancelled || run.tally.failed > 0;
-        let left_messages = run.left_aside.into_messages();
+        let left_messages = run.cleanup.into_messages();
         let left_aside = (stopped_short && !left_messages.is_empty()).then(|| {
             let reasons: Vec<&str> =
                 run.tally.first_error.iter().chain(&left_messages).map(String::as_str).collect();
@@ -1232,7 +1260,7 @@ mod tests {
         use crate::utils::deep;
         let tmp = tempfile::TempDir::new().unwrap();
         let top = deep::tree(tmp.path());
-        assert_eq!(deep::on_a_small_stack(move || files_under(&top)), 1);
+        assert_eq!(deep::on_a_small_stack(move || files_under(&top, &Cleanup::default())), 1);
     }
 
     #[cfg(unix)]
@@ -1244,7 +1272,7 @@ mod tests {
         let sub = tmp.path().join("sub");
         std::fs::create_dir(&sub).unwrap();
 
-        assert!(crate::gfile::same_filesystem(&file, &sub));
+        assert!(crate::gfile::same_filesystem(&file, &sub, &crate::gfile::never()));
     }
 
     #[cfg(unix)]
@@ -1252,7 +1280,7 @@ mod tests {
     fn same_filesystem_nonexistent_returns_false() {
         let tmp = tempfile::TempDir::new().unwrap();
         let nonexistent = tmp.path().join("no_such_file");
-        assert!(!crate::gfile::same_filesystem(&nonexistent, tmp.path()));
+        assert!(!crate::gfile::same_filesystem(&nonexistent, tmp.path(), &crate::gfile::never()));
     }
 
     /// A broken link has no target to resolve, so following it used to fail here and
@@ -1264,7 +1292,7 @@ mod tests {
         let link = tmp.path().join("broken.link");
         std::os::unix::fs::symlink("/nonexistent_target_12345", &link).unwrap();
 
-        assert!(crate::gfile::same_filesystem(&link, tmp.path()));
+        assert!(crate::gfile::same_filesystem(&link, tmp.path(), &crate::gfile::never()));
     }
 
     // === falls_back_to_copying ===
@@ -1456,9 +1484,14 @@ mod tests {
         let target = target_dir.join("source");
         std::os::unix::fs::symlink(&real, &target).unwrap();
 
-        let there = crate::gfile::query(&target, false, None).unwrap();
-        let situation =
-            MoveSituation::look_at(&source, Some(&there), &target_dir, ExistingDir::Replace);
+        let there = crate::gfile::query(&target, false, &crate::gfile::never()).unwrap();
+        let situation = MoveSituation::look_at(
+            &source,
+            Some(&there),
+            &target_dir,
+            ExistingDir::Replace,
+            &crate::gfile::never(),
+        );
 
         assert!(situation.target_exists);
         assert!(!situation.target_is_dir, "a link to a folder was taken for a folder");
@@ -1481,7 +1514,13 @@ mod tests {
         let target_dir = tmp.path().join("dest");
         std::fs::create_dir(&target_dir).unwrap();
 
-        let situation = MoveSituation::look_at(&source, None, &target_dir, ExistingDir::Replace);
+        let situation = MoveSituation::look_at(
+            &source,
+            None,
+            &target_dir,
+            ExistingDir::Replace,
+            &crate::gfile::never(),
+        );
 
         assert!(!situation.source_is_dir, "a link to a folder was taken for a folder");
         assert!(!situation.target_exists);
@@ -1567,7 +1606,11 @@ mod tests {
 
     /// The answer "Replace" about what is in the place of `source` in `dest` now.
     fn replacing(source: &Path, dest: &Path) -> Planned {
-        let there = crate::gfile::query(&dest.join(source.file_name().unwrap()), false, None);
+        let there = crate::gfile::query(
+            &dest.join(source.file_name().unwrap()),
+            false,
+            &crate::gfile::never(),
+        );
         planned(source, dest, Some(Standing::Replace(there.unwrap())))
     }
 
@@ -1644,7 +1687,8 @@ mod tests {
         });
         std::fs::write(dest.join("A.jpg"), "old..").unwrap();
         set_date(&dest.join("A.jpg"), in_2020());
-        let there = crate::gfile::query(&dest.join("A.jpg"), false, None).unwrap();
+        let there =
+            crate::gfile::query(&dest.join("A.jpg"), false, &crate::gfile::never()).unwrap();
         let mut moves = [&upper, &lower]
             .map(|source| planned(source, &dest, Some(Standing::Replace(there.clone()))));
         moves[1].target = dest.join("A.jpg");
@@ -1672,7 +1716,9 @@ mod tests {
             std::fs::write(tree.join(name), "moved").unwrap();
         }
         std::fs::write(dest.join("tree/asked.txt"), "old").unwrap();
-        let asked = crate::gfile::query(&dest.join("tree/asked.txt"), false, None).unwrap();
+        let asked =
+            crate::gfile::query(&dest.join("tree/asked.txt"), false, &crate::gfile::never())
+                .unwrap();
         let answer = crate::merge::Answer {
             policy: crate::merge::ExistingFiles::Replace,
             about: std::collections::HashMap::from([(dest.join("tree/asked.txt"), asked)]),
@@ -1774,7 +1820,10 @@ mod tests {
                 std::fs::write(from.join(name), name).unwrap();
             }
             let sources = ["IMG_1.jpg", "img_1.JPG", "Net", "net"].map(|name| from.join(name));
-            assert_eq!(crate::gfile::same_filesystem(&sources[0], &dest), native);
+            assert_eq!(
+                crate::gfile::same_filesystem(&sources[0], &dest, &crate::gfile::never()),
+                native
+            );
 
             let run = move_into_free_places(&sources, &dest);
 
@@ -1793,7 +1842,7 @@ mod tests {
 
     /// [`remove_moved_items`] after a copy that wrote over nothing.
     fn removed(plan: &CopyPlan, source: &Path) -> SourceRemoval {
-        remove_moved_items(plan, source, &std::collections::HashSet::new())
+        remove_moved_items(plan, source, &std::collections::HashSet::new(), &Cleanup::default())
     }
 
     fn plan_of(source: &Path) -> CopyPlan {
@@ -1803,7 +1852,7 @@ mod tests {
             &[source.to_path_buf()],
             &dest,
             SymlinkMode::Preserve,
-            None,
+            &crate::gfile::never(),
         )
         .unwrap()
     }
@@ -1816,6 +1865,34 @@ mod tests {
 
         assert!(matches!(removed(&plan_of(&file), &file), SourceRemoval::Removed));
         assert!(!file.exists());
+    }
+
+    /// A source that could not be asked about is not one that is gone: with its server silent the
+    /// move used to count as done. Nothing more is deleted there either.
+    #[test]
+    fn a_source_that_does_not_answer_is_not_taken_for_removed() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = tmp.path().join("tree");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("a.txt"), "a").unwrap();
+        let plan = plan_of(&source);
+
+        let _far = crate::mounts::pretended::mounted_at(tmp.path());
+        let reporter = crate::progress_dialog::MultiFileProgressReporter {
+            patience: crate::aside::Patience::lost(),
+            ..crate::progress_dialog::MultiFileProgressReporter::detached()
+        };
+        let nobody = std::collections::HashSet::new();
+        let removal = remove_moved_items(&plan, &source, &nobody, &Cleanup::of(&reporter));
+        assert!(
+            matches!(&removal, SourceRemoval::Failed(error) if crate::gfile::is_cancelled(error)),
+            "{removal:?}"
+        );
+        assert_eq!(std::fs::read_to_string(source.join("a.txt")).unwrap(), "a");
+
+        let removal = remove_moved_items(&plan, &source, &nobody, &Cleanup::default());
+        assert!(matches!(removal, SourceRemoval::Removed), "{removal:?}");
+        assert!(!source.exists());
     }
 
     #[test]
@@ -1892,7 +1969,7 @@ mod tests {
             &crate::progress_dialog::MultiFileProgressReporter::detached(),
             WriteMode::Cached,
             &mut places,
-            &LeftAside::default(),
+            &Cleanup::default(),
         )
         .unwrap();
         (source, copy, plan, places)
@@ -1911,7 +1988,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let (source, copy, plan, places) = copied_over(tmp.path());
 
-        let removal = remove_moved_items(&plan, &source, &places.undated);
+        let removal = remove_moved_items(&plan, &source, &places.undated, &Cleanup::default());
 
         assert!(matches!(removal, SourceRemoval::Removed));
         assert_eq!(copy.metadata().unwrap().modified().unwrap(), in_2020());
@@ -1928,7 +2005,7 @@ mod tests {
         let written = copy.metadata().unwrap().modified().unwrap();
         assert_ne!(written, in_2020());
 
-        let removal = remove_moved_items(&plan, &source, &places.undated);
+        let removal = remove_moved_items(&plan, &source, &places.undated, &Cleanup::default());
 
         assert!(matches!(removal, SourceRemoval::Left(1)));
         assert_eq!(std::fs::read(&source).unwrap(), b"data");

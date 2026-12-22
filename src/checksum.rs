@@ -156,7 +156,7 @@ pub(crate) fn of_file(
     path: &Path,
     algorithm: Algorithm,
     done: &AtomicU64,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<String> {
     of_file_stopping(path, algorithm, done, cancellable, &mut never)
 }
@@ -166,7 +166,7 @@ pub(crate) fn of_file_stopping(
     path: &Path,
     algorithm: Algorithm,
     done: &AtomicU64,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
     stop: Stop,
 ) -> io::Result<String> {
     let mut reader = crate::gfile::read(path, cancellable)?;
@@ -199,7 +199,7 @@ pub(crate) fn of_file_from_disk(
     path: &Path,
     algorithm: Algorithm,
     done: &AtomicU64,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
     stop: Stop,
 ) -> io::Result<(String, Reading)> {
     let mut reader = crate::gfile::read(path, cancellable)?;
@@ -216,7 +216,7 @@ pub(crate) fn of_file_from_disk(
 /// [`of_file_from_disk`] for a file of this machine's; `direct` false takes the way a
 /// filesystem that refuses `O_DIRECT` leaves, for the tests.
 fn of_descriptor(
-    reader: &mut impl Read,
+    reader: &mut crate::gfile::Reader,
     fd: std::os::fd::RawFd,
     direct: bool,
     algorithm: Algorithm,
@@ -224,18 +224,11 @@ fn of_descriptor(
     stop: Stop,
 ) -> io::Result<(String, Reading)> {
     if direct && crate::copy_manager::set_direct(fd, true).is_ok() {
-        let mut block = crate::copy_manager::AlignedBuffer::new(BLOCK);
+        let mut block = crate::gfile::AlignedBuffer::new(BLOCK);
         let digest = digest_through(reader, block.as_mut_slice(), true, algorithm, done, stop)?;
         return Ok((digest, Reading::Direct));
     }
-    // SAFETY: plain calls on a descriptor the stream owns and keeps open. `fdatasync` is
-    // allowed on one opened for reading; a failure there is the disk's, and is said.
-    unsafe {
-        if libc::fdatasync(fd) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED);
-    }
+    reader.drop_from_cache()?;
     let digest = digest_through(reader, &mut vec![0u8; BLOCK], false, algorithm, done, stop)?;
     Ok((digest, Reading::Dropped))
 }
@@ -545,7 +538,7 @@ mod tests {
         std::fs::write(&path, &content).unwrap();
         let done = AtomicU64::new(0);
         assert_eq!(
-            of_file(&path, Algorithm::Sha256, &done, None).unwrap(),
+            of_file(&path, Algorithm::Sha256, &done, &crate::gfile::never()).unwrap(),
             of(&content, Algorithm::Sha256)
         );
         assert_eq!(done.load(Ordering::Relaxed), content.len() as u64);
@@ -558,8 +551,7 @@ mod tests {
         std::fs::write(&path, b"content").unwrap();
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-        let error =
-            of_file(&path, Algorithm::Md5, &AtomicU64::new(0), Some(&cancellable)).unwrap_err();
+        let error = of_file(&path, Algorithm::Md5, &AtomicU64::new(0), &cancellable).unwrap_err();
         assert!(crate::gfile::is_cancelled(&error), "{error:?}");
     }
 
@@ -573,11 +565,19 @@ mod tests {
             let path = tmp.path().join(format!("{size}.bin"));
             let content: Vec<u8> = (0..size).map(|i| (i * 7 % 251) as u8).collect();
             std::fs::write(&path, &content).unwrap();
-            let cached = of_file(&path, Algorithm::Sha256, &AtomicU64::new(0), None).unwrap();
+            let cached =
+                of_file(&path, Algorithm::Sha256, &AtomicU64::new(0), &crate::gfile::never())
+                    .unwrap();
 
             let done = AtomicU64::new(0);
-            let (direct, reading) =
-                of_file_from_disk(&path, Algorithm::Sha256, &done, None, &mut never).unwrap();
+            let (direct, reading) = of_file_from_disk(
+                &path,
+                Algorithm::Sha256,
+                &done,
+                &crate::gfile::never(),
+                &mut never,
+            )
+            .unwrap();
             assert_eq!(direct, cached, "{size} bytes, read {reading:?}");
             // Direct wherever the filesystem takes the flag, as tmpfs does from Linux 6.6.
             let takes_direct = {
@@ -592,7 +592,8 @@ mod tests {
             assert_eq!(reading, expected, "{size} bytes");
             assert_eq!(done.into_inner(), size as u64);
 
-            let mut reader = crate::gfile::read(&path, None).unwrap();
+            let nobody = crate::gfile::never();
+            let mut reader = crate::gfile::read(&path, &nobody).unwrap();
             let fd = reader.descriptor().unwrap();
             let (dropped, reading) = of_descriptor(
                 &mut reader,
@@ -609,7 +610,12 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_an_error() {
-        let error = of_file(Path::new("/nowhere/at/all"), Algorithm::Md5, &AtomicU64::new(0), None);
+        let error = of_file(
+            Path::new("/nowhere/at/all"),
+            Algorithm::Md5,
+            &AtomicU64::new(0),
+            &crate::gfile::never(),
+        );
         assert_eq!(error.unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 

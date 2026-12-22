@@ -89,7 +89,7 @@ mod tests {
         use gio::prelude::*;
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-        let result = crate::gfile::query(std::path::Path::new("/"), false, Some(&cancellable))
+        let result = crate::gfile::query(std::path::Path::new("/"), false, &cancellable)
             .io_ctx(|| "ctx".to_string());
         assert!(result.unwrap_err().is_cancelled());
     }

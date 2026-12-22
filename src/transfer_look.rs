@@ -93,7 +93,8 @@ pub fn look(
         }
         for (folder, sources) in by_folder {
             stop_if_cancelled(cancellable)?;
-            if let Some(block) = crate::utils::transfer_block_reason(&sources, folder) {
+            if let Some(block) = crate::utils::transfer_block_reason(&sources, folder, cancellable)
+            {
                 return Ok(Look::Blocked(block));
             }
         }
@@ -104,7 +105,7 @@ pub fn look(
     let mut looked = Vec::with_capacity(items.len());
     for (source, arrival) in items {
         stop_if_cancelled(cancellable)?;
-        let (source_info, titles) = match gfile::query_titled(source, false, Some(cancellable)) {
+        let (source_info, titles) = match gfile::query_titled(source, false, cancellable) {
             Ok((info, titles)) => (Some(info), titles),
             Err(error) if gfile::is_cancelled(&error) => return Err(error),
             Err(_) => (None, gfile::Titles::default()),
@@ -118,7 +119,7 @@ pub fn look(
                 let folder = match filesystems.get(&arrival.folder) {
                     Some(folder) => folder.clone(),
                     None => {
-                        let folder = match gfile::query(&arrival.folder, false, Some(cancellable)) {
+                        let folder = match gfile::query(&arrival.folder, false, cancellable) {
                             Ok(info) => info.fs_id,
                             Err(error) if gfile::is_cancelled(&error) => return Err(error),
                             Err(_) => None,
@@ -133,7 +134,7 @@ pub fn look(
         let target = arrival_name(source, arrival, &titles, moving, same_filesystem)
             .map(|name| arrival.folder.join(name));
         let there = match &target {
-            Some(target) => match gfile::query(target, false, Some(cancellable)) {
+            Some(target) => match gfile::query(target, false, cancellable) {
                 Ok(info) => Some(info),
                 Err(error) if gfile::is_cancelled(&error) => return Err(error),
                 Err(_) => None,

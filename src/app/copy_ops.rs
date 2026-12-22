@@ -108,9 +108,14 @@ impl KindClash {
 
     /// The sentence for `self` at `target`, asking the disk whether what is in the way is a
     /// link. Blocking: for the operation's own thread.
-    pub(crate) fn message_at(self, target: &Path, operation: ConflictOperation) -> String {
+    pub(crate) fn message_at(
+        self,
+        target: &Path,
+        operation: ConflictOperation,
+        cancellable: &gio::Cancellable,
+    ) -> String {
         let name = target.file_name().unwrap_or_default().to_string_lossy();
-        let link = crate::gfile::query(target, false, None)
+        let link = crate::gfile::query(target, false, cancellable)
             .is_ok_and(|info| info.kind == crate::gfile::Kind::Symlink);
         self.message(&name, link, operation)
     }
@@ -1172,9 +1177,13 @@ mod tests {
             })
             .collect();
         let folder = tmp.path().join("dst");
-        let plan =
-            crate::copy_plan::build_copy_plan(&sources, &folder, SymlinkMode::Preserve, None)
-                .unwrap();
+        let plan = crate::copy_plan::build_copy_plan(
+            &sources,
+            &folder,
+            SymlinkMode::Preserve,
+            &crate::gfile::never(),
+        )
+        .unwrap();
         let done = vec![folder.join("a.txt"), folder.join("b.txt")];
         let created = vec![(folder.join("a.txt"), Some(42))];
 

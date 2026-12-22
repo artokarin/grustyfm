@@ -3,16 +3,20 @@
 //! What `/proc/self/mounts` says: the mount points, and which of them are far away.
 //!
 //! A search asks it: it does not go into a far one unless it starts there — a `stat` on a
-//! mount whose server has gone waits for it.
+//! mount whose server has gone waits for it. And every file operation does ([`is_far`]): a call
+//! to a far place is one that may never be answered ([`crate::aside`]).
 //!
 //! The table is bytes, as paths are: read as text, one mount point not in UTF-8 — a stick
 //! named in another encoding — made the whole of it unreadable, and a search went into
 //! every FUSE and network mount there was.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The mount table as the kernel gives it, read now; empty if it cannot be read.
 pub fn table() -> Vec<u8> {
@@ -23,7 +27,7 @@ pub fn table() -> Vec<u8> {
 /// monorepo fetched on demand), the network's own, and autofs, which mounts whatever is
 /// entered. A search from the home folder went into a FUSE mount there and did not come
 /// back; `find -xdev` had not gone in.
-fn is_far(kind: &[u8]) -> bool {
+fn far_kind(kind: &[u8]) -> bool {
     kind == b"fuse"
         || kind.starts_with(b"fuse.")
         || matches!(
@@ -47,7 +51,7 @@ fn points(mounts: &[u8]) -> impl Iterator<Item = (PathBuf, bool)> + '_ {
         let mut fields = line.split(|&byte| byte == b' ');
         let (_device, point, kind) = (fields.next()?, fields.next()?, fields.next()?);
         let point = PathBuf::from(OsString::from_vec(unescape_field(point)));
-        Some((point, is_far(kind)))
+        Some((point, far_kind(kind)))
     })
 }
 
@@ -59,6 +63,211 @@ pub fn all(mounts: &[u8]) -> HashSet<PathBuf> {
 /// The mount points in `mounts` whose files are far away.
 pub fn far(mounts: &[u8]) -> Vec<PathBuf> {
     points(mounts).filter(|(_, far)| *far).map(|(point, _)| point).collect()
+}
+
+/// How long the table is taken for the one there is: a copy asks about every file of it.
+const KEPT: Duration = Duration::from_secs(2);
+
+/// The table as it was read last.
+struct Known {
+    read: Instant,
+    /// The far away mount points: see [`standing_far`].
+    far: Vec<PathBuf>,
+}
+
+/// The far away mount points in `mounts` that are there to be entered: of several mounts at one
+/// place, the last is — autofs stays under what it has mounted.
+fn standing_far(mounts: &[u8]) -> Vec<PathBuf> {
+    let last: HashMap<PathBuf, bool> = points(mounts).collect();
+    last.into_iter().filter(|(_, far)| *far).map(|(point, _)| point).collect()
+}
+
+fn known() -> Arc<Known> {
+    #[cfg(test)]
+    if let Some(known) = pretended::table() {
+        return known;
+    }
+    static KNOWN: Mutex<Option<Arc<Known>>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    match &*known {
+        Some(known) if known.read.elapsed() < KEPT => known.clone(),
+        _ => {
+            let far = standing_far(&table());
+            known.insert(Arc::new(Known { read: Instant::now(), far })).clone()
+        }
+    }
+}
+
+/// The folders asked about last on this thread, each with where it really is, by the table
+/// there was: a copy goes on in one folder and into another.
+#[derive(Default)]
+struct Folders {
+    by: Option<Arc<Known>>,
+    folders: Vec<(PathBuf, Led)>,
+}
+
+const FOLDERS_KEPT: usize = 4;
+
+impl Folders {
+    /// Where `folder` leads, by `known`: gone to from the nearest folder asked about already. A
+    /// walk goes down a level at a time, and back up; gone to from the root for each of them,
+    /// a deep tree took more asking than everything else done to it — a tree of some thousand
+    /// levels half a minute, where it had taken a third of a second.
+    fn lead(&mut self, folder: &Path, known: &Arc<Known>) -> Led {
+        if !self.by.as_ref().is_some_and(|by| Arc::ptr_eq(by, known)) {
+            *self = Folders { by: Some(known.clone()), folders: Vec::new() };
+        }
+        // The same folder again, as a rule: a file of it is asked about at every step.
+        let same = |(place, _): &&(PathBuf, Led)| place.as_os_str() == folder.as_os_str();
+        if let Some((_, led)) = self.folders.iter().find(same) {
+            return led.clone();
+        }
+        let above = self
+            .folders
+            .iter()
+            .filter_map(|(place, led)| Some((folder.strip_prefix(place).ok()?, led)))
+            .min_by_key(|(below, _)| below.as_os_str().len());
+        // A folder found where its path says has no link on the way, nor has any above it.
+        let over_a_known_one = || {
+            self.folders.iter().any(|(place, led)| {
+                place.starts_with(folder) && matches!(led, Led::Here(real) if real == place)
+            })
+        };
+        let led = match above {
+            Some((below, led)) if below.as_os_str().is_empty() => return led.clone(),
+            _ if over_a_known_one() => Led::Here(folder.to_path_buf()),
+            Some((below, Led::Here(place))) => lead(place, below, &known.far),
+            Some((_, far)) => far.clone(),
+            None => lead(Path::new("/"), folder, &known.far),
+        };
+        self.folders.truncate(FOLDERS_KEPT - 1);
+        self.folders.insert(0, (folder.to_path_buf(), led.clone()));
+        led
+    }
+}
+
+thread_local! {
+    static FOLDERS: RefCell<Folders> = RefCell::default();
+}
+
+/// Where a path leads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Led {
+    /// Into the far away place mounted here.
+    Far(PathBuf),
+    /// To this place on a disk of this machine.
+    Here(PathBuf),
+}
+
+/// Whether what `path` leads to lies in a far away place, a link on the way and at the end of it
+/// followed.
+///
+/// Nothing far away is asked, whatever the answer: the way is gone down from the root, and
+/// stops at the first far mount point, before anything in it is looked at. So the main thread
+/// may ask. `statfs`, which answered this before, goes to the server itself, and a search that
+/// ended in a folder whose server had gone froze the window.
+pub fn is_far(path: &Path) -> bool {
+    point_of(path, true).is_some()
+}
+
+/// Whether what is at `path` itself lies in one: a link there not followed, wherever it leads.
+/// What asks nothing of the disk, once the folder is known: a copy asks it of a file at every
+/// step, and the `readlink` that following takes was a third of the time a small file took.
+pub fn is_far_itself(path: &Path) -> bool {
+    point_of(path, false).is_some()
+}
+
+/// The mount point of the far away place `path` lies in — `None` for one on this machine's disks.
+fn point_of(path: &Path, follow: bool) -> Option<PathBuf> {
+    let known = known();
+    let led = match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => {
+            match FOLDERS.with_borrow_mut(|asked| asked.lead(folder, &known)) {
+                Led::Here(folder) if !follow => {
+                    let place = folder.join(name);
+                    if known.far.iter().any(|point| point.as_os_str() == place.as_os_str()) {
+                        Led::Far(place)
+                    } else {
+                        Led::Here(place)
+                    }
+                }
+                Led::Here(folder) => lead(&folder, Path::new(name), &known.far),
+                far => far,
+            }
+        }
+        _ => lead(Path::new("/"), path, &known.far),
+    };
+    match led {
+        Led::Far(point) => Some(point),
+        Led::Here(_) => None,
+    }
+}
+
+/// A folder of this machine's taken for a far away place mounted there, so that a test needs no
+/// server for what is done about one.
+#[cfg(test)]
+pub mod pretended {
+    use super::*;
+
+    thread_local! {
+        static TABLE: RefCell<Option<Arc<Known>>> = const { RefCell::new(None) };
+    }
+
+    /// `folder` is a far away mount point for this thread, until what this gives is dropped.
+    pub fn mounted_at(folder: &Path) -> Pretended {
+        let far = vec![folder.canonicalize().unwrap()];
+        TABLE.set(Some(Arc::new(Known { read: Instant::now(), far })));
+        Pretended
+    }
+
+    pub struct Pretended;
+
+    impl Drop for Pretended {
+        fn drop(&mut self) {
+            TABLE.take();
+        }
+    }
+
+    pub(super) fn table() -> Option<Arc<Known>> {
+        TABLE.with_borrow(Clone::clone)
+    }
+}
+
+/// Where `path` leads from the folder `from`, by the mount points in `far`.
+fn lead(from: &Path, path: &Path, far: &[PathBuf]) -> Led {
+    // As many links as the kernel follows; past that it refuses the path too.
+    const LINKS: usize = 40;
+    let mut links = 0;
+    let mut at = from.to_path_buf();
+    let mut left = Vec::new();
+    let push = |left: &mut Vec<OsString>, path: &Path| {
+        left.extend(path.components().rev().map(|component| component.as_os_str().to_owned()));
+    };
+    push(&mut left, path);
+    while let Some(next) = left.pop() {
+        match Path::new(&next).components().next() {
+            Some(Component::RootDir) => at = PathBuf::from("/"),
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(name)) => {
+                at.push(name);
+                if far.iter().any(|point| point.as_os_str() == at.as_os_str()) {
+                    return Led::Far(at);
+                }
+                // One call for a link and for anything else: what is no link is refused.
+                if let Ok(target) = std::fs::read_link(&at)
+                    && links < LINKS
+                {
+                    links += 1;
+                    at.pop();
+                    push(&mut left, &target);
+                }
+            }
+            _ => {}
+        }
+    }
+    Led::Here(at)
 }
 
 /// A field of `/proc/self/mounts`, where a space, a tab, a newline and a backslash are
@@ -105,6 +314,95 @@ mod tests {
             ["/home/u/projects", "/home/u/My Drive", "/mnt/nfs", "/proc/sys/fs/binfmt_misc"]
                 .map(PathBuf::from)
         );
+    }
+
+    /// The way is gone down from the root, through links, and stops at a far mount point: it
+    /// is never looked into. Here nothing is mounted, so whatever was asked of it would be
+    /// answered, and the table alone says that it is far.
+    #[test]
+    fn a_path_is_far_by_the_mount_point_it_leads_through() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        for folder in ["server/deep", "disk", "plain"] {
+            std::fs::create_dir_all(top.join(folder)).unwrap();
+        }
+        let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, top.join(name)).unwrap();
+        link("server/deep", "to-server");
+        link("plain", "to-plain");
+        link("loop", "loop");
+        link("../server", "plain/up-and-over");
+        let points = [top.join("server")];
+        let far = |path: &str| lead(Path::new("/"), &top.join(path), &points);
+        let server = Led::Far(top.join("server"));
+
+        for path in ["server", "server/deep/a.txt", "to-server/a.txt", "plain/up-and-over/a.txt"] {
+            assert_eq!(far(path), server, "{path}");
+        }
+        assert_eq!(far("disk/a.txt"), Led::Here(top.join("disk/a.txt")));
+        assert_eq!(far("to-plain/not/there"), Led::Here(top.join("plain/not/there")));
+        assert_eq!(far("disk/../plain/a.txt"), Led::Here(top.join("plain/a.txt")));
+        assert!(matches!(far("loop/a.txt"), Led::Here(_)));
+    }
+
+    /// A link to a far away place is a file of this machine's, to be deleted or renamed as one;
+    /// what is in the folder it leads to is far whichever way it is asked.
+    #[test]
+    fn a_link_into_a_far_place_is_not_in_it_itself() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let server = tmp.path().join("server");
+        std::fs::create_dir(&server).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink("server", &link).unwrap();
+        let _far = pretended::mounted_at(&server);
+
+        assert!(is_far(&link) && !is_far_itself(&link));
+        for path in [&server, &server.join("a.txt"), &link.join("a.txt")] {
+            assert!(is_far(path) && is_far_itself(path), "{}", path.display());
+        }
+        assert!(!is_far(tmp.path()) && !is_far_itself(&tmp.path().join("server2")));
+    }
+
+    /// Asked from a folder known already, below it or above it, a path leads where it does asked
+    /// from the root — through a link too, and up again out of one.
+    #[test]
+    fn a_folder_known_already_leads_the_others_where_the_root_does() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(top.join("a/b/c")).unwrap();
+        std::fs::create_dir_all(top.join("server/deep")).unwrap();
+        std::fs::create_dir_all(top.join("elsewhere/in")).unwrap();
+        std::os::unix::fs::symlink("../../elsewhere/in", top.join("a/b/link")).unwrap();
+        std::os::unix::fs::symlink("../server/deep", top.join("a/far")).unwrap();
+        let known = Arc::new(Known { read: Instant::now(), far: vec![top.join("server")] });
+        let ways = ["a", "a/b", "a/b/c", "a/b/link", "a/b/link/..", "a/far", "a/far/x", "server"];
+        for first in ways {
+            for second in ways {
+                let mut folders = Folders::default();
+                folders.lead(&top.join(first), &known);
+                assert_eq!(
+                    folders.lead(&top.join(second), &known),
+                    lead(Path::new("/"), &top.join(second), &known.far),
+                    "{second} after {first}"
+                );
+            }
+        }
+    }
+
+    /// What is mounted over an automount is what is there: autofs is far, a disk it mounted
+    /// is not.
+    #[test]
+    fn of_two_mounts_at_one_place_the_last_is_the_one_there() {
+        let mounts = b"systemd-1 /boot/efi autofs rw 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n";
+        assert_eq!(standing_far(mounts), Vec::<PathBuf>::new());
+        assert_eq!(standing_far(&mounts[..34]), [PathBuf::from("/boot/efi")]);
+    }
+
+    #[test]
+    fn a_folder_of_this_machine_is_not_far() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for path in [tmp.path(), &tmp.path().join("not/there"), Path::new("/")] {
+            assert!(!is_far(path), "{}", path.display());
+        }
     }
 
     #[test]

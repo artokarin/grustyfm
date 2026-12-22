@@ -410,7 +410,7 @@ pub struct Item {
 ///
 /// Without gvfs there is no `trash:///` to list, and this says so: F8 still trashes, that
 /// is GLib's, but the wastebasket cannot be shown.
-pub fn list(cancellable: Option<&gio::Cancellable>) -> std::io::Result<Vec<Item>> {
+pub fn list(cancellable: &gio::Cancellable) -> std::io::Result<Vec<Item>> {
     use gio::prelude::*;
     let top = gio::File::for_uri(ADDRESS);
     let mut children = crate::gfile::listing(
@@ -453,7 +453,7 @@ pub struct Contents {
 
 impl Contents {
     /// What gvfsd-trash lists: [`list`]. Blocking.
-    pub fn read(cancellable: Option<&gio::Cancellable>) -> std::io::Result<Self> {
+    pub fn read(cancellable: &gio::Cancellable) -> std::io::Result<Self> {
         list(cancellable).map(Self::of)
     }
 
@@ -488,11 +488,11 @@ impl Contents {
 
 /// Has gvfsd-trash look at the wastebasket afresh when dropped ([`settle`]): once, after
 /// the last of several items put back or deleted, whatever way the loop over them ended.
-pub struct Settle;
+pub struct Settle<'a>(pub &'a gio::Cancellable);
 
-impl Drop for Settle {
+impl Drop for Settle<'_> {
     fn drop(&mut self) {
-        settle();
+        settle(self.0);
     }
 }
 
@@ -520,7 +520,7 @@ pub fn restore_items(
     progress: &crate::progress_dialog::MultiFileProgressReporter,
 ) -> Restored {
     let mut outcome = Restored::default();
-    let contents = match Contents::read(Some(&progress.cancellable)) {
+    let contents = match Contents::read(&progress.cancellable) {
         Ok(contents) => contents,
         Err(_) if progress.is_cancelled() => {
             outcome.cancelled = true;
@@ -541,7 +541,8 @@ pub fn restore_items(
     progress.set_total(0, outcome.total);
 
     let mut pace = test_pace().map(crate::copy_manager::Pace::new);
-    let _settle = Settle;
+    // After a restore that was stopped too: what it had put back is out of the wastebasket.
+    let _settle = Settle(progress.patience.over());
     for path in items {
         if progress.checkpoint() {
             outcome.cancelled = true;
@@ -549,7 +550,7 @@ pub fn restore_items(
         }
         let result = contents.at(path).ok_or(RestoreError::NotThere).and_then(|item| {
             let (original, _) = item.origin.clone().ok_or(RestoreError::NotThere)?;
-            put_back(item, &original, Some(&progress.cancellable)).map(|()| original)
+            put_back(item, &original, &progress.cancellable).map(|()| original)
         });
         match result {
             Ok(original) => {
@@ -585,13 +586,18 @@ const JUST_DELETED: i64 = 5;
 /// seconds, only where the F8 ended a moment ago: gvfsd-trash may not list it yet. An F8 of
 /// long ago whose items have gone since — the wastebasket emptied — is told so at once; it
 /// used to wait two seconds an item, reading the wastebasket twenty times for each.
-pub fn restore_all(originals: &[PathBuf], began: i64, ended: i64) -> Vec<Result<(), RestoreError>> {
+pub fn restore_all(
+    originals: &[PathBuf],
+    began: i64,
+    ended: i64,
+    cancellable: &gio::Cancellable,
+) -> Vec<Result<(), RestoreError>> {
     let mut results: Vec<Option<Result<(), RestoreError>>> =
         originals.iter().map(|_| None).collect();
-    let _settle = Settle;
+    let _settle = Settle(cancellable);
     let mut tries = 0;
     loop {
-        let contents = match Contents::read(None) {
+        let contents = match Contents::read(cancellable) {
             Ok(contents) => contents,
             Err(error) => {
                 let message = error.to_string();
@@ -610,7 +616,7 @@ pub fn restore_all(originals: &[PathBuf], began: i64, ended: i64) -> Vec<Result<
                 continue;
             }
             if let Some(item) = contents.chosen(original, began, ended) {
-                *result = Some(put_back(item, original, None));
+                *result = Some(put_back(item, original, cancellable));
             }
         }
         tries += 1;
@@ -645,29 +651,27 @@ fn test_pace() -> Option<u64> {
 /// steps as in Nautilus, where a rename of our own was one (`renameat2`) before the
 /// wastebasket went to gvfs. gvfsd-trash is to look again afterwards: the caller's
 /// [`Settle`], once for all it puts back.
+#[allow(clippy::disallowed_methods)] // Of an address, not a path, and through `gfile::reach`.
 fn put_back(
     item: &Item,
     original: &Path,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> Result<(), RestoreError> {
     use gio::prelude::*;
     if let Some(parent) = original.parent() {
         crate::gfile::make_dir_all(parent, cancellable).map_err(RestoreError::Io)?;
     }
-    let moved = gio::File::for_uri(&item.uri).move_(
-        &gio::File::for_path(original),
-        gio::FileCopyFlags::NOFOLLOW_SYMLINKS,
-        cancellable,
-        None,
-    );
-    moved.map_err(|error| {
-        if error.matches(gio::IOErrorEnum::Exists) {
-            RestoreError::Occupied
-        } else if error.matches(gio::IOErrorEnum::NotFound) && !crate::gfile::exists(&item.path) {
+    let (from, to) = (gio::File::for_uri(&item.uri), gio::File::for_path(original));
+    let flags = gio::FileCopyFlags::NOFOLLOW_SYMLINKS;
+    let moved = crate::gfile::reach(true, cancellable, move |cancellable| {
+        from.move_(&to, flags, Some(cancellable), None).map_err(crate::gfile::to_io)
+    });
+    moved.map_err(|error| match error.kind() {
+        std::io::ErrorKind::AlreadyExists => RestoreError::Occupied,
+        std::io::ErrorKind::NotFound if crate::gfile::absent(&item.path, cancellable) => {
             RestoreError::NotThere
-        } else {
-            RestoreError::Io(crate::gfile::to_io(error))
         }
+        _ => RestoreError::Io(error),
     })
 }
 
@@ -676,20 +680,24 @@ fn put_back(
 /// no notice of a new item of the same name: a file put back and deleted again was not in
 /// the wastebasket at all (measured, gvfs 1.58 — `gio list` in between, and it was). Errors
 /// are of no matter here. Blocking.
-pub fn settle() {
+pub fn settle(cancellable: &gio::Cancellable) {
     let _ = crate::gfile::listing(
         &gio::File::for_uri(ADDRESS),
         "",
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-        gio::Cancellable::NONE,
+        cancellable,
     );
 }
 
 /// Deletes `item` for good, with everything in it and its `.trashinfo`, through gvfs —
 /// [`settle`] after the last of several. Blocking.
-pub fn delete(item: &Item, cancellable: Option<&gio::Cancellable>) -> std::io::Result<()> {
+#[allow(clippy::disallowed_methods)] // Of an address, not a path, and through `gfile::reach`.
+pub fn delete(item: &Item, cancellable: &gio::Cancellable) -> std::io::Result<()> {
     use gio::prelude::*;
-    gio::File::for_uri(&item.uri).delete(cancellable).map_err(crate::gfile::to_io)
+    let file = gio::File::for_uri(&item.uri);
+    crate::gfile::reach(true, cancellable, move |cancellable| {
+        file.delete(Some(cancellable)).map_err(crate::gfile::to_io)
+    })
 }
 
 /// Why a file could not be put back.

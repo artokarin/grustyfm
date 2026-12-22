@@ -107,6 +107,8 @@ src/
   deletion.rs        — deleting past the wastebasket: one walk, then each entry, counted
   operations.rs      — the operations in the background: the queue by disks, sleep held off, the dock
   progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
+  aside.rs           — calls to a server or a far disk, made so that they can be let go; how long
+                       a cancelled operation waits to clear up after itself
   thread_pool.rs     — the shared pool short tasks run in, and threads of their own for the rest
   ui.rs              — dialog helpers both `app/` and `file_panel/` can reach
   utils.rs           — helper functions (incl. format_file_size, path_exists)
@@ -252,6 +254,10 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
 - **Nothing on the main thread asks the disk about a path that may be a server's** —
   `exists()`, `is_dir()`, a synchronous GIO call: a hung mount freezes the window. The
   answer is asked off it, and the panel goes back if it is no.
+- **"No answer" is not "no"**: after a cancellation `gfile::exists` says no. What deletes or
+  reports by it asks `gfile::absent`, or looks at the error. A cancellation is waited for no
+  longer than a moment, whatever the server does ([aside.rs](src/aside.rs)); see
+  [Threads and I/O](docs/dev/threads-and-io.md).
 - **Every file operation goes through GIO** ([gfile.rs](src/gfile.rs)), and a file GIO
   hands back is named with `gfile::path_of`, never `path()`, which an `admin://` file does
   not have. See [File operations](docs/dev/file-operations.md).

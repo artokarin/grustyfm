@@ -127,15 +127,23 @@ pub struct Situation {
 
 impl Situation {
     /// Asks the disk: off the main thread.
-    pub fn look(kind: LinkKind, folder: &Path, sources: &[PathBuf]) -> Situation {
+    pub fn look(
+        kind: LinkKind,
+        folder: &Path,
+        sources: &[PathBuf],
+        cancellable: &gio::Cancellable,
+    ) -> Situation {
         let folder_place = Place::of(folder);
         let source_places: Vec<Place> = sources.iter().map(|source| Place::of(source)).collect();
         let all_here =
             folder_place == Place::Here && source_places.iter().all(|place| *place == Place::Here);
         let one_disk = kind == LinkKind::Hard && all_here && {
             // A folder still to be made will be on the disk of the nearest one above it.
-            let there = folder.ancestors().find(|above| gfile::exists(above)).unwrap_or(folder);
-            sources.iter().all(|source| gfile::same_filesystem(source, there))
+            let there = folder
+                .ancestors()
+                .find(|above| gfile::exists(above, cancellable))
+                .unwrap_or(folder);
+            sources.iter().all(|source| gfile::same_filesystem(source, there, cancellable))
         };
         Situation { folder: folder_place, sources: source_places, one_disk }
     }
@@ -168,11 +176,15 @@ pub fn block(kind: LinkKind, situation: &Situation) -> Option<LinkBlock> {
 }
 
 /// The names the links would take that are in their folder already. Asks the disk.
-pub fn taken(arrival: &Arrival, sources: &[PathBuf]) -> Option<LinkBlock> {
+pub fn taken(
+    arrival: &Arrival,
+    sources: &[PathBuf],
+    cancellable: &gio::Cancellable,
+) -> Option<LinkBlock> {
     let names: Vec<String> = sources
         .iter()
-        .filter_map(|source| arrival.name_of(source))
-        .filter(|name| gfile::exists(&arrival.folder.join(name)))
+        .filter_map(|source| arrival.name_of(source, cancellable))
+        .filter(|name| gfile::exists(&arrival.folder.join(name), cancellable))
         .map(|name| name.to_string_lossy().into_owned())
         .collect();
     let first = names.first()?.clone();
@@ -187,14 +199,16 @@ pub fn judge(
     path: &Path,
     folder_meant: bool,
     sources: &[PathBuf],
+    cancellable: &gio::Cancellable,
 ) -> Result<Destination, Refusal> {
-    let destination = destination::resolve(&Facts::look(path, folder_meant, sources))?;
+    let destination = destination::resolve(&Facts::look(path, folder_meant, sources, cancellable))?;
     let arrival = destination.arrival();
-    if let Some(block) = block(kind, &Situation::look(kind, &arrival.folder, sources)) {
+    if let Some(block) = block(kind, &Situation::look(kind, &arrival.folder, sources, cancellable))
+    {
         return Err(Refusal::Link(block));
     }
-    destination::check(&destination, sources, false)?;
-    match taken(&arrival, sources) {
+    destination::check(&destination, sources, false, cancellable)?;
+    match taken(&arrival, sources, cancellable) {
         Some(block) => Err(Refusal::Link(block)),
         None => Ok(destination),
     }
@@ -202,22 +216,38 @@ pub fn judge(
 
 /// What a symbolic link made in `folder` to `target` holds. Asks the disk, for the real
 /// folders a relative path is counted between.
-pub fn link_text(folder: &Path, target: &Path, relative: bool) -> PathBuf {
-    link_text_under(folder, target, relative, &crate::remote::gvfs_root())
+pub fn link_text(
+    folder: &Path,
+    target: &Path,
+    relative: bool,
+    cancellable: &gio::Cancellable,
+) -> PathBuf {
+    link_text_under(folder, target, relative, &crate::remote::gvfs_root(), cancellable)
 }
 
-fn link_text_under(folder: &Path, target: &Path, relative: bool, gvfs_root: &Path) -> PathBuf {
+fn link_text_under(
+    folder: &Path,
+    target: &Path,
+    relative: bool,
+    gvfs_root: &Path,
+    cancellable: &gio::Cancellable,
+) -> PathBuf {
     let local = |path: &Path| {
         crate::admin::local_under(path, gvfs_root).unwrap_or_else(|| path.to_path_buf())
     };
     match Place::of_under(folder, gvfs_root) {
         // A path of ours means nothing to the server: the way there, as the mount shows it.
         Place::Mount(_) => relative_path(folder, target),
-        _ => link_text_here(&local(folder), &local(target), relative),
+        _ => link_text_here(&local(folder), &local(target), relative, cancellable),
     }
 }
 
-fn link_text_here(folder: &Path, target: &Path, relative: bool) -> PathBuf {
+fn link_text_here(
+    folder: &Path,
+    target: &Path,
+    relative: bool,
+    cancellable: &gio::Cancellable,
+) -> PathBuf {
     if !relative {
         return target.to_path_buf();
     }
@@ -225,18 +255,18 @@ fn link_text_here(folder: &Path, target: &Path, relative: bool) -> PathBuf {
     // where it points, not from where the path came by. The target itself is not resolved
     // — a link to a link leads to that link, as `ln -s` makes it.
     let target = match (target.parent(), target.file_name()) {
-        (Some(parent), Some(name)) => real(parent).join(name),
+        (Some(parent), Some(name)) => real(parent, cancellable).join(name),
         _ => target.to_path_buf(),
     };
-    relative_path(&real(folder), &target)
+    relative_path(&real(folder, cancellable), &target)
 }
 
 /// `path` with every link on the way resolved, as far as it exists; the rest as it stands.
 /// A folder still to be made is there by then, under the one above it.
-fn real(path: &Path) -> PathBuf {
+fn real(path: &Path, cancellable: &gio::Cancellable) -> PathBuf {
     path.ancestors()
         .find_map(|above| {
-            let found = std::fs::canonicalize(above).ok()?;
+            let found = gfile::real_path(above, cancellable).ok()?;
             let rest = path.strip_prefix(above).ok()?;
             Some(if rest.as_os_str().is_empty() { found } else { found.join(rest) })
         })
@@ -264,15 +294,20 @@ pub fn relative_path(from: &Path, to: &Path) -> PathBuf {
 }
 
 /// Makes one link at `link` to `source`. Blocking.
-pub fn make(kind: LinkKind, source: &Path, link: &Path, relative: bool) -> io::Result<()> {
+pub fn make(
+    kind: LinkKind,
+    source: &Path,
+    link: &Path,
+    relative: bool,
+    cancellable: &gio::Cancellable,
+) -> io::Result<()> {
     match kind {
         LinkKind::Symbolic => {
             let folder = link.parent().unwrap_or(Path::new("/"));
-            gfile::make_symlink(link, &link_text(folder, source, relative), None)
+            let text = link_text(folder, source, relative, cancellable);
+            gfile::make_symlink(link, &text, cancellable)
         }
-        // Not through `gfile`: GIO has no call for it. `linkat` with no flags, so a source
-        // that is a link is linked as itself, as `ln` does.
-        LinkKind::Hard => std::fs::hard_link(source, link),
+        LinkKind::Hard => gfile::make_hard_link(source, link, cancellable),
     }
 }
 
@@ -391,7 +426,7 @@ mod tests {
         let target = Path::new("/run/user/1000/gvfs/sftp:host=h/home/u/docs/a.txt");
         for relative in [false, true] {
             assert_eq!(
-                link_text_under(folder, target, relative, Path::new(GVFS)),
+                link_text_under(folder, target, relative, Path::new(GVFS), &gfile::never()),
                 PathBuf::from("../docs/a.txt")
             );
         }
@@ -402,11 +437,11 @@ mod tests {
         let folder = Path::new("/nonexistent-grustyfm-test/links");
         let target = Path::new("/run/user/1000/gvfs/admin:/nonexistent-grustyfm-test/docs/a.txt");
         assert_eq!(
-            link_text_under(folder, target, false, Path::new(GVFS)),
+            link_text_under(folder, target, false, Path::new(GVFS), &gfile::never()),
             PathBuf::from("/nonexistent-grustyfm-test/docs/a.txt")
         );
         assert_eq!(
-            link_text_under(folder, target, true, Path::new(GVFS)),
+            link_text_under(folder, target, true, Path::new(GVFS), &gfile::never()),
             PathBuf::from("../docs/a.txt")
         );
     }
@@ -422,13 +457,13 @@ mod tests {
         std::os::unix::fs::symlink(base.join("deep/inner"), base.join("shortcut")).unwrap();
         let target = base.join("docs/a.txt");
         assert_eq!(
-            link_text_here(&base.join("shortcut"), &target, true),
+            link_text_here(&base.join("shortcut"), &target, true, &gfile::never()),
             PathBuf::from("../../docs/a.txt")
         );
-        assert_eq!(link_text_here(&base.join("shortcut"), &target, false), target);
+        assert_eq!(link_text_here(&base.join("shortcut"), &target, false, &gfile::never()), target);
         // A folder still to be made counts from the one above it that is there.
         assert_eq!(
-            link_text_here(&base.join("shortcut/new"), &target, true),
+            link_text_here(&base.join("shortcut/new"), &target, true, &gfile::never()),
             PathBuf::from("../../../docs/a.txt")
         );
     }
@@ -442,27 +477,35 @@ mod tests {
         std::fs::create_dir(base.join("links")).unwrap();
         let sources = [source.clone()];
 
-        let symbolic = judge(LinkKind::Symbolic, &base.join("links"), false, &sources).unwrap();
+        let symbolic =
+            judge(LinkKind::Symbolic, &base.join("links"), false, &sources, &gfile::never())
+                .unwrap();
         assert_eq!(symbolic, Destination::Into(base.join("links")));
-        make(LinkKind::Symbolic, &source, &base.join("links/a.txt"), true).unwrap();
+        make(LinkKind::Symbolic, &source, &base.join("links/a.txt"), true, &gfile::never())
+            .unwrap();
         assert_eq!(
             std::fs::read_link(base.join("links/a.txt")).unwrap(),
             PathBuf::from("../a.txt")
         );
 
         assert_eq!(
-            judge(LinkKind::Hard, &base.join("links"), false, &sources),
+            judge(LinkKind::Hard, &base.join("links"), false, &sources, &gfile::never()),
             Err(Refusal::Link(LinkBlock::Taken { first: "a.txt".to_owned(), count: 1 }))
         );
-        let named = judge(LinkKind::Hard, &base.join("links/b.txt"), false, &sources).unwrap();
+        let named =
+            judge(LinkKind::Hard, &base.join("links/b.txt"), false, &sources, &gfile::never())
+                .unwrap();
         let link = named.arrival().folder.join(named.arrival().rename.unwrap());
-        make(LinkKind::Hard, &source, &link, false).unwrap();
+        make(LinkKind::Hard, &source, &link, false, &gfile::never()).unwrap();
         assert_eq!(
             std::fs::metadata(&link).unwrap().ino(),
             std::fs::metadata(&source).unwrap().ino()
         );
 
         // Beside itself under its own name is no link at all.
-        assert_eq!(judge(LinkKind::Symbolic, &source, false, &sources), Err(Refusal::Itself));
+        assert_eq!(
+            judge(LinkKind::Symbolic, &source, false, &sources, &gfile::never()),
+            Err(Refusal::Itself)
+        );
     }
 }

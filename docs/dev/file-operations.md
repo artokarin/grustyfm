@@ -53,7 +53,9 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   Rules that follow. **A rename within a folder is `set_display_name`** (`gfile::rename_to`
   for our own aside names, F2, `Displaced`), never a move. **A cancellation reaches
   GIO**: the reporter carries a `gio::Cancellable`, cancelled by Cancel and by the window's
-  X, so a call stuck in a backend is interrupted too; `FmError::io` turns GIO's `Cancelled`
+  X, so a call stuck in a backend is interrupted too — or let go, where the backend does not
+  listen (see "A call that may never be answered" in [Threads and I/O](threads-and-io.md));
+  `FmError::io` turns GIO's `Cancelled`
   into `FmError::Cancelled`. It does, and not `io_ctx` alone: a copy stopped in the very call
   that makes a file, whose error is looked at before it is wrapped, said that it had failed. `gfile::to_io` must **not** map it to `ErrorKind::Interrupted` —
   `read_full` retries that as EINTR, and a cancelled copy then never stopped (it hung a unit
@@ -218,6 +220,16 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   and all; a backend that moved and answered with an error had the moved folder deleted
   and the old one put back over it, and the source was gone. A file over a file is not
   judged so: the file there before is no sign.
+  **Clearing up goes on for as long as it is answered, and no longer** (`Cleanup`,
+  `aside::Patience`). It comes after the cancellation, so it cannot go by the operation's
+  `Cancellable`; it went by none, and a server gone silent kept a cancelled operation for ever,
+  with its disks, the machine awake and the window open. On a far away place it is given up when
+  nothing has answered for ten seconds; every answer counts them anew, so a long clearing up on
+  a slow stick is never cut short, and a disk of this machine is waited for as it always was.
+  **After that nothing more is touched there**, the server answering again or not: an hour later
+  the file of that name may be another copy, made anew. The unfinished file, the folder still
+  aside, the source of a move are said by name, "the server or the disk does not answer". A
+  request the server has already is its own: waking up, it may still carry it out.
   What could not be put back or deleted goes into `left_aside` (`CopyOutcome`, `MoveRun`)
   and is said, with the name it is under: a toast after an operation that went through, and
   otherwise the operation fails with it for its reason. It used to go to the log alone.

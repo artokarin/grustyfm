@@ -48,12 +48,7 @@ pub fn count(roots: &[PathBuf], count_roots: bool, tally: &Tally, cancellable: &
         if cancellable.is_cancelled() {
             break;
         }
-        let file = crate::gfile::file(root);
-        match file.query_info(
-            ATTRIBUTES,
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            Some(cancellable),
-        ) {
+        match crate::gfile::info(root, false, ATTRIBUTES, cancellable) {
             Ok(info) if info.file_type() == gio::FileType::Directory => {
                 if count_roots {
                     tally.folders.fetch_add(1, Ordering::Relaxed);
@@ -81,7 +76,7 @@ fn walk(root: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gi
             &crate::gfile::file(&dir),
             ATTRIBUTES,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            Some(cancellable),
+            cancellable,
         ) {
             Ok(listing) => listing,
             Err(_) => {

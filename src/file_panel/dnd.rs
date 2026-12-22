@@ -139,7 +139,8 @@ impl PlaceFacts {
     /// Blocking: on a server, a round trip or more a file.
     fn look(sources: &[PathBuf], place: &Path) -> Self {
         PlaceFacts {
-            blocked: utils::transfer_block_reason(sources, place).is_some(),
+            blocked: utils::transfer_block_reason(sources, place, &gio::Cancellable::new())
+                .is_some(),
             same: same_as_the_first(sources, place),
         }
     }
@@ -185,7 +186,8 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
         let asked_for = drop.downgrade();
         glib::spawn_future_local(async move {
             let looked = gio::spawn_blocking(move || {
-                utils::transfer_block_reason(&sources, &looked_at).is_some()
+                utils::transfer_block_reason(&sources, &looked_at, &gio::Cancellable::new())
+                    .is_some()
             });
             let Ok(blocked) = looked.await else { return };
             HOVERED.with_borrow_mut(|hovered| {

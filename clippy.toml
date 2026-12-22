@@ -7,6 +7,27 @@ disallowed-methods = [
   { path = "gio::prelude::FileExt::enumerate_children", reason = "list a folder through gfile::listing, which passes over `..` and the like" },
   { path = "gio::prelude::FileExtManual::enumerate_children_future", reason = "list a folder through gfile::listing_future, which passes over `..` and the like" },
   { path = "gio::prelude::FileExtManual::enumerate_children_async", reason = "list a folder through gfile::listing_future, which passes over `..` and the like" },
+  # A synchronous call to a file goes through gfile, which takes a Cancellable for each and lets
+  # go of one that is not answered: made past it, a call to a server gone silent held its thread
+  # for good, and "Cancel" with it.
+  { path = "gio::prelude::FileExt::query_info", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::query_exists", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::query_file_type", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::query_settable_attributes", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::read", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::create", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::replace", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::append_to", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::delete", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::trash", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::copy", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::move_", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::make_directory", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::make_directory_with_parents", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::make_symbolic_link", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::set_display_name", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::set_attribute_uint32", reason = "go through gfile, whose calls can be let go" },
+  { path = "gio::prelude::FileExt::set_attribute_uint64", reason = "go through gfile, whose calls can be let go" },
   # A toast is made by ui::toast, which has its text shown as it is: libadwaita reads it as
   # markup by default, and one with a name such as `R&D` in it came up empty.
   { path = "libadwaita::Toast::new", reason = "make a toast with ui::toast, which does not read a file's name as markup" },

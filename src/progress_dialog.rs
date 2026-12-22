@@ -537,6 +537,8 @@ pub struct MultiFileProgressReporter {
     /// What every GIO call of the operation is given, so a cancellation interrupts the
     /// call in progress as well as stopping the loop.
     pub cancellable: gio::Cancellable,
+    /// Until when the operation, cancelled, goes on clearing up after itself.
+    pub patience: crate::aside::Patience,
     pub pause: Arc<PauseGate>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
@@ -574,6 +576,7 @@ impl MultiFileProgressReporter {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
             cancellable: gio::Cancellable::new(),
+            patience: crate::aside::Patience::default(),
             pause: Arc::new(PauseGate::default()),
             total_bytes: Arc::new(AtomicU64::new(0)),
             copied_bytes: Arc::new(AtomicU64::new(0)),
@@ -644,9 +647,12 @@ impl MultiFileProgressReporter {
 
     /// Stops the operation: the flag stops its loop at the next checkpoint, and the
     /// `Cancellable` interrupts the GIO call it is sitting in — an upload to a camera in
-    /// `close`, a server that stopped answering — which no flag could reach.
+    /// `close`, a server that stopped answering — which no flag could reach. What there is to
+    /// clear away is cleared away after that, for as long as anything answers.
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Relaxed);
+        if !self.cancelled.swap(true, Ordering::Relaxed) {
+            self.patience.begin();
+        }
         self.cancellable.cancel();
     }
 

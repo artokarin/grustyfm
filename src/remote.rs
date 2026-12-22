@@ -266,7 +266,7 @@ pub fn learn_titles(entries: Vec<(PathBuf, String)>) {
 /// taught every title on the way. One `query_info` per folder, once. Meant for the worker
 /// thread that reads the directory, so the path entry has the titles by the time it is
 /// filled in.
-pub fn complete_titles(path: &Path, cancellable: Option<&gio::Cancellable>) {
+pub fn complete_titles(path: &Path, cancellable: &gio::Cancellable) {
     let gvfs_root = gvfs_root();
     let Some(mount) = mount_root_under(path, &gvfs_root) else { return };
 

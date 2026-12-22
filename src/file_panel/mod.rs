@@ -218,6 +218,8 @@ mod imp {
         /// typed path names is found out asynchronously, and an answer that arrives after
         /// the user has gone somewhere else is dropped rather than obeyed.
         pub address_generation: Cell<u64>,
+        /// What a typed path names, being asked: the next navigation makes it of no use.
+        pub(in crate::file_panel) address_asks: crate::aside::Latest,
         /// The generation whose arrival leaves the keyboard where it is: the second of two
         /// places handed over together, which the other panel goes to (`open_handed_over`).
         pub keyboard_stays: Cell<u64>,
@@ -299,6 +301,10 @@ mod imp {
         pub(in crate::file_panel) watch: RefCell<Option<(PathBuf, gio::FileMonitor)>>,
         /// A reading of the watched folder is due.
         pub(in crate::file_panel) watch_timer: RefCell<Option<glib::SourceId>>,
+        /// The reading of it under way, which leaving the folder calls off; and whether the
+        /// folder has changed again since that began.
+        pub(in crate::file_panel) watch_reading: RefCell<Option<gio::Cancellable>>,
+        pub(in crate::file_panel) watch_again: Cell<bool>,
         /// When the watched folder was last read for a change.
         pub(in crate::file_panel) watch_read_at: Cell<Option<std::time::Instant>>,
         /// The folder row marked as where a drag over the list would drop.
@@ -881,7 +887,7 @@ impl FilePanel {
     fn navigate_to_path_no_history(&self, new_path: &Path) {
         let imp = self.imp();
         // Whatever a typed path was still waiting for is no longer wanted.
-        imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
+        self.next_address_generation();
         imp.pending_focus.take();
         imp.pending_keyboard_stays.set(false);
         imp.pending_marks.take();

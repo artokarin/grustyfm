@@ -65,7 +65,7 @@ pub(super) fn refresh_directory_async<F, G>(
     let path = path.to_path_buf();
 
     crate::thread_pool::spawn(move || {
-        let listing = read_listing(&path, show_hidden, order, Some(&cancellable));
+        let listing = read_listing(&path, show_hidden, order, &cancellable);
 
         glib::idle_add_once(move || {
             // A read that has been overtaken says nothing and reports nothing: the
@@ -90,7 +90,7 @@ pub(super) fn refresh_directory_blocking(
     show_hidden: bool,
     order: SortOrder,
 ) -> bool {
-    let listing = read_listing(path, show_hidden, order, gio::Cancellable::NONE);
+    let listing = read_listing(path, show_hidden, order, &gio::Cancellable::new());
     let sniff = listing.sniff;
     apply_listing(store, listing);
     sniff
@@ -119,7 +119,7 @@ pub(super) fn read_listing(
     path: &Path,
     show_hidden: bool,
     order: SortOrder,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> DirectoryListing {
     // A share is read through gvfs, everything else through the filesystem. See
     // `read_remote_entries` for what that is worth — on a server, a great deal.
@@ -167,7 +167,7 @@ pub(super) fn read_listing(
 /// the next one. Called off, it is nothing, and no failure to tell of.
 fn read_trash_entries(
     show_hidden: bool,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> Result<Vec<EntryData>, String> {
     let items = match crate::trash::list(cancellable) {
         Ok(items) => items,
@@ -270,7 +270,7 @@ pub(super) const REMOTE_ATTRIBUTES: &str = "standard::name,standard::display-nam
 fn read_remote_entries(
     path: &Path,
     show_hidden: bool,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> (Vec<EntryData>, Option<String>) {
     // `for_path` maps the FUSE path back to its `sftp://` URI, so the enumeration goes
     // straight to gvfs. Cheap: 4.4 µs, measured. An administrator's place has no FUSE path,
@@ -366,10 +366,8 @@ fn remote_entries(
 ///
 /// Through GIO whatever the path, a link followed — the same attributes as a listing on a
 /// server, which locally GIO fills in from `lstat` and the passwd database. Blocking.
-pub(crate) fn entry_of(path: &Path) -> std::io::Result<EntryData> {
-    let info = crate::gfile::file(path)
-        .query_info(REMOTE_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
-        .map_err(crate::gfile::to_io)?;
+pub(crate) fn entry_of(path: &Path, cancellable: &gio::Cancellable) -> std::io::Result<EntryData> {
+    let info = crate::gfile::info(path, true, REMOTE_ATTRIBUTES, cancellable)?;
     Ok(entry_from_info(path.to_path_buf(), &info))
 }
 
@@ -698,7 +696,7 @@ mod tests {
 
     /// The listing as the panel reads it by default: hidden files left out, by name.
     fn read(path: &Path) -> DirectoryListing {
-        read_listing(path, false, SortOrder::default(), gio::Cancellable::NONE)
+        read_listing(path, false, SortOrder::default(), &crate::gfile::never())
     }
 
     fn names(listing: &DirectoryListing) -> Vec<String> {
@@ -734,7 +732,7 @@ mod tests {
 
         assert_eq!(names(&read(tmp.path())), vec!["visible.txt"]);
         assert_eq!(
-            names(&read_listing(tmp.path(), true, SortOrder::default(), gio::Cancellable::NONE)),
+            names(&read_listing(tmp.path(), true, SortOrder::default(), &crate::gfile::never())),
             vec![".hidden", "visible.txt"]
         );
     }
@@ -982,7 +980,7 @@ mod tests {
         std::fs::create_dir(tmp.path().join("a-dir")).unwrap();
 
         let largest_first = SortOrder { by: SortBy::Column(Column::Size), descending: true };
-        let listing = read_listing(tmp.path(), false, largest_first, gio::Cancellable::NONE);
+        let listing = read_listing(tmp.path(), false, largest_first, &crate::gfile::never());
         assert_eq!(names(&listing), vec!["a-dir", "b-dir", "big", "middle", "small"]);
     }
 
@@ -1045,14 +1043,14 @@ mod tests {
         std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
         std::fs::create_dir(tmp.path().join("sub")).unwrap();
 
-        let (entries, error) = read_remote_entries(tmp.path(), false, None);
+        let (entries, error) = read_remote_entries(tmp.path(), false, &crate::gfile::never());
         let mut found: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
         found.sort();
         assert_eq!((found, error), (vec!["a.txt", "sub"], None));
 
         let cancellable = gio::Cancellable::new();
         cancellable.cancel();
-        let (entries, error) = read_remote_entries(tmp.path(), false, Some(&cancellable));
+        let (entries, error) = read_remote_entries(tmp.path(), false, &cancellable);
         assert!(entries.is_empty());
         assert_eq!(error, None);
     }
@@ -1065,7 +1063,7 @@ mod tests {
         cancellable.cancel();
         let top = crate::trash::home_trash().join("files");
         assert!(crate::trash::is_top(&top));
-        let listing = read_listing(&top, false, SortOrder::default(), Some(&cancellable));
+        let listing = read_listing(&top, false, SortOrder::default(), &cancellable);
         assert!(listing.entries.is_empty());
         assert_eq!(listing.error, None);
     }

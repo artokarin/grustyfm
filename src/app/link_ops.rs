@@ -8,7 +8,6 @@
 
 use std::path::PathBuf;
 
-use gtk::glib;
 use gtk::prelude::*;
 use tr::tr;
 
@@ -62,7 +61,9 @@ impl AppWindow {
 
     /// Makes the links on a thread of their own, then journals what was made and says what
     /// was not. Not on the pool: in a folder on a server each link is a round trip or two,
-    /// and one that stopped answering held a thread of the pool for good.
+    /// and one that stopped answering held a thread of the pool for good. The toast that comes
+    /// up while they are made has a "Cancel": the links already made stay, and undoing takes
+    /// them away.
     fn create_links(
         &self,
         kind: LinkKind,
@@ -70,22 +71,27 @@ impl AppWindow {
         arrival: crate::destination::Arrival,
         relative: bool,
     ) {
-        let window = glib::thread_guard::ThreadGuard::new(self.clone());
+        let window = self.clone();
         let began = crate::utils::now();
-        crate::thread_pool::spawn_own("links", move || {
+        let folder = arrival.folder.clone();
+        let count = sources.len();
+        let make = move |cancellable: &gio::Cancellable| {
             let mut made = Vec::new();
             let mut failures = Vec::new();
             for source in &sources {
                 // The name a copy would take; failing that, its own.
                 let Some(name) = arrival
-                    .name_of(source)
+                    .name_of(source, cancellable)
                     .or_else(|| source.file_name().map(|name| name.to_os_string()))
                 else {
                     continue;
                 };
                 let link = arrival.folder.join(&name);
-                match links::make(kind, source, &link, relative) {
+                match links::make(kind, source, &link, relative, cancellable) {
                     Ok(()) => made.push((source.clone(), link)),
+                    Err(error) if crate::gfile::is_cancelled(&error) => {
+                        return (made, failures, true);
+                    }
                     Err(error) => {
                         tracing::warn!(link = %link.display(), %error, "The link was not made");
                         failures.push(tr!(
@@ -96,42 +102,45 @@ impl AppWindow {
                     }
                 }
             }
-            glib::idle_add_once(move || {
-                let window = window.into_inner();
-                let items = made
-                    .iter()
-                    .map(|(source, link)| Item::new(Some(source), Some(link), false))
-                    .collect();
-                let outcome = if failures.is_empty() {
-                    Outcome::Completed
-                } else {
-                    Outcome::Failed(failures.join("\n"))
-                };
-                let journal_kind = match kind {
-                    LinkKind::Symbolic => journal::Kind::Symlink,
-                    LinkKind::Hard => journal::Kind::HardLink,
-                };
-                journal::record(Operation::new(journal_kind, began, items, sources.len(), outcome));
+            (made, failures, false)
+        };
+        self.look_aside(tr!("Making the links..."), make, move |done| {
+            let Some((made, failures, cancelled)) = done else { return };
+            let items = made
+                .iter()
+                .map(|(source, link)| Item::new(Some(source), Some(link), false))
+                .collect();
+            let outcome = if !failures.is_empty() {
+                Outcome::Failed(failures.join("\n"))
+            } else if cancelled {
+                Outcome::Cancelled
+            } else {
+                Outcome::Completed
+            };
+            let journal_kind = match kind {
+                LinkKind::Symbolic => journal::Kind::Symlink,
+                LinkKind::Hard => journal::Kind::HardLink,
+            };
+            journal::record(Operation::new(journal_kind, began, items, count, outcome));
 
-                // As after a copy: what the links were made to is done with.
-                let linked: Vec<PathBuf> = made.into_iter().map(|(source, _)| source).collect();
-                window.unmark(&linked);
-                let (active, other) = window.panels();
-                for panel in [active, other] {
-                    if panel.current_path() == arrival.folder {
-                        panel.refresh();
-                    }
+            // As after a copy: what the links were made to is done with.
+            let linked: Vec<PathBuf> = made.into_iter().map(|(source, _)| source).collect();
+            window.unmark(&linked);
+            let (active, other) = window.panels();
+            for panel in [active, other] {
+                if panel.current_path() == folder {
+                    panel.refresh();
                 }
-                match failures.as_slice() {
-                    [] => {}
-                    [one] => window.show_toast(one),
-                    many => Self::show_error_dialog(
-                        window.upcast_ref::<gtk::ApplicationWindow>(),
-                        &tr!("Links not made"),
-                        &many.join("\n"),
-                    ),
-                }
-            });
+            }
+            match failures.as_slice() {
+                [] => {}
+                [one] => window.show_toast(one),
+                many => Self::show_error_dialog(
+                    window.upcast_ref::<gtk::ApplicationWindow>(),
+                    &tr!("Links not made"),
+                    &many.join("\n"),
+                ),
+            }
         });
     }
 }

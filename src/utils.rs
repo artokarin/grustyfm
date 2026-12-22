@@ -55,8 +55,8 @@ pub fn get_file_icon(path: &Path, is_dir: bool, is_broken_symlink: bool) -> &'st
 /// two panels under different paths through a symbolic link, and a file can have a hard
 /// link — comparing paths misses both cases. See [`crate::gfile::same_file`] for how
 /// that is decided on a gvfs location, where there is no inode to compare.
-pub fn is_same_file(a: &Path, b: &Path) -> bool {
-    crate::gfile::same_file(a, b)
+pub fn is_same_file(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
+    crate::gfile::same_file(a, b, cancellable)
 }
 
 /// Whether `inner` lies inside `outer` (or is `outer` itself).
@@ -64,10 +64,11 @@ pub fn is_same_file(a: &Path, b: &Path) -> bool {
 /// An administrator's place is compared as the folder it stands for: copying `/a` into
 /// `admin:///a/b` is copying it into itself all the same. A path the user may not resolve
 /// — in a folder only the administrator can enter — is compared as it is written.
-pub fn is_inside(inner: &Path, outer: &Path) -> bool {
+pub fn is_inside(inner: &Path, outer: &Path, cancellable: &gio::Cancellable) -> bool {
     let local = |path: &Path| crate::admin::local_of(path).unwrap_or_else(|| path.to_path_buf());
     let (inner, outer) = (local(inner), local(outer));
-    match (inner.canonicalize(), outer.canonicalize()) {
+    let real = |path: &Path| crate::gfile::real_path(path, cancellable);
+    match (real(&inner), real(&outer)) {
         (Ok(inner), Ok(outer)) => inner.starts_with(outer),
         _ => inner.starts_with(&outer),
     }
@@ -105,15 +106,18 @@ impl TransferBlock {
 pub fn transfer_block_reason(
     sources: &[std::path::PathBuf],
     target_dir: &Path,
+    cancellable: &gio::Cancellable,
 ) -> Option<TransferBlock> {
     for source in sources {
         if let Some(parent) = source.parent()
-            && is_same_file(parent, target_dir)
+            && is_same_file(parent, target_dir, cancellable)
         {
             return Some(TransferBlock::SameDirectory);
         }
 
-        if crate::gfile::leads_to_dir(source) && is_inside(target_dir, source) {
+        if crate::gfile::leads_to_dir(source, cancellable)
+            && is_inside(target_dir, source, cancellable)
+        {
             return Some(TransferBlock::IntoOwnSubtree);
         }
     }
@@ -280,8 +284,11 @@ mod tests {
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        assert!(is_same_file(&real, &link), "one directory under two paths");
-        assert!(!is_same_file(&real, tmp.path()));
+        assert!(
+            is_same_file(&real, &link, &crate::gfile::never()),
+            "one directory under two paths"
+        );
+        assert!(!is_same_file(&real, tmp.path(), &crate::gfile::never()));
     }
 
     #[test]
@@ -293,23 +300,34 @@ mod tests {
         let sibling = tmp.path().join("sibling");
         std::fs::create_dir(&sibling).unwrap();
 
-        assert!(is_inside(&inner, &outer));
-        assert!(is_inside(&outer, &outer), "an exact match counts too");
-        assert!(!is_inside(&sibling, &outer));
+        assert!(is_inside(&inner, &outer, &crate::gfile::never()));
+        assert!(is_inside(&outer, &outer, &crate::gfile::never()), "an exact match counts too");
+        assert!(!is_inside(&sibling, &outer, &crate::gfile::never()));
 
         if let (Some(admin_inner), Some(admin_outer)) =
             (crate::admin::path_of(&inner), crate::admin::path_of(&outer))
         {
-            assert!(is_inside(&admin_inner, &outer), "the administrator's place is the folder");
-            assert!(is_inside(&inner, &admin_outer));
-            assert!(!is_inside(&sibling, &admin_outer));
+            assert!(
+                is_inside(&admin_inner, &outer, &crate::gfile::never()),
+                "the administrator's place is the folder"
+            );
+            assert!(is_inside(&inner, &admin_outer, &crate::gfile::never()));
+            assert!(!is_inside(&sibling, &admin_outer, &crate::gfile::never()));
         }
     }
 
     #[test]
     fn is_inside_reads_a_path_it_cannot_resolve_as_written() {
-        assert!(is_inside(Path::new("/nonexistent/a/b"), Path::new("/nonexistent/a")));
-        assert!(!is_inside(Path::new("/nonexistent/ab"), Path::new("/nonexistent/a")));
+        assert!(is_inside(
+            Path::new("/nonexistent/a/b"),
+            Path::new("/nonexistent/a"),
+            &crate::gfile::never()
+        ));
+        assert!(!is_inside(
+            Path::new("/nonexistent/ab"),
+            Path::new("/nonexistent/a"),
+            &crate::gfile::never()
+        ));
     }
 
     #[test]
@@ -318,7 +336,10 @@ mod tests {
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, b"x").unwrap();
 
-        assert_eq!(transfer_block_reason(&[file], tmp.path()), Some(TransferBlock::SameDirectory));
+        assert_eq!(
+            transfer_block_reason(&[file], tmp.path(), &crate::gfile::never()),
+            Some(TransferBlock::SameDirectory)
+        );
     }
 
     #[test]
@@ -329,7 +350,7 @@ mod tests {
         let target = tmp.path().join("target");
         std::fs::create_dir(&target).unwrap();
 
-        assert_eq!(transfer_block_reason(&[file], &target), None);
+        assert_eq!(transfer_block_reason(&[file], &target, &crate::gfile::never()), None);
     }
 
     #[test]
@@ -339,7 +360,10 @@ mod tests {
         let inner = outer.join("inner");
         std::fs::create_dir_all(&inner).unwrap();
 
-        assert_eq!(transfer_block_reason(&[outer], &inner), Some(TransferBlock::IntoOwnSubtree));
+        assert_eq!(
+            transfer_block_reason(&[outer], &inner, &crate::gfile::never()),
+            Some(TransferBlock::IntoOwnSubtree)
+        );
     }
 
     #[test]
@@ -350,7 +374,7 @@ mod tests {
         let target = tmp.path().join("dst");
         std::fs::create_dir(&target).unwrap();
 
-        assert_eq!(transfer_block_reason(&[source_dir], &target), None);
+        assert_eq!(transfer_block_reason(&[source_dir], &target, &crate::gfile::never()), None);
     }
 
     // === sanitize_string_for_gtk ===

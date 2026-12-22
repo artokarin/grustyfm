@@ -180,21 +180,21 @@ impl AppWindow {
     ///
     /// What is there, and the name each had, are gathered off the main thread: gvfsd-trash
     /// asked, and a `.trashinfo` read apiece, thousands in a wastebasket long unemptied —
-    /// it used to stand the window still before the question came up. One that cannot be
-    /// listed (no gvfs) says so.
+    /// it used to stand the window still before the question came up. A toast says so once it
+    /// takes a moment, and calls it off. One that cannot be listed (no gvfs) says so.
     pub(super) fn empty_wastebasket(&self, panel: &FilePanel) {
         let window = self.clone();
         let panel = panel.clone();
-        glib::spawn_future_local(async move {
-            let gathered = gio::spawn_blocking(|| {
-                crate::trash::list(None).map(|items| {
-                    items.iter().map(|item| named_as_it_was(&item.path)).collect::<Vec<Doomed>>()
-                })
-            })
-            .await;
-            let Ok(gathered) = gathered else { return };
+        let gather = |cancellable: &gio::Cancellable| {
+            let items = crate::trash::list(cancellable)?;
+            let named = |path: &Path| named_as_it_was(path, cancellable);
+            Ok(items.iter().map(|item| named(&item.path)).collect::<Vec<Doomed>>())
+        };
+        self.look_aside(tr!("Looking through the wastebasket..."), gather, move |gathered| {
+            let Some(gathered) = gathered else { return };
             let doomed = match gathered {
                 Ok(doomed) => doomed,
+                Err(error) if crate::gfile::is_cancelled(&error) => return,
                 Err(error) => {
                     window.show_toast(&tr!("The wastebasket cannot be read: {}", error));
                     return;
@@ -223,8 +223,8 @@ impl AppWindow {
 }
 
 /// An item of the wastebasket as the dialog names it: by the name it had.
-fn named_as_it_was(item: &Path) -> Doomed {
+fn named_as_it_was(item: &Path, cancellable: &gio::Cancellable) -> Doomed {
     let shown = crate::trash::display(item).unwrap_or_default();
     let name = shown.rsplit('/').next().unwrap_or_default().to_owned();
-    Doomed { path: item.to_path_buf(), name, folder: item.is_dir() }
+    Doomed { path: item.to_path_buf(), name, folder: crate::gfile::is_dir(item, cancellable) }
 }

@@ -198,7 +198,7 @@ pub fn build_copy_plan(
     sources: &[PathBuf],
     target_dir: &Path,
     symlink_mode: SymlinkMode,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<CopyPlan> {
     build_copy_plan_named(sources, target_dir, None, symlink_mode, cancellable)
 }
@@ -220,7 +220,7 @@ pub fn build_copy_plan_named(
     target_dir: &Path,
     rename: Option<&OsStr>,
     symlink_mode: SymlinkMode,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> FmResult<CopyPlan> {
     let mut plan = CopyPlan::default();
     let rename = rename.filter(|_| sources.len() == 1);
@@ -265,7 +265,7 @@ pub fn build_copy_plan_named(
 /// from their own look ([`crate::transfer_look`]) and name the item by [`name_for_copy`]. A
 /// query that fails leaves the name as it is; the walk that follows asks about the same
 /// file and reports the failure properly.
-pub fn arrival_name(source: &Path, cancellable: Option<&gio::Cancellable>) -> Option<OsString> {
+pub fn arrival_name(source: &Path, cancellable: &gio::Cancellable) -> Option<OsString> {
     let name = source.file_name()?;
     let titles = gfile::titles(source, cancellable).unwrap_or_default();
     Some(name_for_copy(name, &titles))
@@ -323,7 +323,7 @@ fn add_to_plan(
     display_name: &str,
     title: &str,
     symlink_mode: SymlinkMode,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
     plan: &mut CopyPlan,
 ) -> FmResult<()> {
     let mut stack = vec![Pending {
@@ -342,7 +342,7 @@ fn add_to_plan(
 fn add_entry(
     entry: Pending,
     symlink_mode: SymlinkMode,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
     plan: &mut CopyPlan,
     stack: &mut Vec<Pending>,
 ) -> FmResult<()> {
@@ -461,7 +461,10 @@ mod tests {
         let target = tmp.path().join("copy");
         std::fs::create_dir(&target).unwrap();
         let plan = deep::on_a_small_stack(move || {
-            build_copy_plan(&[top], &target, SymlinkMode::Preserve, None).unwrap().items.len()
+            build_copy_plan(&[top], &target, SymlinkMode::Preserve, &crate::gfile::never())
+                .unwrap()
+                .items
+                .len()
         });
         assert_eq!(plan, deep::DEPTH + 1);
     }
@@ -502,7 +505,8 @@ mod tests {
         let src = file(tmp.path(), "a.txt", b"12345");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         assert_eq!(files_of(&plan), vec!["a.txt"]);
         assert_eq!(plan.total_bytes, 5);
@@ -521,7 +525,7 @@ mod tests {
             &dst,
             Some(OsStr::new("b.txt")),
             SymlinkMode::Preserve,
-            None,
+            &crate::gfile::never(),
         )
         .unwrap();
 
@@ -542,7 +546,7 @@ mod tests {
             &dst,
             Some(OsStr::new("copy")),
             SymlinkMode::Preserve,
-            None,
+            &crate::gfile::never(),
         )
         .unwrap();
 
@@ -563,7 +567,7 @@ mod tests {
             &dst,
             Some(OsStr::new("c.txt")),
             SymlinkMode::Preserve,
-            None,
+            &crate::gfile::never(),
         )
         .unwrap();
 
@@ -578,7 +582,8 @@ mod tests {
         let src = dir(tmp.path(), "empty");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         assert_eq!(dirs_of(&plan), vec!["empty"]);
         assert!(files_of(&plan).is_empty());
@@ -592,7 +597,8 @@ mod tests {
         dir(&src, "hollow");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         assert_eq!(dirs_of(&plan), vec!["tree", "hollow"]);
         assert_eq!(files_of(&plan), vec!["tree/a.txt"]);
@@ -606,7 +612,8 @@ mod tests {
         file(&sub, "deep.txt", b"x");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         let targets: Vec<_> = plan.items.iter().map(|i| i.target().to_path_buf()).collect();
         for (index, item) in plan.items.iter().enumerate() {
@@ -631,7 +638,8 @@ mod tests {
         std::os::unix::fs::symlink(&target_file, src.join("link.txt")).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         let links: Vec<_> =
             plan.items.iter().filter(|i| matches!(i, CopyItem::Symlink { .. })).collect();
@@ -650,7 +658,8 @@ mod tests {
         std::os::unix::fs::symlink(&target_file, &link).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[link], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[link], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         assert!(
             matches!(plan.items.as_slice(), [CopyItem::Symlink { .. }]),
@@ -668,7 +677,8 @@ mod tests {
         std::os::unix::fs::symlink(&target_file, &link).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[link], &dst, SymlinkMode::Skip, None).unwrap();
+        let plan =
+            build_copy_plan(&[link], &dst, SymlinkMode::Skip, &crate::gfile::never()).unwrap();
 
         assert!(plan.is_empty(), "got: {:?}", plan.items);
     }
@@ -685,7 +695,8 @@ mod tests {
         std::os::unix::fs::symlink(&outside_dir, src.join("dir_link")).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::FollowFiles, None).unwrap();
+        let plan = build_copy_plan(&[src], &dst, SymlinkMode::FollowFiles, &crate::gfile::never())
+            .unwrap();
 
         assert_eq!(files_of(&plan), vec!["tree/file_link"]);
         assert_eq!(plan.total_bytes, "content".len() as u64);
@@ -702,7 +713,9 @@ mod tests {
         let dst = dir(tmp.path(), "dst");
 
         for mode in [SymlinkMode::Preserve, SymlinkMode::Skip, SymlinkMode::FollowFiles] {
-            let plan = build_copy_plan(std::slice::from_ref(&src), &dst, mode, None).unwrap();
+            let plan =
+                build_copy_plan(std::slice::from_ref(&src), &dst, mode, &crate::gfile::never())
+                    .unwrap();
             assert_eq!(files_of(&plan), vec!["tree/a.txt"], "mode {mode:?}");
         }
     }
@@ -716,7 +729,8 @@ mod tests {
         file(&sub, "b.txt", &[0u8; 250]);
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
 
         assert_eq!(plan.total_bytes, 350);
     }
@@ -730,7 +744,9 @@ mod tests {
         let loose = file(tmp.path(), "loose.txt", b"y");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[loose, src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[loose, src], &dst, SymlinkMode::Preserve, &crate::gfile::never())
+                .unwrap();
 
         assert_eq!(files_of(&plan), vec!["loose.txt", "tree/sub/deep.txt"]);
     }
@@ -742,8 +758,13 @@ mod tests {
         file(&src, "a.txt", b"a");
         let dst = dir(tmp.path(), "dst");
 
-        let plan =
-            build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan = build_copy_plan(
+            std::slice::from_ref(&src),
+            &dst,
+            SymlinkMode::Preserve,
+            &crate::gfile::never(),
+        )
+        .unwrap();
         let pairs: Vec<_> = plan.file_pairs().collect();
 
         assert_eq!(pairs.len(), 1);
@@ -763,8 +784,13 @@ mod tests {
         let _socket = std::os::unix::net::UnixListener::bind(src.join("socket")).unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        let plan =
-            build_copy_plan(std::slice::from_ref(&src), &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan = build_copy_plan(
+            std::slice::from_ref(&src),
+            &dst,
+            SymlinkMode::Preserve,
+            &crate::gfile::never(),
+        )
+        .unwrap();
 
         assert_eq!(files_of(&plan), vec!["tree/a.txt"]);
         assert_eq!(plan.skipped, vec!["tree/socket"]);
@@ -779,7 +805,8 @@ mod tests {
         let src = file(tmp.path(), "a.txt", b"a");
         let dst = dir(tmp.path(), "dst");
 
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
         assert!(plan.skipped.is_empty() && plan.misnamed.is_empty());
         assert!(!plan.leaves_out());
         assert!(plan.left_out_messages().is_empty());
@@ -872,7 +899,7 @@ mod tests {
     fn a_local_file_arrives_under_its_own_name() {
         let tmp = tempfile::TempDir::new().unwrap();
         let src = file(tmp.path(), "notes.txt", b"x");
-        assert_eq!(arrival_name(&src, None).unwrap(), "notes.txt");
+        assert_eq!(arrival_name(&src, &crate::gfile::never()).unwrap(), "notes.txt");
     }
 
     /// GIO gives no copy name for a name that is not valid UTF-8, and its display name
@@ -887,8 +914,9 @@ mod tests {
         std::fs::write(&src, b"x").unwrap();
         let dst = dir(tmp.path(), "dst");
 
-        assert_eq!(arrival_name(&src, None).unwrap(), name);
-        let plan = build_copy_plan(&[src], &dst, SymlinkMode::Preserve, None).unwrap();
+        assert_eq!(arrival_name(&src, &crate::gfile::never()).unwrap(), name);
+        let plan =
+            build_copy_plan(&[src], &dst, SymlinkMode::Preserve, &crate::gfile::never()).unwrap();
         assert_eq!(plan.file_pairs().next().unwrap().1, dst.join(name));
     }
 }

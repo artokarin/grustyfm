@@ -111,6 +111,10 @@ impl FilePanel {
         if let Some(timer) = imp.watch_timer.take() {
             timer.remove();
         }
+        if let Some(reading) = imp.watch_reading.take() {
+            reading.cancel();
+        }
+        imp.watch_again.set(false);
     }
 
     /// Something changed in the folder: it is read a moment later, and not more often
@@ -145,6 +149,13 @@ impl FilePanel {
     /// reading moot, and it is dropped.
     fn reread_quietly(&self) {
         let imp = self.imp();
+        // One at a time: a folder on a slow share that changes all the while is read as often
+        // as it can be, and one that does not answer holds one thread of the pool, not one more
+        // with every change — and not even that once the panel leaves.
+        if imp.watch_reading.borrow().is_some() {
+            imp.watch_again.set(true);
+            return;
+        }
         imp.watch_read_at.set(Some(Instant::now()));
         let generation = imp.listing_generation.get();
         if imp.finished_generation.get() != generation {
@@ -154,12 +165,22 @@ impl FilePanel {
         let show_hidden = imp.show_hidden.get();
         let order = imp.sort_order.get();
         let panel = glib::thread_guard::ThreadGuard::new(self.clone());
+        let cancellable = gio::Cancellable::new();
+        imp.watch_reading.replace(Some(cancellable.clone()));
 
         crate::thread_pool::spawn(move || {
-            let listing = read_listing(&path, show_hidden, order, None);
+            let listing = read_listing(&path, show_hidden, order, &cancellable);
             glib::idle_add_once(move || {
+                // The panel has left the folder: nobody waits for this.
+                if cancellable.is_cancelled() {
+                    return;
+                }
                 let panel = panel.get_ref();
                 let imp = panel.imp();
+                imp.watch_reading.take();
+                if imp.watch_again.take() {
+                    panel.folder_changed();
+                }
                 // The results of a search stand where the folder did, and are no reading of it.
                 let moot = imp.listing_generation.get() != generation
                     || imp.finished_generation.get() != generation

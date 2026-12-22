@@ -26,8 +26,6 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use gio::prelude::*;
-
 use crate::gfile;
 
 /// What is asked of every entry. `is-volatile` is Google Drive's title path, which is
@@ -43,7 +41,7 @@ pub struct Print {
 }
 
 /// The print of what is at `path` now. `NotFound` when nothing is.
-pub fn of(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Print> {
+pub fn of(path: &Path, cancellable: &gio::Cancellable) -> io::Result<Print> {
     let root = info(path, None, cancellable)?;
     let folder = root.file_type() == gio::FileType::Directory;
     let mut sum = glib::Checksum::new(glib::ChecksumType::Sha256).expect("GLib knows SHA-256");
@@ -86,28 +84,24 @@ pub fn of(path: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Pri
 fn info(
     path: &Path,
     listed: Option<gio::FileInfo>,
-    cancellable: Option<&gio::Cancellable>,
+    cancellable: &gio::Cancellable,
 ) -> io::Result<gio::FileInfo> {
-    let file = gfile::file(path);
-    let info = match listed {
-        Some(info) => info,
-        None => file
-            .query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancellable)
-            .map_err(gfile::to_io)?,
-    };
-    if info.file_type() == gio::FileType::SymbolicLink && info.boolean("standard::is-volatile") {
-        return file
-            .query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, cancellable)
-            .map_err(gfile::to_io);
+    match listed {
+        Some(info)
+            if info.file_type() != gio::FileType::SymbolicLink
+                || !info.boolean("standard::is-volatile") =>
+        {
+            Ok(info)
+        }
+        _ => gfile::info(path, false, ATTRIBUTES, cancellable),
     }
-    Ok(info)
 }
 
 /// What is in `dir`, links not followed, volatile ones excepted.
 ///
 /// A name no file can have — an archive's `..` — is passed over ([`gfile::listing`]): the
 /// copy never had it, and nothing walks into it.
-fn list(dir: &Path, cancellable: Option<&gio::Cancellable>) -> io::Result<Vec<gio::FileInfo>> {
+fn list(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<Vec<gio::FileInfo>> {
     let listing = gfile::listing(
         &gfile::file(dir),
         ATTRIBUTES,
@@ -167,7 +161,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     fn print(path: &Path) -> Print {
-        of(path, None).unwrap()
+        of(path, &gfile::never()).unwrap()
     }
 
     /// A tree of a folder in a folder, a file in each, and a link.
@@ -251,8 +245,8 @@ mod tests {
         std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Root reads anything, and the folder is no test of this there.
         let readable = std::fs::read_dir(&closed).is_ok();
-        let first = of(&root, None);
-        let second = of(&root, None);
+        let first = of(&root, &gfile::never());
+        let second = of(&root, &gfile::never());
         std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
         if readable {
             return;
@@ -263,7 +257,7 @@ mod tests {
     #[test]
     fn nothing_there_is_not_found() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let error = of(&tmp.path().join("gone"), None).unwrap_err();
+        let error = of(&tmp.path().join("gone"), &gfile::never()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
     }
 }

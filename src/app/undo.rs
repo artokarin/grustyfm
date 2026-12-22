@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 
 use crate::destination::Arrival;
+use crate::gfile;
 use crate::journal::{self, Item, Journalled, Kind, Operation};
 use crate::links;
 
@@ -109,7 +110,7 @@ impl AppWindow {
                 let (began, ended) = (op.began, op.at);
                 self.undo_items(
                     op,
-                    move |items| put_back_all(items, began, ended),
+                    move |items, cancellable| put_back_all(items, began, ended, cancellable),
                     |count| {
                         tr!("{n} item put back from the wastebasket"
                             | "{n} items put back from the wastebasket" % count)
@@ -137,10 +138,13 @@ impl AppWindow {
     fn undo_each_item(
         &self,
         op: Operation,
-        work: impl Fn(&Item) -> Result<(), String> + Send + 'static,
+        work: impl Fn(&Item, &gio::Cancellable) -> Result<(), String> + Send + 'static,
         done: fn(usize) -> String,
     ) {
-        self.undo_items(op, move |items| items.iter().map(&work).collect(), done);
+        let each = move |items: &[Item], cancellable: &gio::Cancellable| {
+            items.iter().map(|item| work(item, cancellable)).collect()
+        };
+        self.undo_items(op, each, done);
     }
 
     /// [`Self::undo_each_item`] with one piece of work for all the items, which answers for
@@ -148,13 +152,15 @@ impl AppWindow {
     fn undo_items(
         &self,
         op: Operation,
-        work: impl FnOnce(&[Item]) -> Vec<Result<(), String>> + Send + 'static,
+        work: impl FnOnce(&[Item], &gio::Cancellable) -> Vec<Result<(), String>> + Send + 'static,
         done: fn(usize) -> String,
     ) {
         let window = glib::thread_guard::ThreadGuard::new(self.clone());
         crate::thread_pool::spawn_own("undo", move || {
-            let failures: Vec<String> =
-                work(&op.items).into_iter().filter_map(Result::err).collect();
+            let failures: Vec<String> = work(&op.items, &gio::Cancellable::new())
+                .into_iter()
+                .filter_map(Result::err)
+                .collect();
             glib::idle_add_once(move || {
                 let window = window.into_inner();
                 let undone = op.items.len() - failures.len();
@@ -242,7 +248,7 @@ impl AppWindow {
             let found: Vec<Found> = copies
                 .into_iter()
                 .map(|(path, name, made)| {
-                    let since = look_at_copy(&path, made);
+                    let since = look_at_copy(&path, made, &gio::Cancellable::new());
                     Found { path, name, since }
                 })
                 .collect();
@@ -408,15 +414,15 @@ struct Found {
 }
 
 /// What became of the copy at `path` that was `made` like that. Blocking: the whole tree.
-fn look_at_copy(path: &Path, made: Option<u64>) -> Since {
+fn look_at_copy(path: &Path, made: Option<u64>, cancellable: &gio::Cancellable) -> Since {
     let Some(made) = made else {
-        return match crate::gfile::query(path, false, None) {
+        return match crate::gfile::query(path, false, cancellable) {
             Ok(_) => Since::Unknown,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Since::Gone,
             Err(error) => Since::Unreadable(error.to_string()),
         };
     };
-    match crate::fingerprint::of(path, None) {
+    match crate::fingerprint::of(path, cancellable) {
         Ok(print) if print.value == made => Since::Same,
         Ok(print) => Since::Changed { folder: print.folder },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Since::Gone,
@@ -463,34 +469,46 @@ fn way_back(item: &Item) -> Option<WayBack<'_>> {
     })
 }
 
+fn not_there(name: &str) -> String {
+    tr!("\"{}\" is not there any more", name)
+}
+
+/// What is at `path`, called `name`; or why there is nothing to undo there. A place that did
+/// not answer is not one where nothing is: it says so itself.
+fn at(path: &Path, name: &str, cancellable: &gio::Cancellable) -> Result<gfile::Info, String> {
+    gfile::query(path, false, cancellable).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => not_there(name),
+        _ => error.to_string(),
+    })
+}
+
 /// Renames back. Blocking.
-fn rename_back(item: &Item) -> Result<(), String> {
-    let gone = || tr!("\"{}\" is not there any more", name_in(&item.to_title));
+fn rename_back(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String> {
     match way_back(item) {
         None => Err(tr!("Nothing is known of where \"{}\" went", item.name())),
         Some(WayBack::Path { now, before }) => {
-            if !crate::gfile::exists(now) {
-                return Err(gone());
+            at(now, name_in(&item.to_title), cancellable)?;
+            match gfile::query(before, false, cancellable) {
+                Ok(_) => {
+                    return Err(tr!(
+                        "Something called \"{}\" is in its place already",
+                        item.name()
+                    ));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
             }
-            if crate::gfile::exists(before) {
-                return Err(tr!("Something called \"{}\" is in its place already", item.name()));
-            }
-            crate::gfile::rename_to(now, before, None).map_err(|error| error.to_string())
+            gfile::rename_to(now, before, cancellable).map_err(|error| error.to_string())
         }
         Some(WayBack::Title { at, now, before }) => {
             // Under the title it was given, or what bears it is no longer what was renamed:
             // renamed again since, and taking that back would undo the later rename.
-            let titled = crate::gfile::file(at)
-                .query_info(
-                    "standard::display-name",
-                    gio::FileQueryInfoFlags::NONE,
-                    gio::Cancellable::NONE,
-                )
+            let titled = gfile::info(at, true, "standard::display-name", cancellable)
                 .is_ok_and(|info| info.display_name() == now);
             if !titled {
-                return Err(gone());
+                return Err(not_there(name_in(&item.to_title)));
             }
-            crate::gfile::rename_in_place(at, before, None).map_err(|error| error.to_string())
+            gfile::rename_in_place(at, before, cancellable).map_err(|error| error.to_string())
         }
     }
 }
@@ -499,29 +517,21 @@ fn rename_back(item: &Item) -> Result<(), String> {
 ///
 /// `g_file_delete` deletes a file as readily as an empty folder, and for good: undoing an
 /// old "New folder" took away a file that had come to stand under its name since.
-fn remove_new_folder(item: &Item) -> Result<(), String> {
+fn remove_new_folder(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String> {
     let Some(folder) = &item.to else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
-    match crate::gfile::query(folder, false, None) {
-        Ok(info) if info.kind == crate::gfile::Kind::Dir => {}
-        Ok(_) => return Err(tr!("\"{}\" is not a folder any more", name)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(tr!("\"{}\" is not there any more", name));
-        }
-        Err(error) => return Err(error.to_string()),
+    if at(folder, name, cancellable)?.kind != gfile::Kind::Dir {
+        return Err(tr!("\"{}\" is not a folder any more", name));
     }
-    match crate::gfile::file(folder).delete(gio::Cancellable::NONE) {
-        Ok(()) => Ok(()),
-        Err(error) if error.matches(gio::IOErrorEnum::NotEmpty) => {
-            Err(tr!("The folder \"{}\" is not empty any more", name))
+    gfile::delete(folder, cancellable).map_err(|error| match error.kind() {
+        std::io::ErrorKind::DirectoryNotEmpty => {
+            tr!("The folder \"{}\" is not empty any more", name)
         }
-        Err(error) if error.matches(gio::IOErrorEnum::NotFound) => {
-            Err(tr!("\"{}\" is not there any more", name))
-        }
-        Err(error) => Err(error.to_string()),
-    }
+        std::io::ErrorKind::NotFound => not_there(name),
+        _ => error.to_string(),
+    })
 }
 
 fn links_removed(count: usize) -> String {
@@ -534,69 +544,68 @@ fn links_removed(count: usize) -> String {
 /// Any link of the name went: one somebody had put in its place since, leading elsewhere,
 /// was deleted with what it held. What it holds is compared with what a link made to the
 /// same file would hold, absolute or relative — which the journal does not keep.
-fn remove_symlink(item: &Item) -> Result<(), String> {
+fn remove_symlink(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String> {
     let (Some(target), Some(link)) = (&item.from, &item.to) else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
-    match crate::gfile::query(link, false, None) {
-        Ok(info) if info.kind == crate::gfile::Kind::Symlink => {
-            let folder = link.parent().unwrap_or(Path::new("/"));
-            let made = [false, true].map(|relative| links::link_text(folder, target, relative));
-            if !info.symlink_target.is_some_and(|holds| made.contains(&holds)) {
-                return Err(tr!(
-                    "The link \"{}\" is kept: it leads elsewhere than the one that was made",
-                    name
-                ));
-            }
-            crate::gfile::delete(link, None).map_err(|error| error.to_string())
-        }
-        Ok(_) => Err(tr!("\"{}\" is not a link any more", name)),
-        Err(_) => Err(tr!("\"{}\" is not there any more", name)),
+    let info = at(link, name, cancellable)?;
+    if info.kind != gfile::Kind::Symlink {
+        return Err(tr!("\"{}\" is not a link any more", name));
     }
+    let folder = link.parent().unwrap_or(Path::new("/"));
+    let made =
+        [false, true].map(|relative| links::link_text(folder, target, relative, cancellable));
+    if !info.symlink_target.is_some_and(|holds| made.contains(&holds)) {
+        return Err(tr!(
+            "The link \"{}\" is kept: it leads elsewhere than the one that was made",
+            name
+        ));
+    }
+    gfile::delete(link, cancellable).map_err(|error| error.to_string())
 }
 
 /// Deletes a hard link the operation made — only while the file it was made to is still
 /// there and still the same file, so that the data keeps a name. Blocking.
-fn remove_hard_link(item: &Item) -> Result<(), String> {
+fn remove_hard_link(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String> {
     let (Some(original), Some(link)) = (&item.from, &item.to) else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
-    if !crate::gfile::exists(link) {
-        return Err(tr!("\"{}\" is not there any more", name));
-    }
-    if !crate::gfile::same_file(original, link) {
+    at(link, name, cancellable)?;
+    if !gfile::same_file(original, link, cancellable) {
         return Err(tr!(
             "The link \"{}\" is kept: the original file was deleted or replaced, and the data may be left only in this link",
             name
         ));
     }
-    crate::gfile::delete(link, None).map_err(|error| error.to_string())
+    gfile::delete(link, cancellable).map_err(|error| error.to_string())
 }
 
 /// Puts what was restored back into the wastebasket. Blocking.
-fn trash_again(item: &Item) -> Result<(), String> {
+fn trash_again(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String> {
     let Some(restored) = &item.to else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
-    if !crate::gfile::exists(restored) {
-        return Err(tr!("\"{}\" is not there any more", name_in(&item.to_title)));
-    }
-    crate::gfile::file(restored).trash(gio::Cancellable::NONE).map_err(|error| error.to_string())
+    at(restored, name_in(&item.to_title), cancellable)?;
+    gfile::trash(restored, cancellable).map_err(|error| error.to_string())
 }
 
-/// Puts back what went into the wastebasket between `began` and `ended`. Blocking.
 /// Puts back what F8 put into the wastebasket between `began` and `ended`, each where it
-/// was: the wastebasket read once for all of them ([`crate::trash::restore_all`]).
-fn put_back_all(items: &[Item], began: i64, ended: i64) -> Vec<Result<(), String>> {
+/// was: the wastebasket read once for all of them ([`crate::trash::restore_all`]). Blocking.
+fn put_back_all(
+    items: &[Item],
+    began: i64,
+    ended: i64,
+    cancellable: &gio::Cancellable,
+) -> Vec<Result<(), String>> {
     let known: Vec<(usize, PathBuf)> = items
         .iter()
         .enumerate()
         .filter_map(|(index, item)| Some((index, item.from.clone()?)))
         .collect();
     let originals: Vec<PathBuf> = known.iter().map(|(_, original)| original.clone()).collect();
-    let mut answers = crate::trash::restore_all(&originals, began, ended).into_iter();
+    let mut answers = crate::trash::restore_all(&originals, began, ended, cancellable).into_iter();
     let mut results: Vec<Result<(), String>> = items
         .iter()
         .map(|item| Err(tr!("Nothing is known of where \"{}\" was", item.name())))
@@ -625,13 +634,13 @@ mod tests {
         std::fs::write(&target, "data").unwrap();
 
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_eq!(remove_symlink(&made(&target, &link)), Ok(()));
+        assert_eq!(remove_symlink(&made(&target, &link), &gfile::never()), Ok(()));
         assert!(std::fs::symlink_metadata(&link).is_err());
         assert!(target.exists());
 
         // Put back as a file by someone since: not ours to delete.
         std::fs::write(&link, "other").unwrap();
-        assert!(remove_symlink(&made(&target, &link)).is_err());
+        assert!(remove_symlink(&made(&target, &link), &gfile::never()).is_err());
         assert!(link.exists());
     }
 
@@ -646,12 +655,12 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let link = folder.join("a.txt");
 
-        links::make(links::LinkKind::Symbolic, &target, &link, true).unwrap();
+        links::make(links::LinkKind::Symbolic, &target, &link, true, &gfile::never()).unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("../a.txt"));
-        assert_eq!(remove_symlink(&made(&target, &link)), Ok(()));
+        assert_eq!(remove_symlink(&made(&target, &link), &gfile::never()), Ok(()));
 
         std::os::unix::fs::symlink("/elsewhere", &link).unwrap();
-        assert!(remove_symlink(&made(&target, &link)).is_err());
+        assert!(remove_symlink(&made(&target, &link), &gfile::never()).is_err());
         assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("/elsewhere"));
     }
 
@@ -685,22 +694,22 @@ mod tests {
 
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join("a.txt"), "data").unwrap();
-        assert!(remove_new_folder(&made).is_err());
+        assert!(remove_new_folder(&made, &gfile::never()).is_err());
         assert!(folder.join("a.txt").exists());
 
         std::fs::remove_file(folder.join("a.txt")).unwrap();
-        assert_eq!(remove_new_folder(&made), Ok(()));
+        assert_eq!(remove_new_folder(&made, &gfile::never()), Ok(()));
         assert!(std::fs::symlink_metadata(&folder).is_err());
 
         std::fs::write(&folder, "somebody's file").unwrap();
-        assert!(remove_new_folder(&made).is_err());
+        assert!(remove_new_folder(&made, &gfile::never()).is_err());
         assert_eq!(std::fs::read_to_string(&folder).unwrap(), "somebody's file");
 
         std::fs::remove_file(&folder).unwrap();
         let elsewhere = tmp.path().join("elsewhere");
         std::fs::create_dir(&elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
-        assert!(remove_new_folder(&made).is_err());
+        assert!(remove_new_folder(&made, &gfile::never()).is_err());
         assert!(std::fs::symlink_metadata(&folder).unwrap().file_type().is_symlink());
         assert!(elsewhere.is_dir());
     }
@@ -731,12 +740,12 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let (old, new) = (tmp.path().join("report "), tmp.path().join("summary"));
         std::fs::write(&new, "data").unwrap();
-        assert_eq!(rename_back(&made(&old, &new)), Ok(()));
+        assert_eq!(rename_back(&made(&old, &new), &gfile::never()), Ok(()));
         assert!(old.exists() && !new.exists());
 
         // Taken since: nothing is renamed over it.
         std::fs::write(&new, "other").unwrap();
-        assert!(rename_back(&made(&old, &new)).is_err());
+        assert!(rename_back(&made(&old, &new), &gfile::never()).is_err());
         assert!(new.exists());
     }
 
@@ -748,19 +757,19 @@ mod tests {
         std::fs::write(&original, "data").unwrap();
 
         std::fs::hard_link(&original, &link).unwrap();
-        assert_eq!(remove_hard_link(&made(&original, &link)), Ok(()));
+        assert_eq!(remove_hard_link(&made(&original, &link), &gfile::never()), Ok(()));
         assert!(!link.exists());
         assert_eq!(std::fs::read_to_string(&original).unwrap(), "data");
 
         // The original gone, the link is the data's last name.
         std::fs::hard_link(&original, &link).unwrap();
         std::fs::remove_file(&original).unwrap();
-        assert!(remove_hard_link(&made(&original, &link)).is_err());
+        assert!(remove_hard_link(&made(&original, &link), &gfile::never()).is_err());
         assert_eq!(std::fs::read_to_string(&link).unwrap(), "data");
 
         // Another file under the original's name is no second name either.
         std::fs::write(&original, "new").unwrap();
-        assert!(remove_hard_link(&made(&original, &link)).is_err());
+        assert!(remove_hard_link(&made(&original, &link), &gfile::never()).is_err());
         assert!(link.exists());
     }
 
@@ -774,20 +783,27 @@ mod tests {
         std::fs::write(folder.join("src/main.rs"), "fn main() {}").unwrap();
         let file = tmp.path().join("report.txt");
         std::fs::write(&file, "report").unwrap();
-        let made = |path: &Path| Some(crate::fingerprint::of(path, None).unwrap().value);
+        let made =
+            |path: &Path| Some(crate::fingerprint::of(path, &crate::gfile::never()).unwrap().value);
         let (folder_made, file_made) = (made(&folder), made(&file));
 
-        assert_eq!(look_at_copy(&folder, folder_made), Since::Same);
-        assert_eq!(look_at_copy(&file, file_made), Since::Same);
-        assert_eq!(look_at_copy(&file, None), Since::Unknown);
+        assert_eq!(look_at_copy(&folder, folder_made, &gfile::never()), Since::Same);
+        assert_eq!(look_at_copy(&file, file_made, &gfile::never()), Since::Same);
+        assert_eq!(look_at_copy(&file, None, &gfile::never()), Since::Unknown);
 
         std::fs::write(folder.join("src/main.rs"), "fn main() { work(); }").unwrap();
-        assert_eq!(look_at_copy(&folder, folder_made), Since::Changed { folder: true });
+        assert_eq!(
+            look_at_copy(&folder, folder_made, &gfile::never()),
+            Since::Changed { folder: true }
+        );
         std::fs::write(&file, "edited").unwrap();
-        assert_eq!(look_at_copy(&file, file_made), Since::Changed { folder: false });
+        assert_eq!(
+            look_at_copy(&file, file_made, &gfile::never()),
+            Since::Changed { folder: false }
+        );
 
         std::fs::remove_file(&file).unwrap();
-        assert_eq!(look_at_copy(&file, file_made), Since::Gone);
-        assert_eq!(look_at_copy(&file, None), Since::Gone);
+        assert_eq!(look_at_copy(&file, file_made, &gfile::never()), Since::Gone);
+        assert_eq!(look_at_copy(&file, None, &gfile::never()), Since::Gone);
     }
 }

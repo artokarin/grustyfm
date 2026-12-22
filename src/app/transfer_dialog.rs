@@ -30,6 +30,7 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, Switch, gio, glib};
 use tr::tr;
 
+use crate::aside::Latest;
 use crate::copy_manager::WriteMode;
 use crate::copy_plan::SymlinkMode;
 use crate::destination::{self, Arrival, Destination, Refusal};
@@ -119,6 +120,10 @@ struct Dialog {
     relative: Option<RelativeSwitch>,
     /// Bumped with every edit: a verdict on older text is dropped when it arrives.
     generation: Cell<u64>,
+    /// The question about the text as it is: the next edit makes it of no use.
+    asks: Latest,
+    /// What the button set off; closing the dialog calls it off.
+    closed: gio::Cancellable,
     /// Pressed, and busy mounting, judging or making folders.
     going: Cell<bool>,
     start: RefCell<Option<Start>>,
@@ -184,7 +189,8 @@ impl AppWindow {
         // The whole prompt per case. Assembling it from "copy" + a noun + "to" left
         // the noun in a shape the translator could not choose.
         let count = source_paths.len();
-        let one_folder = count == 1 && crate::gfile::is_dir(&source_paths[0]);
+        let one_folder =
+            count == 1 && crate::gfile::is_dir(&source_paths[0], &gio::Cancellable::new());
         let name = source_names.first().map(String::as_str).unwrap_or_default();
         let prompt = match (purpose, count) {
             (Purpose::Transfer(Transfer::Copy), 1) if one_folder => {
@@ -312,6 +318,8 @@ impl AppWindow {
             switches,
             relative,
             generation: Cell::new(0),
+            asks: Latest::default(),
+            closed: gio::Cancellable::new(),
             going: Cell::new(false),
             start: RefCell::new(Some(start)),
         });
@@ -338,6 +346,18 @@ impl AppWindow {
             #[weak]
             window,
             move |_| window.close()
+        ));
+
+        window.connect_close_request(glib::clone!(
+            #[weak]
+            dialog,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_| {
+                dialog.asks.no_more();
+                dialog.closed.cancel();
+                glib::Propagation::Proceed
+            }
         ));
 
         // Judged at once, without the pause: the path the dialog opens with may already be
@@ -520,10 +540,11 @@ impl Dialog {
         let sources = self.sources.clone();
         let purpose = self.purpose;
         let relative = self.relative();
+        let cancellable = self.asks.ask();
         let dialog = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let verdict = gio::spawn_blocking(move || {
-                judge(&path, folder_meant, &sources, purpose, relative)
+                judge(&path, folder_meant, &sources, purpose, relative, &cancellable)
             })
             .await;
             if let (Some(dialog), Ok(verdict)) = (dialog.upgrade(), verdict)
@@ -639,19 +660,25 @@ impl Dialog {
     fn go_to(self: &Rc<Self>, path: PathBuf, folder_meant: bool) {
         let sources = self.sources.clone();
         let purpose = self.purpose;
+        let cancellable = self.closed.clone();
         let dialog = Rc::downgrade(self);
         glib::spawn_future_local(async move {
+            let asked = cancellable.clone();
             let prepared = gio::spawn_blocking(move || -> Result<Arrival, String> {
-                let destination = decide(purpose, &path, folder_meant, &sources)
+                let destination = decide(purpose, &path, folder_meant, &sources, &asked)
                     .map_err(|refusal| refusal.message())?;
                 if let Some(folder) = destination.to_make() {
-                    crate::gfile::make_dir_all(folder, None)
+                    crate::gfile::make_dir_all(folder, &asked)
                         .map_err(|error| tr!("Could not make the folder: {}", error))?;
                 }
                 Ok(destination.arrival())
             })
             .await;
             let Some(dialog) = dialog.upgrade() else { return };
+            // Closed meanwhile: what the disk did not say in time is no answer to go by.
+            if cancellable.is_cancelled() {
+                return;
+            }
             match prepared {
                 Ok(Ok(arrival)) => dialog.start(arrival),
                 Ok(Err(message)) => dialog.refused(&message),
@@ -725,12 +752,13 @@ fn decide(
     path: &Path,
     folder_meant: bool,
     sources: &[PathBuf],
+    cancellable: &gio::Cancellable,
 ) -> Result<Destination, Refusal> {
     match purpose {
         Purpose::Transfer(transfer) => {
-            destination::judge(path, folder_meant, sources, transfer == Transfer::Move)
+            destination::judge(path, folder_meant, sources, transfer == Transfer::Move, cancellable)
         }
-        Purpose::Link(kind) => links::judge(kind, path, folder_meant, sources),
+        Purpose::Link(kind) => links::judge(kind, path, folder_meant, sources, cancellable),
     }
 }
 
@@ -741,15 +769,21 @@ fn judge(
     sources: &[PathBuf],
     purpose: Purpose,
     relative: bool,
+    cancellable: &gio::Cancellable,
 ) -> Verdict {
-    let judged = decide(purpose, path, folder_meant, sources);
+    let judged = decide(purpose, path, folder_meant, sources, cancellable);
     let folder = match &judged {
         Ok(destination) => destination.arrival().folder,
         Err(_) => path.to_path_buf(),
     };
     match purpose {
         Purpose::Transfer(transfer) => Verdict::Here {
-            nothing_written: nothing_written(&folder, sources, transfer == Transfer::Move),
+            nothing_written: nothing_written(
+                &folder,
+                sources,
+                transfer == Transfer::Move,
+                cancellable,
+            ),
             judged,
             link_text: None,
             always_relative: false,
@@ -757,7 +791,7 @@ fn judge(
         Purpose::Link(kind) => Verdict::Here {
             link_text: match (kind, sources, &judged) {
                 (LinkKind::Symbolic, [source], Ok(_)) => {
-                    Some(links::link_text(&folder, source, relative))
+                    Some(links::link_text(&folder, source, relative, cancellable))
                 }
                 _ => None,
             },
@@ -772,11 +806,19 @@ fn judge(
 ///
 /// A folder still to be made is asked about through the nearest one above it that is
 /// there: it will be on that one's disk.
-fn nothing_written(folder: &Path, sources: &[PathBuf], moving: bool) -> Option<String> {
-    let there = folder.ancestors().find(|place| crate::gfile::exists(place)).unwrap_or(folder);
+fn nothing_written(
+    folder: &Path,
+    sources: &[PathBuf],
+    moving: bool,
+    cancellable: &gio::Cancellable,
+) -> Option<String> {
+    let there =
+        folder.ancestors().find(|place| crate::gfile::exists(place, cancellable)).unwrap_or(folder);
     if crate::remote::writes_bypass_the_cache_anyway(there) {
         Some(tr!("Not needed here: this location is written to directly, without the cache"))
-    } else if moving && sources.iter().all(|source| crate::gfile::same_filesystem(source, there)) {
+    } else if moving
+        && sources.iter().all(|source| crate::gfile::same_filesystem(source, there, cancellable))
+    {
         // Within one disk a move renames, and writes nothing. Merging a folder into
         // one already there copies even so, and then through the cache.
         Some(tr!("Not needed here: on one disk the files are only renamed"))

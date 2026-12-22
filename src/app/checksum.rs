@@ -54,7 +54,7 @@ pub(crate) fn verify_file_checksum(
         }
         progress.checkpoint()
     };
-    let (done, cancellable) = (&progress.checksum_done, Some(&progress.cancellable));
+    let (done, cancellable) = (&progress.checksum_done, &progress.cancellable);
     // Through GIO, so a copy on a phone or a server is read back by its backend. The copy
     // from the disk, past the page cache: through it the pass read back the pages the copy
     // had just written, and checked the copying, not the disk.

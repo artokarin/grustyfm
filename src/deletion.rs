@@ -69,7 +69,7 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     let in_wastebasket = items
         .iter()
         .any(|item| crate::trash::is_item(item))
-        .then(|| crate::trash::list(Some(&progress.cancellable)));
+        .then(|| crate::trash::list(&progress.cancellable));
 
     for (index, item) in items.iter().enumerate() {
         if let Some(listed) = &in_wastebasket
@@ -113,10 +113,8 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             break;
         }
         let (entry, deleted) = match step {
-            Step::Entry(entry) => (entry, gfile::delete(entry, Some(&progress.cancellable))),
-            Step::Item(item) => {
-                (&item.path, crate::trash::delete(item, Some(&progress.cancellable)))
-            }
+            Step::Entry(entry) => (entry, gfile::delete(entry, &progress.cancellable)),
+            Step::Item(item) => (&item.path, crate::trash::delete(item, &progress.cancellable)),
         };
         match deleted {
             Ok(()) => {
@@ -160,9 +158,7 @@ fn walk(
     entries: &mut Vec<PathBuf>,
     progress: &MultiFileProgressReporter,
 ) -> std::io::Result<()> {
-    entries.extend(gfile::contents_first(path, Some(&progress.cancellable), || {
-        !progress.checkpoint()
-    })?);
+    entries.extend(gfile::contents_first(path, &progress.cancellable, || !progress.checkpoint())?);
     Ok(())
 }
 

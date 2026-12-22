@@ -49,8 +49,8 @@ enum Found {
 }
 
 /// Asks what `path` is. Blocking: run it off the main thread.
-fn what_is_at(path: &Path) -> Found {
-    let error = match gfile::query(path, true, None) {
+fn what_is_at(path: &Path, cancellable: &gio::Cancellable) -> Found {
+    let error = match gfile::query(path, true, cancellable) {
         Ok(info) if info.kind == Kind::Dir => return Found::Dir(path.to_path_buf()),
         // A link that leads nowhere is still something to show the user.
         Ok(_) => return Found::File(path.to_path_buf()),
@@ -63,7 +63,7 @@ fn what_is_at(path: &Path) -> Found {
     // administrator: an archive is not opened as a folder there (see `handlers.rs`).
     if gfile::gio_code(&error) == Some(gio::IOErrorEnum::NotDirectory)
         && !crate::admin::is_admin(path)
-        && let Some(found) = archive_on_the_way(path)
+        && let Some(found) = archive_on_the_way(path, cancellable)
     {
         return found;
     }
@@ -78,9 +78,9 @@ fn what_is_at(path: &Path) -> Found {
 }
 
 /// The archive `path` runs through, if the file it runs into is one.
-fn archive_on_the_way(path: &Path) -> Option<Found> {
+fn archive_on_the_way(path: &Path, cancellable: &gio::Cancellable) -> Option<Found> {
     for ancestor in path.ancestors().skip(1) {
-        match gfile::query(ancestor, true, None) {
+        match gfile::query(ancestor, true, cancellable) {
             Ok(info) if info.kind == Kind::File && crate::archive::is_archive(ancestor) => {
                 return Some(Found::InArchive {
                     archive: ancestor.to_path_buf(),
@@ -315,10 +315,6 @@ impl FilePanel {
         }
     }
 
-    /// Starts a new typed navigation, which makes every earlier one stale.
-    ///
-    /// Any navigation does the same (`navigate_to_path_no_history`): a path that took its
-    /// time to answer must not pull the panel away from wherever the user has gone since.
     /// The keyboard to the list, unless the arrival of `generation` is to leave it be.
     fn take_keyboard_after(&self, generation: u64) {
         if self.imp().keyboard_stays.get() != generation {
@@ -326,8 +322,14 @@ impl FilePanel {
         }
     }
 
-    fn next_address_generation(&self) -> u64 {
+    /// Starts a new typed navigation, which makes every earlier one stale, and its question
+    /// to the disk of no use.
+    ///
+    /// Any navigation does the same (`navigate_to_path_no_history`): a path that took its
+    /// time to answer must not pull the panel away from wherever the user has gone since.
+    pub(super) fn next_address_generation(&self) -> u64 {
         let imp = self.imp();
+        imp.address_asks.no_more();
         let generation = imp.address_generation.get().wrapping_add(1);
         imp.address_generation.set(generation);
         generation
@@ -411,8 +413,11 @@ impl FilePanel {
                         }
                     ),
                 );
-                let probe = path.clone();
-                let found = gio::spawn_blocking(move || what_is_at(&probe))
+                if !panel.is_current_address(generation) {
+                    return;
+                }
+                let (probe, cancellable) = (path.clone(), panel.imp().address_asks.ask());
+                let found = gio::spawn_blocking(move || what_is_at(&probe, &cancellable))
                     .await
                     .unwrap_or_else(|_| Found::Missing(tr!("Not found: {}", path.display())));
                 answered.set(true);
