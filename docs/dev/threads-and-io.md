@@ -56,7 +56,10 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   thread that calls (gvfs keeps a connection for each thread, and would open one a call), and
   let go a tenth of a second after the cancellation: the helper stays in the call, the next one
   gets a new helper. A local path is called directly. What it costs: some ten microseconds a
-  call, against half a millisecond for the quickest of gvfs's.
+  call, against half a millisecond for the quickest of gvfs's; over a copy of small files, a
+  tenth to three tenths of a millisecond a file. On this machine's own servers that is seen —
+  3000 files of 2 KB onto `localtest://` took 2.5 s where they had taken 2.2, and back 3.4 s
+  against 2.8 (a debug build, before and after) — and behind a network it is not.
 
   Rules that follow. **"No" is not "no answer"**: a query cancelled fails, and `gfile::exists`
   says no. What deletes by the answer, or reports by it, asks `gfile::absent` or looks at the
