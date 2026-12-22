@@ -190,7 +190,9 @@ mod imp {
         pub show_hidden: Cell<bool>,
         // Narrower than the other fields: the types themselves are private to file_panel
         pub(in crate::file_panel) history: RefCell<NavigationHistory>,
-        pub(in crate::file_panel) mount_state: RefCell<MountState>,
+        pub(in crate::file_panel) mount_state: RefCell<MountState<String>>,
+        /// The archives being opened, by their paths.
+        pub(in crate::file_panel) archives_opening: RefCell<MountState<PathBuf>>,
         pub updating_dropdown: Cell<bool>,
         /// The read currently in flight, so a newer one can call it off.
         ///
@@ -218,6 +220,8 @@ mod imp {
         /// typed path names is found out asynchronously, and an answer that arrives after
         /// the user has gone somewhere else is dropped rather than obeyed.
         pub address_generation: Cell<u64>,
+        /// The generation waiting for an archive or a server to be mounted, if one is.
+        pub(in crate::file_panel) mount_awaited: Cell<Option<u64>>,
         /// What a typed path names, being asked: the next navigation makes it of no use.
         pub(in crate::file_panel) address_asks: crate::aside::Latest,
         /// The generation whose arrival leaves the keyboard where it is: the second of two
@@ -600,7 +604,9 @@ impl FilePanel {
                 }
                 panel.imp().finished_generation.set(generation);
                 let history = panel.imp().reading_reverts_to.take().and_then(|r| r.history);
-                panel.set_loading(false);
+                if !panel.is_waiting_for_mount() {
+                    panel.set_loading(false);
+                }
                 panel.sync_wastebasket_bar();
                 // A directory there was no reading used to come back as an empty one,
                 // which is exactly what an empty directory looks like.

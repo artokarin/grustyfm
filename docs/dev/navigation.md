@@ -27,7 +27,14 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   the remote listing the folder), and Enter on it — typed or a completion's row — looked
   ignored. Each
   typed navigation and every navigation at all bumps `address_generation`, so an answer
-  that took its time does not pull the panel away from where the user has gone since. **A
+  that took its time does not pull the panel away from where the user has gone since.
+  **An archive, a server from the menu and a disk being mounted go by it too**
+  (`mount_answered`, and `MountState` for the disks): an archive of 10 GB takes tens of
+  seconds to open, and the panel walked into it from wherever the user had gone by then, the
+  marks there lost and the next key meant for another list. What is mounted stays mounted; a
+  failure is said either way. A disk picked again while it is being mounted is wanted again.
+  **The keyboard is not taken from the other panel** by an arrival that took its time
+  (`keyboard_in_the_other_panel`). **A
   path that leads nowhere stays in the entry**, marked with the `error` style class, and a
   toast says why; Escape puts back where the panel stands. It used to be reset at once and
   in silence, so a typo looked like Enter being ignored.

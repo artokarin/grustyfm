@@ -19,7 +19,7 @@ use gtk::prelude::*;
 use gtk::{Box, Button, Image, Label, Orientation, Separator};
 use std::path::Path;
 use tr::tr;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::location::Target;
 use crate::remote;
@@ -207,8 +207,13 @@ impl FilePanel {
     /// For a server picked from the menu. An address typed into the path entry goes
     /// through `mount_typed` in [`super::address`], because it may name a file and because
     /// a failure there leaves the text in place to be corrected.
+    ///
+    /// A server that answers once the user has gone elsewhere in the panel stays mounted, and
+    /// the panel stays where it is.
     pub(super) fn open_location(&self, uri: &str, landing: remote::Landing) {
         let window = self.root().and_downcast::<gtk::Window>();
+        let generation = self.next_address_generation();
+        self.wait_for_mount(generation);
 
         // Straight away, with no delay behind it: reaching a server is the one thing here
         // that is known to take seconds, and until it answers there is nothing at all to
@@ -222,19 +227,21 @@ impl FilePanel {
             glib::clone!(
                 #[weak(rename_to = panel)]
                 self,
-                move |result| match result {
-                    Ok(path) => {
-                        panel.set_loading(false);
-                        panel.navigate_to(&path);
-                        // The user asked to be taken somewhere, so put them there: focus
-                        // is otherwise left on the menu button they clicked, and the
-                        // arrow keys go nowhere until the list is clicked.
-                        panel.grab_focus();
-                    }
-                    Err(error) => {
-                        panel.set_loading(false);
-                        if let Some(message) = error.message() {
-                            panel.report_error(&message);
+                move |result| {
+                    let wanted = panel.mount_answered(generation);
+                    match result {
+                        Ok(path) if wanted => {
+                            panel.navigate_to(&path);
+                            // The user asked to be taken somewhere, so put them there: focus
+                            // is otherwise left on the menu button they clicked, and the
+                            // arrow keys go nowhere until the list is clicked.
+                            panel.take_keyboard_if_not_in_the_other_panel();
+                        }
+                        Ok(_) => debug!("The server is mounted, and the panel has gone elsewhere"),
+                        Err(error) => {
+                            if let Some(message) = error.message() {
+                                panel.report_error(&message);
+                            }
                         }
                     }
                 }
@@ -344,6 +351,9 @@ impl FilePanel {
                 spinner.set_visible(true);
                 spinner.start();
 
+                // Closed while the server is being reached, the window leaves the panel free
+                // to go elsewhere.
+                let generation = panel.next_address_generation();
                 let dialog_window = dialog.clone().upcast::<gtk::Window>();
                 remote::open(
                     &uri,
@@ -378,7 +388,9 @@ impl FilePanel {
 
                             match result {
                                 Ok(path) => {
-                                    panel.navigate_to(&path);
+                                    if panel.is_current_address(generation) {
+                                        panel.navigate_to(&path);
+                                    }
                                     dialog.close();
                                 }
                                 // The window stays open on failure: the address is

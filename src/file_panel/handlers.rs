@@ -12,7 +12,7 @@ use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use gtk::{Box, EventControllerKey, GestureClick, Image, Label, ListItem};
 use std::path::Path;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::file_entry::FileEntry;
 use crate::utils;
@@ -49,27 +49,49 @@ impl FilePanel {
     /// not the end of the road: the file is handed to the system application instead,
     /// which is what it did before archives were understood at all — a damaged archive,
     /// or one in a format the backend cannot read, still opens in the archive manager.
+    ///
+    /// The time it takes grows with what is in the archive, and the user may have gone
+    /// elsewhere by then, or into another: then the panel stays where it is, and no
+    /// application comes up. That it could not be opened is said either way. Enter on it again
+    /// waits for the same opening: gvfs would read the whole archive a second time.
     fn open_archive(&self, path: &Path) {
         let fallback = path.to_path_buf();
+        let generation = self.next_address_generation();
+        self.wait_for_mount(generation);
+        let already = self.imp().archives_opening.borrow().waiting_for(path);
+        if let Some(waiting) = already {
+            waiting.set(generation);
+            return;
+        }
+        let waiting =
+            self.imp().archives_opening.borrow_mut().start_mounting(path.to_path_buf(), generation);
 
         crate::archive::open(
             path,
             glib::clone!(
                 #[weak(rename_to = panel)]
                 self,
-                move |result| match result {
-                    Ok(mounted) => panel.navigate_to(&mounted),
-                    Err(error) => {
-                        panel.report_error(&error.message());
-                        crate::open_with::open_file(
-                            &fallback,
-                            &crate::ui::launch_context(&panel),
-                            glib::clone!(
-                                #[weak]
-                                panel,
-                                move |message: String| panel.report_error(&message)
-                            ),
-                        );
+                move |result| {
+                    panel.imp().archives_opening.borrow_mut().finish_mounting(&fallback);
+                    let wanted = panel.mount_answered(waiting.get());
+                    match result {
+                        Ok(mounted) if wanted => panel.navigate_to(&mounted),
+                        Ok(_) => debug!("The archive is open, and the panel has gone elsewhere"),
+                        Err(error) => {
+                            panel.report_error(&error.message());
+                            if !wanted {
+                                return;
+                            }
+                            crate::open_with::open_file(
+                                &fallback,
+                                &crate::ui::launch_context(&panel),
+                                glib::clone!(
+                                    #[weak]
+                                    panel,
+                                    move |message: String| panel.report_error(&message)
+                                ),
+                            );
+                        }
                     }
                 }
             ),

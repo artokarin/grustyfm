@@ -121,7 +121,8 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   frame is worse than none, so it only comes up if the read is still going after 200 ms.
   Two details that follow from where the time goes: mounting a server shows it **at once**,
   with no delay, because that is the case known to take seconds and nothing else is on
-  screen to explain the wait; and the spinner covers the **worker** half only — the model
+  screen to explain the wait — an archive after the 200 ms, a small one being open in ten;
+  a folder read again meanwhile leaves that spinner be (`is_waiting_for_mount`); and the spinner covers the **worker** half only — the model
   is built on the main thread, which is blocked and cannot repaint, so there is nothing to
   animate there. A read that is overtaken hides nothing, since the spinner belongs to the
   newer one; `finished_generation` next to `listing_generation` is what tells "still

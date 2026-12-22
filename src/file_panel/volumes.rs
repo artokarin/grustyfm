@@ -11,7 +11,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use tr::tr;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use super::FilePanel;
 use super::mount_state::MountState;
@@ -646,11 +646,12 @@ impl FilePanel {
                 let mount_name = mount.name().to_string();
                 panel.update_volumes();
 
-                let is_our = panel.imp().mount_state.borrow().is_our_mount(&mount_name);
-                if is_our {
-                    panel.imp().mount_state.borrow_mut().finish_mounting(&mount_name);
-
-                    if let Some(index) = panel.index_of_volume(&mount_name) {
+                let waiting = panel.imp().mount_state.borrow_mut().finish_mounting(&mount_name);
+                if let Some(waiting) = waiting {
+                    // About to go there — unless the panel has gone elsewhere since.
+                    if panel.is_current_address(waiting.get())
+                        && let Some(index) = panel.index_of_volume(&mount_name)
+                    {
                         let imp = panel.imp();
                         imp.updating_dropdown.set(true);
                         imp.volumes_dropdown.set_selected(index);
@@ -694,14 +695,21 @@ impl FilePanel {
         ));
     }
 
-    /// Mounts a volume and navigates into it once that is done.
+    /// Mounts a volume and navigates into it once that is done — unless the panel has gone
+    /// elsewhere meanwhile: then the volume is mounted, and the panel stays.
     fn start_mounting(&self, dropdown: &gtk::DropDown, volume: &gio::Volume, volume_name: &str) {
         let imp = self.imp();
+        let generation = self.next_address_generation();
 
-        if imp.mount_state.borrow().is_mounting(volume_name) {
-            return; // already being mounted
+        let already = imp.mount_state.borrow().waiting_for(volume_name);
+        if let Some(waiting) = already {
+            // Being mounted already, and picked again: it is wanted again, wherever the panel
+            // has been since.
+            waiting.set(generation);
+            return;
         }
-        imp.mount_state.borrow_mut().start_mounting(volume_name);
+        let waiting =
+            imp.mount_state.borrow_mut().start_mounting(volume_name.to_owned(), generation);
 
         // Redraw so the spinner shows up
         let current_selected = dropdown.selected();
@@ -729,14 +737,20 @@ impl FilePanel {
             panel.refresh_volume_rows();
 
             match result {
+                Ok(()) if !panel.is_current_address(waiting.get()) => {
+                    debug!(volume = %volume_name, "Mounted, and the panel has gone elsewhere");
+                }
                 Ok(()) => {
                     if let Some(mount) = volume.get_mount() {
                         match mount.default_location().path() {
                             Some(mount_path) => panel.navigate_to(&mount_path),
-                            None => warn!(
-                                volume = %volume_name,
-                                "The volume is mounted but has no local path"
-                            ),
+                            None => {
+                                warn!(
+                                    volume = %volume_name,
+                                    "The volume is mounted but has no local path"
+                                );
+                                panel.sync_volume_selection();
+                            }
                         }
                     }
                 }
@@ -754,6 +768,8 @@ impl FilePanel {
                             dropdown.set_selected(gtk::INVALID_LIST_POSITION);
                             dropdown.set_selected(current);
                             imp.updating_dropdown.set(false);
+                            // The pick moved the selection onto it, and the panel did not go.
+                            panel.sync_volume_selection();
                         }
                     ));
 
@@ -916,12 +932,12 @@ impl FilePanel {
     pub(super) fn bind_volume_common(
         w: &VolumeRowWidgets,
         volume_item: &VolumeItem,
-        mount_state: &RefCell<MountState>,
+        mount_state: &RefCell<MountState<String>>,
     ) {
         w.icon.set_icon_name(Some(Self::get_volume_icon(volume_item)));
         w.label.set_text(&volume_item.name());
 
-        let is_mounting = mount_state.borrow().is_mounting(&volume_item.name());
+        let is_mounting = mount_state.borrow().waiting_for(&volume_item.name()).is_some();
         w.spinner.set_visible(is_mounting);
         if is_mounting {
             w.spinner.start();

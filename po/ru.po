@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 01:08+0300\n"
+"POT-Creation-Date: 2026-12-23 01:07+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -924,8 +924,8 @@ msgstr "В имени не может быть \"/\""
 #: src/app/merge_question.rs:144 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:299 src/app/undo.rs:383
-#: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:669
-#: src/file_panel/volumes.rs:1051
+#: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
+#: src/file_panel/volumes.rs:1067
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1802,7 +1802,7 @@ msgstr "Нужны права администратора, а бэкенд admi
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:458 src/app/undo.rs:100 src/file_panel/address.rs:391
+#: src/app/permissions.rs:458 src/app/undo.rs:100 src/file_panel/address.rs:451
 #: src/remote.rs:607
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
@@ -3236,8 +3236,8 @@ msgstr "Не удалось получить имя из пути: {}"
 msgid "Source and target are the same file: {}"
 msgstr "Источник и цель — один и тот же файл: {}"
 
-#: src/file_panel/address.rs:73 src/file_panel/address.rs:422
-#: src/file_panel/address.rs:444 src/file_panel/address.rs:477
+#: src/file_panel/address.rs:73 src/file_panel/address.rs:482
+#: src/file_panel/address.rs:504 src/file_panel/address.rs:539
 #: src/file_panel/search.rs:1115
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
@@ -3360,15 +3360,15 @@ msgstr "Подключиться к серверу…"
 msgid "Forget the server \"{}\""
 msgstr "Забыть сервер \"{}\""
 
-#: src/file_panel/connect.rs:254
+#: src/file_panel/connect.rs:261
 msgid "Connect to a server"
 msgstr "Подключение к серверу"
 
-#: src/file_panel/connect.rs:265
+#: src/file_panel/connect.rs:272
 msgid "Address of the server:"
 msgstr "Адрес сервера:"
 
-#: src/file_panel/connect.rs:290
+#: src/file_panel/connect.rs:297
 msgid "Connect"
 msgstr "Подключиться"
 
@@ -3584,39 +3584,39 @@ msgstr "Корзина"
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:762
+#: src/file_panel/volumes.rs:778
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:763 src/progress_dialog.rs:398
+#: src/file_panel/volumes.rs:779 src/progress_dialog.rs:398
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
-#: src/file_panel/volumes.rs:952
+#: src/file_panel/volumes.rs:968
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:954
+#: src/file_panel/volumes.rs:970
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:956
+#: src/file_panel/volumes.rs:972
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:1015 src/file_panel/volumes.rs:1078
+#: src/file_panel/volumes.rs:1031 src/file_panel/volumes.rs:1094
 msgid "Could not disconnect \"{}\": {}"
 msgstr "Не удалось отключить \"{}\": {}"
 
-#: src/file_panel/volumes.rs:1048
+#: src/file_panel/volumes.rs:1064
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:1049
+#: src/file_panel/volumes.rs:1065
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:1051
+#: src/file_panel/volumes.rs:1067
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 

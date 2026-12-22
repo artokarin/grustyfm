@@ -7285,16 +7285,16 @@ def test_a_file_opened_here_joins_the_recent_files():
 # server does whose network has gone, and the window and the operations have to do without.
 
 
-def _localtest_daemons():
-    """The localtest daemons of this run's session, told by their runtime directory: those of
-    a run beside this one, or of the desktop, are nobody's to stop."""
+def _daemons(name):
+    """The daemons of that name in this run's session, told by their runtime directory: those
+    of a run beside this one, or of the desktop, are nobody's to stop."""
     ours = f"XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}".encode()
     found = []
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             with open(f"/proc/{pid}/comm") as comm, open(f"/proc/{pid}/environ", "rb") as environ:
                 # The kernel keeps 15 letters of a name.
-                if comm.read().strip() == "gvfsd-localtest"[:15] and ours in environ.read().split(b"\0"):
+                if comm.read().strip() == name[:15] and ours in environ.read().split(b"\0"):
                     found.append(int(pid))
         except OSError:
             continue
@@ -7302,9 +7302,9 @@ def _localtest_daemons():
 
 
 @contextlib.contextmanager
-def _share_silent():
-    daemons = _localtest_daemons()
-    assert daemons, "no daemon serves the share"
+def _silent(name):
+    daemons = _daemons(name)
+    assert daemons, f"no {name} runs"
     for pid in daemons:
         os.kill(pid, signal.SIGSTOP)
     try:
@@ -7312,6 +7312,10 @@ def _share_silent():
     finally:
         for pid in daemons:
             os.kill(pid, signal.SIGCONT)
+
+
+def _share_silent():
+    return _silent("gvfsd-localtest")
 
 
 def _call_off(app, saying):
@@ -7470,3 +7474,69 @@ def test_undoing_on_a_silent_share_is_called_off_and_another_undo_goes_on():
 
         app.press("z", mods=["ctrl"])
         _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the rename can be undone no more")
+
+
+# What mounts an archive or a share is gvfsd: stopped, it takes the request and mounts nothing
+# yet, as with an archive of many gigabytes or a server far away.
+
+
+def _archives_mounted():
+    return [name for name in os.listdir(gvfs_dir()) if name.startswith("archive:")]
+
+
+@NEEDS_KEYBOARD
+@NEEDS_ARCHIVES
+def test_an_archive_slow_to_open_does_not_pull_the_panel_back():
+    """The user has gone elsewhere by the time it is open: the panel stays there. It said
+    nothing of the wait either, and Enter looked ignored."""
+    with App(
+        files=["subdir/b.txt"],
+        archives={"backup.zip": {"top.txt": "x"}, "slow.zip": {"inner.txt": "x"}},
+    ) as app:
+        _enter_the_archive(app)
+        app.enter("..")
+        app.wait_for_file_in_panel("slow.zip")
+        before = len(_archives_mounted())
+        with _silent("gvfsd"):
+            app.focus_row("slow.zip")
+            app.press("Return")
+            _wait_until(lambda: app.find_all("progress bar"), "nothing says the archive is being opened")
+            # Again: it waits for the same opening.
+            app.press("Return")
+            _wait_until(lambda: app.find_all("progress bar"), "the second Enter ended the wait")
+            app.focus_row("subdir")
+            app.press("Return")
+            _wait_for_files(app, ["..", "b.txt"])
+            assert not app.find_all("progress bar"), "the folder is read, and the spinner goes on"
+        _wait_until(lambda: len(_archives_mounted()) > before, "the archive was never mounted")
+        time.sleep(1)
+        assert app.panel_files(0) == ["..", "b.txt"], "the archive pulled the panel away"
+
+        # Waited for, it is walked into.
+        app.enter("..")
+        app.wait_for_file_in_panel("slow.zip")
+        app.focus_row("slow.zip")
+        app.press("Return")
+        app.wait_for_file_in_panel("inner.txt")
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_slow_server_leaves_the_keyboard_to_the_other_panel():
+    """The panel goes to the server it was sent to; the keys stay where the user works now."""
+    with App(files=["alpha.txt", "beta.txt"], settings={"recent-servers": f"['{SHARE}']"}) as app:
+        _open_the_share(app)
+        app.go_to(app.home)
+        app.wait_for_file_in_panel("alpha.txt")
+        with _silent("gvfsd"):
+            app.open_network_menu(0)
+            app.click_network_item(SHARE)
+            _wait_until(lambda: app.find_all("progress bar"), "nothing says the server is being reached")
+            app.press("Tab")
+            app.focus_row("beta.txt")
+            assert app.panel_path(0) == app.home
+        _wait_until(
+            lambda: app.panel_path(0).startswith("localtest://"), "the panel never reached the share", timeout=20
+        )
+        time.sleep(0.5)
+        assert app.focused_row() == "beta.txt", f"the keyboard went to {app.focused_row()!r}"

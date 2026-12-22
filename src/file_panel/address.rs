@@ -181,12 +181,6 @@ impl FilePanel {
     /// would otherwise move the panel after the user had said not to.
     fn leave_address(&self) {
         self.next_address_generation();
-        // A typed path still being asked after is not wanted any more, nor is its spinner;
-        // a folder's reading, still under way, keeps its own.
-        let imp = self.imp();
-        if imp.listing_generation.get() == imp.finished_generation.get() {
-            self.set_loading(false);
-        }
         self.set_address_text(&utils::format_path_for_display(&self.current_path()));
         self.imp().path_entry.remove_css_class("error");
         self.grab_focus();
@@ -318,25 +312,91 @@ impl FilePanel {
     /// The keyboard to the list, unless the arrival of `generation` is to leave it be.
     fn take_keyboard_after(&self, generation: u64) {
         if self.imp().keyboard_stays.get() != generation {
+            self.take_keyboard_if_not_in_the_other_panel();
+        }
+    }
+
+    /// The keyboard to the list on arriving somewhere that took its time — unless the user
+    /// has gone to the other panel meanwhile: the key they press next is meant for it.
+    pub(super) fn take_keyboard_if_not_in_the_other_panel(&self) {
+        if !self.keyboard_in_the_other_panel() {
             self.grab_focus();
         }
+    }
+
+    fn keyboard_in_the_other_panel(&self) -> bool {
+        self.root()
+            .and_then(|root| root.focus())
+            .and_then(|focus| focus.ancestor(FilePanel::static_type()))
+            .is_some_and(|panel| panel != *self.upcast_ref::<gtk::Widget>())
     }
 
     /// Starts a new typed navigation, which makes every earlier one stale, and its question
     /// to the disk of no use.
     ///
     /// Any navigation does the same (`navigate_to_path_no_history`): a path that took its
-    /// time to answer must not pull the panel away from wherever the user has gone since.
+    /// time to answer must not pull the panel away from wherever the user has gone since. Nor
+    /// must an archive, a server or a disk that took its time to be mounted. The spinner of
+    /// what is not waited for any more goes with it: whatever is new has its own.
     pub(super) fn next_address_generation(&self) -> u64 {
         let imp = self.imp();
         imp.address_asks.no_more();
+        imp.mount_awaited.set(None);
+        self.stop_loading_unless_reading();
         let generation = imp.address_generation.get().wrapping_add(1);
         imp.address_generation.set(generation);
         generation
     }
 
-    fn is_current_address(&self, generation: u64) -> bool {
+    pub(super) fn is_current_address(&self, generation: u64) -> bool {
         self.imp().address_generation.get() == generation
+    }
+
+    /// Starts waiting for what `generation` leads to, an archive or a server being mounted.
+    /// The spinner says so once it has taken a moment, as for a folder's reading: a small
+    /// archive is open in a hundredth of a second.
+    pub(super) fn wait_for_mount(&self, generation: u64) {
+        self.imp().mount_awaited.set(Some(generation));
+        glib::timeout_add_local_once(
+            super::LOADING_HINT_DELAY,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move || {
+                    if panel.imp().mount_awaited.get() == Some(generation)
+                        && panel.is_current_address(generation)
+                    {
+                        panel.set_loading(true);
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Whether the panel is still waiting for the mount of `generation`, which has answered:
+    /// if so, it waits no more. If not, the user has gone elsewhere since, and the panel and
+    /// its spinner are none of the answer's.
+    pub(super) fn mount_answered(&self, generation: u64) -> bool {
+        if !self.is_current_address(generation) {
+            return false;
+        }
+        self.imp().mount_awaited.set(None);
+        self.stop_loading_unless_reading();
+        true
+    }
+
+    /// Whether the panel is waiting for a mount: what is read meanwhile — the folder it still
+    /// stands in, changed by somebody — leaves the spinner be.
+    pub(super) fn is_waiting_for_mount(&self) -> bool {
+        self.imp().mount_awaited.get() == Some(self.imp().address_generation.get())
+    }
+
+    /// Takes the spinner away, but for a folder's reading still under way, which has its own.
+    fn stop_loading_unless_reading(&self) {
+        let imp = self.imp();
+        if imp.listing_generation.get() == imp.finished_generation.get() {
+            self.set_loading(false);
+        }
     }
 
     /// Mounts a typed address, then goes where it leads — which may be a file.
@@ -346,6 +406,7 @@ impl FilePanel {
     /// and a failure leaves the text where it is rather than nothing at all.
     fn mount_typed(&self, uri: &str, landing: Landing, generation: u64) {
         let window = self.root().and_downcast::<gtk::Window>();
+        self.wait_for_mount(generation);
         // At once, as for the menu: until the server answers, nothing else is on screen to
         // explain the wait.
         self.set_loading(true);
@@ -358,8 +419,7 @@ impl FilePanel {
                 #[weak(rename_to = panel)]
                 self,
                 move |result| {
-                    panel.set_loading(false);
-                    if !panel.is_current_address(generation) {
+                    if !panel.mount_answered(generation) {
                         return;
                     }
                     match result {
@@ -449,18 +509,20 @@ impl FilePanel {
                 // After the navigation, which clears it; the read it started is still
                 // running, and picks it up when it lands.
                 *self.imp().pending_focus.borrow_mut() = Some(file);
-                let keyboard_stays = self.imp().keyboard_stays.get() == generation;
+                let keyboard_stays = self.imp().keyboard_stays.get() == generation
+                    || self.keyboard_in_the_other_panel();
                 self.imp().pending_keyboard_stays.set(keyboard_stays);
                 self.take_keyboard_after(generation);
             }
             Found::InArchive { archive, rest } if archives < MAX_NESTED_ARCHIVES => {
+                self.wait_for_mount(generation);
                 crate::archive::open(
                     &archive,
                     glib::clone!(
                         #[weak(rename_to = panel)]
                         self,
                         move |result| {
-                            if !panel.is_current_address(generation) {
+                            if !panel.mount_answered(generation) {
                                 return;
                             }
                             match result {
