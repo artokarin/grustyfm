@@ -34,6 +34,7 @@ use tr::tr;
 
 use crate::destination::Arrival;
 use crate::journal::{self, Item, Journalled, Kind, Operation};
+use crate::links;
 
 use super::AppWindow;
 
@@ -528,14 +529,27 @@ fn links_removed(count: usize) -> String {
     tr!("{n} link removed" | "{n} links removed" % count)
 }
 
-/// Deletes a symbolic link the operation made — while it is still a link. Blocking.
+/// Deletes a symbolic link the operation made — while it is still a link, and leads where
+/// the one made did. Blocking.
+///
+/// Any link of the name went: one somebody had put in its place since, leading elsewhere,
+/// was deleted with what it held. What it holds is compared with what a link made to the
+/// same file would hold, absolute or relative — which the journal does not keep.
 fn remove_symlink(item: &Item) -> Result<(), String> {
-    let Some(link) = &item.to else {
+    let (Some(target), Some(link)) = (&item.from, &item.to) else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
     match crate::gfile::query(link, false, None) {
         Ok(info) if info.kind == crate::gfile::Kind::Symlink => {
+            let folder = link.parent().unwrap_or(Path::new("/"));
+            let made = [false, true].map(|relative| links::link_text(folder, target, relative));
+            if !info.symlink_target.is_some_and(|holds| made.contains(&holds)) {
+                return Err(tr!(
+                    "The link \"{}\" is kept: it leads elsewhere than the one that was made",
+                    name
+                ));
+            }
             crate::gfile::delete(link, None).map_err(|error| error.to_string())
         }
         Ok(_) => Err(tr!("\"{}\" is not a link any more", name)),
@@ -620,6 +634,26 @@ mod tests {
         std::fs::write(&link, "other").unwrap();
         assert!(remove_symlink(&made(&target, &link)).is_err());
         assert!(link.exists());
+    }
+
+    /// A link of the name that leads elsewhere is somebody's since, and stays; one made
+    /// relative is the one made.
+    #[test]
+    fn a_symbolic_link_is_removed_only_while_it_leads_where_it_did() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = tmp.path().join("a.txt");
+        std::fs::write(&target, "data").unwrap();
+        let folder = tmp.path().join("links");
+        std::fs::create_dir(&folder).unwrap();
+        let link = folder.join("a.txt");
+
+        links::make(links::LinkKind::Symbolic, &target, &link, true).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("../a.txt"));
+        assert_eq!(remove_symlink(&made(&target, &link)), Ok(()));
+
+        std::os::unix::fs::symlink("/elsewhere", &link).unwrap();
+        assert!(remove_symlink(&made(&target, &link)).is_err());
+        assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("/elsewhere"));
     }
 
     /// A move is undone into the folder each item came from, under the name it had there —

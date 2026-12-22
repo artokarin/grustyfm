@@ -171,7 +171,10 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   that path deleted while the operation ran (`began`..`at`, a second either side) and moves
   it back through gvfs; a permanent
   deletion cannot be undone, and says so; a symbolic link is deleted while it is still a
-  link, and a hard link only while it is still a second name of its file
+  link and leads where the one made did — what it holds against what a link made to the
+  same file would hold, absolute or relative: any link of the name went, one somebody had
+  put in its place since with it — and a hard link only while it is still a second name of
+  its file
   (`gfile::same_file`) — with the file deleted or replaced since, the link may be all that
   is left of the data, and it stays; what was put back from the wastebasket goes into it
   again (`g_file_trash`). What a copy or a move *replaced* is gone for

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 02:53+0300\n"
+"POT-Creation-Date: 2026-12-22 09:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -79,7 +79,7 @@ msgstr ""
 msgid "Invert Marks"
 msgstr ""
 
-#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:44
+#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:45
 msgid "Undo"
 msgstr ""
 
@@ -613,7 +613,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:345
+#: src/app/shortcuts.rs:108 src/app/undo.rs:346
 msgid "Delete"
 msgstr ""
 
@@ -820,7 +820,7 @@ msgstr ""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:152 src/app/permissions.rs:611
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:304
-#: src/app/transfer_dialog.rs:288 src/app/undo.rs:346
+#: src/app/transfer_dialog.rs:288 src/app/undo.rs:347
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
@@ -1641,7 +1641,7 @@ msgstr ""
 msgid "\"{}\" cannot be changed here"
 msgstr ""
 
-#: src/app/permissions.rs:459 src/app/undo.rs:93 src/file_panel/address.rs:389
+#: src/app/permissions.rs:459 src/app/undo.rs:94 src/file_panel/address.rs:389
 #: src/remote.rs:596
 msgid "Could not act as the administrator: {}"
 msgstr ""
@@ -2532,45 +2532,45 @@ msgstr ""
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
-#: src/app/undo.rs:61
+#: src/app/undo.rs:62
 msgid "Nothing to undo"
 msgstr ""
 
-#: src/app/undo.rs:100
+#: src/app/undo.rs:101
 msgid "Another undo is still running"
 msgstr ""
 
-#: src/app/undo.rs:104
+#: src/app/undo.rs:105
 msgid "Rename undone"
 msgstr ""
 
-#: src/app/undo.rs:106
+#: src/app/undo.rs:107
 msgid "The new folder is removed"
 msgstr ""
 
-#: src/app/undo.rs:114
+#: src/app/undo.rs:115
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:122
+#: src/app/undo.rs:123
 msgid "{n} item put back into the wastebasket"
 msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:168 src/app/undo.rs:299
+#: src/app/undo.rs:169 src/app/undo.rs:300
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:192
+#: src/app/undo.rs:193
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 
-#: src/app/undo.rs:196
+#: src/app/undo.rs:197
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -2579,102 +2579,106 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:273
+#: src/app/undo.rs:274
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr ""
 
-#: src/app/undo.rs:277
+#: src/app/undo.rs:278
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr ""
 
-#: src/app/undo.rs:281
+#: src/app/undo.rs:282
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:291
+#: src/app/undo.rs:292
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 
-#: src/app/undo.rs:310
+#: src/app/undo.rs:311
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:314
+#: src/app/undo.rs:315
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:335
+#: src/app/undo.rs:336
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:338
+#: src/app/undo.rs:339
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
 "permanently, without going to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:341
+#: src/app/undo.rs:342
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:344
+#: src/app/undo.rs:345
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:345
+#: src/app/undo.rs:346
 msgid "Move to Wastebasket"
 msgstr ""
 
-#: src/app/undo.rs:468 src/app/undo.rs:511 src/app/undo.rs:521
-#: src/app/undo.rs:542 src/app/undo.rs:554 src/app/undo.rs:571
+#: src/app/undo.rs:469 src/app/undo.rs:512 src/app/undo.rs:522
+#: src/app/undo.rs:556 src/app/undo.rs:568 src/app/undo.rs:585
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:470 src/app/undo.rs:504 src/app/undo.rs:534
-#: src/app/undo.rs:550 src/app/undo.rs:568
+#: src/app/undo.rs:471 src/app/undo.rs:505 src/app/undo.rs:540
+#: src/app/undo.rs:564 src/app/undo.rs:582
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:476 src/trash.rs:709
+#: src/app/undo.rs:477 src/trash.rs:709
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:509
+#: src/app/undo.rs:510
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:518
+#: src/app/undo.rs:519
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:528
+#: src/app/undo.rs:529
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:541
+#: src/app/undo.rs:549
+msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
+msgstr ""
+
+#: src/app/undo.rs:555
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:558
+#: src/app/undo.rs:572
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:589
+#: src/app/undo.rs:603
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
