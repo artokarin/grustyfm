@@ -499,7 +499,7 @@ impl SearchDialog {
                 Ok(root) => root,
                 Err(message) => {
                     dialog.root.add_css_class("error");
-                    dialog.toasts.add_toast(adw::Toast::new(&message));
+                    dialog.toasts.add_toast(crate::ui::toast(&message));
                     return;
                 }
             };
@@ -516,7 +516,7 @@ impl SearchDialog {
                     dialog.window.close();
                     dialog.panel.search(fields, query);
                 }
-                Err(message) => dialog.toasts.add_toast(adw::Toast::new(&message)),
+                Err(message) => dialog.toasts.add_toast(crate::ui::toast(&message)),
             }
         });
     }

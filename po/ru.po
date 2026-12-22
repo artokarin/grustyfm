@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 21:44+0300\n"
+"POT-Creation-Date: 2026-12-22 22:30+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -66,7 +66,7 @@ msgstr ""
 "дереву, контрольные суммы и вид от имени администратора — в одну клавишу или "
 "один щелчок."
 
-#: src/app/administrator.rs:91 src/app/context_menu.rs:186
+#: src/app/administrator.rs:89 src/app/context_menu.rs:186
 msgid "Open as the administrator"
 msgstr "Открыть как администратор"
 
@@ -93,7 +93,7 @@ msgstr "Снять пометки по шаблону…"
 msgid "Invert Marks"
 msgstr "Обратить пометки"
 
-#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:45
+#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:44
 msgid "Undo"
 msgstr "Отменить"
 
@@ -150,7 +150,7 @@ msgstr "Копировать файл (F5)"
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:462
+#: src/app/app_window.blp:124 src/app/move_ops.rs:465
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
@@ -328,7 +328,7 @@ msgstr "Сохранить…"
 msgid "File {} of {}"
 msgstr "Файл {} из {}"
 
-#: src/app/checksum_window.rs:622 src/app/properties.rs:391
+#: src/app/checksum_window.rs:622 src/app/properties.rs:394
 #: src/operations.rs:414
 msgid "{} of {}"
 msgstr "{} из {}"
@@ -642,7 +642,7 @@ msgid "Edit as the administrator"
 msgstr "Изменить как администратор"
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/shortcuts.rs:108 src/app/undo.rs:346
+#: src/app/shortcuts.rs:108 src/app/undo.rs:345
 msgid "Delete"
 msgstr "Удалить"
 
@@ -862,7 +862,7 @@ msgstr "Копировать сразу, без окна (F5)"
 msgid "Open the copy dialog (Shift+F5)"
 msgstr "Открыть окно копирования (Shift+F5)"
 
-#: src/app/copy_ops.rs:540 src/app/move_ops.rs:611
+#: src/app/copy_ops.rs:540 src/app/move_ops.rs:614
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -874,7 +874,7 @@ msgstr ""
 msgid "Copy error"
 msgstr "Ошибка копирования"
 
-#: src/app/copy_ops.rs:770
+#: src/app/copy_ops.rs:765
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
@@ -882,19 +882,19 @@ msgstr[0] "{n} файл не заменён: он уже был в папке н
 msgstr[1] "{n} файла не заменены: они уже были в папке назначения"
 msgstr[2] "{n} файлов не заменены: они уже были в папке назначения"
 
-#: src/app/copy_ops.rs:778
+#: src/app/copy_ops.rs:773
 msgid "Not everything was copied"
 msgstr "Не всё скопировано"
 
-#: src/app/copy_ops.rs:846
+#: src/app/copy_ops.rs:841
 msgid "Copying failed: {}"
 msgstr "Копирование не удалось: {}"
 
-#: src/app/copy_ops.rs:865
+#: src/app/copy_ops.rs:860
 msgid "Copying \"{}\""
 msgstr "Копирование \"{}\""
 
-#: src/app/copy_ops.rs:868
+#: src/app/copy_ops.rs:863
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] "Копирование {n} объекта"
@@ -914,7 +914,7 @@ msgstr "В имени не может быть \"/\""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:146 src/app/permissions.rs:611
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:304
-#: src/app/transfer_dialog.rs:288 src/app/undo.rs:347
+#: src/app/transfer_dialog.rs:288 src/app/undo.rs:346
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
 #: src/file_panel/volumes.rs:1051
 msgid "Cancel"
@@ -1050,39 +1050,39 @@ msgstr "Корзины здесь нет: вернуть их не получи�
 msgid "Empty the Wastebasket"
 msgstr "Очистить корзину"
 
-#: src/app/delete_ops.rs:524
+#: src/app/delete_ops.rs:527
 msgid "Deletion stopped: {} of {} deleted"
 msgstr "Удаление остановлено: удалено {} из {}"
 
-#: src/app/delete_ops.rs:539
+#: src/app/delete_ops.rs:542
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] "Копирование отменено: удалена {n} копия"
 msgstr[1] "Копирование отменено: удалено {n} копии"
 msgstr[2] "Копирование отменено: удалено {n} копий"
 
-#: src/app/delete_ops.rs:541
+#: src/app/delete_ops.rs:544
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] "Копирование отменено: {n} копия перемещена в корзину"
 msgstr[1] "Копирование отменено: {n} копии перемещены в корзину"
 msgstr[2] "Копирование отменено: {n} копий перемещено в корзину"
 
-#: src/app/delete_ops.rs:600 src/app/history_window.rs:116
+#: src/app/delete_ops.rs:603 src/app/history_window.rs:116
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] "Безвозвратно удалён {n} элемент"
 msgstr[1] "Безвозвратно удалено {n} элемента"
 msgstr[2] "Безвозвратно удалено {n} элементов"
 
-#: src/app/delete_ops.rs:602 src/app/history_window.rs:112
+#: src/app/delete_ops.rs:605 src/app/history_window.rs:112
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] "В корзину перемещён {n} элемент"
 msgstr[1] "В корзину перемещено {n} элемента"
 msgstr[2] "В корзину перемещено {n} элементов"
 
-#: src/app/delete_ops.rs:621
+#: src/app/delete_ops.rs:624
 msgid ""
 "Could not delete:\n"
 "{}"
@@ -1090,7 +1090,7 @@ msgstr ""
 "Не удалось удалить:\n"
 "{}"
 
-#: src/app/delete_ops.rs:623
+#: src/app/delete_ops.rs:626
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
@@ -1098,34 +1098,34 @@ msgstr ""
 "Удалено {} из {}. Не удалось:\n"
 "{}"
 
-#: src/app/delete_ops.rs:626
+#: src/app/delete_ops.rs:629
 msgid "Deletion error"
 msgstr "Ошибка удаления"
 
-#: src/app/delete_ops.rs:643
+#: src/app/delete_ops.rs:647
 msgid "Emptying the wastebasket"
 msgstr "Очистка корзины"
 
-#: src/app/delete_ops.rs:644
+#: src/app/delete_ops.rs:648
 msgid "Deleting \"{}\""
 msgstr "Удаление \"{}\""
 
-#: src/app/delete_ops.rs:645
+#: src/app/delete_ops.rs:649
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] "Удаление {n} объекта"
 msgstr[1] "Удаление {n} объектов"
 msgstr[2] "Удаление {n} объектов"
 
-#: src/app/delete_ops.rs:656
+#: src/app/delete_ops.rs:660
 msgid "To confirm, type the name of the folder:"
 msgstr "Чтобы подтвердить, введите имя папки:"
 
-#: src/app/delete_ops.rs:657
+#: src/app/delete_ops.rs:661
 msgid "To confirm, type the name of the file:"
 msgstr "Чтобы подтвердить, введите имя файла:"
 
-#: src/app/delete_ops.rs:658
+#: src/app/delete_ops.rs:662
 msgid "To confirm, type how many items are deleted:"
 msgstr "Чтобы подтвердить, введите, сколько элементов удаляется:"
 
@@ -1210,11 +1210,11 @@ msgctxt "strftime date and time pattern"
 msgid "%d.%m.%Y %H:%M"
 msgstr "%d.%m.%Y %H:%M"
 
-#: src/app/helpers.rs:142
+#: src/app/helpers.rs:143
 msgid "Checking what is in the target folder already..."
 msgstr "Проверяю, что уже есть в папке назначения..."
 
-#: src/app/helpers.rs:156
+#: src/app/helpers.rs:157
 msgid "The files could not be checked: {}"
 msgstr "Не удалось проверить файлы: {}"
 
@@ -1290,7 +1290,7 @@ msgstr[2] "Создано {n} жёстких ссылок"
 msgid "\"{}\" restored from the wastebasket"
 msgstr "Из корзины: \"{}\""
 
-#: src/app/history_window.rs:133 src/app/wastebasket.rs:165
+#: src/app/history_window.rs:133 src/app/wastebasket.rs:163
 msgid "{n} item restored from the wastebasket"
 msgid_plural "{n} items restored from the wastebasket"
 msgstr[0] "Из корзины восстановлен {n} элемент"
@@ -1506,34 +1506,34 @@ msgstr "Это недавние файлы, а не папка"
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
-#: src/app/move_ops.rs:463
+#: src/app/move_ops.rs:466
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr "Переместить сразу, без окна (Shift+F6)"
 
-#: src/app/move_ops.rs:464
+#: src/app/move_ops.rs:467
 msgid "Move at once, without the dialog (F6)"
 msgstr "Переместить сразу, без окна (F6)"
 
-#: src/app/move_ops.rs:465
+#: src/app/move_ops.rs:468
 msgid "Open the move dialog (Shift+F6)"
 msgstr "Открыть окно перемещения (Shift+F6)"
 
-#: src/app/move_ops.rs:706 src/app/move_ops.rs:1109
+#: src/app/move_ops.rs:709 src/app/move_ops.rs:1115
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
-#: src/app/move_ops.rs:744
+#: src/app/move_ops.rs:747
 msgid "Moving \"{}\""
 msgstr "Перемещение \"{}\""
 
-#: src/app/move_ops.rs:747
+#: src/app/move_ops.rs:750
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:1104
+#: src/app/move_ops.rs:1110
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1547,41 +1547,41 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:1120
+#: src/app/move_ops.rs:1126
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] "{n} файл остался в \"{}\""
 msgstr[1] "{n} файла остались в \"{}\""
 msgstr[2] "{n} файлов остались в \"{}\""
 
-#: src/app/move_ops.rs:1135
+#: src/app/move_ops.rs:1141
 msgid "Not everything was moved"
 msgstr "Не всё перемещено"
 
-#: src/app/move_ops.rs:1167
+#: src/app/move_ops.rs:1173
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:1169
+#: src/app/move_ops.rs:1175
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:1202
+#: src/app/move_ops.rs:1208
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:1204
+#: src/app/move_ops.rs:1210
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1207
+#: src/app/move_ops.rs:1213
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
@@ -1726,11 +1726,11 @@ msgctxt "preferences group"
 msgid "Ownership"
 msgstr "Владение"
 
-#: src/app/permissions.rs:177 src/app/properties.rs:244
+#: src/app/permissions.rs:177 src/app/properties.rs:247
 msgid "Owner"
 msgstr "Владелец"
 
-#: src/app/permissions.rs:178 src/app/properties.rs:247
+#: src/app/permissions.rs:178 src/app/properties.rs:250
 msgid "Group"
 msgstr "Группа"
 
@@ -1783,7 +1783,7 @@ msgstr "Нужны права администратора, а бэкенд admi
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:459 src/app/undo.rs:94 src/file_panel/address.rs:389
+#: src/app/permissions.rs:459 src/app/undo.rs:93 src/file_panel/address.rs:389
 #: src/remote.rs:596
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
@@ -1888,11 +1888,11 @@ msgid ""
 msgstr ""
 "Посещённые папки подсказываются в строке пути; выключение стирает историю"
 
-#: src/app/preferences.rs:123
+#: src/app/preferences.rs:125
 msgid "Default file manager"
 msgstr "Файловый менеджер по умолчанию"
 
-#: src/app/preferences.rs:125
+#: src/app/preferences.rs:127
 msgid ""
 "Folders open in GrustyFM, from other programs too, as a browser's \"Show in "
 "folder\""
@@ -1900,24 +1900,24 @@ msgstr ""
 "Папки открываются в GrustyFM, и из других программ тоже — как «Показать в "
 "папке» в браузере"
 
-#: src/app/preferences.rs:131
+#: src/app/preferences.rs:133
 msgid "GrustyFM has to be installed first: sudo make install"
 msgstr "Сначала установите GrustyFM: sudo make install"
 
-#: src/app/preferences.rs:140
+#: src/app/preferences.rs:142
 msgid "Could not change it: {}"
 msgstr "Не удалось изменить: {}"
 
-#: src/app/preferences.rs:151
+#: src/app/preferences.rs:153
 msgctxt "preferences group"
 msgid "Copying and moving"
 msgstr "Копирование и перемещение"
 
-#: src/app/preferences.rs:154
+#: src/app/preferences.rs:156
 msgid "Copy with F5 at once, without the dialog"
 msgstr "Копировать по F5 сразу, без окна"
 
-#: src/app/preferences.rs:155
+#: src/app/preferences.rs:157
 msgid ""
 "With the dialog's defaults. Shift+F5, and a click on the F5 button with "
 "Shift or Ctrl, open the dialog"
@@ -1925,11 +1925,11 @@ msgstr ""
 "С параметрами окна по умолчанию. Окно открывают Shift+F5 и щелчок по кнопке "
 "F5 с Shift или Ctrl"
 
-#: src/app/preferences.rs:161
+#: src/app/preferences.rs:163
 msgid "Move with F6 at once, without the dialog"
 msgstr "Перемещать по F6 сразу, без окна"
 
-#: src/app/preferences.rs:162
+#: src/app/preferences.rs:164
 msgid ""
 "With the dialog's defaults. Shift+F6, and a click on the F6 button with "
 "Shift or Ctrl, open the dialog"
@@ -1937,11 +1937,11 @@ msgstr ""
 "С параметрами окна по умолчанию. Окно открывают Shift+F6 и щелчок по кнопке "
 "F6 с Shift или Ctrl"
 
-#: src/app/preferences.rs:168 src/app/transfer_dialog.rs:372
+#: src/app/preferences.rs:170 src/app/transfer_dialog.rs:372
 msgid "Copy in the background"
 msgstr "Копировать в фоне"
 
-#: src/app/preferences.rs:169
+#: src/app/preferences.rs:171
 msgid ""
 "Start copying in the background right away. The progress window can be "
 "opened from the background operations menu"
@@ -1949,11 +1949,11 @@ msgstr ""
 "Запускать копирование сразу в фоновом режиме. Окно с прогрессом копирования "
 "можно открыть через меню фоновых операций"
 
-#: src/app/preferences.rs:175 src/app/transfer_dialog.rs:370
+#: src/app/preferences.rs:177 src/app/transfer_dialog.rs:370
 msgid "Move in the background"
 msgstr "Перемещать в фоне"
 
-#: src/app/preferences.rs:176
+#: src/app/preferences.rs:178
 msgid ""
 "Start moving in the background right away. The progress window can be opened "
 "from the background operations menu"
@@ -1961,48 +1961,48 @@ msgstr ""
 "Запускать перемещение сразу в фоновом режиме. Окно с прогрессом перемещения "
 "можно открыть через меню фоновых операций"
 
-#: src/app/preferences.rs:187
+#: src/app/preferences.rs:189
 msgctxt "preferences group"
 msgid "Deletion"
 msgstr "Удаление"
 
-#: src/app/preferences.rs:189
+#: src/app/preferences.rs:191
 msgid "Ask for confirmation before deleting permanently"
 msgstr "Запрашивать подтверждение перед безвозвратным удалением"
 
-#: src/app/preferences.rs:190
+#: src/app/preferences.rs:192
 msgid ""
 "For one file or folder its name is typed, for several how many there are"
 msgstr "Для одного файла или папки вводится его имя, для нескольких — их число"
 
-#: src/app/preferences.rs:203
+#: src/app/preferences.rs:205
 msgctxt "preferences group"
 msgid "Drag and drop"
 msgstr "Перетаскивание"
 
-#: src/app/preferences.rs:204
+#: src/app/preferences.rs:206
 msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 "С Ctrl файлы копируются, с Shift перемещаются, что бы здесь ни было выбрано"
 
-#: src/app/preferences.rs:209 src/app/shortcuts.rs:102
+#: src/app/preferences.rs:211 src/app/shortcuts.rs:102
 #: src/app/transfer_dialog.rs:291
 msgid "Copy"
 msgstr "Копировать"
 
-#: src/app/preferences.rs:209
+#: src/app/preferences.rs:211
 msgid "Move within a disk, copy onto another"
 msgstr "Перемещать в пределах диска, на другой — копировать"
 
-#: src/app/preferences.rs:212
+#: src/app/preferences.rs:214
 msgid "Dropping files"
 msgstr "При перетаскивании"
 
-#: src/app/preferences.rs:231
+#: src/app/preferences.rs:233
 msgid "Ask before copying"
 msgstr "Спрашивать перед копированием"
 
-#: src/app/preferences.rs:233
+#: src/app/preferences.rs:235
 msgid ""
 "When copying by dragging, first show the dialog to set the options and "
 "confirm"
@@ -2010,39 +2010,39 @@ msgstr ""
 "При копировании через перетаскивание сначала показывать диалоговое окно для "
 "настройки параметров и подтверждения"
 
-#: src/app/preferences.rs:240
+#: src/app/preferences.rs:242
 msgid "Ask before moving"
 msgstr "Спрашивать перед перемещением"
 
-#: src/app/preferences.rs:242
+#: src/app/preferences.rs:244
 msgid ""
 "When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 "При перемещении через перетаскивание сначала показывать диалоговое окно для "
 "настройки параметров и подтверждения"
 
-#: src/app/preferences.rs:258
+#: src/app/preferences.rs:260
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr "Запускается в папке панели. Оставьте пустым, чтобы взять найденный: {}"
 
-#: src/app/preferences.rs:260
+#: src/app/preferences.rs:262
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr "Запускается в папке панели. Терминал не найден — укажите его здесь."
 
-#: src/app/preferences.rs:263
+#: src/app/preferences.rs:265
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr "Терминал"
 
-#: src/app/preferences.rs:266
+#: src/app/preferences.rs:268
 msgid "Terminal command"
 msgstr "Команда терминала"
 
-#: src/app/preferences.rs:277
+#: src/app/preferences.rs:279
 msgid "GNOME Sushi is not installed"
 msgstr "GNOME Sushi не установлен"
 
-#: src/app/preferences.rs:279
+#: src/app/preferences.rs:281
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -2063,7 +2063,7 @@ msgstr[0] "Свойства: {n} объект"
 msgstr[1] "Свойства: {n} объекта"
 msgstr[2] "Свойства: {n} объектов"
 
-#: src/app/properties.rs:133 src/app/properties.rs:325
+#: src/app/properties.rs:133 src/app/properties.rs:328
 #: src/file_panel/dnd.rs:699
 msgid "{n} item"
 msgid_plural "{n} items"
@@ -2075,55 +2075,55 @@ msgstr[2] "{n} объектов"
 msgid "Broken link"
 msgstr "Битая ссылка"
 
-#: src/app/properties.rs:216
+#: src/app/properties.rs:219
 msgid "Type"
 msgstr "Тип"
 
-#: src/app/properties.rs:223 src/app/search_dialog.rs:276
+#: src/app/properties.rs:226 src/app/search_dialog.rs:276
 msgid "Size"
 msgstr "Размер"
 
-#: src/app/properties.rs:226 src/app/properties.rs:276
+#: src/app/properties.rs:229 src/app/properties.rs:279
 msgid "Location"
 msgstr "Расположение"
 
-#: src/app/properties.rs:234 src/app/search_dialog.rs:284
+#: src/app/properties.rs:237 src/app/search_dialog.rs:284
 msgid "Modified"
 msgstr "Изменён"
 
-#: src/app/properties.rs:235
+#: src/app/properties.rs:238
 msgid "Accessed"
 msgstr "Открыт"
 
-#: src/app/properties.rs:236
+#: src/app/properties.rs:239
 msgid "Created"
 msgstr "Создан"
 
-#: src/app/properties.rs:251
+#: src/app/properties.rs:254
 msgid "Permissions"
 msgstr "Права"
 
-#: src/app/properties.rs:264
+#: src/app/properties.rs:267
 msgid "Opens with"
 msgstr "Открывается в"
 
-#: src/app/properties.rs:291
+#: src/app/properties.rs:294
 msgid "Contents"
 msgstr "Содержимое"
 
-#: src/app/properties.rs:291
+#: src/app/properties.rs:294
 msgid "Counting…"
 msgstr "Подсчёт…"
 
-#: src/app/properties.rs:332
+#: src/app/properties.rs:335
 msgid "{} — not every folder could be read"
 msgstr "{} — не все папки удалось прочитать"
 
-#: src/app/properties.rs:339
+#: src/app/properties.rs:342
 msgid "Link to"
 msgstr "Ссылка на"
 
-#: src/app/properties.rs:369
+#: src/app/properties.rs:372
 msgid "Free space"
 msgstr "Свободно на диске"
 
@@ -2715,48 +2715,48 @@ msgstr "Здесь не нужно: в это место запись и так 
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr "Здесь не нужно: на одном диске файлы только переименовываются"
 
-#: src/app/undo.rs:62
+#: src/app/undo.rs:61
 msgid "Nothing to undo"
 msgstr "Отменять нечего"
 
-#: src/app/undo.rs:101
+#: src/app/undo.rs:100
 msgid "Another undo is still running"
 msgstr "Предыдущая отмена ещё не закончилась"
 
-#: src/app/undo.rs:105
+#: src/app/undo.rs:104
 msgid "Rename undone"
 msgstr "Переименование отменено"
 
-#: src/app/undo.rs:107
+#: src/app/undo.rs:106
 msgid "The new folder is removed"
 msgstr "Созданная папка удалена"
 
-#: src/app/undo.rs:115
+#: src/app/undo.rs:114
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] "Из корзины возвращён {n} объект"
 msgstr[1] "Из корзины возвращено {n} объекта"
 msgstr[2] "Из корзины возвращено {n} объектов"
 
-#: src/app/undo.rs:123
+#: src/app/undo.rs:122
 msgid "{n} item put back into the wastebasket"
 msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] "В корзину возвращён {n} элемент"
 msgstr[1] "В корзину возвращено {n} элемента"
 msgstr[2] "В корзину возвращено {n} элементов"
 
-#: src/app/undo.rs:169 src/app/undo.rs:300
+#: src/app/undo.rs:168 src/app/undo.rs:299
 msgid "Undo error"
 msgstr "Ошибка отмены"
 
-#: src/app/undo.rs:193
+#: src/app/undo.rs:192
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 "Папка \"{}\" остаётся на месте: перемещение слило её с той, что там уже была"
 
-#: src/app/undo.rs:197
+#: src/app/undo.rs:196
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -2769,39 +2769,39 @@ msgstr[1] ""
 msgstr[2] ""
 "{n} папок остаются на месте: перемещение слило их с теми, что там уже были"
 
-#: src/app/undo.rs:274
+#: src/app/undo.rs:273
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr "Папка \"{}\" оставлена: в ней что-то изменилось после копирования"
 
-#: src/app/undo.rs:278
+#: src/app/undo.rs:277
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr "Копия \"{}\" оставлена: её изменили после копирования"
 
-#: src/app/undo.rs:282
+#: src/app/undo.rs:281
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] "{n} копия оставлена: её изменили после копирования"
 msgstr[1] "{n} копии оставлены: их изменили после копирования"
 msgstr[2] "{n} копий оставлено: их изменили после копирования"
 
-#: src/app/undo.rs:292
+#: src/app/undo.rs:291
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 "\"{}\" оставлено: не удалось проверить, меняли ли его после копирования: {}"
 
-#: src/app/undo.rs:311
+#: src/app/undo.rs:310
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr "Копии \"{}\" уже нет, убирать нечего"
 
-#: src/app/undo.rs:315
+#: src/app/undo.rs:314
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr "Копий уже нет, убирать нечего"
 
-#: src/app/undo.rs:336
+#: src/app/undo.rs:335
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
@@ -2809,7 +2809,7 @@ msgstr ""
 "Неизвестно, меняли ли копии после копирования: о том, какими они были, "
 "ничего не записано. Они будут перемещены в корзину."
 
-#: src/app/undo.rs:339
+#: src/app/undo.rs:338
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
@@ -2819,59 +2819,59 @@ msgstr ""
 "ничего не записано. Они на сервере и будут удалены безвозвратно, минуя "
 "корзину."
 
-#: src/app/undo.rs:342
+#: src/app/undo.rs:341
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
-#: src/app/undo.rs:345
+#: src/app/undo.rs:344
 msgid "Undo the copy?"
 msgstr "Отменить копирование?"
 
-#: src/app/undo.rs:346
+#: src/app/undo.rs:345
 msgid "Move to Wastebasket"
 msgstr "В корзину"
 
-#: src/app/undo.rs:469 src/app/undo.rs:512 src/app/undo.rs:522
-#: src/app/undo.rs:556 src/app/undo.rs:568 src/app/undo.rs:585
+#: src/app/undo.rs:468 src/app/undo.rs:511 src/app/undo.rs:521
+#: src/app/undo.rs:555 src/app/undo.rs:567 src/app/undo.rs:584
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:471 src/app/undo.rs:505 src/app/undo.rs:540
-#: src/app/undo.rs:564 src/app/undo.rs:582
+#: src/app/undo.rs:470 src/app/undo.rs:504 src/app/undo.rs:539
+#: src/app/undo.rs:563 src/app/undo.rs:581
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:477 src/trash.rs:709
+#: src/app/undo.rs:476 src/trash.rs:709
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
-#: src/app/undo.rs:510
+#: src/app/undo.rs:509
 msgid "\"{}\" is not a folder any more"
 msgstr "\"{}\" уже не папка"
 
-#: src/app/undo.rs:519
+#: src/app/undo.rs:518
 msgid "The folder \"{}\" is not empty any more"
 msgstr "Папка \"{}\" уже не пуста"
 
-#: src/app/undo.rs:529
+#: src/app/undo.rs:528
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] "Удалена {n} ссылка"
 msgstr[1] "Удалено {n} ссылки"
 msgstr[2] "Удалено {n} ссылок"
 
-#: src/app/undo.rs:549
+#: src/app/undo.rs:548
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr "Ссылка \"{}\" оставлена: она ведёт не туда, куда вела созданная"
 
-#: src/app/undo.rs:555
+#: src/app/undo.rs:554
 msgid "\"{}\" is not a link any more"
 msgstr "\"{}\" — уже не ссылка"
 
-#: src/app/undo.rs:572
+#: src/app/undo.rs:571
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
@@ -2879,7 +2879,7 @@ msgstr ""
 "Ссылка \"{}\" оставлена: исходный файл удалён или заменён, и данные могут "
 "остаться только в ней"
 
-#: src/app/undo.rs:603
+#: src/app/undo.rs:602
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
 
@@ -2894,15 +2894,15 @@ msgstr[0] "Восстановление {n} элемента"
 msgstr[1] "Восстановление {n} элементов"
 msgstr[2] "Восстановление {n} элементов"
 
-#: src/app/wastebasket.rs:155
+#: src/app/wastebasket.rs:153
 msgid "Restoring stopped: {} of {} restored"
 msgstr "Восстановление остановлено: восстановлено {} из {}"
 
-#: src/app/wastebasket.rs:174
+#: src/app/wastebasket.rs:172
 msgid "Not everything was restored"
 msgstr "Восстановлено не всё"
 
-#: src/app/wastebasket.rs:201 src/file_panel/directory.rs:175
+#: src/app/wastebasket.rs:199 src/file_panel/directory.rs:175
 msgid "The wastebasket cannot be read: {}"
 msgstr "Не удалось прочитать корзину: {}"
 
@@ -2943,8 +2943,8 @@ msgstr "Для работы с архивами нужен пакет gvfs-fuse"
 msgid "Creating {}"
 msgstr "Создание {}"
 
-#: src/copy_manager.rs:461 src/copy_manager.rs:732 src/copy_manager.rs:1117
-#: src/copy_manager.rs:1479 src/copy_plan.rs:351 src/copy_plan.rs:377
+#: src/copy_manager.rs:461 src/copy_manager.rs:737 src/copy_manager.rs:1132
+#: src/copy_manager.rs:1494 src/copy_plan.rs:351 src/copy_plan.rs:377
 #: src/copy_plan.rs:384 src/merge.rs:180
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
@@ -2965,19 +2965,19 @@ msgstr "Запись {}"
 msgid "Flushing the buffer of {}"
 msgstr "Сброс буфера {}"
 
-#: src/copy_manager.rs:1038 src/copy_manager.rs:1131
+#: src/copy_manager.rs:1053 src/copy_manager.rs:1146
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:1153
+#: src/copy_manager.rs:1168
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:1267
+#: src/copy_manager.rs:1282
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:1281
+#: src/copy_manager.rs:1296
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -2985,7 +2985,7 @@ msgstr ""
 "Старую папку \"{}\" не удалось удалить: она лежит рядом с новой под именем "
 "\"{}\" ({})"
 
-#: src/copy_manager.rs:1320
+#: src/copy_manager.rs:1335
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
@@ -2993,7 +2993,7 @@ msgstr ""
 "Папка \"{}\" не возвращена на место: там теперь что-то другое, а старая "
 "лежит рядом под именем \"{}\""
 
-#: src/copy_manager.rs:1341
+#: src/copy_manager.rs:1356
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -3001,7 +3001,7 @@ msgstr ""
 "Папку \"{}\" не удалось вернуть на место: старая лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1354
+#: src/copy_manager.rs:1369
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
@@ -3009,7 +3009,7 @@ msgstr ""
 "Пока копировалась папка \"{}\", в ней появились другие файлы. Они лежат "
 "рядом, под именем \"{}\"."
 
-#: src/copy_manager.rs:1366
+#: src/copy_manager.rs:1381
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
@@ -3017,7 +3017,7 @@ msgstr ""
 "Недописанную копию \"{}\" не удалось удалить: она лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1470
+#: src/copy_manager.rs:1485
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 
@@ -3079,7 +3079,7 @@ msgstr "Чтение симлинка {}"
 msgid "Reading the directory {}"
 msgstr "Чтение директории {}"
 
-#: src/deletion.rs:78
+#: src/deletion.rs:82
 msgid "It is not in the wastebasket any more"
 msgstr "Этого уже нет в корзине"
 

@@ -7,4 +7,8 @@ disallowed-methods = [
   { path = "gio::prelude::FileExt::enumerate_children", reason = "list a folder through gfile::listing, which passes over `..` and the like" },
   { path = "gio::prelude::FileExtManual::enumerate_children_future", reason = "list a folder through gfile::listing_future, which passes over `..` and the like" },
   { path = "gio::prelude::FileExtManual::enumerate_children_async", reason = "list a folder through gfile::listing_future, which passes over `..` and the like" },
+  # A toast is made by ui::toast, which has its text shown as it is: libadwaita reads it as
+  # markup by default, and one with a name such as `R&D` in it came up empty.
+  { path = "libadwaita::Toast::new", reason = "make a toast with ui::toast, which does not read a file's name as markup" },
+  { path = "libadwaita::Toast::builder", reason = "make a toast with ui::toast, which does not read a file's name as markup" },
 ]

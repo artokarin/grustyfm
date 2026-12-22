@@ -120,6 +120,8 @@ impl AppWindow {
 fn file_manager_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     let row = adw::SwitchRow::builder()
+        // The error of a change that failed is shown here, and it is no markup.
+        .use_markup(false)
         .title(tr!("Default file manager"))
         .subtitle(tr!(
             "Folders open in GrustyFM, from other programs too, as a browser's \"Show in folder\""

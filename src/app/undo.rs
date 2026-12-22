@@ -40,12 +40,11 @@ use super::AppWindow;
 
 /// A toast with a button that undoes operation `id`.
 pub(crate) fn undo_toast(message: &str, id: u64) -> Toast {
-    Toast::builder()
-        .title(message)
-        .button_label(tr!("Undo"))
-        .action_name("app.undo-operation")
-        .action_target(&id.to_variant())
-        .build()
+    let toast = crate::ui::toast(message);
+    toast.set_button_label(Some(&tr!("Undo")));
+    toast.set_action_name(Some("app.undo-operation"));
+    toast.set_action_target_value(Some(&id.to_variant()));
+    toast
 }
 
 /// The last component of a title, which is how a message names the thing.

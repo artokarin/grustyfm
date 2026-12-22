@@ -33,7 +33,6 @@ pub(crate) mod window_state;
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, EventControllerKey, gdk, gio};
-use libadwaita::Toast;
 use std::path::{Path, PathBuf};
 
 use tr::tr;
@@ -662,7 +661,7 @@ impl AppWindow {
 
     /// Shows a toast notification.
     fn show_toast(&self, message: &str) {
-        self.imp().toast_overlay.add_toast(Toast::new(message));
+        self.imp().toast_overlay.add_toast(crate::ui::toast(message));
     }
 
     /// Shows a toast with a button labelled `button` that runs `then`.
@@ -672,7 +671,8 @@ impl AppWindow {
         button: &str,
         then: impl Fn() + 'static,
     ) {
-        let toast = Toast::builder().title(message).button_label(button).build();
+        let toast = crate::ui::toast(message);
+        toast.set_button_label(Some(button));
         toast.connect_button_clicked(move |_| then());
         self.imp().toast_overlay.add_toast(toast);
     }

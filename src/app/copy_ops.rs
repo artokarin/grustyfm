@@ -664,8 +664,7 @@ impl AppWindow {
     }
 
     /// Notes the copy in the journal — cancelled or failed too, since what it made by then
-    /// is still there to be taken away; but not one that did nothing at all, which would
-    /// only stand in Ctrl+Z's way with nothing to undo.
+    /// is still there to be taken away.
     fn journal_copy(
         outcome: &crate::copy_manager::CopyOutcome,
         target_dir: &Path,
@@ -674,10 +673,6 @@ impl AppWindow {
     ) {
         use crate::journal::{Kind, Operation, Outcome};
         let items = journal_items(&outcome.plan, &outcome.done, &outcome.created, target_dir);
-        if items.is_empty() {
-            debug!("The copy did nothing; not journalled");
-            return;
-        }
         let result = match &outcome.result {
             Ok(()) => Outcome::Completed,
             Err(error) if error.is_cancelled() => Outcome::Cancelled,

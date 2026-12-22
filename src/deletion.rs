@@ -31,6 +31,10 @@ enum Step {
 pub struct Deleted {
     /// The items asked for that are gone, with everything that was under them.
     pub gone: Vec<PathBuf>,
+    /// The items that are there still, though something that was under them is gone: a folder
+    /// the deletion was stopped in, or one with something in it that would not go. Gone for
+    /// good all the same, and so the journal's to keep.
+    pub in_part: Vec<PathBuf>,
     /// The items that are not, each with the first thing in it that would not go — or
     /// would not be read: an item whose walk failed is left as it was.
     pub failures: Vec<(PathBuf, String)>,
@@ -96,6 +100,7 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     outcome.total = plan.len() as u64;
     progress.set_total(0, outcome.total);
 
+    let mut touched: HashSet<usize> = HashSet::new();
     let mut pace = test_pace().map(Pace::new);
     // Whatever way the loop ends, gvfsd-trash is told to look again once it has.
     let _settle = in_wastebasket.is_some().then_some(crate::trash::Settle);
@@ -120,6 +125,9 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
                 if *entry == items[*index] {
                     tracing::info!(path = %entry.display(), "Deleted permanently");
                     outcome.gone.push(entry.clone());
+                    touched.remove(index);
+                } else {
+                    touched.insert(*index);
                 }
             }
             Err(_) if progress.is_cancelled() => {
@@ -139,6 +147,8 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             break;
         }
     }
+    let in_part = items.iter().enumerate().filter(|(index, _)| touched.contains(index));
+    outcome.in_part = in_part.map(|(_, item)| item.clone()).collect();
     outcome
 }
 
@@ -198,7 +208,7 @@ mod tests {
 
         assert!(!tree.exists() && !lone.exists());
         assert_eq!(deleted.gone, vec![tree, lone]);
-        assert!(deleted.failures.is_empty() && !deleted.cancelled);
+        assert!(deleted.failures.is_empty() && !deleted.cancelled && deleted.in_part.is_empty());
         assert_eq!((deleted.done, deleted.total), (6, 6));
         assert_eq!(progress.file_count.load(std::sync::atomic::Ordering::Relaxed), 6);
         assert_eq!(progress.files_done.load(std::sync::atomic::Ordering::Relaxed), 6);
@@ -230,6 +240,7 @@ mod tests {
 
         assert!(deleted.cancelled);
         assert!(deleted.gone.is_empty() && deleted.failures.is_empty());
+        assert!(deleted.in_part.is_empty());
         assert!(tree.join("inner").join("c.txt").exists());
     }
 
@@ -273,5 +284,8 @@ mod tests {
         assert_eq!(deleted.failures[0].0, tree);
         assert!(held.join("c.txt").exists());
         assert!(!deleted.cancelled);
+        // Two files of the item went before it came to that: it is gone in part.
+        assert!(!tree.join("a.txt").exists() && !tree.join("b.txt").exists());
+        assert_eq!(deleted.in_part, vec![tree]);
     }
 }

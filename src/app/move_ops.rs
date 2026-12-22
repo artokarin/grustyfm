@@ -54,6 +54,9 @@ enum MoveOutcome {
     MovedLeaving {
         source: PathBuf,
         left: usize,
+        /// Whether anything went at all: merged into a folder that had every file of it, with
+        /// each kept as it was, nothing did.
+        any: bool,
     },
     /// Failed, with the sentence that says why.
     Failed(String),
@@ -949,9 +952,11 @@ impl AppWindow {
                     tally.moved += 1;
                     tally.items.push((item.source.clone(), item.target.clone(), merged));
                 }
-                MoveOutcome::MovedLeaving { source, left } => {
+                MoveOutcome::MovedLeaving { source, left, any } => {
                     tally.moved += 1;
-                    tally.items.push((item.source.clone(), item.target.clone(), merged));
+                    if any {
+                        tally.items.push((item.source.clone(), item.target.clone(), merged));
+                    }
                     run.left.push((source, left));
                 }
                 MoveOutcome::Cancelled => {
@@ -1028,7 +1033,8 @@ impl AppWindow {
                     }
                     SourceRemoval::Left(left) => {
                         info!(source = %source.display(), left, "Moved by copying, all but what was not copied");
-                        MoveOutcome::MovedLeaving { source: source.clone(), left }
+                        let any = !places.done.is_empty();
+                        MoveOutcome::MovedLeaving { source: source.clone(), left, any }
                     }
                     SourceRemoval::Failed(err) => {
                         warn!(source = %source.display(), error = %err, "Copied but failed to remove the source; keeping the copy");
@@ -1208,10 +1214,9 @@ impl AppWindow {
         };
 
         if let Some(window) = window {
-            if tally.moved > 0 {
-                window.show_toast_with_undo(&message, id);
-            } else {
-                window.show_toast(&message);
+            match id {
+                Some(id) => window.show_toast_with_undo(&message, id),
+                None => window.show_toast(&message),
             }
         }
     }
@@ -1693,6 +1698,29 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(tree.join("arrived.txt")).unwrap(), "moved");
         assert!(!tree.join("asked.txt").exists());
+    }
+
+    /// Merged into a folder that has every file of it, each kept by the answer, nothing moved:
+    /// the journal is given nothing, or Ctrl+Z would stop at it and come no further.
+    #[test]
+    fn a_merge_that_kept_every_file_leaves_nothing_to_journal() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = tmp.path().join("tree");
+        let dest = tmp.path().join("dest");
+        for dir in [&tree, &dest.join("tree")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("a.txt"), "a").unwrap();
+        }
+        let item = planned(&tree, &dest, Some(Standing::Merge));
+
+        let run = move_planned(std::slice::from_ref(&item));
+        assert_eq!(run.left, [(tree.clone(), 1)]);
+        assert!(run.tally.items.is_empty(), "{:?}", run.tally.items);
+
+        std::fs::write(tree.join("b.txt"), "b").unwrap();
+        let run = move_planned(&[item]);
+        assert_eq!(run.left, [(tree.clone(), 1)]);
+        assert_eq!(run.tally.items, [(tree, dest.join("tree"), true)]);
     }
 
     /// What the copy itself leaves out stays in the source as well: a file whose place inside a

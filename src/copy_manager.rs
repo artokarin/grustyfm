@@ -646,9 +646,14 @@ pub struct Places {
     /// What was left out and why, but for what was under it.
     pub left: Vec<Mismatch>,
     /// The places at the top the copy did, in the plan's order: a file written, a link made,
-    /// a folder made or poured into, whatever became of what is under it — but for a folder
-    /// put back in its place when the copy that was to replace it stopped.
+    /// a folder made, whatever became of what is under it, or poured into, once anything was
+    /// written there — but for a folder put back in its place when the copy that was to replace
+    /// it stopped.
     pub done: Vec<PathBuf>,
+    /// The folder at the top being poured into, while nothing has been written there. Where
+    /// every file was there already, and kept, nothing is, and the copy did nothing: Ctrl+Z
+    /// used to stop at it all the same, saying it had merged into what was there.
+    poured: Option<PathBuf>,
     /// Of those, the ones where nothing stood before.
     pub made: Vec<PathBuf>,
     /// The files a move wrote over what was there, not given their source's date yet: that is
@@ -763,9 +768,18 @@ impl Places {
         next
     }
 
-    /// Notes `target` done, if it is a place at the top; `new` where nothing stood in it.
-    fn did(&mut self, target: &Path, new: bool) {
-        if target.parent() == Some(self.folder.as_path()) {
+    /// Notes `target` done, for the places at the top: made where nothing stood, or written
+    /// `over` what was there. Neither, it is a folder poured into, with nothing written yet.
+    fn did(&mut self, target: &Path, new: bool, over: bool) {
+        let at_the_top = target.parent() == Some(self.folder.as_path());
+        if !new && !over {
+            if at_the_top {
+                self.poured = Some(target.to_path_buf());
+            }
+            return;
+        }
+        self.done.extend(self.poured.take());
+        if at_the_top {
             self.done.push(target.to_path_buf());
             if new {
                 self.made.push(target.to_path_buf());
@@ -975,6 +989,7 @@ impl<'a> Execution<'a> {
         }
         let first = group.start;
         let top = &self.items[first];
+        self.places.poured = None;
         let mut way = self.places.way(self.items, first, Some(&self.reporter.cancellable))?;
         let mut displaced = None;
         if matches!((top, &way), (CopyItem::Directory { .. }, Way::Over)) {
@@ -1078,7 +1093,7 @@ impl<'a> Execution<'a> {
                 if new {
                     made.push(index);
                 }
-                self.places.did(item.target(), new);
+                self.places.did(item.target(), new, over);
                 Ok(None)
             }
             Err(error) if !over && error.is_already_there() => {
@@ -2425,6 +2440,38 @@ mod tests {
         ran.result.unwrap();
         assert_eq!(ran.places.done, [dst.join("folder"), dst.join("a.txt")]);
         assert_eq!(ran.places.made, ran.places.done);
+    }
+
+    /// Merged into a folder that has every file already, each kept by the answer, a copy did
+    /// nothing, and nothing is noted: Ctrl+Z after it said that it could not be undone, and
+    /// came no further. With one file written there, it did.
+    #[test]
+    fn a_folder_poured_into_is_done_once_something_is_written_there() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = make_temp_dir(tmp.path(), "tree");
+        let sub = make_temp_dir(&tree, "sub");
+        make_temp_file(&sub, "there.txt", b"mine");
+        let last = make_temp_file(tmp.path(), "z.txt", b"after it");
+        let dst = make_temp_dir(tmp.path(), "dst");
+        let theirs = make_temp_dir(&make_temp_dir(&dst, "tree"), "sub");
+        make_temp_file(&theirs, "there.txt", b"theirs");
+        let answers = |sources: &[PathBuf]| Answers {
+            places: answered(sources, &dst, |_| Standing::Merge),
+            files: merge::Answer::default(),
+        };
+
+        // Another item written after it does not count for the folder.
+        let sources = [tree.clone(), last];
+        let ran = copy_by(&sources, &dst, &answers(&sources[..1]));
+        ran.result.unwrap();
+        assert_eq!(ran.places.done, [dst.join("z.txt")]);
+        assert_eq!(std::fs::read(theirs.join("there.txt")).unwrap(), b"theirs");
+
+        make_temp_file(&sub, "new.txt", b"new");
+        let ran = copy_by(&sources[..1], &dst, &answers(&sources[..1]));
+        ran.result.unwrap();
+        assert_eq!(ran.places.done, [dst.join("tree")]);
+        assert!(ran.places.made.is_empty());
     }
 
     /// A copy that failed halfway did only what came before: what it did not come to is

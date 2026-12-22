@@ -3852,6 +3852,27 @@ def test_ctrl_z_undoes_a_rename(app):
 
 
 @NEEDS_KEYBOARD
+def test_ctrl_z_goes_past_a_move_that_moved_nothing(app):
+    """A move into a folder it may not write to moves nothing. It was journalled all the
+    same, and Ctrl+Z after it answered each time that there was nothing to undo, and never
+    came to the rename before it."""
+    _rename(app, "beta.txt", "beta2.txt")
+    _gamma_bound_for_subdir(app)
+    os.chmod(app.path("subdir"), 0o555)
+    try:
+        app.press("F6")
+        _confirm_move(app)
+        assert app.find("label", "Ничего не перемещено") is not None
+        assert app.exists("gamma.log")
+        # Not `_undo`: a move that failed stays in the operations' list, and the toast comes
+        # after the journal.
+        app.press("z", mods=["ctrl"])
+        _wait_until(lambda: app.exists("beta.txt"), "Ctrl+Z never came to the rename")
+    finally:
+        os.chmod(app.path("subdir"), 0o755)
+
+
+@NEEDS_KEYBOARD
 def test_f2_left_alone_renames_nothing_and_an_edit_loses_the_spaces_at_its_ends():
     """Enter on the name as it came renames nothing: trimmed first, "report " became
     "report". Edited, it is trimmed, as Nautilus trims it."""
@@ -4475,6 +4496,16 @@ def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
         _wait_until(
             lambda: any(text.startswith("Удаление остановлено: удалено ") for text in _labels_in_the_list(app)),
             "no toast said how far the deletion got",
+        )
+
+        # The folder is there still, but what was in it is gone for good: Ctrl+Z says so, and
+        # does not go past it to whatever was done before. Once the list has gone, which it does
+        # a moment after the last operation: open, it takes the keys.
+        _wait_until(lambda: app.operations_button() is None, "the operations' list never went")
+        app.press("z", mods=["ctrl"])
+        _wait_until(
+            lambda: "Это не отменить: файлы удалены безвозвратно" in _labels_in_the_list(app),
+            "Ctrl+Z went past a deletion stopped halfway",
         )
 
 
@@ -5762,6 +5793,27 @@ def test_a_folder_deleted_under_the_panel_leads_up_to_where_it_was():
         shutil.rmtree(os.path.join(app.home, "sub"))
         _wait_for_path(app, app.home)
         assert app.find("label", 'Папки "sub" больше нет') is not None
+
+
+@NEEDS_KEYBOARD
+def test_a_toast_and_the_properties_show_a_name_that_looks_like_markup():
+    """libadwaita reads a toast and a row as markup unless told not to: about a folder `R&D`
+    the toast came up empty, and so did the location of a file in it."""
+    folder = "R&D <new>"
+    with App(files={f"{folder}/a.txt": "hello"}) as app:
+        app.focus_row(folder)
+        app.press("Return")
+        _wait_for_path(app, app.path(folder))
+        app.focus_row("a.txt")
+        app.press("Return", mods=["alt"])
+        title = "Свойства «a.txt»"
+        assert _property(app, title, "Расположение") == app.path(folder)
+        app.press("Escape")
+        app.wait_for_dialog_closed(title)
+
+        shutil.rmtree(app.path(folder))
+        _wait_for_path(app, app.home)
+        assert app.find("label", f'Папки "{folder}" больше нет') is not None
 
 
 # --- drag and drop ------------------------------------------------------------------

@@ -9,7 +9,6 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use libadwaita::Toast;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -86,12 +85,12 @@ impl AppWindow {
             return;
         }
         let left = *panel == self.imp().left_panel.get();
-        let toast = Toast::builder()
-            .title(message)
-            .button_label(tr!("Open as the administrator"))
-            .action_name(format!("win.{OPEN_AS_ADMIN_AT}"))
-            .action_target(&(left, path.as_os_str().as_bytes().to_vec()).to_variant())
-            .build();
+        let toast = crate::ui::toast(message);
+        toast.set_button_label(Some(&tr!("Open as the administrator")));
+        toast.set_action_name(Some(&format!("win.{OPEN_AS_ADMIN_AT}")));
+        toast.set_action_target_value(Some(
+            &(left, path.as_os_str().as_bytes().to_vec()).to_variant(),
+        ));
         self.imp().toast_overlay.add_toast(toast);
     }
 

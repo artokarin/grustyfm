@@ -81,8 +81,9 @@ impl AppWindow {
         then: impl FnOnce(Option<T>) + 'static,
     ) {
         let cancellable = gio::Cancellable::new();
-        let toast =
-            adw::Toast::builder().title(saying).button_label(tr!("Cancel")).timeout(0).build();
+        let toast = crate::ui::toast(&saying);
+        toast.set_button_label(Some(&tr!("Cancel")));
+        toast.set_timeout(0);
         toast.connect_button_clicked(glib::clone!(
             #[strong]
             cancellable,

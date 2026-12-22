@@ -54,6 +54,16 @@ pub fn error_dialog(parent: &impl IsA<gtk::Widget>, title: &str, message: &str) 
     dialog.present(Some(parent));
 }
 
+/// A toast that says `message` as it is.
+///
+/// Every toast is made here, and `clippy.toml` refuses one made anywhere else: libadwaita
+/// reads a toast's title as markup unless told not to, and a message with a file's name in it
+/// is no markup. One about `R&D` came up empty, and `<b>.txt` lost its name.
+#[allow(clippy::disallowed_methods)]
+pub fn toast(message: &str) -> adw::Toast {
+    adw::Toast::builder().title(message).use_markup(false).build()
+}
+
 /// A modal dialog window, transient for `parent`.
 pub fn dialog_window(
     parent: &impl IsA<gtk::Window>,

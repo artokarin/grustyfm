@@ -8,7 +8,7 @@ use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, gio, glib};
 use libadwaita as adw;
-use libadwaita::{Toast, ToastOverlay};
+use libadwaita::ToastOverlay;
 use std::path::PathBuf;
 use tr::tr;
 use tracing::{debug, error, info};
@@ -349,6 +349,8 @@ impl AppWindow {
                             Tally {
                                 asked: rest.len(),
                                 gone: &gone,
+                                // Into the wastebasket an item goes whole or not at all.
+                                in_part: &[],
                                 failures: &failures,
                                 stopped: None,
                             },
@@ -482,6 +484,7 @@ impl AppWindow {
         let tally = Tally {
             asked: asked.len(),
             gone: &deleted.gone,
+            in_part: &deleted.in_part,
             failures: &deleted.failures,
             stopped: deleted.cancelled.then_some((deleted.done, deleted.total)),
         };
@@ -520,7 +523,7 @@ impl AppWindow {
         if let Some((done, total)) = tally.stopped {
             // What went is gone for good, so how far it got is said; nothing gone, nothing to say.
             if done > 0 {
-                toast_overlay.add_toast(Toast::new(&tr!(
+                toast_overlay.add_toast(crate::ui::toast(&tr!(
                     "Deletion stopped: {} of {} deleted",
                     done,
                     total
@@ -541,13 +544,18 @@ impl AppWindow {
                     tr!("Copy undone: {n} copy moved to the wastebasket"
                         | "Copy undone: {n} copies moved to the wastebasket" % done)
                 };
-                toast_overlay.add_toast(Toast::new(&message));
+                toast_overlay.add_toast(crate::ui::toast(&message));
             }
         }
     }
 
     /// What the journal keeps of a deletion: a new operation, its id returned — or the
     /// copy it undid marked undone, in part where only part went.
+    ///
+    /// A folder deleted in part is kept with those gone whole: what was in it is gone for good,
+    /// and Ctrl+Z says so rather than undoing what was done before it. And a copy on a server
+    /// taken away in part is undone in part: it is not what was copied any more, and undoing it
+    /// again would keep it for changed, each time.
     fn journal_ending(
         journalled: Journalled,
         kind: Kind,
@@ -558,24 +566,19 @@ impl AppWindow {
         match journalled {
             Journalled::New => {
                 // Titled now, while the panel's Drive titles still name them.
-                let items =
-                    tally.gone.iter().map(|path| Item::new(Some(path), None, false)).collect();
+                let went = tally.gone.iter().chain(tally.in_part);
+                let items = went.map(|path| Item::new(Some(path), None, false)).collect();
                 let outcome = match (tally.failures.first(), tally.stopped) {
                     (Some((_, error)), _) => Outcome::Failed(error.clone()),
                     (None, Some(_)) => Outcome::Cancelled,
                     (None, None) => Outcome::Completed,
                 };
-                Some(crate::journal::record(Operation::new(
-                    kind,
-                    began,
-                    items,
-                    tally.asked,
-                    outcome,
-                )))
+                crate::journal::record(Operation::new(kind, began, items, tally.asked, outcome))
             }
             Journalled::UndoOf(id) => {
                 let partly = !tally.failures.is_empty() || tally.stopped.is_some();
-                crate::journal::end_undo(id, (!tally.gone.is_empty()).then_some(partly));
+                let went = !tally.gone.is_empty() || !tally.in_part.is_empty();
+                crate::journal::end_undo(id, went.then_some(partly));
                 None
             }
         }
@@ -604,7 +607,7 @@ impl AppWindow {
             };
             toast_overlay.add_toast(match undo {
                 Some(id) => super::undo::undo_toast(&message, id),
-                None => Toast::new(&message),
+                None => crate::ui::toast(&message),
             });
             return;
         }
@@ -628,11 +631,12 @@ impl AppWindow {
 }
 
 /// How a deletion ended, as the journal and the user are told: of how many items asked
-/// for, which went, which would not and why, and — stopped by the user — how many entries
-/// had gone of how many.
+/// for, which went, which went in part, which would not and why, and — stopped by the user —
+/// how many entries had gone of how many.
 struct Tally<'a> {
     asked: usize,
     gone: &'a [PathBuf],
+    in_part: &'a [PathBuf],
     failures: &'a [(PathBuf, String)],
     stopped: Option<(u64, u64)>,
 }

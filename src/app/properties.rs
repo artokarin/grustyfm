@@ -189,9 +189,12 @@ fn content_type_of(item: &EntryData) -> String {
     }
 }
 
-/// A line of the window: what, and its value, which can be selected and copied.
+/// A line of the window: what, and its value, which can be selected and copied — and is shown
+/// as it is: a row reads its text as markup unless told not to, and the location of a file in
+/// `R&D` was empty.
 fn property(title: &str, value: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(title)
         .subtitle(utils::sanitize_string_for_gtk(value))
         .subtitle_selectable(true)

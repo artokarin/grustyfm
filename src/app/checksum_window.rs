@@ -825,7 +825,7 @@ impl Checker {
 
     fn toast(&self, message: &str) {
         if let Some(toasts) = self.toasts.upgrade() {
-            toasts.add_toast(adw::Toast::new(message));
+            toasts.add_toast(crate::ui::toast(message));
         }
     }
 

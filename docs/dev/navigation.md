@@ -121,8 +121,14 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   the journal afresh and loses every operation at its next write, and an installed build
   older than the one being tried reads the same file. **A copy keeps what it did**, not
   what its plan held: stopped or failed halfway, only what it came to (`Places::done` in
-  [copy_manager.rs](../../src/copy_manager.rs)), and one that did nothing is not journalled
-  at all — it held Ctrl+Z on an error dialog about files that were never there, every press.
+  [copy_manager.rs](../../src/copy_manager.rs)), a folder poured into among it once anything
+  has been written there. **An operation that did nothing is not journalled at all**, of any
+  kind (`Journal::record` refuses one with no items, and hands back no id): it held Ctrl+Z,
+  every press, with nothing to undo, and what was done before it was out of reach. A copy
+  knew that and the others did not, so a move into a folder with no right to write, after a
+  rename, left the rename to the history window. So **whatever was done has to be among the
+  items**: a folder deleted for good in part — stopped, or with something in it that would
+  not go — is one (`Deleted::in_part`), or Ctrl+Z would go past it and undo something else.
   A `fresh` item keeps **`made`** too, what the copy was like when it ended
   ([fingerprint.rs](../../src/fingerprint.rs): one number for the whole tree — every entry's
   path, kind, a file's size and modification time, a link's target; not a folder's own

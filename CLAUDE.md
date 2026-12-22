@@ -187,11 +187,11 @@ to exist on the machine — see "the locale is pinned" in tests/gui/CLAUDE.md �
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 314 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 316 passed.
 # What a GNOME 50 session is; see "the Wayland run" in tests/gui/CLAUDE.md.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~26 min → 309 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~26 min → 311 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -290,7 +290,10 @@ string per branch instead of slotting a noun into a frame — `tr!("Delete the f
 **Where a user-facing message goes.** Three mechanisms, and the choice is not free:
 
 - a **toast** for what needs no acknowledgement — `AppWindow::show_toast` from `app/`,
-  `FilePanel::report_error` from `file_panel/`, which funnels into the same overlay;
+  `FilePanel::report_error` from `file_panel/`, which funnels into the same overlay. Made
+  by `ui::toast` and nowhere else (`clippy.toml` refuses it): libadwaita reads a toast's text
+  as markup unless told not to, and one about a folder `R&D` came up empty. A preferences
+  row does the same — `use_markup(false)` on any that shows a name or an error;
 - **`ui::error_dialog`** for what needs acknowledging or carries detail;
 - **the log alone** only where the user can do nothing and the operation did not stop.
 

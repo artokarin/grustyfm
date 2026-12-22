@@ -126,15 +126,13 @@ impl AppWindow {
             (None, false) => Outcome::Completed,
             (Some(error), false) => Outcome::Failed(error.clone()),
         };
-        let journal_id = (!records.is_empty()).then(|| {
-            journal::record(Operation::new(
-                journal::Kind::Restore,
-                began,
-                records,
-                items.len(),
-                journalled,
-            ))
-        });
+        let journal_id = journal::record(Operation::new(
+            journal::Kind::Restore,
+            began,
+            records,
+            items.len(),
+            journalled,
+        ));
         crate::operations::end(
             id,
             match failures.first() {

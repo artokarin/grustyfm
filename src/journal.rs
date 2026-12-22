@@ -33,7 +33,7 @@ use std::cell::RefCell;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use tr::tr;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::places::SAVE_KEY;
 
@@ -266,7 +266,16 @@ pub struct Journal {
 
 impl Journal {
     /// Adds an operation, as one of this session's. Returns its id.
-    pub fn record(&mut self, mut op: Operation, hidden: bool) -> u64 {
+    ///
+    /// One that did nothing — with no items — is not added, and has no id: there is nothing
+    /// in it to undo, and Ctrl+Z stopped at it for good, never coming to what was done before.
+    /// Decided here for every kind: a copy knew it, and a move of which every item failed, a
+    /// deletion of which nothing went, and links not made did not.
+    pub fn record(&mut self, mut op: Operation, hidden: bool) -> Option<u64> {
+        if op.items.is_empty() {
+            debug!(kind = op.kind.name(), "The operation did nothing; not journalled");
+            return None;
+        }
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         op.id = id;
@@ -283,7 +292,7 @@ impl Journal {
                 None => break,
             }
         }
-        id
+        Some(id)
     }
 
     pub fn get(&self, id: u64) -> Option<&Operation> {
@@ -536,8 +545,9 @@ fn read_file() -> Journal {
     })
 }
 
-/// Notes what an operation did. Returns its id, for undoing.
-pub fn record(op: Operation) -> u64 {
+/// Notes what an operation did. Returns its id, for undoing — `None` for one that did nothing,
+/// which is not noted ([`Journal::record`]).
+pub fn record(op: Operation) -> Option<u64> {
     let id = STORE.with_borrow_mut(|store| {
         let hidden = !store.enabled;
         store.journal.record(op, hidden)
@@ -685,7 +695,7 @@ mod tests {
             false,
         );
         let created = Item::new(None, Some(Path::new("/home/u/new")), false);
-        let id = journal.record(op(Kind::CreateFolder, vec![created]), false);
+        let id = journal.record(op(Kind::CreateFolder, vec![created]), false).unwrap();
         journal.mark_undone(id, 1_800_000_000, true);
         let copied = Item {
             fresh: true,
@@ -738,7 +748,7 @@ mod tests {
         journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false);
         journal.record(op(Kind::Rename, vec![moved("/b", "/c")]), false);
         let mut back = Journal::parse(&journal.serialize()).unwrap();
-        assert_eq!(back.record(op(Kind::Rename, vec![moved("/c", "/d")]), false), 3);
+        assert_eq!(back.record(op(Kind::Rename, vec![moved("/c", "/d")]), false), Some(3));
     }
 
     #[test]
@@ -749,8 +759,8 @@ mod tests {
             journal.serialize()
         };
         let mut journal = Journal::parse(&earlier).unwrap();
-        let first = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false);
-        let second = journal.record(op(Kind::Move, vec![moved("/c", "/d/c")]), false);
+        let first = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false).unwrap();
+        let second = journal.record(op(Kind::Move, vec![moved("/c", "/d/c")]), false).unwrap();
 
         assert_eq!(journal.latest_in_session().map(|op| op.id), Some(second));
         journal.mark_undone(second, 10, false);
@@ -758,6 +768,20 @@ mod tests {
         journal.mark_undone(first, 11, false);
         // The operation from before the restart is not Ctrl+Z's.
         assert!(journal.latest_in_session().is_none());
+    }
+
+    /// A move into a folder it may not write to moved nothing, and Ctrl+Z after it answered
+    /// that there was nothing to undo, each time, never coming to the rename before it.
+    #[test]
+    fn an_operation_that_did_nothing_is_not_in_ctrl_zs_way() {
+        let mut journal = Journal::default();
+        let renamed = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false);
+        for (kind, _) in Kind::NAMES {
+            let failed = Operation::new(kind, 0, vec![], 2, Outcome::Failed("x".to_owned()));
+            assert_eq!(journal.record(failed, false), None, "{kind:?}");
+        }
+        assert_eq!(journal.latest_in_session().map(|op| op.id), renamed);
+        assert_eq!(journal.shown().count(), 1);
     }
 
     #[test]
@@ -812,7 +836,7 @@ mod tests {
             journal.serialize()
         };
         let mut journal = Journal::parse(&earlier).unwrap();
-        let new = journal.record(op(Kind::Rename, vec![moved("/new", "/x")]), false);
+        let new = journal.record(op(Kind::Rename, vec![moved("/new", "/x")]), false).unwrap();
         assert_eq!(journal.ops.len(), MAX_OPERATIONS);
         assert_eq!(journal.ops[0].items[0].from_title, "/1");
         assert!(journal.get(new).is_some());
@@ -826,7 +850,7 @@ mod tests {
             journal.serialize()
         };
         let mut journal = Journal::parse(&earlier).unwrap();
-        let mine = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false);
+        let mine = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false).unwrap();
 
         journal.hide_all();
         assert_eq!(journal.shown().count(), 0);
@@ -834,7 +858,7 @@ mod tests {
         assert_eq!(journal.latest_in_session().map(|op| op.id), Some(mine));
 
         // Recorded with the history off: hidden from the start.
-        let off = journal.record(op(Kind::Rename, vec![moved("/b", "/c")]), true);
+        let off = journal.record(op(Kind::Rename, vec![moved("/b", "/c")]), true).unwrap();
         assert_eq!(journal.shown().count(), 0);
         assert_eq!(journal.latest_in_session().map(|op| op.id), Some(off));
     }
@@ -842,7 +866,7 @@ mod tests {
     #[test]
     fn forgetting_one_of_this_session_hides_it() {
         let mut journal = Journal::default();
-        let id = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false);
+        let id = journal.record(op(Kind::Rename, vec![moved("/a", "/b")]), false).unwrap();
         assert!(journal.forget(id));
         assert_eq!(journal.shown().count(), 0);
         assert_eq!(journal.latest_in_session().map(|op| op.id), Some(id));
@@ -853,13 +877,13 @@ mod tests {
     /// came of the rest; the next undo starts clean.
     #[test]
     fn an_undo_that_left_part_is_marked_in_part() {
-        let first = record(op(Kind::Copy, vec![moved("/a", "/b/a")]));
+        let first = record(op(Kind::Copy, vec![moved("/a", "/b/a")])).unwrap();
         assert!(begin_undo(first));
         undo_in_part();
         end_undo(first, Some(false));
         assert!(with(|journal| journal.get(first).unwrap().undone_partly));
 
-        let second = record(op(Kind::Copy, vec![moved("/c", "/b/c")]));
+        let second = record(op(Kind::Copy, vec![moved("/c", "/b/c")])).unwrap();
         assert!(begin_undo(second));
         end_undo(second, Some(false));
         assert!(!with(|journal| journal.get(second).unwrap().undone_partly));
