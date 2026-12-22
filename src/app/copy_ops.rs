@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::copy_manager::WriteMode;
+use crate::copy_manager::{Answers, Standing, WriteMode};
 use crate::copy_plan::SymlinkMode;
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
@@ -29,12 +29,11 @@ pub(crate) struct CopyOptions {
     pub write_mode: WriteMode,
     /// No progress window: the operation is shown only by the header bar's button.
     pub background: bool,
-    /// What a merge does with the files already in the folder it pours into: the answer
-    /// to the question asked before it starts ([`super::merge_question`]).
-    pub existing_files: crate::merge::ExistingFiles,
 }
 
 use crate::destination::Arrival;
+use crate::gfile::{Info, Kind};
+use crate::merge::{Clash, Mismatch};
 use crate::transfer_look::Looked;
 
 use super::AppWindow;
@@ -45,21 +44,6 @@ use super::transfer_dialog::Transfer;
 pub(crate) const COPY_AT_ONCE_KEY: &str = "copy-at-once";
 /// Whether a copy runs with no progress window — what the dialog's switch starts from.
 pub(crate) const COPY_IN_BACKGROUND_KEY: &str = "copy-in-background";
-
-/// What becomes of a directory that already occupies the destination name.
-///
-/// "Replace" used to mean this silently and only ever one way: the files were poured
-/// into the directory that was already there, and whatever it held besides survived.
-/// For a file that is what replacing means; for a directory it is merging, which is a
-/// different thing, so the user is now asked which one they meant.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum ExistingDir {
-    /// Pour the copy into the directory that is already there.
-    #[default]
-    Merge,
-    /// Take the directory that is already there away first.
-    Replace,
-}
 
 /// A folder and a file meeting under one name, which no answer of the conflict dialog is
 /// about: "Replace" would take a whole folder away for one file — a copy did exactly that,
@@ -187,44 +171,62 @@ pub(crate) fn duplicate_message(name: &str, operation: ConflictOperation) -> Str
     }
 }
 
-/// The sentence for what turned up, after the question, in a place that was free when it was
-/// asked: left as it is, and what was to go there did not ([`crate::merge::Clash::Arrived`]).
-pub(crate) fn arrived_message(name: &str, operation: ConflictOperation) -> String {
-    match operation {
-        ConflictOperation::Copy => tr!(
+/// The sentence for what stayed out of its place at the destination, `name`, and why.
+pub(crate) fn clash_message(clash: &Clash, name: &str, operation: ConflictOperation) -> String {
+    match (clash, operation) {
+        (Clash::FolderOntoFile, _) => KindClash::FolderOntoFile.message(name, false, operation),
+        (Clash::FolderOntoLink, _) => KindClash::FolderOntoFile.message(name, true, operation),
+        (Clash::FileOntoFolder, _) => KindClash::FileOntoFolder.message(name, false, operation),
+        (Clash::Arrived, ConflictOperation::Copy) => tr!(
             "\"{}\" turned up in the target folder after the question about it, so it was left as it is and the copy was not made. Copy it again to say what to do with it.",
             name
         ),
-        ConflictOperation::Move => tr!(
+        (Clash::Arrived, ConflictOperation::Move) => tr!(
             "\"{}\" turned up in the target folder after the question about it, so it was left as it is, and what was to be moved there stays where it was. Move it again to say what to do with it.",
             name
+        ),
+        (Clash::Changed, ConflictOperation::Copy) => tr!(
+            "\"{}\" in the target folder changed after the question about it, so it was left as it is and the copy was not made. Copy it again to say what to do with it.",
+            name
+        ),
+        (Clash::Changed, ConflictOperation::Move) => tr!(
+            "\"{}\" in the target folder changed after the question about it, so it was left as it is, and what was to be moved there stays where it was. Move it again to say what to do with it.",
+            name
+        ),
+        (Clash::OneName(other), _) if name.rsplit('/').next() == Some(other) => {
+            duplicate_message(name, operation)
+        }
+        (Clash::OneName(other), ConflictOperation::Copy) => tr!(
+            "\"{}\" was not copied. The disk it was to go to does not tell this name from \"{}\". Rename one of the two and copy it again.",
+            name,
+            other
+        ),
+        (Clash::OneName(other), ConflictOperation::Move) => tr!(
+            "\"{}\" was not moved and stays where it was. The disk it was to go to does not tell this name from \"{}\". Rename one of the two and move it again.",
+            name,
+            other
         ),
     }
 }
 
-/// How many of a merge's mismatches are named; the rest are counted.
+/// How many of the mismatches are named; the rest are counted.
 const MISMATCHES_NAMED: usize = 10;
 
-/// The sentences for what a merge could not do, named by their path below `folder`, where
-/// the merged folders are — the same sentences as for a folder meeting a file at the top.
+/// The sentences for what was not copied or moved, its place at the destination being taken,
+/// named by their path below `folder` — the same for a folder meeting a file inside a merge as
+/// at the top.
 pub(crate) fn mismatch_messages(
-    mismatches: &[crate::merge::Mismatch],
+    mismatches: &[Mismatch],
     folder: &Path,
     operation: ConflictOperation,
 ) -> String {
-    use crate::merge::Clash;
     let mut lines: Vec<String> = mismatches
         .iter()
         .take(MISMATCHES_NAMED)
         .map(|mismatch| {
             let name =
                 mismatch.target.strip_prefix(folder).unwrap_or(&mismatch.target).to_string_lossy();
-            match mismatch.clash {
-                Clash::FolderOntoFile => KindClash::FolderOntoFile.message(&name, false, operation),
-                Clash::FolderOntoLink => KindClash::FolderOntoFile.message(&name, true, operation),
-                Clash::FileOntoFolder => KindClash::FileOntoFolder.message(&name, false, operation),
-                Clash::Arrived => arrived_message(&name, operation),
-            }
+            clash_message(&mismatch.clash, &name, operation)
         })
         .collect();
     let rest = mismatches.len().saturating_sub(MISMATCHES_NAMED);
@@ -259,19 +261,14 @@ impl ReplaceAll {
     }
 }
 
-/// One source the user has agreed to copy, and how its destination is to be treated.
+/// One source the user has agreed to copy, and what it may do to what stands in its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ApprovedSource {
     pub(crate) path: PathBuf,
-    /// Where it goes: the folder and the name it arrives under.
-    pub(crate) target: PathBuf,
-    /// A folder stood at `target` when it was asked about.
-    pub(crate) folder: bool,
-    pub(crate) existing_dir: ExistingDir,
-    /// Nothing was in its place when it was asked about, so nobody answered what to do with
-    /// anything there: it goes only where nothing is still, and what has turned up there by
-    /// then is left as it is ([`crate::merge::Clash::Arrived`]).
-    pub(crate) free: bool,
+    /// What was answered about what stood in its place. `None`: nothing did, so nobody
+    /// answered about anything there, and it goes only where nothing is still
+    /// ([`crate::copy_manager::Places`]).
+    pub(crate) standing: Option<Standing>,
 }
 
 /// The set of files approved for copying, plus the conflict-resolution mode.
@@ -300,26 +297,18 @@ impl ConflictResolution {
     /// Takes a file into the set, going to `target`: there was no conflict, so there is
     /// nothing at the destination to replace — and nothing may be replaced there later.
     pub(crate) fn accept(&mut self, path: PathBuf, target: PathBuf) {
-        self.take(path, target, ExistingDir::Merge, true, false);
+        self.take(path, target, None);
     }
 
     /// Takes a file into the set without asking, a conflict of a kind "Replace all" was
-    /// pressed for — over a folder (`folder`) or over a file: it carries the replacing
-    /// answer with it.
-    pub(crate) fn accept_replacing(&mut self, path: PathBuf, target: PathBuf, folder: bool) {
-        self.take(path, target, ExistingDir::Replace, false, folder);
+    /// pressed for, over what is `there`: it carries the replacing answer with it.
+    pub(crate) fn accept_replacing(&mut self, path: PathBuf, target: PathBuf, there: &Info) {
+        self.take(path, target, Some(Standing::Replace(there.clone())));
     }
 
-    fn take(
-        &mut self,
-        path: PathBuf,
-        target: PathBuf,
-        existing_dir: ExistingDir,
-        free: bool,
-        folder: bool,
-    ) {
-        self.claimed.insert(target.clone());
-        self.approved.push(ApprovedSource { path, target, folder, existing_dir, free });
+    fn take(&mut self, path: PathBuf, target: PathBuf, standing: Option<Standing>) {
+        self.claimed.insert(target);
+        self.approved.push(ApprovedSource { path, standing });
     }
 
     /// Whether an item taken already goes to `target`. A second item of that name would
@@ -338,14 +327,14 @@ impl ConflictResolution {
         }
     }
 
-    /// Applies the user's answer to the conflict over `path`, which goes to `target`: over
-    /// a folder (`folder`), or over a file.
+    /// Applies the user's answer to the conflict over `path`, which goes to `target`, where
+    /// `there` stood when it was asked about.
     pub(crate) fn apply(
         &mut self,
         path: PathBuf,
         target: PathBuf,
         decision: ReplaceDecision,
-        folder: bool,
+        there: &Info,
     ) {
         match decision {
             ReplaceDecision::Merge => {
@@ -353,14 +342,12 @@ impl ConflictResolution {
                     source: path.clone(),
                     target: target.clone(),
                 });
-                self.take(path, target, ExistingDir::Merge, false, folder);
+                self.take(path, target, Some(Standing::Merge));
             }
-            ReplaceDecision::Replace => {
-                self.take(path, target, ExistingDir::Replace, false, folder);
-            }
+            ReplaceDecision::Replace => self.accept_replacing(path, target, there),
             ReplaceDecision::ReplaceAll => {
-                self.replace_all.set(folder);
-                self.take(path, target, ExistingDir::Replace, false, folder);
+                self.replace_all.set(there.kind == Kind::Dir);
+                self.accept_replacing(path, target, there);
             }
             ReplaceDecision::Skip => {}
             ReplaceDecision::Cancel => {
@@ -404,25 +391,15 @@ impl ConflictResolution {
         self.approved.iter().map(|a| a.path.clone()).collect()
     }
 
-    /// The sources whose place was free when they were asked about: they go only where
-    /// nothing is still.
-    pub(crate) fn free_sources(&self) -> Vec<PathBuf> {
-        self.approved.iter().filter(|a| a.free).map(|a| a.path.clone()).collect()
-    }
-
-    /// The destination directories that have to be taken away before copying: those a
-    /// folder stood in when the answer was "Replace".
-    ///
-    /// Only directories: a file at the destination is replaced by the copy itself —
-    /// `g_file_replace`, which keeps the old one until the new one is complete. Decided by
-    /// what was looked at before the questions, not asked of the disk again: this is the
-    /// main thread. A folder gone since is no matter — there is nothing to take aside.
-    pub(crate) fn directories_to_replace(&self) -> Vec<PathBuf> {
-        self.approved
+    /// All that the copy may write over: what was answered about the places of its items, and
+    /// `files`, about the files in the folders it pours into.
+    pub(crate) fn answers(&self, files: crate::merge::Answer) -> Answers {
+        let places = self
+            .approved
             .iter()
-            .filter(|a| a.existing_dir == ExistingDir::Replace && a.folder)
-            .map(|a| a.target.clone())
-            .collect()
+            .filter_map(|a| a.standing.clone().map(|standing| (a.path.clone(), standing)))
+            .collect();
+        Answers { places, files }
     }
 
     #[cfg(test)]
@@ -582,10 +559,10 @@ impl AppWindow {
             }
 
             // No conflict: nothing is in the way.
-            if item.there.is_none() {
+            let Some(there) = item.there.clone() else {
                 resolution.accept(source_path, target_path);
                 continue;
-            }
+            };
             let folder = item.target_is_dir();
 
             // The kinds are checked before anything is asked, as a move does: no answer
@@ -597,7 +574,7 @@ impl AppWindow {
 
             // "Replace all" pressed for this kind of conflict: taken without asking.
             if !resolution.needs_prompt(folder) {
-                resolution.accept_replacing(source_path, target_path, folder);
+                resolution.accept_replacing(source_path, target_path, &there);
                 continue;
             }
 
@@ -625,7 +602,7 @@ impl AppWindow {
                         source_path_for_dialog.clone(),
                         target_path_for_dialog.clone(),
                         decision,
-                        folder,
+                        &there,
                     );
 
                     if resolution.is_cancelled() {
@@ -670,15 +647,16 @@ impl AppWindow {
             pours,
             options.symlink_mode,
             move |answer| {
-                let Some(existing_files) = answer else {
+                let Some(files) = answer else {
                     debug!("Copy called off at the question about the files already there");
                     return;
                 };
                 Self::start_actual_copy_operation(
                     &resolution,
+                    files,
                     &arrival,
                     &target_panel,
-                    CopyOptions { existing_files, ..options },
+                    options,
                     &window,
                 );
             },
@@ -715,14 +693,14 @@ impl AppWindow {
     // Building the list here used to freeze the window for as long as the walk took.
     fn start_actual_copy_operation(
         resolution: &ConflictResolution,
+        files: crate::merge::Answer,
         arrival: &Arrival,
         _target_panel: &FilePanel,
         options: CopyOptions,
         parent_window: &ApplicationWindow,
     ) {
         let sources = resolution.source_paths();
-        let replace_dirs = resolution.directories_to_replace();
-        let free_sources = resolution.free_sources();
+        let answers = resolution.answers(files);
         let footprint = crate::operations::Footprint::Copy {
             sources: sources.clone(),
             destination: arrival.folder.clone(),
@@ -754,10 +732,8 @@ impl AppWindow {
                     arrival.folder.clone(),
                     arrival.rename.clone(),
                     options.symlink_mode,
-                    replace_dirs,
-                    free_sources,
+                    answers,
                     options.write_mode,
-                    options.existing_files,
                     progress.clone(),
                     move |outcome| {
                         let parent_window = window_guard.into_inner();
@@ -786,8 +762,8 @@ impl AppWindow {
                                 window.show_toast(&message);
                             }
                         }
-                        // What a merge left as it was, by the answer given, and what it could not
-                        // do at all.
+                        // What a merge left as it was, by the answer given, and what was not copied,
+                        // its place being taken.
                         if let Some(window) = window {
                             if !outcome.kept.is_empty() {
                                 window.show_toast(&tr!(
@@ -907,7 +883,29 @@ mod tests {
         Path::new("/dest").join(Path::new(name).file_name().unwrap())
     }
 
-    /// Just the paths, for the cases that do not care how a directory is treated.
+    /// A file, or a folder, in the place of an item, as it was looked at.
+    fn there(kind: Kind) -> Info {
+        Info {
+            kind,
+            size: 1,
+            symlink_target: None,
+            mode: None,
+            owner: None,
+            fs_id: None,
+            file_id: None,
+            modified: None,
+        }
+    }
+
+    fn a_file() -> Info {
+        there(Kind::File)
+    }
+
+    fn a_folder() -> Info {
+        there(Kind::Dir)
+    }
+
+    /// Just the paths, for the cases that do not care what stood in their places.
     fn paths_of(resolution: ConflictResolution) -> Vec<PathBuf> {
         resolution.into_approved().into_iter().map(|a| a.path).collect()
     }
@@ -927,19 +925,19 @@ mod tests {
         assert_eq!(paths_of(resolution), vec![path("a.txt")]);
     }
 
-    /// Nothing was in the way, so there is no directory at the destination to take
-    /// away — accepting must never imply replacing one.
+    /// Nothing was in the way, so nobody answered about anything there: accepting must never
+    /// let the copy replace something.
     #[test]
-    fn accept_without_a_conflict_does_not_replace_a_directory() {
+    fn accept_without_a_conflict_lets_nothing_be_replaced() {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("a.txt"), dest("a.txt"));
-        assert_eq!(resolution.into_approved()[0].existing_dir, ExistingDir::Merge);
+        assert_eq!(resolution.into_approved()[0].standing, None);
     }
 
     #[test]
     fn replace_adds_only_current_file() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::Replace, false);
+        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::Replace, &a_file());
         // The next conflict still has to be asked about — this was the bug:
         // agreeing to replace one file overwrote every other one
         assert!(resolution.needs_prompt(false));
@@ -949,7 +947,7 @@ mod tests {
     #[test]
     fn replace_all_stops_further_prompts_of_its_own_kind() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::ReplaceAll, false);
+        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::ReplaceAll, &a_file());
         assert!(!resolution.needs_prompt(false));
         assert_eq!(paths_of(resolution), vec![path("a.txt")]);
     }
@@ -959,11 +957,11 @@ mod tests {
     #[test]
     fn replace_all_on_a_file_leaves_folders_to_their_own_question() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::ReplaceAll, false);
+        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::ReplaceAll, &a_file());
         assert!(resolution.needs_prompt(true));
 
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::ReplaceAll, true);
+        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::ReplaceAll, &a_folder());
         assert!(resolution.needs_prompt(false));
         assert!(!resolution.needs_prompt(true));
     }
@@ -971,7 +969,7 @@ mod tests {
     #[test]
     fn skip_omits_file_but_continues() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::Skip, false);
+        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::Skip, &a_file());
         // Skipping one file does not abandon the whole operation
         assert!(!resolution.is_cancelled());
         assert!(resolution.needs_prompt(false));
@@ -982,7 +980,7 @@ mod tests {
     fn skip_keeps_previously_approved_files() {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("a.txt"), dest("a.txt"));
-        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Skip, false);
+        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Skip, &a_file());
         assert_eq!(paths_of(resolution), vec![path("a.txt")]);
     }
 
@@ -990,7 +988,7 @@ mod tests {
     fn cancel_discards_everything() {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("a.txt"), dest("a.txt"));
-        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Cancel, false);
+        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Cancel, &a_file());
         assert!(resolution.is_cancelled());
         assert!(resolution.is_empty());
     }
@@ -998,20 +996,20 @@ mod tests {
     #[test]
     fn replace_then_skip_keeps_only_replaced() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::Replace, false);
-        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Skip, false);
-        resolution.apply(path("c.txt"), dest("c.txt"), ReplaceDecision::Replace, false);
+        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::Replace, &a_file());
+        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Skip, &a_file());
+        resolution.apply(path("c.txt"), dest("c.txt"), ReplaceDecision::Replace, &a_file());
         assert_eq!(paths_of(resolution), vec![path("a.txt"), path("c.txt")]);
     }
 
     #[test]
     fn replace_all_then_accepts_rest_without_prompting() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::ReplaceAll, false);
+        resolution.apply(path("a.txt"), dest("a.txt"), ReplaceDecision::ReplaceAll, &a_file());
         // Any further conflicting file is taken replacing, bypassing the dialog
         assert!(!resolution.needs_prompt(false));
-        resolution.accept_replacing(path("b.txt"), dest("b.txt"), false);
-        resolution.accept_replacing(path("c.txt"), dest("c.txt"), false);
+        resolution.accept_replacing(path("b.txt"), dest("b.txt"), &a_file());
+        resolution.accept_replacing(path("c.txt"), dest("c.txt"), &a_file());
         assert_eq!(paths_of(resolution), vec![path("a.txt"), path("b.txt"), path("c.txt")]);
     }
 
@@ -1029,15 +1027,15 @@ mod tests {
     #[test]
     fn merge_keeps_the_existing_directory() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Merge, true);
-        assert_eq!(resolution.into_approved()[0].existing_dir, ExistingDir::Merge);
+        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Merge, &a_folder());
+        assert_eq!(resolution.into_approved()[0].standing, Some(Standing::Merge));
     }
 
     #[test]
     fn replace_takes_the_existing_directory_away() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Replace, true);
-        assert_eq!(resolution.into_approved()[0].existing_dir, ExistingDir::Replace);
+        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Replace, &a_folder());
+        assert_eq!(resolution.into_approved()[0].standing, Some(Standing::Replace(a_folder())));
     }
 
     /// "Replace all" is the destructive answer applied to everything that follows, so
@@ -1045,33 +1043,35 @@ mod tests {
     #[test]
     fn replace_all_carries_the_replacing_answer_to_later_files() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("first"), dest("first"), ReplaceDecision::ReplaceAll, false);
-        resolution.accept_replacing(path("second"), dest("second"), false);
+        resolution.apply(path("first"), dest("first"), ReplaceDecision::ReplaceAll, &a_file());
+        resolution.accept_replacing(path("second"), dest("second"), &a_file());
 
         let approved = resolution.into_approved();
-        assert_eq!(approved[1].existing_dir, ExistingDir::Replace);
+        assert_eq!(approved[1].standing, Some(Standing::Replace(a_file())));
     }
 
-    /// Only the folders that stood in the way are listed for replacement — as they were
-    /// when asked about, the disk not asked again: a file at the destination is replaced by
-    /// the copy itself, in one atomic rename.
+    /// All that the copy may write over is what was answered about, each as it was then: what
+    /// met nothing has no answer, and goes only where nothing is still.
     #[test]
-    fn only_folders_answered_replace_are_listed_for_replacement() {
+    fn the_answers_hold_what_was_asked_about_as_it_was() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("/somewhere/dir"), dest("dir"), ReplaceDecision::Replace, true);
-        resolution.apply(
-            path("/somewhere/file.txt"),
-            dest("file.txt"),
-            ReplaceDecision::Replace,
-            false,
-        );
-        resolution.apply(path("/somewhere/all"), dest("all"), ReplaceDecision::ReplaceAll, true);
-        resolution.accept_replacing(path("/somewhere/swept"), dest("swept"), true);
-        resolution.accept(path("/somewhere/free"), dest("free"));
+        resolution.accept(path("/from/free"), dest("free"));
+        resolution.apply(path("/from/dir"), dest("dir"), ReplaceDecision::Replace, &a_folder());
+        resolution.apply(path("/from/a"), dest("a"), ReplaceDecision::ReplaceAll, &a_file());
+        resolution.accept_replacing(path("/from/b"), dest("b"), &a_file());
+        resolution.apply(path("/from/skip"), dest("skip"), ReplaceDecision::Skip, &a_file());
+        resolution.apply(path("/from/pour"), dest("pour"), ReplaceDecision::Merge, &a_folder());
+
+        let answers = resolution.answers(crate::merge::Answer::default());
 
         assert_eq!(
-            resolution.directories_to_replace(),
-            vec![dest("dir"), dest("all"), dest("swept")]
+            answers.places,
+            std::collections::HashMap::from([
+                (path("/from/dir"), Standing::Replace(a_folder())),
+                (path("/from/a"), Standing::Replace(a_file())),
+                (path("/from/b"), Standing::Replace(a_file())),
+                (path("/from/pour"), Standing::Merge),
+            ])
         );
     }
 
@@ -1080,9 +1080,8 @@ mod tests {
     #[test]
     fn merging_asks_for_no_replacement() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("/somewhere/dir"), dest("dir"), ReplaceDecision::Merge, true);
+        resolution.apply(path("/somewhere/dir"), dest("dir"), ReplaceDecision::Merge, &a_folder());
 
-        assert!(resolution.directories_to_replace().is_empty());
         assert_eq!(
             resolution.pours(),
             vec![super::super::merge_question::Pour {
@@ -1118,9 +1117,9 @@ mod tests {
     fn a_place_taken_by_an_item_is_taken_for_the_rest() {
         let mut resolution = ConflictResolution::default();
         resolution.accept(path("2023/a.jpg"), dest("a.jpg"));
-        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Replace, false);
-        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Merge, true);
-        resolution.accept_replacing(path("c.txt"), dest("c.txt"), false);
+        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Replace, &a_file());
+        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Merge, &a_folder());
+        resolution.accept_replacing(path("c.txt"), dest("c.txt"), &a_file());
         for name in ["a.jpg", "b.txt", "dir", "c.txt"] {
             assert!(resolution.taken(&dest(name)), "{name}");
         }
@@ -1132,7 +1131,7 @@ mod tests {
     #[test]
     fn a_skipped_or_cancelled_item_takes_no_place() {
         let mut resolution = ConflictResolution::default();
-        resolution.apply(path("2023/a.jpg"), dest("a.jpg"), ReplaceDecision::Skip, false);
+        resolution.apply(path("2023/a.jpg"), dest("a.jpg"), ReplaceDecision::Skip, &a_file());
         assert!(!resolution.taken(&dest("a.jpg")));
     }
 
@@ -1148,17 +1147,20 @@ mod tests {
         assert_eq!(paths_of(resolution), vec![path("2023/a.jpg")]);
     }
 
-    /// Only what was taken with nothing in its place is free: an answer about what was
-    /// there — replace, merge — lets the copy go over it.
+    /// Two names a disk takes for one are both named; one name twice is what it is said to be.
     #[test]
-    fn only_what_met_nothing_is_free() {
-        let mut resolution = ConflictResolution::default();
-        resolution.accept(path("a.txt"), dest("a.txt"));
-        resolution.apply(path("b.txt"), dest("b.txt"), ReplaceDecision::Replace, false);
-        resolution.apply(path("c.txt"), dest("c.txt"), ReplaceDecision::ReplaceAll, false);
-        resolution.accept_replacing(path("d.txt"), dest("d.txt"), false);
-        resolution.apply(path("dir"), dest("dir"), ReplaceDecision::Merge, true);
-        assert_eq!(resolution.free_sources(), vec![path("a.txt")]);
+    fn a_name_the_disk_takes_for_another_is_said_with_it() {
+        use ConflictOperation::{Copy, Move};
+        for operation in [Copy, Move] {
+            let clash = Clash::OneName("IMG_1.jpg".into());
+            let said = clash_message(&clash, "trip/img_1.JPG", operation);
+            assert!(
+                said.contains("\"trip/img_1.JPG\"") && said.contains("\"IMG_1.jpg\""),
+                "{said}"
+            );
+            let twice = clash_message(&clash, "trip/IMG_1.jpg", operation);
+            assert_eq!(twice, duplicate_message("trip/IMG_1.jpg", operation));
+        }
     }
 
     /// The journal keeps what the copy did, and of that what it made where nothing stood

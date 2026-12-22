@@ -10,7 +10,8 @@
 //! button that calls it off — and only where files are there already is anything asked: the
 //! list of them, each saying which of the two is newer, and keep them, replace the older
 //! ones, replace them all, or call the whole operation off. The answer goes with the
-//! operation ([`ExistingFiles`]) and is applied as it starts ([`crate::merge::settle`]).
+//! operation ([`Answer`]), together with the files it was about as they were then, and is
+//! applied as it starts ([`crate::merge::settle`]) — to those files and to no others.
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ use tr::tr;
 
 use crate::copy_plan::SymlinkMode;
 use crate::errors::FmResult;
-use crate::merge::ExistingFiles;
+use crate::merge::{Answer, ExistingFiles, Meeting};
 
 use super::AppWindow;
 
@@ -38,7 +39,7 @@ pub(crate) struct Pour {
 /// which of the two is newer.
 struct Found {
     shown: String,
-    newer: Option<Ordering>,
+    meeting: Meeting,
 }
 
 /// The question's answers.
@@ -55,14 +56,14 @@ impl AppWindow {
         window: &gtk::ApplicationWindow,
         pours: Vec<Pour>,
         symlink_mode: SymlinkMode,
-        then: impl FnOnce(Option<ExistingFiles>) + 'static,
+        then: impl FnOnce(Option<Answer>) + 'static,
     ) {
         let Some(app_window) = window.downcast_ref::<AppWindow>().cloned() else {
-            then(Some(ExistingFiles::default()));
+            then(Some(Answer::default()));
             return;
         };
         if pours.is_empty() {
-            then(Some(ExistingFiles::default()));
+            then(Some(Answer::default()));
             return;
         }
         let folders: Vec<String> = pours
@@ -76,17 +77,17 @@ impl AppWindow {
             tr!("Looking for files that are already there..."),
             move |cancellable| look_all(&pours, symlink_mode, cancellable),
             move |found| match found {
-                Some(Ok(found)) if found.is_empty() => then(Some(ExistingFiles::default())),
-                Some(Ok(found)) => ask(&window, &folders, &found, then),
+                Some(Ok(found)) if found.is_empty() => then(Some(Answer::default())),
+                Some(Ok(found)) => ask(&window, &folders, found, then),
                 Some(Err(error)) if error.is_cancelled() => then(None),
                 // Not looked at to the end — a folder that cannot be read, say. The copy
                 // meets the same trouble and says so properly; what it finds there already
                 // is kept, which is what an answer that never came amounts to.
                 Some(Err(error)) => {
                     tracing::warn!(%error, "The folders merged into could not be looked at");
-                    then(Some(ExistingFiles::default()));
+                    then(Some(Answer::default()));
                 }
-                None => then(Some(ExistingFiles::default())),
+                None => then(Some(Answer::default())),
             },
         );
     }
@@ -115,15 +116,8 @@ fn look_all(
             crate::merge::look(&plan, std::slice::from_ref(&pour.target), Some(cancellable))?;
         let below = if single { pour.target.as_path() } else { folder };
         found.extend(findings.meetings.into_iter().map(|meeting| {
-            Found {
-                shown: meeting
-                    .target
-                    .strip_prefix(below)
-                    .unwrap_or(&meeting.target)
-                    .to_string_lossy()
-                    .into_owned(),
-                newer: meeting.newer,
-            }
+            let shown = meeting.target.strip_prefix(below).unwrap_or(&meeting.target);
+            Found { shown: shown.to_string_lossy().into_owned(), meeting }
         }));
     }
     Ok(found)
@@ -133,8 +127,8 @@ fn look_all(
 fn ask(
     window: &gtk::ApplicationWindow,
     folders: &[String],
-    found: &[Found],
-    then: impl FnOnce(Option<ExistingFiles>) + 'static,
+    found: Vec<Found>,
+    then: impl FnOnce(Option<Answer>) + 'static,
 ) {
     let heading = match folders {
         [one] => tr!("Some of these files are in \"{}\" already", one),
@@ -161,7 +155,7 @@ fn ask(
         .map(|found| crate::ui::ListRow {
             icon: "text-x-generic-symbolic",
             text: found.shown.clone(),
-            detail: found.newer.map(|newer| match newer {
+            detail: found.meeting.newer.map(|newer| match newer {
                 Ordering::Greater => tr!("newer in the source"),
                 Ordering::Less => tr!("older in the source"),
                 Ordering::Equal => tr!("the same date"),
@@ -171,11 +165,14 @@ fn ask(
     dialog.set_extra_child(Some(&crate::ui::short_list(rows)));
 
     dialog.choose(Some(window), gio::Cancellable::NONE, move |response| {
-        then(match response.as_str() {
-            KEEP => Some(ExistingFiles::Keep),
-            OLDER => Some(ExistingFiles::ReplaceOlder),
-            REPLACE => Some(ExistingFiles::Replace),
-            _ => None,
-        })
+        let policy = match response.as_str() {
+            KEEP => ExistingFiles::Keep,
+            OLDER => ExistingFiles::ReplaceOlder,
+            REPLACE => ExistingFiles::Replace,
+            _ => return then(None),
+        };
+        let about =
+            found.into_iter().map(|found| (found.meeting.target, found.meeting.there)).collect();
+        then(Some(Answer { policy, about }))
     });
 }

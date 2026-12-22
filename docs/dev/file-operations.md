@@ -51,10 +51,11 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   `falls_back_to_copying` is for.
 
   Rules that follow. **A rename within a folder is `set_display_name`** (`gfile::rename_to`
-  for our own aside names, F2, `DisplacedDirs`), never a move. **A cancellation reaches
+  for our own aside names, F2, `Displaced`), never a move. **A cancellation reaches
   GIO**: the reporter carries a `gio::Cancellable`, cancelled by Cancel and by the window's
-  X, so a call stuck in a backend is interrupted too; `io_ctx` turns GIO's `Cancelled` into
-  `FmError::Cancelled`. `gfile::to_io` must **not** map it to `ErrorKind::Interrupted` —
+  X, so a call stuck in a backend is interrupted too; `FmError::io` turns GIO's `Cancelled`
+  into `FmError::Cancelled`. It does, and not `io_ctx` alone: a copy stopped in the very call
+  that makes a file, whose error is looked at before it is wrapped, said that it had failed. `gfile::to_io` must **not** map it to `ErrorKind::Interrupted` —
   `read_full` retries that as EINTR, and a cancelled copy then never stopped (it hung a unit
   test before it could hang the app). Unit tests run with no session bus (`env -u
   DBUS_SESSION_BUS_ADDRESS cargo test`): GIO needs none for local files.
@@ -70,11 +71,11 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   `REPLACE_DESTINATION` replaces a link rather than writing through it (without it GIO
   opens what the link points at — checked). A **new** file is written under its own name
   from the first byte, so `Destination`'s `Drop` deletes it on every way out but success —
-  **and only a file made with `g_file_create` counts as new**, asked where the look
-  (`gfile::absent`: the backend's `NotFound`, not any failed look) found nothing. It used
-  to be `!exists()`, and a look that failed — a server timing out, a `stat` refused — made
-  the file there "new": written over, then deleted when the copy failed. `created` in
-  `copy_async` (what counts as merged into, and `fresh` in the journal) asks `absent` too.
+  **and only a file made with `g_file_create` counts as new**. It used to be `!exists()`, and
+  a look that failed — a server timing out, a `stat` refused — made the file there "new":
+  written over, then deleted when the copy failed. Which of the two a file is written with is
+  the answer's to say, not a look's: see "Nothing is written over unless the user answered
+  about it" below.
   **The stream must be closed, never dropped, on a failure**: its finalizer would close it
   normally and complete the replacement with the partial content. `Drop` closes it with an
   already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
@@ -118,7 +119,7 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     time of the file the link points at, `NOFOLLOW_SYMLINKS` or not (measured, GLib 2.88).
     So links on a server keep the day of the copy.
   - **A move over a file dates the copy last**, once `remove_moved_items` has seen the source
-    unchanged and before it deletes it (`Tops::undated`). One file open by two ways, a share
+    unchanged and before it deletes it (`Places::undated`). One file open by two ways, a share
     under `/mnt` and through gvfs, is not known for one by `same_file`; moved onto itself, it
     is told only by its own date, which writing the copy changed. Dated at once, it would
     look untouched, and be deleted. A file made where nothing was cannot be its source.
@@ -173,20 +174,31 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   no descriptor to set a flag on. What the backend does with the data is its own affair:
   sftp, mtp and afc write through per call, gphoto2 buffers the whole file and uploads it on
   `close`.
-- **Replacing a folder moves it aside, it does not delete it** (`DisplacedDirs`). The
+- **Replacing a folder moves it aside, it does not delete it** (`Displaced`). The
   copy that follows can still be cancelled, and deleting first would leave neither the
   old folder nor a complete new one. `Drop` puts it back; only success removes it. Both
   renames stay in the folder (`gfile::rename_to`), which is what makes this work on a phone.
   A rename aside that says it failed is believed only once the disk agrees: a folder gone
-  from its place and found under the aside name is put back with the rest, and with the
-  folder still in its place nothing is touched (`DisplacedDirs::displace_with`). **Putting
-  back is two renames before any deletion**: what the stopped copy made goes out of the way
-  under a name of ours, the old folder back, and only then is the unfinished copy deleted —
-  deleted first, as it used to be, it held the old folder hidden for as long as that took.
-  **After a move, putting back deletes nothing** (`InItsPlace::NotOurs`): a move on one
-  filesystem goes whole or not at all (`NO_FALLBACK_FOR_MOVE`), so what stands in the
-  folder's place is not an unfinished copy but somebody else's, or the source itself — and
-  it stays, with the old folder beside it under its aside name. It used to be deleted as an
+  from its place and found under the aside name is put back, and with the
+  folder still in its place nothing is touched (`Displaced::take_with`).
+
+  **One at a time, each when its turn comes** (`Execution::one_of_the_top`): moved aside, the
+  new one copied and given its permissions and dates, the old one deleted, and on to the
+  next. A copy stopped on the third of five leaves two new ones, puts the third back and has
+  not touched the rest. All of them used to go aside at the start and all come back at a stop,
+  and whatever had come to their places by then — for as long as the whole copy ran — was
+  deleted as an unfinished copy. A folder put back is no part of what the copy did
+  (`Places::done`), or Ctrl+Z would stop on it.
+
+  **Putting back is two renames before any deletion**: what the stopped copy made goes out of
+  the way under a name of ours, the old folder back, and only then is the unfinished copy
+  deleted — deleted first, as it used to be, it held the old folder hidden for as long as that
+  took. **And it deletes only what the copy made** (`delete_made`, by the list of it): another
+  program's file in the unfinished folder stays, beside the old folder under that name, and is
+  said. What stands in the place and was not made by the copy at all is left where it is, with
+  the old folder beside it — and so after a move, always: a move on one
+  filesystem goes whole or not at all (`NO_FALLBACK_FOR_MOVE`), so what is there is somebody
+  else's, or the source itself. It used to be deleted as an
   unfinished copy. **A move that says it failed is believed only once the disk agrees**
   (`rename_over`): with the source gone and something in a place that was empty before —
   free, or its folder taken aside — the move happened, and is done with as one, journal
@@ -230,7 +242,7 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   neither answer in the dialog describes anything that could happen; a copy did worse: its
   dialog called the folder a file, and "Replace" moved the whole folder aside and deleted
   it once the one file had arrived. The engine holds to it too: only a folder that the plan
-  puts a folder in place of is ever displaced (`displaceable`). **"Replace all" answers for
+  puts a folder in place of is ever displaced (`Places::way`). **"Replace all" answers for
   one kind**, the one it was pressed on — "Replace all files", "Replace all folders"
   (`ReplaceAll`): pressed on a file, it used to take later folders away with no question.
 - **A move never rolls back the copy.** If the source cannot be removed after a
@@ -254,41 +266,60 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   one `AdwAlertDialog` lists the files (the shared `ui::short_list`, each row saying which
   of the two is newer) and takes "Keep" (the default), "Replace older", "Replace all" or
   "Cancel" — the last, and closing it, calls the whole operation off. The answer
-  (`ExistingFiles`, in `CopyOptions`) is applied on the operation's thread as it starts
-  (`merge::settle`), so a file that turned up in between is kept too: what it keeps leaves
-  the plan, and so the bar, the journal and the MD5 pass; a folder of the merge where a
-  file or a link is, and a file where a folder is, leave it with everything under them, and
-  are named at the end in one window. **A link in the way is never walked into** — a
+  (`merge::Answer`: what to do, and the files it was about as they were then) is applied on
+  the operation's thread as it starts (`merge::settle`), to those files and no others: what it
+  keeps leaves the plan, and so the bar, the journal and the MD5 pass; a folder of the merge
+  where a file or a link is, and a file where a folder is, leave it with everything under
+  them, and are named at the end in one window. **A link in the way is never walked into** — a
   folder merged onto a link to a folder used to pour into wherever it led — and the engine
-  holds to that whatever settled the plan (`make_directory`: a directory of the plan takes
-  only a real one in its place).
-- **Nothing is written over where nobody answered about it.** The conflict questions are
-  asked once, before the operation starts, about what is there then. Two things went over
-  what nobody had been asked about, and the first lost data for good: two files of one name
-  in one operation — out of a search's results, the recent files, a drop — moved into one
-  folder, the second renamed over the first (`g_file_move` with `OVERWRITE`, the way
-  chosen for both before either moved); and an operation that waited for its disk behind
-  another, which wrote over what that one had put in a place that had been free at its
-  question — two camera cards moved onto one stick. Now:
-  - **one name, one item**: the questions keep the places taken
+  holds to that whatever settled the plan (`make_directory`: a folder poured into is
+  a real one).
+- **Nothing is written over unless the user answered about it, and only while it is still
+  what they were shown.** The rule is the engine's (`Places` in
+  [copy_manager.rs](../../src/copy_manager.rs)), and it is this way round on purpose: it knows
+  what it *may* write over, and makes everything else only as new. It used to know the few
+  places it had to leave alone, and each review found one more that was not among them. Data
+  was lost for good by all of these: two files of one name out of a search's results moved
+  into one folder; two camera cards moved onto one stick, one waiting for the other; `IMG_1.jpg`
+  and `img_1.JPG` in one folder, which are one name on FAT, exFAT and a Windows share;
+  "Replace" answered twice in the queue about one file, the second going over the first's
+  photo; "Replace all" given to ten files and taken by an eleventh.
+  - **The answers carry what was shown** (`Answers`): `Standing::Replace(Info)` or
+    `Standing::Merge` for an item at the top, `merge::Answer` for the files inside a merge. An
+    item with nothing in its place has no answer. `Info::still` tells whether what is there
+    now is that: kind, date, size, where a link points; of a folder, the kind and the date
+    alone. **Not the inode**: FAT and exFAT keep none, and the kernel makes a new one up when
+    it reads the entry again.
+  - **With an answer**, the place is looked at once, just before: still that → written over;
+    nothing there → made as new; anything else → left out. **Without one**, there is no look:
+    a file goes by `g_file_create` with no `replace` after it (`Destination::open_new`), a
+    folder by `g_file_make_directory`, a link by `g_file_make_symbolic_link`, a move by
+    `g_file_move` without `OVERWRITE` (`gfile::move_new`), and the disk itself refuses. A
+    folder is poured into only if it is the one answered "Merge", or one that the merge found
+    inside it.
+  - **What is left out goes with everything under it**, is named at the end (`Clash`, in the
+    window "Not everything was copied"), and leaves the plan, so that a move keeps its original
+    and a checksum pass does not compare it. By its number in the plan (`Places::left_out`), not
+    by its place: of two items with one place, the first was copied.
+  - **Two names, one place** (`twins`): the names of a plan that differ only in the case of the
+    letters or in how an accent is written are found beforehand, with GLib's `casefold` and
+    `normalize`, and the later one is asked about, with every one before it (`taken_by`): is
+    there one file for both (`one_place`: `id::file`, or where there is none, whether the two
+    look the same)? Then it is left out, folder or file, whatever was answered, and named with
+    the earlier. The look at `Info::still` cannot tell this alone: the earlier may have been
+    replaced by a copy of the same size and date. Two files on Google Drive with one title are
+    the same case.
+    `casefold_probe` runs all this on a real disk of that kind: a tmpfs with `casefold`, in a
+    namespace of one's own.
+  - **One name, one item**, before anything starts: the questions keep the places taken
     (`ConflictResolution::taken`, `Decisions::claimed`), and a later item going to one is
     left out, said with the other refusals once the questions are over, once for each name
     (`duplicate_message`). Only what was taken claims a place: an item skipped leaves it to
-    the next of its name, which is asked about what is in the folder as the first was;
-  - **a free place is taken only as new** (`Fresh` in
-    [copy_manager.rs](../../src/copy_manager.rs); `free` on `ApprovedSource` and `Planned`):
-    a file by `g_file_create` with no `replace` after it (`Destination::open_new`), a
-    folder by `g_file_make_directory`, a link made where nothing is, a move by `g_file_move`
-    without `OVERWRITE` (`gfile::move_new`); a move whose place is taken by the time its
-    turn comes is not tried (`Step::Arrived`). What turned up is left as it is, with
-    everything the plan put under it — a folder too, which is no folder anyone agreed to
-    merge into, so `merged` leaves the free places out — and for a move the source stays.
-    It is named at the end in the window of what could not be done
-    (`merge::Clash::Arrived`), and taken out of `created`, so undoing the copy does not
-    take it away, and out of the plan, so its checksum is not compared with the source's.
-    A place answered "Replace", "Replace all" or "Merge" is written over as before. A
-    backend that cannot `create` is given `replace` where a look finds nothing; GIO's move
-    looks before it renames, so the window left is that of one call.
+    the next of its name, which is asked about what is in the folder as the first was.
+  - What it does not see: a folder to be replaced is compared by itself, so a file added only
+    in a folder below it since the question goes with the rest. And between the look and the
+    write there is the time of one call. A backend that cannot `create` is given `replace`
+    where a look finds nothing.
 - **An operation is told how it ended** (`OperationOutcome`, `operations::end`), rather
   than inferring it from `copied >= total`. That guess left a cancelled or failed
   operation with a window that never closed and a timer that ran for the life of the
@@ -376,9 +407,8 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     (Shift+F5, Shift+F6, a drop) sees in the same pass whether that is where the items are
     already, or into one of them (`check_blocks`); the archive's and the wastebasket's
     refusals go by the paths alone and stay before it. An answer may be out of date by the
-    time the user's is given: that is the case "Nothing is written over where nobody
-    answered about it" covers, and a folder to replace that has gone by then is passed
-    over (`DisplacedDirs`). F2 asks nothing first: whether it is a folder comes from the row.
+    time the user's is given: that is the case "Nothing is written over unless the user
+    answered about it" covers. F2 asks nothing first: whether it is a folder comes from the row.
   - **The button never opens by itself**, and comes up only once something has been going
     for half a second — an instant rename does not flash it; it shows a tick for three
     seconds after the last, and a warning while a failure is in the list. Closed, the list

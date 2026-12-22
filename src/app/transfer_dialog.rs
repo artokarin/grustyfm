@@ -697,7 +697,6 @@ impl Dialog {
             },
             background: switches.background.is_active(),
             // Asked once the conflicts are settled, when anything is merged into.
-            existing_files: crate::merge::ExistingFiles::default(),
         }
     }
 

@@ -14,12 +14,14 @@
 //! A link in the way is never walked into. A folder of the merge meeting a link to a folder
 //! used to pour into wherever that link led, far outside the folder merged into.
 //!
-//! The answer is applied as the disk is when the copy starts, not as it was when the
-//! question was asked: a file that turned up in between is kept as well, there being no
-//! answer about it unless "Replace" was given for all.
+//! The answer is about the files the question listed ([`Answer::about`]), as they were then,
+//! and by the time the copy starts — it may have waited for its disk behind another one — the
+//! folder may hold others. A file nobody was asked about is not written over, whatever the
+//! answer: "Replace all", given to a list of ten files, used to replace an eleventh that
+//! another move had just put there, its original gone already.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -27,7 +29,7 @@ use tr::tr;
 
 use crate::copy_plan::{CopyItem, CopyPlan};
 use crate::errors::{FmResult, IoContext};
-use crate::gfile::{self, Kind, Modified};
+use crate::gfile::{self, Info, Kind, Modified};
 
 /// What to do with a file a merge finds already where it puts one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,19 +43,29 @@ pub enum ExistingFiles {
     Replace,
 }
 
+/// The answer to the question about the files already there: what to do with them, and
+/// which files, as they were when it listed them, by their places at the destination.
+#[derive(Clone, Debug, Default)]
+pub struct Answer {
+    pub policy: ExistingFiles,
+    pub about: HashMap<PathBuf, Info>,
+}
+
 /// A file — or a link — already where the merge puts one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meeting {
     /// Where it is, at the destination.
     pub target: PathBuf,
+    /// What is there.
+    pub there: Info,
     /// Which of the two was changed later: `Greater` when the one being copied was. `None`
     /// where a backend keeps no times.
     pub newer: Option<Ordering>,
 }
 
 /// Why something cannot be put where a copy or a move puts it: one kind meeting another
-/// under one name, inside a merge — or, at the top, anything at all in a place that was free.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// under one name, inside a merge — or anything at all where nobody was asked about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Clash {
     /// A folder of the merge where a file is.
     FolderOntoFile,
@@ -61,10 +73,32 @@ pub enum Clash {
     FolderOntoLink,
     /// A file, or a link, of the merge where a folder is.
     FileOntoFolder,
-    /// Something turned up, after the question, in a place at the top that was free when it
-    /// was asked — another operation's, waiting for the same disk, or another program's.
-    /// Nobody answered about it, so it is left as it is ([`crate::copy_manager`]).
+    /// Something turned up, after the question, in a place that was free when it was asked —
+    /// another operation's, waiting for the same disk, or another program's. Nobody answered
+    /// about it, so it is left as it is ([`crate::copy_manager::Places`]).
     Arrived,
+    /// What is there is not what the question was about any more: the file was changed, or
+    /// another is in its place. Left as it is for the same reason.
+    Changed,
+    /// The place was taken by an earlier item of the same copy, called this. The two names
+    /// are one there: to a disk that does not tell the case of letters — FAT, exFAT, a
+    /// Windows share — or altogether, as two files on Google Drive may have one title.
+    OneName(String),
+}
+
+impl Clash {
+    /// Why an item — a folder, or a file or a link — cannot go over something of kind
+    /// `there`, if it cannot: a folder goes over nothing but a folder, and nothing else goes
+    /// over one.
+    pub fn of_kinds(folder: bool, there: Kind) -> Option<Self> {
+        match (folder, there) {
+            (true, Kind::Dir) => None,
+            (true, Kind::Symlink) => Some(Self::FolderOntoLink),
+            (true, _) => Some(Self::FolderOntoFile),
+            (false, Kind::Dir) => Some(Self::FileOntoFolder),
+            (false, _) => None,
+        }
+    }
 }
 
 /// What cannot be done, and is left out with everything under it.
@@ -79,6 +113,8 @@ pub struct Mismatch {
 pub struct Findings {
     pub meetings: Vec<Meeting>,
     pub mismatches: Vec<Mismatch>,
+    /// The folders of the merge that are there already, and are merged into in their turn.
+    pub folders: Vec<PathBuf>,
 }
 
 /// A plan settled for what is already at the destination.
@@ -86,6 +122,11 @@ pub struct Findings {
 pub struct Settled {
     /// What is still to be done.
     pub plan: CopyPlan,
+    /// The files to be written over, as they are there now, by their place.
+    pub over: HashMap<PathBuf, Info>,
+    /// The folders poured into, by their place: those merged into, and those of the merge
+    /// that are there already.
+    pub into: HashSet<PathBuf>,
     /// Files left as they were, by their place at the destination.
     pub kept: Vec<PathBuf>,
     /// What could not be done, by its place at the destination.
@@ -95,7 +136,7 @@ pub struct Settled {
 impl Settled {
     /// A plan with nothing at the destination to settle.
     pub fn unchanged(plan: CopyPlan) -> Self {
-        Settled { plan, kept: Vec::new(), mismatches: Vec::new() }
+        Settled { plan, ..Settled::default() }
     }
 }
 
@@ -139,23 +180,21 @@ pub fn look(
                 return Err(error).io_ctx(|| tr!("Metadata of {}", target.display()));
             }
         };
-        let mismatch = |clash| Mismatch { target: target.to_path_buf(), clash };
-        match (item, there.kind) {
-            (CopyItem::Directory { .. }, Kind::Dir) => {}
-            (CopyItem::Directory { .. }, kind) => {
-                let clash = if kind == Kind::Symlink {
-                    Clash::FolderOntoLink
-                } else {
-                    Clash::FolderOntoFile
-                };
-                findings.mismatches.push(mismatch(clash));
+        let folder = matches!(item, CopyItem::Directory { .. });
+        if let Some(clash) = Clash::of_kinds(folder, there.kind) {
+            findings.mismatches.push(Mismatch { target: target.to_path_buf(), clash });
+            if folder {
                 cut.push(target);
             }
-            (_, Kind::Dir) => findings.mismatches.push(mismatch(Clash::FileOntoFolder)),
-            (CopyItem::File { modified, .. } | CopyItem::Symlink { modified, .. }, _) => {
+            continue;
+        }
+        match item {
+            CopyItem::Directory { .. } => findings.folders.push(target.to_path_buf()),
+            CopyItem::File { modified, .. } | CopyItem::Symlink { modified, .. } => {
                 findings.meetings.push(Meeting {
                     target: target.to_path_buf(),
                     newer: newer(*modified, there.modified),
+                    there,
                 });
             }
         }
@@ -172,41 +211,53 @@ fn replaces(policy: ExistingFiles, newer: Option<Ordering>) -> bool {
     }
 }
 
-/// `plan` without what `policy` leaves as it is under `roots`, and without what cannot be
-/// done there. Blocking: [`look`] asks the destination about every item.
+/// `plan` without what `answer` leaves as it is under `roots`, without what cannot be done
+/// there, and without what would go over a file nobody was asked about. Blocking: [`look`]
+/// asks the destination about every item.
 pub fn settle(
     plan: CopyPlan,
     roots: &[PathBuf],
-    policy: ExistingFiles,
+    answer: &Answer,
     cancellable: Option<&gio::Cancellable>,
 ) -> FmResult<Settled> {
     if roots.is_empty() {
         return Ok(Settled::unchanged(plan));
     }
     let findings = look(&plan, roots, cancellable)?;
-    let kept: Vec<PathBuf> = findings
-        .meetings
-        .into_iter()
-        .filter(|meeting| !replaces(policy, meeting.newer))
-        .map(|meeting| meeting.target)
-        .collect();
+    let mut settled = Settled {
+        into: roots.iter().cloned().chain(findings.folders).collect(),
+        mismatches: findings.mismatches,
+        ..Settled::default()
+    };
+    // The folders that cannot be made there go with everything under them.
+    let cut: Vec<PathBuf> =
+        settled.mismatches.iter().map(|mismatch| mismatch.target.clone()).collect();
+    let mut left = HashSet::new();
+    for Meeting { target, there, newer } in findings.meetings {
+        let unasked = match answer.about.get(&target) {
+            // What is kept is kept whatever it is.
+            _ if answer.policy == ExistingFiles::Keep => None,
+            Some(seen) if there.still(seen) => None,
+            Some(_) => Some(Clash::Changed),
+            None => Some(Clash::Arrived),
+        };
+        if unasked.is_none() && replaces(answer.policy, newer) {
+            settled.over.insert(target, there);
+            continue;
+        }
+        left.insert(target.clone());
+        match unasked {
+            Some(clash) => settled.mismatches.push(Mismatch { target, clash }),
+            None => settled.kept.push(target),
+        }
+    }
 
-    let left: HashSet<&Path> = kept.iter().map(PathBuf::as_path).collect();
-    let mut settled = plan;
-    settled.items.retain(|item| {
+    settled.plan = plan;
+    settled.plan.retain(|_, item| {
         let target = item.target();
-        !left.contains(target)
-            && !findings.mismatches.iter().any(|mismatch| target.starts_with(&mismatch.target))
+        !left.contains(target) && !cut.iter().any(|place| target.starts_with(place))
     });
-    settled.total_bytes = settled
-        .items
-        .iter()
-        .map(|item| match item {
-            CopyItem::File { size, .. } => *size,
-            _ => 0,
-        })
-        .sum();
-    Ok(Settled { plan: settled, kept, mismatches: findings.mismatches })
+    Ok(settled)
 }
 
 #[cfg(test)]
@@ -253,8 +304,19 @@ mod tests {
             .unwrap()
         }
 
+        /// The answer `policy` about what is there now.
+        fn answer(&self, policy: ExistingFiles) -> Answer {
+            let found = look(&self.plan(), std::slice::from_ref(&self.dest), None).unwrap();
+            let about = found.meetings.into_iter().map(|met| (met.target, met.there)).collect();
+            Answer { policy, about }
+        }
+
         fn settle(&self, policy: ExistingFiles) -> Settled {
-            settle(self.plan(), std::slice::from_ref(&self.dest), policy, None).unwrap()
+            self.settle_by(&self.answer(policy))
+        }
+
+        fn settle_by(&self, answer: &Answer) -> Settled {
+            settle(self.plan(), std::slice::from_ref(&self.dest), answer, None).unwrap()
         }
 
         fn targets(settled: &Settled) -> Vec<PathBuf> {
@@ -276,13 +338,17 @@ mod tests {
         changed_at(&merge.dest.join("sub/b.txt"), 2_000);
 
         let findings = look(&merge.plan(), std::slice::from_ref(&merge.dest), None).unwrap();
+        let met: Vec<_> =
+            findings.meetings.iter().map(|met| (met.target.clone(), met.newer)).collect();
         assert_eq!(
-            findings.meetings,
+            met,
             [
-                Meeting { target: merge.dest.join("a.txt"), newer: Some(Ordering::Greater) },
-                Meeting { target: merge.dest.join("sub/b.txt"), newer: Some(Ordering::Less) },
+                (merge.dest.join("a.txt"), Some(Ordering::Greater)),
+                (merge.dest.join("sub/b.txt"), Some(Ordering::Less)),
             ]
         );
+        assert_eq!(findings.meetings[0].there.size, "there".len() as u64);
+        assert_eq!(findings.folders, [merge.dest.join("sub")]);
         assert!(findings.mismatches.is_empty());
     }
 
@@ -327,6 +393,61 @@ mod tests {
         let settled = merge.settle(ExistingFiles::Replace);
         assert!(settled.kept.is_empty());
         assert!(Merge::targets(&settled).contains(&merge.dest.join("a.txt")));
+        assert!(settled.over.contains_key(&merge.dest.join("a.txt")));
+        assert_eq!(settled.into, HashSet::from([merge.dest.clone()]));
+    }
+
+    /// "Replace all" and "Replace older", given to the files the question listed, went for
+    /// whatever was in the folder when the copy's turn came: a photo another move had just put
+    /// there, its original gone from the card, was replaced without anybody being asked.
+    #[test]
+    fn an_answer_is_about_the_files_it_was_given_for() {
+        for policy in [ExistingFiles::Replace, ExistingFiles::ReplaceOlder] {
+            let merge = Merge::new();
+            for name in ["asked.txt", "changed.txt", "arrived.txt"] {
+                write(&merge.source.join(name), "copied");
+                changed_at(&merge.source.join(name), 9_000);
+            }
+            for name in ["asked.txt", "changed.txt"] {
+                write(&merge.dest.join(name), "there");
+                changed_at(&merge.dest.join(name), 1_000);
+            }
+            let answer = merge.answer(policy);
+            // The same size, and older than what is copied: only the date tells it apart.
+            write(&merge.dest.join("changed.txt"), "other");
+            changed_at(&merge.dest.join("changed.txt"), 2_000);
+            write(&merge.dest.join("arrived.txt"), "new here");
+            changed_at(&merge.dest.join("arrived.txt"), 2_000);
+
+            let settled = merge.settle_by(&answer);
+
+            assert_eq!(
+                settled.mismatches,
+                [
+                    Mismatch { target: merge.dest.join("arrived.txt"), clash: Clash::Arrived },
+                    Mismatch { target: merge.dest.join("changed.txt"), clash: Clash::Changed },
+                ],
+                "{policy:?}"
+            );
+            let over: Vec<_> = settled.over.keys().collect();
+            assert_eq!(over, [&merge.dest.join("asked.txt")], "{policy:?}");
+            assert_eq!(settled.plan.file_count(), 1, "{policy:?}");
+            assert!(settled.kept.is_empty(), "{policy:?}");
+        }
+    }
+
+    /// Kept, a file is kept whatever has become of it, and there is nothing to name.
+    #[test]
+    fn what_turned_up_is_kept_with_the_rest_when_that_is_the_answer() {
+        let merge = Merge::new();
+        write(&merge.source.join("a.txt"), "copied");
+        let answer = merge.answer(ExistingFiles::Keep);
+        write(&merge.dest.join("a.txt"), "new here");
+
+        let settled = merge.settle_by(&answer);
+
+        assert_eq!(settled.kept, [merge.dest.join("a.txt")]);
+        assert!(settled.mismatches.is_empty() && settled.over.is_empty());
     }
 
     /// A folder of the merge meeting a link to a folder used to pour into wherever the link
@@ -377,7 +498,7 @@ mod tests {
 
         let plan = merge.plan();
         let count = plan.items.len();
-        let settled = settle(plan, &[], ExistingFiles::Keep, None).unwrap();
+        let settled = settle(plan, &[], &Answer::default(), None).unwrap();
         assert_eq!(settled.plan.items.len(), count);
         assert!(settled.kept.is_empty());
     }

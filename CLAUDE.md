@@ -187,11 +187,11 @@ to exist on the machine — see "the locale is pinned" in tests/gui/CLAUDE.md �
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 312 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 314 passed.
 # What a GNOME 50 session is; see "the Wayland run" in tests/gui/CLAUDE.md.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~26 min → 307 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~26 min → 309 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -255,6 +255,10 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
 - **Every file operation goes through GIO** ([gfile.rs](src/gfile.rs)), and a file GIO
   hands back is named with `gfile::path_of`, never `path()`, which an `admin://` file does
   not have. See [File operations](docs/dev/file-operations.md).
+- **Nothing is written over or deleted unless the user answered about it**, and only while it
+  is still what they were shown: the answer carries it (`Info::still`), and everything else is
+  made only as new. A name may be another's place too — FAT does not tell the case of letters.
+  See [File operations](docs/dev/file-operations.md).
 - **A dialog whose answer carries an operation answers when it is closed**, and a modal one
   closes before its answer runs. See [Windows, dialogs and keys](docs/dev/windows-and-dialogs.md).
 - **No window is kept hidden**: GTK 4.14 crashes under any AT-SPI client with one about.

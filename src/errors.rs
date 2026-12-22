@@ -28,7 +28,16 @@ pub type FmResult<T> = Result<T, FmError>;
 
 impl FmError {
     /// Wraps a `std::io::Error` with the operation and path it came from.
+    ///
+    /// A GIO call whose `Cancellable` was cancelled comes back as an `io::Error` like any
+    /// other; it is recognised here and becomes [`Self::Cancelled`], so a cancelled copy
+    /// reads as cancelled whichever call it was stopped in. Here, and not only in
+    /// [`IoContext::io_ctx`]: a copy stopped just as it was making a file, whose error is
+    /// looked at before it is wrapped, said that it had failed.
     pub fn io(source: std::io::Error, context: impl Into<String>) -> Self {
+        if crate::gfile::is_cancelled(&source) {
+            return Self::Cancelled;
+        }
         Self::Io { source, context: context.into() }
     }
 
@@ -50,17 +59,9 @@ pub trait IoContext<T> {
 }
 
 impl<T> IoContext<T> for std::io::Result<T> {
-    /// A GIO call whose `Cancellable` was cancelled comes back as an `io::Error` like any
-    /// other; it is recognised here and becomes [`FmError::Cancelled`], so a cancelled copy
-    /// reads as cancelled whichever call it was stopped in.
+    /// By [`FmError::io`]: a call that was cancelled comes out as [`FmError::Cancelled`].
     fn io_ctx(self, context: impl FnOnce() -> String) -> FmResult<T> {
-        self.map_err(|e| {
-            if crate::gfile::is_cancelled(&e) {
-                FmError::Cancelled
-            } else {
-                FmError::io(e, context())
-            }
-        })
+        self.map_err(|error| FmError::io(error, context()))
     }
 }
 

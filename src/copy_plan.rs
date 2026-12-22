@@ -131,6 +131,24 @@ impl CopyPlan {
         !self.skipped.is_empty() || !self.misnamed.is_empty()
     }
 
+    /// Leaves in the plan only the items `keep` says, each asked about with its number in it,
+    /// and its size to be theirs.
+    pub fn retain(&mut self, mut keep: impl FnMut(usize, &CopyItem) -> bool) {
+        let mut index = 0;
+        self.items.retain(|item| {
+            index += 1;
+            keep(index - 1, item)
+        });
+        self.total_bytes = self
+            .items
+            .iter()
+            .map(|item| match item {
+                CopyItem::File { size, .. } => *size,
+                _ => 0,
+            })
+            .sum();
+    }
+
     /// How many files the plan holds.
     ///
     /// Counted off the items rather than carried as a field: a field would have to be

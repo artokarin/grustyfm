@@ -831,6 +831,75 @@ def test_a_second_copy_onto_the_same_disk_waits_its_turn(app):
 
 
 @NEEDS_KEYBOARD
+def test_of_two_copies_answered_about_one_file_the_second_leaves_the_first():
+    """Two cards copied one after the other onto a busy disk, each holding a photo.jpg, and
+    "Заменить" answered twice about the one there. The answers are about that file: the
+    first replaces it, and the second, finding the first one's photo in its place, leaves it
+    alone and says so. The second used to go over it, whatever it was."""
+    files = {
+        "gamma.log": "",
+        "one/photo.jpg": "card one",
+        "two/photo.jpg": "card two",
+        "subdir/photo.jpg": "old",
+    }
+    with App(files=files, copy_limit=COPY_LIMIT) as app:
+        _big_copy_paused(app)
+        for card in ("one", "two"):
+            app.enter(card)
+            app.focus_row("photo.jpg")
+            app.press("F5")
+            dialog = app.wait_for_dialog("Копировать файлы")
+            app.click("Копировать", root=dialog)
+            app.click("Заменить", root=app.wait_for_dialog("Конфликт при копировании"))
+            app.wait_for_dialog_closed("Конфликт при копировании")
+            app.enter("..")
+        with open(app.path("subdir", "photo.jpg")) as handle:
+            assert handle.read() == "old", "a copy did not wait its turn"
+
+        _finish_big_copy(app)
+        said = app.wait_for_dialog("Не всё скопировано")
+        assert any(
+            (label.get_name() or "").startswith('"photo.jpg" в папке назначения изменилось')
+            for label in app.find_all("label", root=said, depth=DIALOG_DEPTH)
+        ), "nothing said why the second photo was not copied"
+        with open(app.path("subdir", "photo.jpg")) as handle:
+            assert handle.read() == "card one", "the second card's photo went over the first's"
+
+
+@NEEDS_KEYBOARD
+def test_a_copy_stopped_on_the_second_folder_puts_back_only_that_one():
+    """F5 of two folders with "Заменить" for both, stopped on the second: the first is the
+    new one, whole, and the second the old one. Both used to be moved aside at the start,
+    and both put back at a stop, over whatever was in their places by then."""
+    files = {
+        "a/new.txt": "new",
+        "big/gamma.log": "",
+        "subdir/a/old.txt": "old",
+        "subdir/big/old.txt": "old",
+    }
+    with App(files=files, copy_limit=COPY_LIMIT) as app:
+        with open(app.path("big", "gamma.log"), "wb") as handle:
+            handle.truncate(BIG)
+        _right_panel_into_subdir(app)
+        app.focus_row("a")
+        app.mark_current_row()
+        app.mark_current_row()
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.click("Копировать", root=dialog)
+        app.click("Заменить все папки", root=app.wait_for_dialog("Конфликт при копировании"))
+        copy = "Копирование 2 объектов"
+        app.click_operation("Пауза", copy)
+        _wait_until(lambda: app.exists("subdir", "big", "gamma.log"), "the second folder was not begun")
+        app.click_operation("Отменить", copy)
+        app.wait_for_operations_done()
+
+        assert sorted(os.listdir(app.path("subdir"))) == ["a", "big"], "something was left beside"
+        assert os.listdir(app.path("subdir", "a")) == ["new.txt"], "the first folder was put back"
+        assert os.listdir(app.path("subdir", "big")) == ["old.txt"], "the second was not"
+
+
+@NEEDS_KEYBOARD
 def test_a_move_asks_everything_first_and_then_moves(app):
     """Both names are taken: both questions come before anything moves, then the move
     goes on its own and says how it went."""

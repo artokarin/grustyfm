@@ -115,13 +115,12 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   bytestrings, `b'…'`, which carry a NUL that reading strips), the titles as the panel
   showed them, how many were asked for against how many were done ("3 of 5"), how it ended
   and whether it was undone. A copy marks each item **`fresh`** when nothing stood at its
-  destination before — asked on the worker before anything is displaced, since a folder
-  being replaced is moved aside first — and a move marks one it poured into a folder that
-  was there **`merged`**. The two share the item's one flag in the file, a copy's and a
+  destination before (`Places::made`: the engine knows how each item went), and a move marks
+  one it poured into a folder that was there **`merged`**. The two share the item's one flag in the file, a copy's and a
   move's, rather than making a new version of it: a build that cannot read the file starts
   the journal afresh and loses every operation at its next write, and an installed build
   older than the one being tried reads the same file. **A copy keeps what it did**, not
-  what its plan held: stopped or failed halfway, only what it came to (`Tops::done` in
+  what its plan held: stopped or failed halfway, only what it came to (`Places::done` in
   [copy_manager.rs](../../src/copy_manager.rs)), and one that did nothing is not journalled
   at all — it held Ctrl+Z on an error dialog about files that were never there, every press.
   A `fresh` item keeps **`made`** too, what the copy was like when it ended

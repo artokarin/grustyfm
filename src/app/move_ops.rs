@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::copy_manager::WriteMode;
+use crate::copy_manager::{Places, Standing, WriteMode};
 use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
@@ -13,17 +13,34 @@ use tr::tr;
 use tracing::{debug, error, info, warn};
 
 use super::AppWindow;
-use super::copy_ops::{CopyOptions, ExistingDir, KindClash, ReplaceAll};
+use super::copy_ops::{CopyOptions, KindClash, ReplaceAll, clash_message};
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
 use super::transfer_dialog::Transfer;
 use crate::destination::Arrival;
+use crate::gfile::{Info, Kind};
 use crate::journal::Journalled;
+use crate::merge::{Clash, Mismatch};
 use crate::transfer_look::Looked;
 
 /// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
 pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
 /// Whether a move runs with no progress window — what the dialog's switch starts from.
 pub(crate) const MOVE_IN_BACKGROUND_KEY: &str = "move-in-background";
+
+/// What becomes of a directory that already occupies the destination name.
+///
+/// "Replace" used to mean this silently and only ever one way: the files were poured
+/// into the directory that was already there, and whatever it held besides survived.
+/// For a file that is what replacing means; for a directory it is merging, which is a
+/// different thing, so the user is now asked which one they meant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ExistingDir {
+    /// Pour what is moved into the directory that is already there.
+    #[default]
+    Merge,
+    /// Take the directory that is already there away first.
+    Replace,
+}
 
 /// How one item fared.
 ///
@@ -40,9 +57,9 @@ enum MoveOutcome {
     },
     /// Failed, with the sentence that says why.
     Failed(String),
-    /// Something turned up, after the question, in its free place at the destination —
-    /// this one: left as it is, and nothing moved ([`crate::copy_manager::Tops`]).
-    Arrived(PathBuf),
+    /// Its place at the destination is taken by something the user did not answer about:
+    /// that is left as it is, and nothing moved ([`Places`]).
+    LeftOut(Mismatch),
     /// The user stopped the operation. Unlike a failure, that is an answer about the whole
     /// of it, so the items after this one are not tried.
     Cancelled,
@@ -80,39 +97,39 @@ impl MoveSituation {
         }
     }
 
-    /// Reads the facts off the disk.
+    /// Reads the facts off the disk, `there` being what is at the target now.
     ///
     /// Every one of them without following links, because a link is its own kind of
     /// object: a link to a folder sitting at the destination is a **file** here. A move
     /// swaps it whole, and merging into whatever it points at — possibly far outside the
     /// target folder — is never what was asked for. The conflict dialog describes it the
     /// same way, and for the same reason.
-    fn look_at(source: &Path, target: &Path, target_dir: &Path, existing_dir: ExistingDir) -> Self {
-        use crate::gfile::{self, Kind};
-        let target_info = gfile::query(target, false, None);
+    fn look_at(
+        source: &Path,
+        there: Option<&Info>,
+        target_dir: &Path,
+        existing_dir: ExistingDir,
+    ) -> Self {
         Self {
-            target_exists: target_info.is_ok(),
-            target_is_dir: target_info.is_ok_and(|info| info.kind == Kind::Dir),
-            source_is_dir: gfile::is_dir(source),
-            same_filesystem: gfile::same_filesystem(source, target_dir),
+            target_exists: there.is_some(),
+            target_is_dir: there.is_some_and(|there| there.kind == Kind::Dir),
+            source_is_dir: crate::gfile::is_dir(source),
+            same_filesystem: crate::gfile::same_filesystem(source, target_dir),
             existing_dir,
         }
     }
 }
 
-/// How one move is actually carried out.
-///
-/// `replace_existing_dir` is the same idea as `copy_async`'s `replace_dirs`, and it is the
-/// same list on both paths: there is a real directory at the destination and it is to be
-/// taken aside first. It is never set for a file — `DisplacedDirs` would move the file
-/// aside and delete it for nothing: replacing a file is what the copy and the move do
-/// anyway.
+/// How one move is actually carried out. What stands at the destination, and may be replaced,
+/// each of the two deals with by the answer about it: a folder is moved aside first, a file is
+/// replaced by the move or the copy itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MoveMechanism {
-    /// `fs::rename`: instant and atomic, and it replaces a file or a link on its own.
-    Rename { replace_existing_dir: bool },
-    /// The copy plan and the copy engine, then `remove_moved_items`.
-    CopyThenDelete { replace_existing_dir: bool },
+    /// A rename: instant and atomic.
+    Rename,
+    /// The copy plan and the copy engine, then `remove_moved_items`; `merging` when it pours
+    /// into the folder there.
+    CopyThenDelete { merging: bool },
     /// The two sides are of different kinds, which no answer in the dialog is about.
     Refused(KindClash),
 }
@@ -123,45 +140,29 @@ enum MoveMechanism {
 /// filesystem, no thread pool. Every arm is one row of it.
 fn choose_move_mechanism(situation: MoveSituation) -> MoveMechanism {
     match situation {
-        // Nothing in the way, so the answer about an existing directory is not consulted.
-        MoveSituation { target_exists: false, same_filesystem: true, .. } => {
-            MoveMechanism::Rename { replace_existing_dir: false }
-        }
-        MoveSituation { target_exists: false, same_filesystem: false, .. } => {
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
-        }
-
         // Mismatched kinds. `rename` answers ENOTDIR and EISDIR, and the copy engine
         // fails just as surely a few hundred files later — neither "Replace" nor "Merge"
         // describes anything that could happen here.
-        MoveSituation { target_is_dir: false, source_is_dir: true, .. } => {
-            MoveMechanism::Refused(KindClash::FolderOntoFile)
-        }
-        MoveSituation { target_is_dir: true, source_is_dir: false, .. } => {
-            MoveMechanism::Refused(KindClash::FileOntoFolder)
-        }
+        MoveSituation {
+            target_exists: true, target_is_dir: false, source_is_dir: true, ..
+        } => MoveMechanism::Refused(KindClash::FolderOntoFile),
+        MoveSituation {
+            target_exists: true, target_is_dir: true, source_is_dir: false, ..
+        } => MoveMechanism::Refused(KindClash::FileOntoFolder),
 
-        // A file or a link over a file or a link. `rename` replaces it atomically and the
-        // copy engine renames its temporary file over it, so neither needs displacing —
-        // `existing_dir` is an answer about directories and is ignored here on purpose.
-        MoveSituation { target_is_dir: false, same_filesystem: true, .. } => {
-            MoveMechanism::Rename { replace_existing_dir: false }
-        }
-        MoveSituation { target_is_dir: false, same_filesystem: false, .. } => {
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
-        }
+        // A folder merged into a folder. `rename` cannot merge: it replaces the destination or
+        // refuses it. So merging within one volume costs exactly what merging across two costs.
+        MoveSituation {
+            target_exists: true,
+            target_is_dir: true,
+            existing_dir: ExistingDir::Merge,
+            ..
+        } => MoveMechanism::CopyThenDelete { merging: true },
 
-        // A folder over a folder: the one case the dialog's two answers are about.
-        MoveSituation { existing_dir: ExistingDir::Replace, same_filesystem: true, .. } => {
-            MoveMechanism::Rename { replace_existing_dir: true }
-        }
-        MoveSituation { existing_dir: ExistingDir::Replace, same_filesystem: false, .. } => {
-            MoveMechanism::CopyThenDelete { replace_existing_dir: true }
-        }
-        // `rename` cannot merge: it replaces the destination or refuses it. So merging
-        // within one volume costs exactly what merging across two costs.
-        MoveSituation { existing_dir: ExistingDir::Merge, .. } => {
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
+        // Nothing in the way, or something to be replaced.
+        MoveSituation { same_filesystem: true, .. } => MoveMechanism::Rename,
+        MoveSituation { same_filesystem: false, .. } => {
+            MoveMechanism::CopyThenDelete { merging: false }
         }
     }
 }
@@ -210,13 +211,13 @@ enum SourceRemoval {
 /// data.
 ///
 /// The copies in `undated` are given their source's date here, between the look at the source
-/// and its deletion: [`crate::copy_manager::Tops::undated`] says why not before.
+/// and its deletion: [`Places::undated`] says why not before.
 fn remove_moved_items(
     plan: &CopyPlan,
     source: &Path,
     undated: &std::collections::HashSet<PathBuf>,
 ) -> SourceRemoval {
-    use crate::gfile::{self, Kind};
+    use crate::gfile;
     let dates = crate::copy_manager::Dates::default();
     let mut first_error = None;
 
@@ -267,7 +268,7 @@ fn remove_moved_items(
 
 /// How many files and links are at `path` and under it. Blocking.
 fn files_under(path: &Path) -> usize {
-    use crate::gfile::{self, Kind};
+    use crate::gfile;
     // A loop over a stack of its own: a call for each folder overflowed the thread's stack
     // in a tree some thousands of folders deep.
     let mut count = 0;
@@ -311,7 +312,7 @@ impl MoveTally {
 }
 
 /// One item to move, as the questions left it: where from, where to, and what to do with
-/// a folder already there.
+/// what is already there.
 #[derive(Clone, Debug)]
 struct Planned {
     source: PathBuf,
@@ -319,10 +320,30 @@ struct Planned {
     /// The folder `target` is in, and the name given there, if one was: what a copy of it
     /// is planned into and named by.
     arrival: Arrival,
-    existing_dir: ExistingDir,
-    /// Nothing was at `target` when it was asked about, so nobody answered what to do with
-    /// anything there: it goes only where nothing is still ([`crate::copy_manager::Tops`]).
-    free: bool,
+    /// What was answered about what stood at `target`. `None`: nothing did, so nobody answered
+    /// about anything there, and it goes only where nothing is still ([`Places`]).
+    standing: Option<Standing>,
+}
+
+impl Planned {
+    /// Why it cannot go to its place, `there` being what is in it now: something nobody
+    /// answered about — another move's, that went first while this one waited for the same
+    /// disk, or another program's.
+    fn left_out(&self, there: Option<&Info>) -> Option<Clash> {
+        match (&self.standing, there?) {
+            (None, _) => Some(Clash::Arrived),
+            (Some(Standing::Replace(seen)), there) if !there.still(seen) => Some(Clash::Changed),
+            (Some(_), _) => None,
+        }
+    }
+
+    /// The answer about a folder in its place, as [`choose_move_mechanism`] takes it.
+    fn existing_dir(&self) -> ExistingDir {
+        match self.standing {
+            Some(Standing::Replace(_)) => ExistingDir::Replace,
+            Some(Standing::Merge) | None => ExistingDir::Merge,
+        }
+    }
 }
 
 /// What the questions before a move came to.
@@ -338,6 +359,8 @@ struct Decisions {
     cancelled: bool,
     /// The items answered "Merge": what is in their folders already is asked about next.
     merges: Vec<super::merge_question::Pour>,
+    /// What was answered about it.
+    files: crate::merge::Answer,
     /// The places the items planned so far go to: a later item of the same name is left
     /// out, as [`super::copy_ops::ConflictResolution::taken`] has it for a copy.
     claimed: std::collections::HashSet<PathBuf>,
@@ -383,19 +406,16 @@ struct Asking {
 /// them is: so that the plans of those that copy are known, and the bar is the whole
 /// move's.
 enum Step {
-    Rename {
-        replace_existing_dir: bool,
-    },
-    /// The plan settled for what a folder merged into holds already; `merging` when it
-    /// pours into one.
+    Rename,
+    /// The plan settled for what a folder merged into holds already, and the places it goes
+    /// to; `merging` when it pours into one.
     Copy {
-        settled: crate::merge::Settled,
-        replace_existing_dir: bool,
+        settled: Box<(crate::merge::Settled, Places)>,
         merging: bool,
     },
     Refused(String),
-    /// Free when it was asked about, its place is taken now ([`MoveOutcome::Arrived`]).
-    Arrived,
+    /// Its place is taken by something nobody answered about ([`MoveOutcome::LeftOut`]).
+    LeftOut(Clash),
 }
 
 /// What the operation's thread hands back.
@@ -405,8 +425,8 @@ struct MoveRun {
     left_behind: Vec<(PathBuf, String)>,
     /// Moved all but this many files, which stay where they were: a toast each.
     left: Vec<(PathBuf, usize)>,
-    /// What a merge could not do, under the folder moved into.
-    mismatches: Vec<crate::merge::Mismatch>,
+    /// What was not moved, its place at the destination being taken.
+    mismatches: Vec<Mismatch>,
     /// What the copies left out — online documents, special files — said in a toast each.
     skipped: Vec<String>,
     /// What replacing a folder left beside its place under a hidden name: not put back
@@ -541,20 +561,14 @@ impl AppWindow {
                     SymlinkMode::Preserve,
                     move |answer| {
                         let mut decisions = decisions;
-                        let existing_files = answer.unwrap_or_else(|| {
+                        match answer {
+                            Some(files) => decisions.files = files,
                             // Called off: nothing moves — said as a cancelled move is, which also
                             // lets an undo that asked go.
-                            decisions.cancelled = true;
-                            Default::default()
-                        });
+                            None => decisions.cancelled = true,
+                        }
                         Self::start_moving(
-                            &window,
-                            &items,
-                            decisions,
-                            asked,
-                            began,
-                            journalled,
-                            CopyOptions { existing_files, ..options },
+                            &window, &items, decisions, asked, began, journalled, options,
                         )
                     },
                 );
@@ -608,18 +622,10 @@ impl AppWindow {
                 asking.decisions.refuse_duplicate(&target);
                 continue;
             }
-            if item.there.is_none() {
-                // Nothing in the way, so the answer about an existing directory is never
-                // consulted.
-                asking.decisions.plan(Planned {
-                    source,
-                    target,
-                    arrival,
-                    existing_dir: ExistingDir::default(),
-                    free: true,
-                });
+            let Some(there) = item.there.clone() else {
+                asking.decisions.plan(Planned { source, target, arrival, standing: None });
                 continue;
-            }
+            };
 
             // The kinds are checked before the question is asked: none of the answers on
             // offer describes anything that could happen when a folder meets a file. The
@@ -637,13 +643,8 @@ impl AppWindow {
             if asking.replace_all.covers(folder) {
                 // "Replace all" carries the replacing answer to every item of its kind it
                 // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
-                asking.decisions.plan(Planned {
-                    source,
-                    target,
-                    arrival,
-                    existing_dir: ExistingDir::Replace,
-                    free: false,
-                });
+                let standing = Some(Standing::Replace(there));
+                asking.decisions.plan(Planned { source, target, arrival, standing });
                 continue;
             }
 
@@ -660,26 +661,25 @@ impl AppWindow {
                 move |decision| {
                     // An Fn callback, so the state is cloned on every call
                     let mut asking = asking.clone();
-                    let mut plan = |existing_dir| {
+                    let mut plan = |standing| {
                         asking.decisions.plan(Planned {
                             source: source.clone(),
                             target: target.clone(),
                             arrival: arrival.clone(),
-                            existing_dir,
-                            free: false,
+                            standing: Some(standing),
                         });
                     };
                     match decision {
-                        ReplaceDecision::Replace => plan(ExistingDir::Replace),
+                        ReplaceDecision::Replace => plan(Standing::Replace(there.clone())),
                         ReplaceDecision::ReplaceAll => {
-                            plan(ExistingDir::Replace);
+                            plan(Standing::Replace(there.clone()));
                             asking.replace_all.set(folder);
                         }
                         // Offered only when there is a real directory on both sides
                         // (`can_merge`). This is the one answer `rename` cannot express,
                         // so it costs a copy and a delete even within one volume.
                         ReplaceDecision::Merge => {
-                            plan(ExistingDir::Merge);
+                            plan(Standing::Merge);
                             asking.decisions.merges.push(super::merge_question::Pour {
                                 source: source.clone(),
                                 target: target.clone(),
@@ -721,7 +721,6 @@ impl AppWindow {
         options: CopyOptions,
     ) {
         let write_mode = options.write_mode;
-        let existing_files = options.existing_files;
         let tally = MoveTally { failed: decisions.refused, began, ..MoveTally::default() };
         if decisions.cancelled || decisions.planned.is_empty() {
             let window = window.downcast_ref::<AppWindow>();
@@ -732,7 +731,7 @@ impl AppWindow {
         // Answered "Merge", not merely left at the default an item with nothing in its way
         // has: counted so, every move looked like a merge and took a turn at its disk.
         let merges = !decisions.merges.is_empty();
-        let planned = decisions.planned;
+        let (planned, files) = (decisions.planned, decisions.files);
         let footprint = crate::operations::Footprint::Move {
             moves: planned
                 .iter()
@@ -757,13 +756,7 @@ impl AppWindow {
             move |id, progress| {
                 let ui = glib::thread_guard::ThreadGuard::new(window);
                 crate::thread_pool::spawn_own("operation", move || {
-                    let run = Self::carry_out_moves(
-                        &planned,
-                        tally,
-                        &progress,
-                        write_mode,
-                        existing_files,
-                    );
+                    let run = Self::carry_out_moves(&planned, tally, &progress, write_mode, &files);
                     glib::idle_add_once(move || {
                         let window = ui.into_inner();
                         Self::finish_moving(&window, id, &planned, run, asked, journalled);
@@ -783,16 +776,15 @@ impl AppWindow {
         tally: MoveTally,
         progress: &crate::progress_dialog::MultiFileProgressReporter,
         write_mode: WriteMode,
-        existing_files: crate::merge::ExistingFiles,
+        files: &crate::merge::Answer,
     ) -> MoveRun {
         let cancellable = Some(&progress.cancellable);
-        // The plan of what copying `item` takes, settled for what a folder merged into
-        // holds already — `merging` says it pours into one. The folder merged into is the
-        // one the plan makes at the top: on Google Drive the target a native move would
-        // take ends in an id, and the copy goes by the title. Named only by a name the
-        // user gave: otherwise a copy's plan names it itself, as F5's does — the target may
-        // end in a Drive id, which a native move keeps and a copy would turn into the title.
-        let plan_of = |item: &Planned, merging: bool| {
+        // The plan of what copying `item` takes, settled by the answers: about its place, which
+        // is the one the plan makes at the top, and about the files in a folder it is merged
+        // into. Named only by a name the user gave: otherwise a copy's plan names it itself, as
+        // F5's does — the target may end in a Drive id, which a native move keeps and a copy
+        // would turn into the title.
+        let plan_of = |item: &Planned| {
             let folder = item.arrival.folder.as_path();
             let plan = crate::copy_plan::build_copy_plan_named(
                 std::slice::from_ref(&item.source),
@@ -802,19 +794,12 @@ impl AppWindow {
                 SymlinkMode::Preserve,
                 cancellable,
             )?;
-            let roots: Vec<PathBuf> = plan
-                .items
+            let answers = item
+                .standing
                 .iter()
-                .filter_map(|planned| match planned {
-                    CopyItem::Directory { target, .. }
-                        if merging && target.parent() == Some(folder) =>
-                    {
-                        Some(target.clone())
-                    }
-                    _ => None,
-                })
+                .map(|standing| (item.source.clone(), standing.clone()))
                 .collect();
-            crate::merge::settle(plan, &roots, existing_files, cancellable)
+            Places::settle(plan, folder, &answers, files, cancellable)
         };
 
         let mut steps = Vec::with_capacity(planned.len());
@@ -822,33 +807,26 @@ impl AppWindow {
             if progress.checkpoint() {
                 return MoveRun::stopped(tally, Vec::new(), true);
             }
-            let situation = MoveSituation::look_at(
-                &item.source,
-                &item.target,
-                &item.arrival.folder,
-                item.existing_dir,
-            );
-            // Free when it was asked about, and taken since — by a move that went first,
-            // waiting for the same disk, or by another program: nobody answered about what
-            // is there, so it is left as it is.
-            if item.free && situation.target_exists {
-                steps.push(Step::Arrived);
+            let there = crate::gfile::query(&item.target, false, None).ok();
+            if let Some(clash) = item.left_out(there.as_ref()) {
+                steps.push(Step::LeftOut(clash));
                 continue;
             }
+            let situation = MoveSituation::look_at(
+                &item.source,
+                there.as_ref(),
+                &item.arrival.folder,
+                item.existing_dir(),
+            );
             steps.push(match choose_move_mechanism(situation) {
-                MoveMechanism::Rename { replace_existing_dir } => {
-                    Step::Rename { replace_existing_dir }
-                }
-                MoveMechanism::CopyThenDelete { replace_existing_dir } => {
-                    let merging = !replace_existing_dir && situation.target_is_dir;
-                    match plan_of(item, merging) {
-                        Ok(settled) => Step::Copy { settled, replace_existing_dir, merging },
-                        Err(error) if error.is_cancelled() => {
-                            return MoveRun::stopped(tally, Vec::new(), true);
-                        }
-                        Err(error) => Step::Refused(error.to_string()),
+                MoveMechanism::Rename => Step::Rename,
+                MoveMechanism::CopyThenDelete { merging } => match plan_of(item) {
+                    Ok(settled) => Step::Copy { settled: Box::new(settled), merging },
+                    Err(error) if error.is_cancelled() => {
+                        return MoveRun::stopped(tally, Vec::new(), true);
                     }
-                }
+                    Err(error) => Step::Refused(error.to_string()),
+                },
                 // Reachable even though the questions checked for this: the disk can
                 // change in between.
                 MoveMechanism::Refused(clash) => {
@@ -858,52 +836,64 @@ impl AppWindow {
         }
         let (bytes, files) = steps.iter().fold((0, 0), |(bytes, files), step| match step {
             Step::Copy { settled, .. } => {
-                (bytes + settled.plan.total_bytes, files + settled.plan.file_count())
+                (bytes + settled.0.plan.total_bytes, files + settled.0.plan.file_count())
             }
             _ => (bytes, files),
         });
         progress.set_total(bytes, files);
 
+        // Two items under names the disk takes for one: the second does not go over the first,
+        // whose original is gone, whatever was answered about what stood there before.
+        let twins = crate::copy_manager::twins(planned.iter().map(|item| item.target.as_path()));
+        let mut went = std::collections::HashSet::new();
+
         let mut run = MoveRun::stopped(tally, Vec::new(), false);
-        for (item, step) in planned.iter().zip(steps) {
+        for (index, (item, mut step)) in planned.iter().zip(steps).enumerate() {
             if progress.checkpoint() {
                 run.cancelled = true;
                 return run;
             }
+            let arrived = |earlier| went.contains(&earlier);
+            if let Some(earlier) = crate::copy_manager::taken_by(&twins, index, arrived, |index| {
+                planned[index].target.as_path()
+            }) {
+                let name = earlier.file_name().unwrap_or_default().to_string_lossy();
+                step = Step::LeftOut(Clash::OneName(name.into_owned()));
+            }
             let merged = matches!(step, Step::Copy { merging: true, .. });
+            let left_out =
+                |clash| MoveOutcome::LeftOut(Mismatch { target: item.target.clone(), clash });
             let outcome = match step {
                 Step::Refused(message) => MoveOutcome::Failed(message),
-                Step::Arrived => MoveOutcome::Arrived(item.target.clone()),
-                Step::Copy { settled, replace_existing_dir, .. } => Self::move_by_copying(
-                    item,
-                    settled,
-                    replace_existing_dir,
-                    progress,
-                    write_mode,
-                    &mut run,
-                ),
+                Step::LeftOut(clash) => left_out(clash),
+                Step::Copy { settled, .. } => {
+                    let (settled, places) = *settled;
+                    Self::move_by_copying(item, settled, places, progress, write_mode, &mut run)
+                }
                 // Within one volume a move is atomic and instant. Replacing a folder needs
                 // the old one moved aside first — a move refuses a destination directory
                 // that is not empty — which is what `rename_over` does.
-                Step::Rename { replace_existing_dir } => {
-                    let replace_dirs =
-                        if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
+                Step::Rename => {
+                    let over = match &item.standing {
+                        Some(Standing::Replace(seen)) => Some(seen),
+                        Some(Standing::Merge) | None => None,
+                    };
                     let aside_before = run.left_aside.len();
                     match crate::copy_manager::rename_over(
                         &item.source,
                         &item.target,
-                        &replace_dirs,
+                        over,
                         &mut run.left_aside,
-                        !item.free,
                     ) {
                         Ok(()) => {
                             info!(source = %item.source.display(), target = %item.target.display(), "Moved natively");
                             MoveOutcome::Moved
                         }
-                        // Turned up between the look and the move.
-                        Err(error) if item.free && error.is_already_there() => {
-                            MoveOutcome::Arrived(item.target.clone())
-                        }
+                        // Turned up, or changed, between the look and the move.
+                        Err(error) if error.is_already_there() => left_out(match item.standing {
+                            Some(_) => Clash::Changed,
+                            None => Clash::Arrived,
+                        }),
                         Err(error) => {
                             let code = match &error {
                                 crate::errors::FmError::Io { source: io, .. } => {
@@ -919,10 +909,9 @@ impl AppWindow {
                                 info!(source = %item.source.display(), %error, "The backend cannot move this; copying it instead");
                                 // rename_over has put back anything it displaced, so the
                                 // copy starts from the state the move found. Its size
-                                // joins the total now. Nothing was in the way, or it is
-                                // being replaced: nothing is merged into.
-                                match plan_of(item, false) {
-                                    Ok(settled) => {
+                                // joins the total now.
+                                match plan_of(item) {
+                                    Ok((settled, places)) => {
                                         progress.total_bytes.fetch_add(
                                             settled.plan.total_bytes,
                                             std::sync::atomic::Ordering::Relaxed,
@@ -932,12 +921,7 @@ impl AppWindow {
                                             std::sync::atomic::Ordering::Relaxed,
                                         );
                                         Self::move_by_copying(
-                                            item,
-                                            settled,
-                                            replace_existing_dir,
-                                            progress,
-                                            write_mode,
-                                            &mut run,
+                                            item, settled, places, progress, write_mode, &mut run,
                                         )
                                     }
                                     Err(error) if error.is_cancelled() => MoveOutcome::Cancelled,
@@ -951,6 +935,14 @@ impl AppWindow {
                     }
                 }
             };
+            if matches!(
+                outcome,
+                MoveOutcome::Moved
+                    | MoveOutcome::MovedLeaving { .. }
+                    | MoveOutcome::SourceLeftBehind { .. }
+            ) {
+                went.insert(index);
+            }
             let tally = &mut run.tally;
             match outcome {
                 MoveOutcome::Moved => {
@@ -970,16 +962,13 @@ impl AppWindow {
                     tally.failed += 1;
                     tally.first_error.get_or_insert(message);
                 }
-                MoveOutcome::Arrived(target) => {
-                    let name = target.file_name().unwrap_or_default().to_string_lossy();
+                MoveOutcome::LeftOut(mismatch) => {
+                    let name = mismatch.target.file_name().unwrap_or_default().to_string_lossy();
                     tally.failed += 1;
                     tally.first_error.get_or_insert_with(|| {
-                        super::copy_ops::arrived_message(&name, ConflictOperation::Move)
+                        clash_message(&mismatch.clash, &name, ConflictOperation::Move)
                     });
-                    run.mismatches.push(crate::merge::Mismatch {
-                        target,
-                        clash: crate::merge::Clash::Arrived,
-                    });
+                    run.mismatches.push(mismatch);
                 }
                 MoveOutcome::SourceLeftBehind { source, error } => {
                     tally.failed += 1;
@@ -993,42 +982,33 @@ impl AppWindow {
 
     /// Moves one item by copying it and then removing the source: what crossing
     /// filesystems takes, and merging within one; and where a backend refuses a native
-    /// move ([`falls_back_to_copying`]), what the move turns into. What the merge could not
-    /// do and what the copy left out go into `run`, to be said at the end.
+    /// move ([`falls_back_to_copying`]), what the move turns into. What was not copied, its
+    /// place being taken or for want of contents, goes into `run`, to be said at the end.
     fn move_by_copying(
         item: &Planned,
         settled: crate::merge::Settled,
-        replace_existing_dir: bool,
+        mut places: Places,
         progress: &crate::progress_dialog::MultiFileProgressReporter,
         write_mode: WriteMode,
         run: &mut MoveRun,
     ) -> MoveOutcome {
-        let replace_dirs =
-            if replace_existing_dir { vec![item.target.clone()] } else { Vec::new() };
-        let plan = &settled.plan;
-        run.mismatches.extend(settled.mismatches.iter().cloned());
-        let mut tops = if item.free {
-            crate::copy_manager::Tops::of(
-                plan,
-                &item.arrival.folder,
-                std::slice::from_ref(&item.source),
-            )
-        } else {
-            crate::copy_manager::Tops::default()
-        };
+        let mut plan = settled.plan;
         let result = crate::copy_manager::execute_copy_part(
-            plan,
-            &replace_dirs,
+            &plan,
             progress,
             write_mode,
+            &mut places,
             &mut run.left_aside,
-            &mut tops,
         );
         let source = &item.source;
         // Its place taken while it waited: nothing was copied, so nothing goes from the source.
-        if let Some(place) = tops.arrived.pop() {
-            return MoveOutcome::Arrived(place);
+        if let Some(mismatch) = places.nothing_went() {
+            return MoveOutcome::LeftOut(mismatch);
         }
+        run.mismatches.extend(settled.mismatches);
+        run.mismatches.append(&mut places.left);
+        // What was left out was not copied: its original stays.
+        places.drop_left_out(&mut plan);
         match result {
             // Nothing at all was copied — the selection was one Google document. That is
             // a move that did not happen, not a copy left beside its source.
@@ -1041,7 +1021,7 @@ impl AppWindow {
             // reach it by — stays, and is said.
             Ok(()) => {
                 run.skipped.extend(plan.left_out_messages());
-                match remove_moved_items(plan, source, &tops.undated) {
+                match remove_moved_items(&plan, source, &places.undated) {
                     SourceRemoval::Removed => {
                         info!(source = %source.display(), target = %item.target.display(), "Moved by copying");
                         MoveOutcome::Moved
@@ -1326,10 +1306,7 @@ mod tests {
 
     #[test]
     fn an_absent_destination_on_one_volume_is_a_plain_rename() {
-        assert_eq!(
-            choose_move_mechanism(situation(ExistingDir::Merge)),
-            MoveMechanism::Rename { replace_existing_dir: false }
-        );
+        assert_eq!(choose_move_mechanism(situation(ExistingDir::Merge)), MoveMechanism::Rename);
     }
 
     #[test]
@@ -1337,25 +1314,19 @@ mod tests {
         let situation = MoveSituation { same_filesystem: false, ..situation(ExistingDir::Merge) };
         assert_eq!(
             choose_move_mechanism(situation),
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
+            MoveMechanism::CopyThenDelete { merging: false }
         );
     }
 
-    /// `rename` replaces a file atomically, so there is nothing to displace.
+    /// `rename` replaces a file atomically.
     #[test]
     fn a_file_over_a_file_on_one_volume_is_a_plain_rename() {
         let situation = MoveSituation { target_exists: true, ..situation(ExistingDir::Replace) };
-        assert_eq!(
-            choose_move_mechanism(situation),
-            MoveMechanism::Rename { replace_existing_dir: false }
-        );
+        assert_eq!(choose_move_mechanism(situation), MoveMechanism::Rename);
     }
 
-    /// The correction that matters: `DisplacedDirs::commit` clears what it displaced with
-    /// `remove_dir_all`, which on a file fails and leaves a stray temporary entry behind.
-    /// So a file is never displaced, whatever was answered about directories.
     #[test]
-    fn a_file_across_volumes_is_never_displaced_even_under_replace() {
+    fn a_file_over_a_file_across_volumes_is_copied() {
         let situation = MoveSituation {
             target_exists: true,
             same_filesystem: false,
@@ -1363,15 +1334,15 @@ mod tests {
         };
         assert_eq!(
             choose_move_mechanism(situation),
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
+            MoveMechanism::CopyThenDelete { merging: false }
         );
     }
 
     #[test]
-    fn replacing_a_folder_on_one_volume_displaces_it_and_renames() {
+    fn replacing_a_folder_on_one_volume_is_a_rename() {
         assert_eq!(
             choose_move_mechanism(folder_over_folder(ExistingDir::Replace, true)),
-            MoveMechanism::Rename { replace_existing_dir: true }
+            MoveMechanism::Rename
         );
     }
 
@@ -1381,15 +1352,15 @@ mod tests {
     fn merging_a_folder_on_one_volume_falls_back_to_copying() {
         assert_eq!(
             choose_move_mechanism(folder_over_folder(ExistingDir::Merge, true)),
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
+            MoveMechanism::CopyThenDelete { merging: true }
         );
     }
 
     #[test]
-    fn replacing_a_folder_across_volumes_takes_the_old_one_aside() {
+    fn replacing_a_folder_across_volumes_merges_nothing() {
         assert_eq!(
             choose_move_mechanism(folder_over_folder(ExistingDir::Replace, false)),
-            MoveMechanism::CopyThenDelete { replace_existing_dir: true }
+            MoveMechanism::CopyThenDelete { merging: false }
         );
     }
 
@@ -1397,7 +1368,7 @@ mod tests {
     fn merging_a_folder_across_volumes_pours_into_it() {
         assert_eq!(
             choose_move_mechanism(folder_over_folder(ExistingDir::Merge, false)),
-            MoveMechanism::CopyThenDelete { replace_existing_dir: false }
+            MoveMechanism::CopyThenDelete { merging: true }
         );
     }
 
@@ -1479,7 +1450,9 @@ mod tests {
         let target = target_dir.join("source");
         std::os::unix::fs::symlink(&real, &target).unwrap();
 
-        let situation = MoveSituation::look_at(&source, &target, &target_dir, ExistingDir::Replace);
+        let there = crate::gfile::query(&target, false, None).unwrap();
+        let situation =
+            MoveSituation::look_at(&source, Some(&there), &target_dir, ExistingDir::Replace);
 
         assert!(situation.target_exists);
         assert!(!situation.target_is_dir, "a link to a folder was taken for a folder");
@@ -1502,19 +1475,11 @@ mod tests {
         let target_dir = tmp.path().join("dest");
         std::fs::create_dir(&target_dir).unwrap();
 
-        let situation = MoveSituation::look_at(
-            &source,
-            &target_dir.join("source"),
-            &target_dir,
-            ExistingDir::Replace,
-        );
+        let situation = MoveSituation::look_at(&source, None, &target_dir, ExistingDir::Replace);
 
         assert!(!situation.source_is_dir, "a link to a folder was taken for a folder");
         assert!(!situation.target_exists);
-        assert_eq!(
-            choose_move_mechanism(situation),
-            MoveMechanism::Rename { replace_existing_dir: false }
-        );
+        assert_eq!(choose_move_mechanism(situation), MoveMechanism::Rename);
     }
 
     // === remove_moved_items ===
@@ -1523,22 +1488,27 @@ mod tests {
     /// Carries out the move of `sources` into `dest`, each planned as the questions plan an
     /// item whose place was free.
     fn move_into_free_places(sources: &[PathBuf], dest: &Path) -> MoveRun {
-        let planned: Vec<Planned> = sources
-            .iter()
-            .map(|source| Planned {
-                source: source.clone(),
-                target: dest.join(source.file_name().unwrap()),
-                arrival: Arrival::into(dest),
-                existing_dir: ExistingDir::default(),
-                free: true,
-            })
-            .collect();
+        let planned: Vec<Planned> =
+            sources.iter().map(|source| planned(source, dest, None)).collect();
+        move_planned(&planned)
+    }
+
+    fn planned(source: &Path, dest: &Path, standing: Option<Standing>) -> Planned {
+        Planned {
+            source: source.to_path_buf(),
+            target: dest.join(source.file_name().unwrap()),
+            arrival: Arrival::into(dest),
+            standing,
+        }
+    }
+
+    fn move_planned(planned: &[Planned]) -> MoveRun {
         AppWindow::carry_out_moves(
-            &planned,
+            planned,
             MoveTally::default(),
             &crate::progress_dialog::MultiFileProgressReporter::detached(),
             WriteMode::Cached,
-            crate::merge::ExistingFiles::default(),
+            &crate::merge::Answer::default(),
         )
     }
 
@@ -1565,10 +1535,7 @@ mod tests {
         assert_eq!((run.tally.moved, run.tally.failed), (1, 1));
         assert_eq!(
             run.mismatches,
-            vec![crate::merge::Mismatch {
-                target: dest.join("a.jpg"),
-                clash: crate::merge::Clash::Arrived,
-            }]
+            [Mismatch { target: dest.join("a.jpg"), clash: Clash::OneName("a.jpg".into()) }]
         );
     }
 
@@ -1590,6 +1557,209 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "second card");
         assert_eq!((run.tally.moved, run.tally.failed), (0, 1));
         assert_eq!(run.mismatches.len(), 1);
+    }
+
+    /// The answer "Replace" about what is in the place of `source` in `dest` now.
+    fn replacing(source: &Path, dest: &Path) -> Planned {
+        let there = crate::gfile::query(&dest.join(source.file_name().unwrap()), false, None);
+        planned(source, dest, Some(Standing::Replace(there.unwrap())))
+    }
+
+    /// Two cards moved onto one disk, both answered "Replace" about the photo there: the second
+    /// went over the first one's, which had already gone from its card. A file and a folder.
+    #[test]
+    fn a_move_answered_about_a_file_does_not_replace_another() {
+        for folder in [false, true] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let make = |at: &str, content: &str| {
+                let path = tmp.path().join(at);
+                let file = if folder { path.join("in.jpg") } else { path.clone() };
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, content).unwrap();
+                file
+            };
+            let dest = tmp.path().join("disk");
+            let there = make("disk/a", "old");
+            set_date(&dest.join("a"), in_2020());
+            let left = make("two/a", "card two");
+            make("one/a", "card one");
+            let [one, two] = ["one/a", "two/a"].map(|at| tmp.path().join(at));
+            let moves = [replacing(&one, &dest), replacing(&two, &dest)];
+
+            let first = move_planned(&moves[..1]);
+            let second = move_planned(&moves[1..]);
+
+            assert_eq!((first.tally.moved, first.tally.failed), (1, 0), "a folder: {folder}");
+            assert_eq!((second.tally.moved, second.tally.failed), (0, 1), "a folder: {folder}");
+            let clash = Clash::Changed;
+            assert_eq!(second.mismatches, [Mismatch { target: dest.join("a"), clash }]);
+            assert_eq!(std::fs::read_to_string(&there).unwrap(), "card one");
+            assert_eq!(std::fs::read_to_string(&left).unwrap(), "card two");
+        }
+    }
+
+    /// The answer was about a file, and a folder is in its place: said as a change, with the
+    /// rest of what was left out, and not as a file that met a folder.
+    #[test]
+    fn a_folder_in_the_place_of_the_file_asked_about_is_a_change() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = tmp.path().join("a");
+        std::fs::write(&source, "moved").unwrap();
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::write(dest.join("a"), "asked").unwrap();
+        let item = replacing(&source, &dest);
+        std::fs::remove_file(dest.join("a")).unwrap();
+        std::fs::create_dir(dest.join("a")).unwrap();
+
+        let run = move_planned(&[item]);
+
+        let clash = Clash::Changed;
+        assert_eq!(run.mismatches, [Mismatch { target: dest.join("a"), clash }]);
+        assert!(dest.join("a").is_dir() && source.is_file());
+    }
+
+    /// The places of two items are one, as a disk that does not tell the case of letters has
+    /// it — here the second is simply given the first's. The answer was about both, and what
+    /// the first has put there looks the same as what was there; the second does not go over it.
+    #[test]
+    fn of_two_items_with_one_place_the_second_is_not_moved() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let from = tmp.path().join("from");
+        let dest = tmp.path().join("dest");
+        for dir in [&from, &dest] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let [upper, lower] = ["A.jpg", "a.jpg"].map(|name| {
+            let source = from.join(name);
+            std::fs::write(&source, name).unwrap();
+            set_date(&source, in_2020());
+            source
+        });
+        std::fs::write(dest.join("A.jpg"), "old..").unwrap();
+        set_date(&dest.join("A.jpg"), in_2020());
+        let there = crate::gfile::query(&dest.join("A.jpg"), false, None).unwrap();
+        let mut moves = [&upper, &lower]
+            .map(|source| planned(source, &dest, Some(Standing::Replace(there.clone()))));
+        moves[1].target = dest.join("A.jpg");
+
+        let run = move_planned(&moves);
+
+        assert_eq!((run.tally.moved, run.tally.failed), (1, 1));
+        let clash = Clash::OneName("A.jpg".into());
+        assert_eq!(run.mismatches, [Mismatch { target: dest.join("A.jpg"), clash }]);
+        assert_eq!(std::fs::read_to_string(dest.join("A.jpg")).unwrap(), "A.jpg");
+        assert_eq!(std::fs::read_to_string(&lower).unwrap(), "a.jpg");
+    }
+
+    /// Merged into a folder with "Replace all", a move takes only what the question listed: a
+    /// file that turned up there since stays, and so does the one that was to go over it.
+    #[test]
+    fn what_a_merge_leaves_out_stays_in_the_source() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = tmp.path().join("tree");
+        let dest = tmp.path().join("dest");
+        for dir in [&tree, &dest.join("tree")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for name in ["asked.txt", "arrived.txt", "new.txt"] {
+            std::fs::write(tree.join(name), "moved").unwrap();
+        }
+        std::fs::write(dest.join("tree/asked.txt"), "old").unwrap();
+        let asked = crate::gfile::query(&dest.join("tree/asked.txt"), false, None).unwrap();
+        let answer = crate::merge::Answer {
+            policy: crate::merge::ExistingFiles::Replace,
+            about: std::collections::HashMap::from([(dest.join("tree/asked.txt"), asked)]),
+        };
+        std::fs::write(dest.join("tree/arrived.txt"), "theirs").unwrap();
+
+        let run = AppWindow::carry_out_moves(
+            &[planned(&tree, &dest, Some(Standing::Merge))],
+            MoveTally::default(),
+            &crate::progress_dialog::MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &answer,
+        );
+
+        assert_eq!(run.left, [(tree.clone(), 1)]);
+        assert_eq!(
+            run.mismatches,
+            [Mismatch { target: dest.join("tree/arrived.txt"), clash: Clash::Arrived }]
+        );
+        let there = |name: &str| std::fs::read_to_string(dest.join("tree").join(name)).unwrap();
+        assert_eq!(
+            ["asked.txt", "arrived.txt", "new.txt"].map(there),
+            ["moved", "theirs", "moved"]
+        );
+        assert_eq!(std::fs::read_to_string(tree.join("arrived.txt")).unwrap(), "moved");
+        assert!(!tree.join("asked.txt").exists());
+    }
+
+    /// What the copy itself leaves out stays in the source as well: a file whose place inside a
+    /// folder merged into was free when the plan was made, and taken by the time it was
+    /// copied — by the item moved just before it, here. Its original used to go.
+    #[test]
+    fn what_the_copy_leaves_out_inside_a_folder_stays_in_the_source() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = tmp.path().join("tree");
+        let there = tmp.path().join("dest/tree");
+        for dir in [&tree, &there] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let first = tmp.path().join("a.jpg");
+        std::fs::write(&first, "first").unwrap();
+        std::fs::write(tree.join("a.jpg"), "second").unwrap();
+        std::fs::write(tree.join("b.jpg"), "moved").unwrap();
+
+        let run = move_planned(&[
+            planned(&first, &there, None),
+            planned(&tree, &tmp.path().join("dest"), Some(Standing::Merge)),
+        ]);
+
+        assert_eq!(run.left, [(tree.clone(), 1)]);
+        assert_eq!(
+            run.mismatches,
+            [Mismatch { target: there.join("a.jpg"), clash: Clash::Arrived }]
+        );
+        assert_eq!(std::fs::read_to_string(there.join("a.jpg")).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(tree.join("a.jpg")).unwrap(), "second");
+        assert!(there.join("b.jpg").exists() && !tree.join("b.jpg").exists());
+    }
+
+    /// Moves onto a real disk that does not tell the case of letters, within it and from
+    /// another: see `casefold_probe` in [`crate::copy_manager`], which this is run with.
+    #[test]
+    #[ignore]
+    fn casefold_probe_of_moves() {
+        let Ok(base) = std::env::var("GRUSTYFM_CASEFOLD_DIR") else {
+            panic!("set GRUSTYFM_CASEFOLD_DIR to a folder that does not tell the case of letters");
+        };
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        let beside = Path::new(&base).parent().unwrap().join("beside");
+        for (from, native) in [(beside.as_path(), true), (elsewhere.path(), false)] {
+            let dest = Path::new(&base).join(if native { "native" } else { "copied" });
+            std::fs::create_dir(&dest).unwrap();
+            std::fs::create_dir_all(from.join("Net")).unwrap();
+            std::fs::create_dir_all(from.join("net")).unwrap();
+            for name in ["IMG_1.jpg", "img_1.JPG", "Net/one.txt", "net/two.txt"] {
+                std::fs::write(from.join(name), name).unwrap();
+            }
+            let sources = ["IMG_1.jpg", "img_1.JPG", "Net", "net"].map(|name| from.join(name));
+            assert_eq!(crate::gfile::same_filesystem(&sources[0], &dest), native);
+
+            let run = move_into_free_places(&sources, &dest);
+
+            assert_eq!((run.tally.moved, run.tally.failed), (2, 2), "native: {native}");
+            let clashes: Vec<_> = run.mismatches.into_iter().map(|left| left.clash).collect();
+            assert_eq!(clashes, ["IMG_1.jpg", "Net"].map(|name| Clash::OneName(name.into())));
+            let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+            assert_eq!(read(dest.join("IMG_1.jpg")), "IMG_1.jpg");
+            assert_eq!(read(dest.join("Net/one.txt")), "Net/one.txt");
+            assert!(!dest.join("Net/two.txt").exists());
+            assert_eq!(read(from.join("img_1.JPG")), "img_1.JPG");
+            assert_eq!(read(from.join("net/two.txt")), "net/two.txt");
+            assert!(!from.join("IMG_1.jpg").exists() && !from.join("Net").exists());
+        }
     }
 
     /// [`remove_moved_items`] after a copy that wrote over nothing.
@@ -1679,7 +1849,7 @@ mod tests {
     /// A file moved over another by copying it, as far as the copy goes: the plan, and what is
     /// left to be dated. The source is `dir/a.txt`, dated the start of 2020; the copy is at
     /// `dest/a.txt` and holds the same.
-    fn copied_over(dir: &Path) -> (PathBuf, PathBuf, CopyPlan, crate::copy_manager::Tops) {
+    fn copied_over(dir: &Path) -> (PathBuf, PathBuf, CopyPlan, Places) {
         let source = dir.join("a.txt");
         std::fs::write(&source, b"data").unwrap();
         set_date(&source, in_2020());
@@ -1687,17 +1857,16 @@ mod tests {
         std::fs::create_dir(dir.join("dest")).unwrap();
         std::fs::write(&copy, b"what was there").unwrap();
         let plan = plan_of(&source);
-        let mut tops = crate::copy_manager::Tops::default();
+        let mut places = Places::over_everything(&plan, &dir.join("dest"));
         crate::copy_manager::execute_copy_part(
             &plan,
-            &[],
             &crate::progress_dialog::MultiFileProgressReporter::detached(),
             WriteMode::Cached,
+            &mut places,
             &mut Vec::new(),
-            &mut tops,
         )
         .unwrap();
-        (source, copy, plan, tops)
+        (source, copy, plan, places)
     }
 
     fn in_2020() -> std::time::SystemTime {
@@ -1711,9 +1880,9 @@ mod tests {
     #[test]
     fn a_copy_moved_over_a_file_is_dated_as_its_source_goes() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let (source, copy, plan, tops) = copied_over(tmp.path());
+        let (source, copy, plan, places) = copied_over(tmp.path());
 
-        let removal = remove_moved_items(&plan, &source, &tops.undated);
+        let removal = remove_moved_items(&plan, &source, &places.undated);
 
         assert!(matches!(removal, SourceRemoval::Removed));
         assert_eq!(copy.metadata().unwrap().modified().unwrap(), in_2020());
@@ -1725,12 +1894,12 @@ mod tests {
     #[test]
     fn a_source_dated_anew_by_its_own_copy_stays() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let (source, copy, plan, tops) = copied_over(tmp.path());
+        let (source, copy, plan, places) = copied_over(tmp.path());
         set_date(&source, in_2020() + std::time::Duration::from_nanos(1_000));
         let written = copy.metadata().unwrap().modified().unwrap();
         assert_ne!(written, in_2020());
 
-        let removal = remove_moved_items(&plan, &source, &tops.undated);
+        let removal = remove_moved_items(&plan, &source, &places.undated);
 
         assert!(matches!(removal, SourceRemoval::Left(1)));
         assert_eq!(std::fs::read(&source).unwrap(), b"data");

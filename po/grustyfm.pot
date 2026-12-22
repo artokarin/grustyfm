@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 09:08+0300\n"
+"POT-Creation-Date: 2026-12-22 21:44+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -128,7 +128,7 @@ msgstr ""
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:116 src/app/copy_ops.rs:457
+#: src/app/app_window.blp:116 src/app/copy_ops.rs:434
 msgid "Copy the file (F5)"
 msgstr ""
 
@@ -136,7 +136,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:428
+#: src/app/app_window.blp:124 src/app/move_ops.rs:462
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -690,118 +690,144 @@ msgstr ""
 msgid "Other application…"
 msgstr ""
 
-#: src/app/copy_ops.rs:99
+#: src/app/copy_ops.rs:83
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or copy the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:103
+#: src/app/copy_ops.rs:87
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:107
+#: src/app/copy_ops.rs:91
 msgid ""
 "\"{}\" in the target folder is a link, and a folder cannot take its place. "
 "Remove the link first, or copy the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:111
+#: src/app/copy_ops.rs:95
 msgid ""
 "\"{}\" in the target folder is a link, and a folder cannot take its place. "
 "Remove the link first, or move the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:115
+#: src/app/copy_ops.rs:99
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or copy the file under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:119
+#: src/app/copy_ops.rs:103
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:180
+#: src/app/copy_ops.rs:164
 msgid ""
 "Several of the items are called \"{}\", and the target folder can hold only "
 "one of that name: the first of them is copied, the others are not. Rename "
 "them first, or copy them into another folder."
 msgstr ""
 
-#: src/app/copy_ops.rs:184
+#: src/app/copy_ops.rs:168
 msgid ""
 "Several of the items are called \"{}\", and the target folder can hold only "
 "one of that name: the first of them is moved, the others stay where they "
 "are. Rename them first, or move them into another folder."
 msgstr ""
 
-#: src/app/copy_ops.rs:195
+#: src/app/copy_ops.rs:181
 msgid ""
 "\"{}\" turned up in the target folder after the question about it, so it was "
 "left as it is and the copy was not made. Copy it again to say what to do "
 "with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:199
+#: src/app/copy_ops.rs:185
 msgid ""
 "\"{}\" turned up in the target folder after the question about it, so it was "
 "left as it is, and what was to be moved there stays where it was. Move it "
 "again to say what to do with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:232
+#: src/app/copy_ops.rs:189
+msgid ""
+"\"{}\" in the target folder changed after the question about it, so it was "
+"left as it is and the copy was not made. Copy it again to say what to do "
+"with it."
+msgstr ""
+
+#: src/app/copy_ops.rs:193
+msgid ""
+"\"{}\" in the target folder changed after the question about it, so it was "
+"left as it is, and what was to be moved there stays where it was. Move it "
+"again to say what to do with it."
+msgstr ""
+
+#: src/app/copy_ops.rs:200
+msgid ""
+"\"{}\" was not copied. The disk it was to go to does not tell this name from "
+"\"{}\". Rename one of the two and copy it again."
+msgstr ""
+
+#: src/app/copy_ops.rs:205
+msgid ""
+"\"{}\" was not moved and stays where it was. The disk it was to go to does "
+"not tell this name from \"{}\". Rename one of the two and move it again."
+msgstr ""
+
+#: src/app/copy_ops.rs:234
 msgid "…and {n} more"
 msgid_plural "…and {n} more"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:458
+#: src/app/copy_ops.rs:435
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:459
+#: src/app/copy_ops.rs:436
 msgid "Copy at once, without the dialog (F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:460
+#: src/app/copy_ops.rs:437
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:563 src/app/move_ops.rs:583
+#: src/app/copy_ops.rs:540 src/app/move_ops.rs:611
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:655
+#: src/app/copy_ops.rs:632
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:794
+#: src/app/copy_ops.rs:770
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:802
+#: src/app/copy_ops.rs:778
 msgid "Not everything was copied"
 msgstr ""
 
-#: src/app/copy_ops.rs:870
+#: src/app/copy_ops.rs:846
 msgid "Copying failed: {}"
 msgstr ""
 
-#: src/app/copy_ops.rs:889
+#: src/app/copy_ops.rs:865
 msgid "Copying \"{}\""
 msgstr ""
 
-#: src/app/copy_ops.rs:892
+#: src/app/copy_ops.rs:868
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] ""
@@ -818,7 +844,7 @@ msgstr ""
 #: src/app/create_rename.rs:91 src/app/delete_ops.rs:159
 #: src/app/delete_ops.rs:253 src/app/helpers.rs:85
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
-#: src/app/merge_question.rs:152 src/app/permissions.rs:611
+#: src/app/merge_question.rs:146 src/app/permissions.rs:611
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:304
 #: src/app/transfer_dialog.rs:288 src/app/undo.rs:347
 #: src/file_panel/connect.rs:289 src/file_panel/dnd.rs:660
@@ -1325,45 +1351,45 @@ msgid_plural "{n} names fit"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/merge_question.rs:76
+#: src/app/merge_question.rs:77
 msgid "Looking for files that are already there..."
 msgstr ""
 
-#: src/app/merge_question.rs:140
+#: src/app/merge_question.rs:134
 msgid "Some of these files are in \"{}\" already"
 msgstr ""
 
-#: src/app/merge_question.rs:141
+#: src/app/merge_question.rs:135
 msgid "Some of these files are in the target folders already"
 msgstr ""
 
-#: src/app/merge_question.rs:143
+#: src/app/merge_question.rs:137
 msgid "{n} file is there already. Keep it, or replace it?"
 msgid_plural "{n} files are there already. Keep them, or replace them?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/merge_question.rs:153
+#: src/app/merge_question.rs:147
 msgid "Keep"
 msgstr ""
 
-#: src/app/merge_question.rs:154
+#: src/app/merge_question.rs:148
 msgid "Replace older"
 msgstr ""
 
-#: src/app/merge_question.rs:155
+#: src/app/merge_question.rs:149
 msgid "Replace all"
 msgstr ""
 
-#: src/app/merge_question.rs:165
+#: src/app/merge_question.rs:159
 msgid "newer in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:166
+#: src/app/merge_question.rs:160
 msgid "older in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:167
+#: src/app/merge_question.rs:161
 msgid "the same date"
 msgstr ""
 
@@ -1383,33 +1409,33 @@ msgstr ""
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:429
+#: src/app/move_ops.rs:463
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:430
+#: src/app/move_ops.rs:464
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:431
+#: src/app/move_ops.rs:465
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:692 src/app/move_ops.rs:1115
+#: src/app/move_ops.rs:706 src/app/move_ops.rs:1109
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:731
+#: src/app/move_ops.rs:744
 msgid "Moving \"{}\""
 msgstr ""
 
-#: src/app/move_ops.rs:734
+#: src/app/move_ops.rs:747
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1110
+#: src/app/move_ops.rs:1104
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1418,38 +1444,38 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:1126
+#: src/app/move_ops.rs:1120
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1141
+#: src/app/move_ops.rs:1135
 msgid "Not everything was moved"
 msgstr ""
 
-#: src/app/move_ops.rs:1173
+#: src/app/move_ops.rs:1167
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:1175
+#: src/app/move_ops.rs:1169
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1208
+#: src/app/move_ops.rs:1202
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1210
+#: src/app/move_ops.rs:1204
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1213
+#: src/app/move_ops.rs:1207
 msgid "Moved {} of {}"
 msgstr ""
 
@@ -2521,14 +2547,14 @@ msgstr ""
 msgid "The destination could not be checked"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:779
+#: src/app/transfer_dialog.rs:778
 msgid ""
 "Not needed here: this location is written to directly, without the cache"
 msgstr ""
 
 #. Within one disk a move renames, and writes nothing. Merging a folder into
 #. one already there copies even so, and then through the cache.
-#: src/app/transfer_dialog.rs:783
+#: src/app/transfer_dialog.rs:782
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
@@ -2737,73 +2763,75 @@ msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
 #. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:156 src/copy_manager.rs:188 src/copy_manager.rs:204
-#: src/copy_manager.rs:243
+#: src/copy_manager.rs:149 src/copy_manager.rs:167 src/copy_manager.rs:213
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:479 src/copy_manager.rs:823 src/copy_plan.rs:333
-#: src/copy_plan.rs:359 src/copy_plan.rs:366 src/merge.rs:137
+#: src/copy_manager.rs:461 src/copy_manager.rs:732 src/copy_manager.rs:1117
+#: src/copy_manager.rs:1479 src/copy_plan.rs:351 src/copy_plan.rs:377
+#: src/copy_plan.rs:384 src/merge.rs:180
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:481
+#: src/copy_manager.rs:463
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:497
+#: src/copy_manager.rs:479
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:507 src/copy_manager.rs:529
+#: src/copy_manager.rs:489 src/copy_manager.rs:511
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:522
+#: src/copy_manager.rs:504
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:689 src/copy_manager.rs:748
+#: src/copy_manager.rs:1038 src/copy_manager.rs:1131
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:699 src/copy_manager.rs:776
+#: src/copy_manager.rs:1153
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:754
-msgid "a file or a link is in its place"
-msgstr ""
-
-#: src/copy_manager.rs:958
+#: src/copy_manager.rs:1267
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:978
+#: src/copy_manager.rs:1281
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1003
+#: src/copy_manager.rs:1320
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1028
+#: src/copy_manager.rs:1341
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1043
+#: src/copy_manager.rs:1354
+msgid ""
+"While the folder \"{}\" was being copied, other files turned up in it. They "
+"are beside it, under the name \"{}\"."
+msgstr ""
+
+#: src/copy_manager.rs:1366
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1141
+#: src/copy_manager.rs:1470
 msgid "Moving {} to {}"
 msgstr ""
 
@@ -2839,11 +2867,11 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:341
+#: src/copy_plan.rs:359
 msgid "Reading the symbolic link {}"
 msgstr ""
 
-#: src/copy_plan.rs:392
+#: src/copy_plan.rs:410
 msgid "Reading the directory {}"
 msgstr ""
 

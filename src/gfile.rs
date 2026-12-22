@@ -60,6 +60,22 @@ pub struct Info {
     pub modified: Option<Modified>,
 }
 
+impl Info {
+    /// Whether what is at a place now is still what was `seen` there: the same kind, and the
+    /// same date — of a file the same size too, of a link the same target. What an answer was
+    /// about may be gone by the time it is acted on, and something else be in its place.
+    ///
+    /// Not by [`Self::file_id`]: FAT and exFAT keep no inode numbers, and the kernel makes a
+    /// new one up whenever it reads the file's entry again. A folder tells of what is right in
+    /// it alone: a file added in a folder below changes that folder's date.
+    pub fn still(&self, seen: &Info) -> bool {
+        self.kind == seen.kind
+            && self.modified == seen.modified
+            && (self.kind == Kind::Dir
+                || (self.size == seen.size && self.symlink_target == seen.symlink_target))
+    }
+}
+
 /// When something was last changed: unix seconds, and the part of the second in nanoseconds,
 /// which is 0 where the backend keeps none (sftp). Two places are compared by the seconds
 /// ([`crate::merge`]), one file with itself by both.
