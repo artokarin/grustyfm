@@ -160,6 +160,26 @@ fn journal_items(
         .collect()
 }
 
+/// What a copy into `folder` that came to its end has dealt with: the items its plan took up,
+/// but for those it left something of out, as the window about them says — `mismatches`. Those
+/// stay marked, to be found again and seen to.
+fn dealt_with(
+    plan: &crate::copy_plan::CopyPlan,
+    mismatches: &[Mismatch],
+    folder: &Path,
+) -> Vec<PathBuf> {
+    let left_out: std::collections::HashSet<&std::ffi::OsStr> = mismatches
+        .iter()
+        .filter_map(|mismatch| mismatch.target.strip_prefix(folder).ok()?.iter().next())
+        .collect();
+    plan.items
+        .iter()
+        .filter(|item| item.target().parent() == Some(folder))
+        .filter(|item| !item.target().file_name().is_some_and(|name| left_out.contains(name)))
+        .map(|item| item.source().to_path_buf())
+        .collect()
+}
+
 /// The sentence for several of the items a copy or a move takes arriving under one name,
 /// `name`: only the first of them goes. Said with the other refusals once the questions are
 /// over. Two files of one name out of a search's results, moved into one folder, used to go
@@ -722,8 +742,6 @@ impl AppWindow {
                 let window_guard = glib::thread_guard::ThreadGuard::new(parent_window);
                 let journal_target = arrival.folder.clone();
                 let asked = sources.len();
-                // What is copied comes off the marks, as in Total Commander; what is not stays on.
-                let copied = sources.clone();
                 let began = crate::utils::now();
 
                 crate::copy_manager::copy_async(
@@ -791,7 +809,13 @@ impl AppWindow {
                                     "All files copied successfully"
                                 );
                                 if let Some(window) = window {
-                                    window.unmark(&copied);
+                                    // What is copied comes off the marks, as in Total
+                                    // Commander; what is not stays on.
+                                    window.unmark(&dealt_with(
+                                        &outcome.plan,
+                                        &outcome.mismatches,
+                                        &journal_target,
+                                    ));
                                     // The old folder a replacement could not delete, beside the new.
                                     for message in &outcome.left_aside {
                                         window.show_toast(message);
@@ -1195,5 +1219,35 @@ mod tests {
         assert_eq!((items[1].fresh, items[1].made), (false, None));
         // A copy that did nothing leaves nothing to journal.
         assert!(journal_items(&plan, &[], &[], &folder).is_empty());
+    }
+
+    /// The marks come off what was copied, and stay on an item left out, or a folder something
+    /// in was. They came off everything, and the two of a hundred that the window named had to
+    /// be looked for again.
+    #[test]
+    fn what_was_not_copied_stays_marked() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (from, folder) = (tmp.path().join("from"), tmp.path().join("to"));
+        std::fs::create_dir_all(from.join("tree/deep")).unwrap();
+        std::fs::create_dir_all(from.join("whole")).unwrap();
+        for file in ["a.txt", "b.txt", "tree/deep/c.txt", "whole/d.txt"] {
+            std::fs::write(from.join(file), b"x").unwrap();
+        }
+        let sources = ["a.txt", "b.txt", "tree", "whole"].map(|name| from.join(name));
+        let plan = crate::copy_plan::build_copy_plan(
+            &sources,
+            &folder,
+            SymlinkMode::Preserve,
+            &gio::Cancellable::new(),
+        )
+        .unwrap();
+        let left = |at: &str| Mismatch { target: folder.join(at), clash: Clash::Arrived };
+
+        let whole = |names: &[&str]| names.iter().map(|name| from.join(name)).collect::<Vec<_>>();
+        assert_eq!(dealt_with(&plan, &[], &folder), sources);
+        assert_eq!(
+            dealt_with(&plan, &[left("b.txt"), left("tree/deep/c.txt")], &folder),
+            whole(&["a.txt", "whole"])
+        );
     }
 }
