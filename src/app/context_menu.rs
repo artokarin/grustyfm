@@ -588,7 +588,6 @@ impl AppWindow {
         );
     }
 
-    /// Shows the selected folder in the other panel.
     /// A found row in the folder it is in, the cursor on it.
     fn show_in_folder(&self) {
         let panel = self.active_panel();
@@ -597,6 +596,7 @@ impl AppWindow {
         }
     }
 
+    /// Shows the selected folder in the other panel.
     fn open_in_other_panel(&self) {
         let (active, other) = self.panels();
         if let [folder] = active.targets().as_slice()
