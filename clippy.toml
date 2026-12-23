@@ -32,4 +32,8 @@ disallowed-methods = [
   # markup by default, and one with a name such as `R&D` in it came up empty.
   { path = "libadwaita::Toast::new", reason = "make a toast with ui::toast, which does not read a file's name as markup" },
   { path = "libadwaita::Toast::builder", reason = "make a toast with ui::toast, which does not read a file's name as markup" },
+  # A question is made by ui::question, which has it answer when it is closed: by Escape or by
+  # the window manager, libadwaita before 1.6.6 says nothing at all.
+  { path = "libadwaita::AlertDialog::new", reason = "ask with ui::question, which answers however it is closed" },
+  { path = "libadwaita::AlertDialog::builder", reason = "ask with ui::question, which answers however it is closed" },
 ]

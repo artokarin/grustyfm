@@ -387,11 +387,11 @@ fn fill(
 /// Asks before forgetting everything, then does. This session's operations can still be
 /// undone afterwards: the journal keeps them, hidden.
 fn confirm_clearing(window: &adw::Window, refill: impl Fn() + 'static) {
-    let dialog = adw::AlertDialog::new(
-        Some(&tr!("Clear the history?")),
-        Some(&tr!(
+    let dialog = crate::ui::question(
+        &tr!("Clear the history?"),
+        &tr!(
             "The folders visited, the searches asked for and the file operations done will be forgotten."
-        )),
+        ),
     );
     dialog.add_responses(&[("cancel", &tr!("Cancel")), ("clear", &tr!("Clear"))]);
     dialog.set_response_appearance("clear", adw::ResponseAppearance::Destructive);

@@ -17,10 +17,11 @@
 //! module nothing declares loses its translations silently.
 
 use gtk::prelude::*;
-use gtk::{Orientation, gio};
+use gtk::{Orientation, gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::Cell;
+use std::rc::Rc;
 use tr::tr;
 
 /// What a program started from `widget` is launched with: its display's launch context,
@@ -41,13 +42,44 @@ const CONTENT_MARGIN: i32 = 20;
 const FRAME_MARGIN_VERTICAL: i32 = 12;
 const FRAME_MARGIN_HORIZONTAL: i32 = 16;
 
+/// A question of libadwaita's, with the answers yet to be added, which **answers however it is
+/// closed**.
+///
+/// Every question is made here, and `clippy.toml` refuses one made anywhere else. In a window of
+/// its own — which is how it is shown over a window that is no `AdwWindow`, ours — libadwaita
+/// said nothing of its being closed by Escape or by the window manager until 1.6.6: neither
+/// `closed` nor `response`, where Ubuntu 24.04 has 1.5.0. Whatever waited for the answer waited
+/// for good: Escape at "Undo the copy?" left the undo unfinished, and with it Ctrl+Z refused
+/// until the application was started anew. So one gone with no answer gives its close response
+/// here.
+///
+/// Looked at once the main loop is idle: a button closes the question first and answers then.
+#[allow(clippy::disallowed_methods)]
+pub fn question(heading: &str, body: &str) -> adw::AlertDialog {
+    let dialog = adw::AlertDialog::new(Some(heading), Some(body).filter(|body| !body.is_empty()));
+    let answered = Rc::new(Cell::new(false));
+    let noted = Rc::clone(&answered);
+    dialog.connect_response(None, move |_, _| noted.set(true));
+    dialog.connect_unmap(move |dialog| {
+        let (dialog, answered) = (dialog.clone(), Rc::clone(&answered));
+        glib::idle_add_local_once(move || {
+            if !answered.get() && !dialog.is_mapped() {
+                let response = dialog.close_response();
+                let detail = glib::Quark::from_str(&response);
+                dialog.emit_by_name_with_details::<()>("response", detail, &[&response]);
+            }
+        });
+    });
+    dialog
+}
+
 /// Tells the user that something went wrong, with one button to acknowledge it.
 ///
 /// libadwaita's question, as every question here is: GTK's `AlertDialog` was a third kind
 /// beside it and the hand-built forms. Its parent may be any widget — a dialog's own, so
 /// that an error raised from inside a window belongs to that window, not to the one behind.
 pub fn error_dialog(parent: &impl IsA<gtk::Widget>, title: &str, message: &str) {
-    let dialog = adw::AlertDialog::new(Some(title), Some(message));
+    let dialog = question(title, message);
     dialog.add_response("ok", &tr!("OK"));
     dialog.set_default_response(Some("ok"));
     dialog.set_close_response("ok");

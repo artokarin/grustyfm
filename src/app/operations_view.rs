@@ -227,11 +227,9 @@ impl AppWindow {
         if self.imp().closing_anyway.get() || others || operations::unfinished() == 0 {
             return glib::Propagation::Proceed;
         }
-        let dialog = adw::AlertDialog::new(
-            Some(&tr!("File operations are still going on")),
-            Some(&tr!(
-                "If the window is closed, they are stopped, and what is half written is removed."
-            )),
+        let dialog = crate::ui::question(
+            &tr!("File operations are still going on"),
+            &tr!("If the window is closed, they are stopped, and what is half written is removed."),
         );
         dialog.add_responses(&[("keep", &tr!("Do Not Close")), ("stop", &tr!("Stop and Close"))]);
         dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
@@ -276,6 +274,7 @@ impl AppWindow {
             let next = stopping(operations::unfinished(), failed, began.elapsed(), asked);
             if matches!(next, Stopping::Close | Stopping::Show)
                 && let Some(question) = open.take()
+                && question.is_mapped()
             {
                 question.force_close();
             }
@@ -285,7 +284,8 @@ impl AppWindow {
                     asked = true;
                     let question = window.ask_while_stopping();
                     let gone = open.clone();
-                    question.connect_closed(move |_| {
+                    // Not `closed`, which is not to be relied on: see `ui::question`.
+                    question.connect_response(None, move |_, _| {
                         gone.take();
                     });
                     open.replace(Some(question));
@@ -307,13 +307,13 @@ impl AppWindow {
     /// What "Stop and Close" asks when the operations take a while to stop: wait on — the
     /// default, and what closing the question means — or close all the same.
     fn ask_while_stopping(&self) -> adw::AlertDialog {
-        let dialog = adw::AlertDialog::new(
-            Some(&tr!("Not everything has stopped yet")),
-            Some(&tr!(
+        let dialog = crate::ui::question(
+            &tr!("Not everything has stopped yet"),
+            &tr!(
                 "{n} operation has not stopped yet: it is waiting for the disk or the server. If the window is closed now, what it was writing may stay half-written, and a folder it was replacing may stay under a temporary name."
                     | "{n} operations have not stopped yet: they are waiting for the disk or the server. If the window is closed now, what they were writing may stay half-written, and a folder they were replacing may stay under a temporary name."
                         % operations::unfinished()
-            )),
+            ),
         );
         dialog.add_responses(&[("wait", &tr!("Wait")), ("close", &tr!("Close Anyway"))]);
         dialog.set_response_appearance("close", adw::ResponseAppearance::Destructive);

@@ -33,6 +33,17 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   that supplies the default answer; the wrapper is what stops the close firing a second
   answer behind a button that was already pressed.
 
+  **libadwaita's question does not do it by itself.** Shown over a window that is no
+  `AdwWindow` — the main one — it stands in a window of its own, and until 1.6.6 one closed
+  there by Escape or by the window manager emitted neither `closed` nor `response` (Ubuntu
+  24.04 has 1.5.0). Escape at "Undo the copy?" left the undo unfinished, and Ctrl+Z was
+  refused until the application was started anew; a deletion past the wastebasket declined
+  so never wrote to the journal what had gone into the wastebasket before it was asked. So
+  every question is made by `ui::question`, which gives the close response itself when the
+  dialog is gone with no answer, and `clippy.toml` refuses an `AlertDialog` made elsewhere.
+  Nothing here listens to `closed`, and `force_close` is called only on one still shown:
+  1.5.0 keeps a pointer to the window it had.
+
   **A modal dialog closes before its answer runs.** The answer may open the progress
   window, and a completed copy closes that at once. Shown while the previous modal was
   still up and closed before the compositor had mapped it, it left Mutter (GNOME,

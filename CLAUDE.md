@@ -266,7 +266,9 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
   made only as new. A name may be another's place too — FAT does not tell the case of letters.
   See [File operations](docs/dev/file-operations.md).
 - **A dialog whose answer carries an operation answers when it is closed**, and a modal one
-  closes before its answer runs. See [Windows, dialogs and keys](docs/dev/windows-and-dialogs.md).
+  closes before its answer runs. A question is made by `ui::question`, never by hand: the
+  libadwaita of Ubuntu 24.04 says nothing of one closed by Escape. See
+  [Windows, dialogs and keys](docs/dev/windows-and-dialogs.md).
 - **No window is kept hidden**: GTK 4.14 crashes under any AT-SPI client with one about.
 - **No walk over a tree is recursion**: a deep tree overflowed the thread's stack.
 - **Every listing of a folder through GIO goes through `gfile::listing`**, which passes over

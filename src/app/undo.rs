@@ -379,7 +379,7 @@ impl AppWindow {
         take: &str,
         answer: impl FnOnce(bool) + 'static,
     ) {
-        let dialog = libadwaita::AlertDialog::new(Some(&tr!("Undo the copy?")), Some(body));
+        let dialog = crate::ui::question(&tr!("Undo the copy?"), body);
         dialog.add_responses(&[("cancel", &tr!("Cancel")), ("take", take)]);
         dialog.set_response_appearance("take", libadwaita::ResponseAppearance::Destructive);
         // Enter cancels: what goes may be somebody's work, or go for good.

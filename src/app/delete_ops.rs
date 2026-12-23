@@ -152,10 +152,8 @@ impl AppWindow {
             _ => tr!("Delete {n} item?" | "Delete {n} items?" % doomed.len()),
         };
 
-        let dialog = adw::AlertDialog::new(
-            Some(&question),
-            Some(&tr!("The files will be moved to the wastebasket.")),
-        );
+        let dialog =
+            crate::ui::question(&question, &tr!("The files will be moved to the wastebasket."));
         dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &tr!("Delete"))]);
         dialog.set_default_response(Some("delete"));
         dialog.set_close_response("cancel");
@@ -239,12 +237,9 @@ impl AppWindow {
             }
         };
 
-        let dialog = adw::AlertDialog::builder()
-            .heading(heading)
-            .body(body)
-            .close_response(CANCEL)
-            .default_response(CANCEL)
-            .build();
+        let dialog = crate::ui::question(&heading, &body);
+        dialog.set_close_response(CANCEL);
+        dialog.set_default_response(Some(CANCEL));
         let answer_label = if why == Why::Emptying {
             tr!("Empty the Wastebasket")
         } else {

@@ -134,12 +134,9 @@ fn ask(
     };
     let body = tr!("{n} file is there already. Keep it, or replace it?"
         | "{n} files are there already. Keep them, or replace them?" % found.len());
-    let dialog = adw::AlertDialog::builder()
-        .heading(heading)
-        .body(body)
-        .close_response(CANCEL)
-        .default_response(KEEP)
-        .build();
+    let dialog = crate::ui::question(&heading, &body);
+    dialog.set_close_response(CANCEL);
+    dialog.set_default_response(Some(KEEP));
     dialog.add_responses(&[
         (CANCEL, &tr!("Cancel")),
         (KEEP, &tr!("Keep")),

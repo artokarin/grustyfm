@@ -495,9 +495,9 @@ fn ask_before_closing(
         // putting back from the wastebasket.
         Kind::Delete | Kind::Restore => return,
     };
-    let dialog = adw::AlertDialog::new(
-        Some(&heading),
-        Some(&tr!("What is done stays done; the file being written is removed.")),
+    let dialog = crate::ui::question(
+        &heading,
+        &tr!("What is done stays done; the file being written is removed."),
     );
     dialog.add_responses(&[
         ("keep", &tr!("Do Not Cancel")),

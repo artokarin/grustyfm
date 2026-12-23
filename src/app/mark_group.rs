@@ -67,7 +67,7 @@ impl AppWindow {
         let Some(settings) = self.imp().settings.get().cloned() else { return };
         let panel = self.active_panel();
         let title = if mark { tr!("Mark by Pattern") } else { tr!("Unmark by Pattern") };
-        let alert = adw::AlertDialog::new(Some(&title), None);
+        let alert = crate::ui::question(&title, "");
         alert.add_responses(&[
             ("cancel", &tr!("Cancel")),
             (GO, &if mark { tr!("Mark") } else { tr!("Unmark") }),

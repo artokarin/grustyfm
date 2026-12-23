@@ -1060,9 +1060,9 @@ impl FilePanel {
     }
 
     fn show_force_eject_dialog(&self, mount: &gio::Mount, volume_name: &str, can_eject: bool) {
-        let dialog = adw::AlertDialog::new(
-            Some(&tr!("The volume \"{}\" is in use by applications", volume_name)),
-            Some(&tr!("Do you want to disconnect it by force?")),
+        let dialog = crate::ui::question(
+            &tr!("The volume \"{}\" is in use by applications", volume_name),
+            &tr!("Do you want to disconnect it by force?"),
         );
         dialog.add_responses(&[("cancel", &tr!("Cancel")), ("force", &tr!("Disconnect by force"))]);
         dialog.set_response_appearance("force", adw::ResponseAppearance::Destructive);

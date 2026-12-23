@@ -87,7 +87,7 @@ impl NameQuestion {
     /// Puts the question up over `parent`; `answer` gets the name once Create or Rename is
     /// pressed on one — not for a name left as it was.
     fn ask(self, parent: &ApplicationWindow, answer: impl Fn(NameQuestion, String) + 'static) {
-        let dialog = adw::AlertDialog::new(Some(&self.heading), Some(&self.body));
+        let dialog = crate::ui::question(&self.heading, &self.body);
         dialog.add_responses(&[("cancel", &tr!("Cancel")), (GO, &self.go)]);
         dialog.set_response_appearance(GO, adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some(GO));
