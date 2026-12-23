@@ -161,6 +161,10 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
     was a task of the shared pool with a cancellable nobody held: on a server that stopped
     answering, every F8 and Ctrl+R in the results held a thread of the pool for good, and a
     few left no folder in either panel to be read.
+    **What the search found is kept equal to the list**, a refresh in the middle of the search
+    included (`Progress::keep`): the rows as they are now, then what the list has yet to take.
+    A refresh reads a folder whole, so it brings in files the walk comes to later; those are
+    remembered (`ahead`) and passed over then, or they stood in the list twice.
   - **The results are a step of the panel's history** (`history::Place::Results`, beside
     `Folder`): Alt+← from a folder opened out of them shows them again as they were —
     nothing searched again — with the cursor on that folder, once the rows hold it

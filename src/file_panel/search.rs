@@ -22,7 +22,7 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -70,7 +70,12 @@ fn skipped_places(root: &Path, runtime_dir: Option<&Path>, mounts: &[PathBuf]) -
 /// What a search has found so far: written by the thread that walks, read by the panel.
 #[derive(Default)]
 pub(super) struct Progress {
+    /// What the panel's list holds first, in as many entries as it has taken, then what it has
+    /// yet to take. See [`Progress::take`] and [`Progress::keep`].
     found: Mutex<Vec<EntryData>>,
+    /// Rows a refresh brought into the list while the walk went on, by path: the walk comes to
+    /// some of them itself, later, and they are in the list already.
+    ahead: Mutex<HashSet<PathBuf>>,
     /// The folder being read.
     at: Mutex<PathBuf>,
     /// Folders that could not be listed.
@@ -78,6 +83,42 @@ pub(super) struct Progress {
     /// Folders of the rows that the last refresh could not read: their rows stay as they were.
     not_read_again: AtomicU64,
     done: AtomicBool,
+}
+
+impl Progress {
+    /// The next entries for a list that has `taken` so far, `at_most` of them, and how many are
+    /// left after them. One the list holds already goes from the record instead.
+    fn take(&self, taken: usize, at_most: usize) -> (Vec<EntryData>, usize) {
+        let ahead = self.ahead.lock().unwrap();
+        let mut found = self.found.lock().unwrap();
+        let start = taken.min(found.len());
+        let end = (start + at_most).min(found.len());
+        if ahead.is_empty() {
+            return (found[start..end].to_vec(), found.len() - end);
+        }
+        let mut next = found.split_off(start);
+        let left = next.split_off(end - start);
+        next.retain(|entry| !ahead.contains(&entry.path));
+        found.extend(next.iter().cloned());
+        let more = left.len();
+        found.extend(left);
+        (next, more)
+    }
+
+    /// Makes `rows`, what the list holds after a refresh, the record of what it has `taken` so
+    /// far, so that the list built from it again is the list as it is now. What it has yet to
+    /// take stays to be taken, but for what the refresh has brought into it already.
+    fn keep(&self, taken: usize, rows: Vec<EntryData>, more_to_come: bool) {
+        let shown: HashSet<PathBuf> = rows.iter().map(|row| row.path.clone()).collect();
+        let mut ahead = self.ahead.lock().unwrap();
+        let mut found = self.found.lock().unwrap();
+        let start = taken.min(found.len());
+        let mut left = found.split_off(start);
+        left.retain(|entry| !shown.contains(&entry.path));
+        *found = rows;
+        found.append(&mut left);
+        *ahead = if more_to_come { shown } else { HashSet::new() };
+    }
 }
 
 /// One walk's rules, and what it keeps from one folder to the next.
@@ -878,13 +919,8 @@ impl FilePanel {
         // Read before the rows, so that what was found just before the end is not left out.
         let running = run.is_running();
         let taken = imp.results_taken.get();
-        let (arrivals, left): (Vec<FileEntry>, usize) = {
-            let found = run.progress.found.lock().unwrap();
-            let start = taken.min(found.len());
-            let end = (start + TAKE_AT_MOST).min(found.len());
-            let arrivals = found[start..end].iter().cloned().map(FileEntry::from_data).collect();
-            (arrivals, found.len() - end)
-        };
+        let (arrivals, left) = run.progress.take(taken, TAKE_AT_MOST);
+        let arrivals: Vec<FileEntry> = arrivals.into_iter().map(FileEntry::from_data).collect();
         imp.results_taken.set(taken + arrivals.len());
         imp.store().extend_from_slice(&arrivals);
         self.take_pending_focus();
@@ -1029,11 +1065,10 @@ impl FilePanel {
                     return;
                 };
                 run.progress.not_read_again.store(again.not_read, Ordering::Relaxed);
+                panel.keep_rows_as_found();
                 // While some of what it found is yet to come into the list, the timer that
                 // brings it says the rest.
                 if !run.is_running() && panel.imp().results_taken.get() == run.found_so_far() {
-                    // Done: what the list holds now is what the search found.
-                    panel.keep_rows_as_found();
                     panel.take_found();
                 }
             });
@@ -1060,8 +1095,9 @@ impl FilePanel {
         });
     }
 
-    /// Makes the rows the record of a finished search, so that the list built from it again
-    /// is the list as it is now.
+    /// Makes the rows, which a refresh has just changed, the record of what the search found
+    /// and the list has taken: see [`Progress::keep`]. While the search went on they were not,
+    /// and a file deleted meanwhile was back on coming back to the results.
     fn keep_rows_as_found(&self) {
         let imp = self.imp();
         let Some(run) = imp.results.borrow().clone() else {
@@ -1073,8 +1109,10 @@ impl FilePanel {
             .filter(|row| !row.is_parent())
             .map(|row| row.data().clone())
             .collect();
-        imp.results_taken.set(rows.len());
-        *run.progress.found.lock().unwrap() = rows;
+        // Before the record is changed: over, the walk has written all it found.
+        let running = run.is_running();
+        let taken = imp.results_taken.replace(rows.len());
+        run.progress.keep(taken, rows, running);
     }
 
     /// Reads a folder typed into the search dialog against where this panel stands, as the
@@ -1146,6 +1184,41 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    /// A refresh while the search goes on: what it brought in before the search gave it is not
+    /// in the list twice, what it took away does not come back, and the rest still comes.
+    #[test]
+    fn a_refresh_in_the_middle_of_a_search_doubles_nothing() {
+        let entry = |name: &str| EntryData {
+            name: name.to_owned(),
+            path: Path::new("/d").join(name),
+            ..EntryData::default()
+        };
+        let names = |entries: &[EntryData]| -> Vec<String> {
+            entries.iter().map(|entry| entry.name.clone()).collect()
+        };
+        let progress = Progress::default();
+        let find = |name: &str| progress.found.lock().unwrap().push(entry(name));
+        for name in ["a", "b", "c", "d"] {
+            find(name);
+        }
+        let (first, left) = progress.take(0, 2);
+        assert_eq!((names(&first), left), (vec!["a".to_owned(), "b".to_owned()], 2));
+
+        // "a" was deleted, and reading the folder again gave "c" and "e" with the rest of it.
+        progress.keep(2, ["b", "c", "e"].map(entry).to_vec(), true);
+        find("e");
+        find("f");
+        let (next, left) = progress.take(3, 10);
+        assert_eq!((names(&next), left), (vec!["d".to_owned(), "f".to_owned()], 0));
+        assert_eq!(names(&progress.found.lock().unwrap()), ["b", "c", "e", "d", "f"]);
+        // Nothing found since, and the end told by the count.
+        assert_eq!(progress.take(5, 10).1, 0);
+
+        // Over, and refreshed with not all of it taken: the rest is still to come.
+        progress.keep(4, ["b", "c"].map(entry).to_vec(), false);
+        assert_eq!(names(&progress.take(2, 10).0), ["f"]);
     }
 
     fn tree() -> tempfile::TempDir {
