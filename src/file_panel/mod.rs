@@ -456,6 +456,11 @@ impl FilePanel {
         self.connect_marks();
         self.connect_address();
         self.setup_completion();
+        for button in [imp.network_button.get(), imp.bookmarks_button.get()] {
+            if let Some(popover) = button.popover() {
+                self.keyboard_back_from(&popover, &button);
+            }
+        }
         self.connect_results();
         self.connect_wastebasket();
         self.connect_admin();

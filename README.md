@@ -56,7 +56,7 @@ GNOME desktop.
 | Alt+Enter, Ctrl+I | Properties | Ctrl+Shift+C | Copy the path |
 | Ctrl+Shift+H | History | Menu, Shift+F10 | Context menu |
 
-Ctrl+? shows them all.
+F10 opens the menu, Ctrl+? shows all the keys.
 
 ## Requirements
 

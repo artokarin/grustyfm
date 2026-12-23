@@ -31,6 +31,39 @@ pub fn launch_context(widget: &impl IsA<gtk::Widget>) -> gio::AppLaunchContext {
     widget.display().app_launch_context().upcast()
 }
 
+/// Has `popover`, closed, give the keyboard back by `back`, not to `owner`, the button it
+/// hangs from: the keys of a two-panel file manager are the list's, and GTK leaves them on
+/// the button, where the arrows went from button to button.
+///
+/// Not when the keyboard went to a window or a dialog opened from the popover, or to
+/// somewhere the user chose. Lost is also what is on a button no longer in the window, its row
+/// gone while the popover was open: GTK 4.14 left it there for good, and no key did anything
+/// after that.
+pub fn keyboard_back(
+    popover: &impl IsA<gtk::Popover>,
+    owner: &impl IsA<gtk::Widget>,
+    back: impl Fn() + 'static,
+) {
+    let owner = owner.upcast_ref::<gtk::Widget>().downgrade();
+    let back = Rc::new(back);
+    popover.connect_closed(move |_| {
+        let owner = owner.clone();
+        let back = Rc::clone(&back);
+        // Not from inside the signal: an item that closed it is still being clicked, and GTK
+        // gives the keyboard to the button after it.
+        glib::idle_add_local_once(move || {
+            let Some(owner) = owner.upgrade() else { return };
+            let Some(root) = owner.root() else { return };
+            let lost = root.focus().is_none_or(|focus| {
+                focus == owner || focus.is_ancestor(&owner) || !focus.is_mapped()
+            });
+            if lost {
+                back();
+            }
+        });
+    });
+}
+
 /// The margin every dialog puts around its contents.
 const CONTENT_MARGIN: i32 = 20;
 

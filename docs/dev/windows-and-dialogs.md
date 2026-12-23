@@ -67,6 +67,11 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   one: emptied, it closes (`View::rebuild` in
   [operations_view.rs](../../src/app/operations_view.rs)), and a focus on a widget that is
   not mapped counts as lost.
+- **A menu closed gives the keyboard back to the list** (`ui::keyboard_back`): GTK leaves it
+  on the button the menu hangs from, and the arrows went from button to button. The main
+  menu's (F10, `primary` in the markup) and the operations' go to the active panel, a
+  panel's own — servers, bookmarks, history, breadcrumbs — to that panel. A window or a dialog
+  opened from the menu keeps what it has taken.
 - **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
   `clicked => $handle_copy() swapped` and resolved through
   `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by
@@ -149,7 +154,8 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
     its own, the navigation off the first; twenty made the window a thousand pixels high.
     So keys that belong together share a line: Ctrl+A and Ctrl+Shift+A, Num+, Num− and
     Num*, the sorting's two by two — with the marks' fourth line the sorting went to a
-    second page — and Alt+← and Alt+→, which made room for Ctrl+R. Num* on Ctrl+A's line widened the column of keys for both groups in it.
+    second page — and Alt+← and Alt+→, which made room for Ctrl+R, and F10 with Ctrl+?.
+    Num* on Ctrl+A's line widened the column of keys for both groups in it.
 - **Five key controllers, not one**: the window's ([mod.rs](../../src/app/mod.rs), phase
   `Capture`, so it runs first) takes F2–F9, `Shift+F5`, `Shift+F6`, `Shift+F8` and
   `Ctrl+F3`–`Ctrl+F6` (sorting — matched ahead of the F-keys, which ignore modifiers, or

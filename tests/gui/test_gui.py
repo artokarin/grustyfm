@@ -288,6 +288,50 @@ def test_ctrl_h_toggles_hidden_files(app):
 
 
 @NEEDS_KEYBOARD
+def test_f10_opens_the_main_menu_and_escape_gives_the_keyboard_back(app):
+    """GNOME's key for it, and Total Commander's; the button said nothing of itself, and a
+    screen reader called it by nothing."""
+    button = app.find("toggle button", "Главное меню")
+    assert button.get_description() == "Главное меню (F10)"
+    app.focus_row("beta.txt")
+    assert app.menu_texts() == []
+    app.press("F10")
+    _wait_until(lambda: "О приложении" in app.menu_texts(), "F10 opened no menu")
+    app.press("Escape")
+    _wait_until(lambda: app.menu_texts() == [], "the menu stayed")
+    _wait_until(lambda: app.focused_row() == "beta.txt", "the keyboard stayed on the button")
+
+    # A dialog opened from the menu keeps the keyboard, and the list has it after.
+    app.press("F10")
+    _wait_until(lambda: "О приложении" in app.menu_texts(), "F10 opened no menu")
+    app.press("Down", times=2)
+    app.press("Return")
+    dialog = app.wait_for_dialog("Пометить по шаблону")
+    field = app.find("text", root=dialog)
+    app.press("a")
+    _wait_until(lambda: app.field_text(field).endswith("a"), f"in the field: {app.field_text(field)!r}")
+    app.press("Escape")
+    _wait_until(lambda: app.focused_row() == "beta.txt", "the keyboard did not come back")
+
+
+@NEEDS_KEYBOARD
+def test_a_panels_menu_closed_gives_the_keyboard_back_to_its_list():
+    """It stayed on the menu's button, and the arrows went from button to button."""
+    with App(files=["alpha.txt", "beta.txt"], bookmarks=[("file:///usr", "Программы")]) as app:
+        for opened in (
+            lambda: app.CONNECT_ITEM in app.open_network_menu(),
+            lambda: app.open_bookmarks_menu("Программы"),
+        ):
+            app.focus_row("beta.txt")
+            assert opened()
+            assert app.focused_row() is None, "the menu did not take the keyboard"
+            app.press("Escape")
+            _wait_until(
+                lambda: app.focused_row() == "beta.txt", "the keyboard stayed on the button"
+            )
+
+
+@NEEDS_KEYBOARD
 def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     """Ctrl+? opens the shortcuts window, and it holds our own strings; closed, it opens
     again — it is built each time and destroyed on closing, never kept hidden.
@@ -316,6 +360,7 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     assert "Поиск" in labels and "Найти файлы" in labels
     assert "Пометки" in labels and "Пометить всё, снять пометки" in labels
     assert "Пометить по шаблону, снять, обратить" in labels
+    assert "Главное меню, горячие клавиши" in labels
     # One page: the switcher of pages shows its numbers as labels.
     assert "2" not in labels, "the window has a second page"
     # GTK renders the accelerators itself, and only if it could parse them

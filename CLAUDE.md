@@ -373,7 +373,7 @@ note away and put a code comment in.
   `move-at-once`, through it), F7=Create folder,
   F8 or Delete=Delete (into the wastebasket), Shift+F8 or Shift+Delete=delete permanently,
   past it (Total Commander's and Nautilus's), F9=a terminal in the panel's folder (Double
-  Commander's); Tab=switch panel,
+  Commander's), F10=the main menu (GTK's own key for it, `primary` in the markup); Tab=switch panel,
   Ctrl+H=hidden files, Ctrl+R=read the panel's folder again (Total Commander's), Alt+←/→=history, Ctrl+L or Alt+D=the path entry, Escape=back out of it, / or ~ in the list=start a path,
   Ctrl+Shift+H=the history window (Firefox's; Ctrl+H is taken), Ctrl+Z=undo the last
   file operation of this session, Ctrl+F3/F4/F5/F6=sort by name/type/date/size

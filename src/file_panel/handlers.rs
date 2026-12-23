@@ -252,6 +252,7 @@ impl FilePanel {
         }
 
         popover.set_parent(button);
+        self.keyboard_back_from(&popover, button);
         popover.connect_closed(|popover| {
             // Not from inside the signal: the item that closed it is still being clicked.
             let popover = popover.clone();

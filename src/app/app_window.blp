@@ -146,6 +146,13 @@ template $GrustyFmAppWindow : Gtk.ApplicationWindow {
     Gtk.MenuButton menu_button {
       icon-name: "open-menu-symbolic";
       menu-model: app_menu;
+      // F10 opens it, GTK's own key for the menu of a window.
+      primary: true;
+      tooltip-text: _("Main menu (F10)");
+
+      accessibility {
+        label: _("Main menu");
+      }
     }
 
     // The file operations going on in the background, left of the menu

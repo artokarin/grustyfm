@@ -166,10 +166,14 @@ fn shortcuts_window(copies_at_once: bool, moves_at_once: bool) -> ShortcutsWindo
     ));
 
     // At the head of the second column: after the navigation it pushed the sorting into
-    // a third column — a second page.
+    // a third column — a second page. Two keys a line, the column being full.
     section.add_group(&group(
         &tr!("General"),
-        &[(HELP_OVERLAY_ACCEL, tr!("Keyboard Shortcuts"), tr!("Show this window"))],
+        &[(
+            &format!("F10 {HELP_OVERLAY_ACCEL}"),
+            tr!("Main menu, shortcuts"),
+            tr!("Open the menu of the window, or show this one"),
+        )],
     ));
 
     section.add_group(&group(

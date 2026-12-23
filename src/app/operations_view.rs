@@ -145,32 +145,17 @@ impl AppWindow {
         let popover = gtk::Popover::new();
         popover.set_child(Some(&scroller));
         button.set_popover(Some(&popover));
-        // Closed, the list gives the keyboard back to the panel, not to its button: the
-        // keys of a two-panel file manager are the list's. Not when it went to a window
-        // the list opened — the details — or to somewhere the user chose. Lost is also what is
-        // on a button no longer in the window, its row gone with its operation: GTK 4.14 left
-        // it there for good, and no key did anything after that.
-        popover.connect_closed(glib::clone!(
+        let give_back = glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_| {
-                glib::idle_add_local_once(glib::clone!(
-                    #[weak]
-                    window,
-                    move || {
-                        let button = window.imp().operations_button.get();
-                        let lost = GtkWindowExt::focus(&window).is_none_or(|focus| {
-                            focus == *button.upcast_ref::<gtk::Widget>()
-                                || focus.is_ancestor(&button)
-                                || !focus.is_mapped()
-                        });
-                        if lost {
-                            window.active_panel().focus_cursor();
-                        }
-                    }
-                ));
-            }
-        ));
+            move || window.active_panel().focus_cursor()
+        );
+        crate::ui::keyboard_back(&popover, &button, give_back.clone());
+        // The main menu beside it too, which F10 opens.
+        let menu_button = self.imp().menu_button.get();
+        if let Some(menu) = menu_button.popover() {
+            crate::ui::keyboard_back(&menu, &menu_button, give_back);
+        }
 
         let view = Rc::new(View {
             window: self.downgrade(),

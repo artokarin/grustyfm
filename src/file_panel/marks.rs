@@ -627,6 +627,26 @@ impl FilePanel {
         column_view.grab_focus();
     }
 
+    /// Has a menu of the panel's, hanging from the button `owner`, give the keyboard back to
+    /// the list when it is closed: see [`crate::ui::keyboard_back`]. This panel's, whichever
+    /// had it before: a button of a panel pressed is that panel turned to, as in Total
+    /// Commander.
+    pub(super) fn keyboard_back_from(
+        &self,
+        popover: &impl IsA<gtk::Popover>,
+        owner: &impl IsA<gtk::Widget>,
+    ) {
+        crate::ui::keyboard_back(
+            popover,
+            owner,
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move || panel.focus_cursor()
+            ),
+        );
+    }
+
     /// Gives the list the keyboard, on the cursor's row. The focus is grabbed first: before
     /// the window is up there are no rows to give it to, and the scroll alone does nothing.
     /// In Nautilus's way a panel arrived in with nothing selected selects its first row, as
