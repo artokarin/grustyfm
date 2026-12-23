@@ -475,6 +475,23 @@ mod tests {
         assert_eq!(plan, deep::DEPTH + 1);
     }
 
+    /// A copy of what could be listed was a whole one for all anybody knew, and "Replace" went
+    /// on to delete the folder it replaced.
+    #[test]
+    fn a_folder_not_read_to_its_end_is_no_plan() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, target) = (dir(tmp.path(), "source"), dir(tmp.path(), "target"));
+        let below = dir(&source, "below");
+        for n in 0..5 {
+            file(&below, &n.to_string(), b"");
+        }
+        let plan = crate::gfile::broken::during(&below, 2, || {
+            build_copy_plan(&[source], &target, SymlinkMode::Preserve, &crate::gfile::never())
+        });
+        let error = plan.unwrap_err().to_string();
+        assert!(error.contains(below.to_str().unwrap()), "{error}");
+    }
+
     /// Each file used to be asked about by itself, a round trip on a server.
     #[test]
     fn a_plan_asks_about_folders_and_not_about_the_files_in_them() {

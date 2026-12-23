@@ -385,6 +385,11 @@ fn contents(
     let mut entries = Vec::new();
     for info in &mut children {
         match info {
+            // Of a folder that may be listed and not entered: it used to be passed over in silence.
+            Ok(info) if !crate::gfile::may_be_known(&info) => {
+                let refused = std::io::Error::from_raw_os_error(libc::EACCES);
+                walk.fail(&dir.join(info.name()), refused);
+            }
             Ok(info) => {
                 let mode =
                     info.has_attribute("unix::mode").then(|| info.attribute_uint32("unix::mode"));
@@ -598,6 +603,23 @@ mod tests {
         assert_eq!(closed, 0o300);
         assert_eq!(mode_of(&sub.join("a")), 0o600);
         assert_eq!(walk.failed.load(Ordering::Relaxed), 0);
+    }
+
+    /// What is in a folder that may be listed and not entered was passed over, and the walk said
+    /// that all had gone well.
+    #[test]
+    fn what_may_not_be_looked_at_is_a_failure() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let listed = tmp.path().join("listed");
+        fs::create_dir(&listed).unwrap();
+        fs::write(listed.join("a.txt"), b"").unwrap();
+        fs::set_permissions(&listed, fs::Permissions::from_mode(0o444)).unwrap();
+        let as_root = fs::metadata(listed.join("a.txt")).is_ok();
+        let walk = apply(&listed, ForContents { files: exactly(0o600), folders: exactly(0o700) });
+        fs::set_permissions(&listed, fs::Permissions::from_mode(0o755)).unwrap();
+        if !as_root {
+            assert_eq!(walk.failed.load(Ordering::Relaxed), 1);
+        }
     }
 
     #[test]

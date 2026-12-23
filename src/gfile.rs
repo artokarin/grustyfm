@@ -34,6 +34,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::DirEntryExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
@@ -293,8 +294,11 @@ pub fn is_cancelled(error: &io::Error) -> bool {
 /// that way was a link: `delete_tree` deleted it without emptying it and got "directory not
 /// empty", `is_dir` said no to a folder that was there, and "Replace" on one quietly merged.
 /// Measured on a GOA-mounted Drive; no other backend sets the flag.
+///
+/// **What may not be looked at is an error**, as for `stat`: see [`refused`].
 pub fn query(path: &Path, follow: bool, cancellable: &gio::Cancellable) -> io::Result<Info> {
-    query_info(path, follow, QUERY_ATTRIBUTES.to_owned(), info_of, cancellable)
+    let read = |file: &gio::File, info: &gio::FileInfo| refused(file, info).map(|()| info_of(info));
+    query_info(path, follow, QUERY_ATTRIBUTES.to_owned(), read, cancellable)
 }
 
 /// [`query`], and what the backend calls the entry besides its name — [`Titles`] — in the
@@ -305,7 +309,27 @@ pub fn query_titled(
     cancellable: &gio::Cancellable,
 ) -> io::Result<(Info, Titles)> {
     let attributes = format!("{QUERY_ATTRIBUTES},{TITLE_ATTRIBUTES}");
-    query_info(path, follow, attributes, |info| (info_of(info), titles_of(info)), cancellable)
+    let read = |file: &gio::File, info: &gio::FileInfo| {
+        refused(file, info).map(|()| (info_of(info), titles_of(info)))
+    };
+    query_info(path, follow, attributes, read, cancellable)
+}
+
+/// The error in what GIO says of a file it was not let look at: in a folder that may be listed
+/// and not entered (`r--`) it takes `EACCES` for no failure, and answers with the name alone. A
+/// file described so is of no kind at all, and was taken for a socket or a Google document: a
+/// copy left it out for having "no contents to copy".
+fn refused(file: &gio::File, info: &gio::FileInfo) -> Result<(), glib::Error> {
+    if file.is_native() && !may_be_known(info) {
+        return Err(from_io(&io::Error::from_raw_os_error(libc::EACCES)));
+    }
+    Ok(())
+}
+
+/// Whether an entry was looked at, and not only listed: see [`refused`]. `standard::type` must
+/// have been asked for.
+pub fn may_be_known(info: &gio::FileInfo) -> bool {
+    info.has_attribute("standard::type")
 }
 
 /// The backend's answer about `path`, a volatile link followed: see [`query`]. `read` takes
@@ -314,7 +338,7 @@ fn query_info<T: Send + 'static>(
     path: &Path,
     follow: bool,
     attributes: String,
-    read: impl FnOnce(&gio::FileInfo) -> T + Send + 'static,
+    read: impl FnOnce(&gio::File, &gio::FileInfo) -> Result<T, glib::Error> + Send + 'static,
     cancellable: &gio::Cancellable,
 ) -> io::Result<T> {
     #[cfg(test)]
@@ -333,7 +357,7 @@ fn query_info<T: Send + 'static>(
         {
             info = ask(gio::FileQueryInfoFlags::NONE)?;
         }
-        Ok(read(&info))
+        read(file, &info)
     })
 }
 
@@ -344,7 +368,7 @@ pub fn info(
     attributes: &str,
     cancellable: &gio::Cancellable,
 ) -> io::Result<gio::FileInfo> {
-    let read = |info: &gio::FileInfo| Loose(info.clone());
+    let read = |_: &gio::File, info: &gio::FileInfo| Ok(Loose(info.clone()));
     query_info(path, follow, attributes.to_owned(), read, cancellable).map(Loose::take)
 }
 
@@ -510,14 +534,10 @@ pub struct Listing {
     passed_over: Vec<OsString>,
 }
 
-/// Where a [`Listing`] has its entries from.
-enum Entries {
-    /// Each asked for as it is wanted.
-    Asked(gio::FileEnumerator, gio::Cancellable),
-    /// Read to the end beforehand: a far away folder. Asking for the next entry is the one
-    /// call of gvfs's that never looks at its `Cancellable`.
-    Read(std::vec::IntoIter<Entry>),
-}
+/// Where a [`Listing`] has its entries from: each asked for as it is wanted, or, of a far away
+/// folder, read to the end beforehand — asking for the next entry is the one call of gvfs's
+/// that never looks at its `Cancellable`.
+type Entries = Box<dyn Iterator<Item = Entry>>;
 
 type Entry = Result<gio::FileInfo, glib::Error>;
 
@@ -534,32 +554,154 @@ pub fn listing(
     let entries = if far {
         let (folder, given) = (dir.clone(), cancellable.clone());
         let read = move || {
-            let enumerator = folder.enumerate_children(&attributes, flags, Some(&given))?;
-            let asked = std::iter::from_fn(|| next_entry(&enumerator, &given));
-            let mut entries: Vec<Entry> = Vec::new();
-            for entry in asked {
+            let mut read: Vec<Entry> = Vec::new();
+            for entry in entries_of(&folder, attributes, flags, &given)? {
                 let last = entry.is_err();
-                entries.push(entry);
+                read.push(entry);
                 if last {
                     break;
                 }
             }
-            Ok(Loose(entries))
+            Ok(Loose(read))
         };
         let read: Result<Loose<Vec<Entry>>, glib::Error> = aside::call(cancellable, read)
             .unwrap_or_else(|| {
                 Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))
             });
-        Entries::Read(read?.take().into_iter())
+        Box::new(read?.take().into_iter())
     } else {
-        let enumerator = dir.enumerate_children(&attributes, flags, Some(cancellable))?;
-        Entries::Asked(enumerator, cancellable.clone())
+        entries_of(dir, attributes, flags, cancellable)?
     };
     Ok(Listing { folder: dir.clone(), entries, passed_over: Vec::new() })
 }
 
-fn next_entry(enumerator: &gio::FileEnumerator, cancellable: &gio::Cancellable) -> Option<Entry> {
-    enumerator.next_file(Some(cancellable)).transpose()
+/// The entries of `dir`, each asked for as it is wanted: from the backend that has the folder,
+/// or, where it has a path in the system, by the names in it ([`Named`]).
+fn entries_of(
+    dir: &gio::File,
+    attributes: String,
+    flags: gio::FileQueryInfoFlags,
+    cancellable: &gio::Cancellable,
+) -> Result<Entries, glib::Error> {
+    let enumerate = || dir.enumerate_children(&attributes, flags, Some(cancellable));
+    let Some(path) = dir.path().filter(|_| dir.is_native()) else {
+        let (enumerator, cancellable) = (enumerate()?, cancellable.clone());
+        return Ok(Box::new(std::iter::from_fn(move || {
+            enumerator.next_file(Some(&cancellable)).transpose()
+        })));
+    };
+    let names = match std::fs::read_dir(&path) {
+        Ok(names) => names.map(|name| name.map(|name| (name.ino(), name.file_name()))),
+        // As GIO words it, which is in the user's language.
+        Err(error) => return Err(enumerate().err().unwrap_or_else(|| from_io(&error))),
+    };
+    #[cfg(test)]
+    let names = broken::after(&path, names);
+    Ok(Box::new(Named {
+        folder: dir.clone(),
+        attributes,
+        flags,
+        cancellable: cancellable.clone(),
+        names,
+        batch: Vec::new(),
+        failed: None,
+    }))
+}
+
+/// The entries of a folder that has a path in the system: its names as the system lists them,
+/// and each asked about — what GIO's own enumerator does, but for one thing. That one takes an
+/// error in the middle of a folder for its end: `g_dir_read_name` has no way to tell of it. A
+/// folder on a failing disk, or on an NFS server gone meanwhile, was listed as holding less than
+/// it does, with no sign of it; a copy of it was whole for all anybody knew, and "Replace"
+/// deleted the old folder for it.
+struct Named<N> {
+    folder: gio::File,
+    attributes: String,
+    flags: gio::FileQueryInfoFlags,
+    cancellable: gio::Cancellable,
+    names: N,
+    /// Names read and not asked about yet, the next one last.
+    batch: Vec<(u64, OsString)>,
+    /// Why there are no more, once what was read before it is handed on.
+    failed: Option<io::Error>,
+}
+
+/// How many names are read at a time, to be asked about in the order of their inodes: on a
+/// disk that turns, in the order they lie on it. As many as GIO's enumerator takes.
+const NAMES_AT_A_TIME: usize = 1000;
+
+impl<N: Iterator<Item = io::Result<(u64, OsString)>>> Iterator for Named<N> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Entry> {
+        loop {
+            while let Some((_, name)) = self.batch.pop() {
+                let file = self.folder.child(&name);
+                match file.query_info(&self.attributes, self.flags, Some(&self.cancellable)) {
+                    // Gone since its name was read: not in the folder.
+                    Err(error) if error.matches(gio::IOErrorEnum::NotFound) => {}
+                    entry => return Some(entry),
+                }
+            }
+            if let Some(error) = &self.failed {
+                return Some(Err(from_io(error)));
+            }
+            while self.batch.len() < NAMES_AT_A_TIME {
+                match self.names.next() {
+                    Some(Ok(name)) => self.batch.push(name),
+                    Some(Err(error)) => {
+                        self.failed = Some(error);
+                        break;
+                    }
+                    None => break,
+                }
+            }
+            if self.batch.is_empty() && self.failed.is_none() {
+                return None;
+            }
+            self.batch.sort_unstable_by_key(|(inode, _)| std::cmp::Reverse(*inode));
+        }
+    }
+}
+
+/// An error of the system's as GIO has them: [`to_io`] the other way round.
+fn from_io(error: &io::Error) -> glib::Error {
+    let code = error.raw_os_error().map_or(gio::IOErrorEnum::Failed, gio::io_error_from_errno);
+    glib::Error::new(code, &error.to_string())
+}
+
+/// A folder whose reading fails in the middle, as on a disk that is failing.
+#[cfg(test)]
+pub mod broken {
+    use std::cell::RefCell;
+    use std::ffi::OsString;
+    use std::io;
+    use std::path::{Path, PathBuf};
+
+    type Name = io::Result<(u64, OsString)>;
+
+    thread_local! {
+        static BROKEN: RefCell<Option<(PathBuf, usize)>> = const { RefCell::new(None) };
+    }
+
+    /// Does `work` with the reading of `folder` failing on this thread after `count` names.
+    pub fn during<T>(folder: &Path, count: usize, work: impl FnOnce() -> T) -> T {
+        BROKEN.set(Some((folder.to_path_buf(), count)));
+        let came = work();
+        BROKEN.set(None);
+        came
+    }
+
+    pub(super) fn after<N: Iterator<Item = Name>>(
+        folder: &Path,
+        names: N,
+    ) -> impl Iterator<Item = Name> + use<N> {
+        let count = BROKEN.with_borrow(|broken| {
+            broken.as_ref().filter(|(broken, _)| broken == folder).map(|(_, count)| *count)
+        });
+        let failure = count.map(|_| Err(io::Error::from_raw_os_error(libc::EIO)));
+        names.take(count.unwrap_or(usize::MAX)).chain(failure)
+    }
 }
 
 impl Listing {
@@ -581,11 +723,7 @@ impl Iterator for Listing {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let entry = match &mut self.entries {
-                Entries::Asked(enumerator, cancellable) => next_entry(enumerator, cancellable)?,
-                Entries::Read(entries) => entries.next()?,
-            };
-            match entry {
+            match self.entries.next()? {
                 Ok(info) if !admitted(&self.folder, &info, &mut self.passed_over) => {}
                 entry => return Some(entry),
             }
@@ -700,6 +838,9 @@ pub fn list_children(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<C
 /// filesystem for one to another disk. And a volatile link is no link: see [`query`].
 fn told(info: &gio::FileInfo) -> Option<Info> {
     let has = |attribute| info.has_attribute(attribute);
+    if !may_be_known(info) {
+        return None;
+    }
     let enough = match info.file_type() {
         gio::FileType::Unknown => false,
         gio::FileType::Regular => has("standard::size") && has("time::modified"),
@@ -1388,6 +1529,96 @@ pub fn set_link_modified(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names a folder is listed as holding, and the error that ended it.
+    fn listed(folder: &Path) -> (Vec<String>, Option<glib::Error>) {
+        let never = never();
+        let nofollow = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+        let mut names = Vec::new();
+        for entry in listing(&file(folder), "standard::type", nofollow, &never).unwrap() {
+            match entry {
+                Ok(info) => names.push(info.name().to_string_lossy().into_owned()),
+                Err(error) => return (names, Some(error)),
+            }
+        }
+        (names, None)
+    }
+
+    /// GIO's enumerator ends where `readdir` fails and says nothing: four files of twenty were
+    /// the whole folder.
+    #[test]
+    fn a_folder_that_could_not_be_read_to_its_end_says_so() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for n in 0..20 {
+            std::fs::write(tmp.path().join(n.to_string()), b"").unwrap();
+        }
+        let (names, error) = listed(tmp.path());
+        assert_eq!((names.len(), error), (20, None));
+
+        let (names, error) = broken::during(tmp.path(), 4, || listed(tmp.path()));
+        assert_eq!(names.len(), 4);
+        assert_eq!(to_io(error.unwrap()).to_string(), "Input/output error (os error 5)");
+        let listed = broken::during(tmp.path(), 4, || list_children(tmp.path(), &never()));
+        assert!(listed.is_err());
+    }
+
+    /// More names than are read at a time, and one of them gone before it is asked about.
+    #[test]
+    fn a_folder_of_any_size_is_listed_whole() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for n in 0..(2 * NAMES_AT_A_TIME + 1) {
+            std::fs::write(tmp.path().join(n.to_string()), b"").unwrap();
+        }
+        assert_eq!(listed(tmp.path()).0.len(), 2 * NAMES_AT_A_TIME + 1);
+
+        let names = ["1", "gone", "2"].map(|name| Ok((0, OsString::from(name))));
+        let entries = Named {
+            folder: file(tmp.path()),
+            attributes: "standard::name".to_owned(),
+            flags: gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            cancellable: never(),
+            names: names.into_iter(),
+            batch: Vec::new(),
+            failed: None,
+        };
+        assert_eq!(entries.map(|entry| entry.map(|_| ())).collect::<Vec<_>>(), [Ok(()), Ok(())]);
+    }
+
+    /// In a folder that may be listed and not entered a file was of no kind, and so, for a copy, a
+    /// Google document.
+    #[test]
+    fn what_may_not_be_looked_at_is_an_error_and_not_a_kind_of_its_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = tmp.path().join("listed");
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("a.txt");
+        std::fs::write(&file, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode));
+        mode(0o444).unwrap();
+        // The superuser may look at anything.
+        let as_root = std::fs::symlink_metadata(&file).is_ok();
+        let answer = query(&file, false, &never()).map_err(|error| error.kind());
+        let children = list_children(&folder, &never()).unwrap().entries;
+        mode(0o755).unwrap();
+
+        if !as_root {
+            assert_eq!(answer, Err(io::ErrorKind::PermissionDenied));
+            assert_eq!(children.len(), 1);
+            assert_eq!(children[0].info, None);
+        }
+    }
+
+    /// The error's own words are GIO's, in the user's language, where it has any.
+    #[test]
+    fn a_folder_that_will_not_open_says_why_as_gio_does() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let missing = tmp.path().join("missing");
+        let nofollow = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+        let error = listing(&file(&missing), "", nofollow, &never()).err().unwrap();
+        assert!(error.matches(gio::IOErrorEnum::NotFound), "{error}");
+        assert!(!error.to_string().contains("os error"), "{error}");
+    }
 
     /// A tree deeper than recursion could go on a small stack is walked whole, each folder
     /// after its contents. Not deleted here: each deletion asks gvfs's metadata over the bus,

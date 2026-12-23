@@ -29,6 +29,17 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   `listing_probe` in gfile.rs compares them field by field on whatever is mounted: the same on
   sftp, SMB, FTP, WebDAV, an archive, an rclone mount and here (gvfs 1.60). For a phone, a camera
   and Google Drive only gvfs's source was read: one function fills in both.
+- **A folder with a path in the system is listed by its names** (`Named` in
+  [gfile.rs](../../src/gfile.rs)): `readdir`, a thousand names at a time in the order of their
+  inodes, and each asked about — what GIO's local enumerator does, except that it takes an error
+  of `readdir` for the end of the folder, `g_dir_read_name` having no way to tell of one. On a
+  failing disk, or with an NFS server gone meanwhile, a folder of twenty files was one of four,
+  with no error: the copy ended well, and "Replace" deleted the old folder for it. 5 µs an entry
+  where GIO's own takes 2.5. What gvfs has goes through its own enumerator, whose errors do
+  arrive. **And what may not be looked at is an error** (`gfile::refused`): in a folder that may
+  be listed and not entered (`r--`) GIO answers with a name of no kind, which a copy took for a
+  Google document and left out, and the count of a folder and the change of permissions passed
+  over in silence.
 - **No walk over a tree is a call for each folder**: the plan's (`add_to_plan`), the one
   deletions share (`gfile::contents_first`, behind `delete_tree` and Shift+F8), the folder's
   size, the permissions given to contents and the count of what a move left are loops over

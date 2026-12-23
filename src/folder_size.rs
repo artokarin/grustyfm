@@ -88,6 +88,10 @@ fn walk(root: &Path, tally: &Tally, seen: &mut HashSet<String>, cancellable: &gi
         // not hold one open directory per level.
         for info in &mut listing {
             match info {
+                // Of a folder that may be listed and not entered: a name, and nothing known of it.
+                Ok(info) if !crate::gfile::may_be_known(&info) => {
+                    tally.unreadable.fetch_add(1, Ordering::Relaxed);
+                }
                 Ok(info) => {
                     if info.file_type() == gio::FileType::Directory {
                         tally.folders.fetch_add(1, Ordering::Relaxed);
@@ -213,14 +217,16 @@ mod tests {
         let locked = tmp.path().join("locked");
         fs::create_dir(&locked).unwrap();
         fs::write(locked.join("secret"), b"x").unwrap();
-        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
-        // Root reads it anyway, and then there is nothing to report.
-        let can_read = fs::read_dir(&locked).is_ok();
-
-        let (_, folders, _, unreadable) = counted(&[tmp.path().to_path_buf()], false);
-        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(folders, 1);
-        assert_eq!(unreadable, u64::from(!can_read));
+        // One that cannot be listed, and one that can, though nothing in it may be looked at.
+        for mode in [0o000, 0o444] {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+            // Root looks at it anyway, and then there is nothing to report.
+            let as_root = fs::metadata(locked.join("secret")).is_ok();
+            let (_, folders, _, unreadable) = counted(&[tmp.path().to_path_buf()], false);
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(folders, 1);
+            assert_eq!(unreadable, u64::from(!as_root), "{mode:o}");
+        }
     }
 
     #[test]
