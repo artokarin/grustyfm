@@ -549,7 +549,7 @@ pub fn restore_items(
             break;
         }
         let result = contents.at(path).ok_or(RestoreError::NotThere).and_then(|item| {
-            let (original, _) = item.origin.clone().ok_or(RestoreError::NotThere)?;
+            let (original, _) = item.origin.clone().ok_or(RestoreError::NoOrigin)?;
             put_back(item, &original, &progress.cancellable).map(|()| original)
         });
         match result {
@@ -705,6 +705,9 @@ pub fn delete(item: &Item, cancellable: &gio::Cancellable) -> std::io::Result<()
 pub enum RestoreError {
     /// Not in the wastebasket — emptied, or put back already.
     NotThere,
+    /// It is there, and nothing says where it was before: its `.trashinfo` is damaged, or names
+    /// a place it cannot be ([`parse_info`]).
+    NoOrigin,
     /// Something is where it was.
     Occupied,
     Io(std::io::Error),
@@ -714,6 +717,9 @@ impl RestoreError {
     pub fn message(&self, name: &str) -> String {
         match self {
             Self::NotThere => tr!("\"{}\" is not in the wastebasket any more", name),
+            Self::NoOrigin => {
+                tr!("\"{}\" stays in the wastebasket: where it was before is not known", name)
+            }
             Self::Occupied => tr!("Something called \"{}\" is in its place already", name),
             Self::Io(error) => tr!("\"{}\" could not be put back: {}", name, error),
         }

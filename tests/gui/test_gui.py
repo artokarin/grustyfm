@@ -7055,6 +7055,24 @@ def _plant_in_the_wastebasket(app, names):
 
 @NEEDS_KEYBOARD
 @NEEDS_TEST_TRASH
+def test_restoring_what_came_from_nowhere_known_says_so():
+    """An item whose `.trashinfo` is damaged stands in the list, and "Восстановить" said it was
+    not in the wastebasket any more."""
+    with App() as app:
+        _plant_in_the_wastebasket(app, ["alpha.txt"])
+        with open(os.path.join(app.trash_infos(), "alpha.txt.trashinfo"), "w") as fh:
+            fh.write("[Trash Info]\nDeletionDate=2026-12-01T10:00:00\n")
+        app.go_to(WASTEBASKET)
+        _wait_for_trashed_rows(app, ["alpha.txt"])
+        app.focus_row("alpha.txt")
+        app.click("Восстановить")
+        said = '"alpha.txt" остаётся в корзине: прежнее место неизвестно'
+        assert app.find("label", said, timeout=20)
+        assert _trashed(app) == ["alpha.txt"]
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
 def test_restoring_is_an_operation_that_pauses_and_stops():
     """Restore from the wastebasket in the operations' list, as a permanent deletion goes:
     counted by the item while it goes, held by "Пауза", stopped by "Отменить" — what it did

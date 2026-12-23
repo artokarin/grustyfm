@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 10:34+0300\n"
+"POT-Creation-Date: 2026-12-23 10:35+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2734,7 +2734,7 @@ msgstr ""
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:568 src/trash.rs:717
+#: src/app/undo.rs:568 src/trash.rs:723
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
@@ -3787,11 +3787,15 @@ msgstr ""
 msgid "The wastebasket cannot be searched"
 msgstr ""
 
-#: src/trash.rs:716
+#: src/trash.rs:719
 msgid "\"{}\" is not in the wastebasket any more"
 msgstr ""
 
-#: src/trash.rs:718
+#: src/trash.rs:721
+msgid "\"{}\" stays in the wastebasket: where it was before is not known"
+msgstr ""
+
+#: src/trash.rs:724
 msgid "\"{}\" could not be put back: {}"
 msgstr ""
 
