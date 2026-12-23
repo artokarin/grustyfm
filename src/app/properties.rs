@@ -279,11 +279,18 @@ fn fill_one(
 
 fn fill_several(rows: &adw::PreferencesGroup, items: &[EntryData], cancellable: &gio::Cancellable) {
     let paths: Vec<PathBuf> = items.iter().map(|item| item.path.clone()).collect();
+    let location = folder_of_all(&paths).map(utils::format_path_for_display);
     rows.add(&counting_row(paths, true, cancellable));
-    // The rows of one panel are all in the folder it stands in.
-    if let Some(parent) = items[0].path.parent() {
-        rows.add(&property(&tr!("Location"), &utils::format_path_for_display(parent)));
+    if let Some(location) = location {
+        rows.add(&property(&tr!("Location"), &location));
     }
+}
+
+/// The folder all of `paths` are in, where there is one: the results of a search and the
+/// recent files come from many, and the first one's was shown as everyone's.
+fn folder_of_all(paths: &[PathBuf]) -> Option<&Path> {
+    let folder = paths.first()?.parent()?;
+    paths.iter().all(|path| path.parent() == Some(folder)).then_some(folder)
 }
 
 /// "5.9 MB (5,871,234 bytes)": the size as the list shows it, and to the byte.
@@ -405,4 +412,19 @@ fn free_space_row(path: &Path, cancellable: &gio::Cancellable) -> adw::ActionRow
         }
     ));
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_location_is_shared_or_not_shown() {
+        let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(folder_of_all(&paths(&["/a/b/1", "/a/b/2"])), Some(Path::new("/a/b")));
+        assert_eq!(folder_of_all(&paths(&["/a/b/1", "/a/c/2"])), None);
+        // One inside the other's folder is not beside it.
+        assert_eq!(folder_of_all(&paths(&["/a/1", "/a/b/2"])), None);
+        assert_eq!(folder_of_all(&[]), None);
+    }
 }

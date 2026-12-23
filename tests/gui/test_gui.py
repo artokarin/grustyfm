@@ -5505,6 +5505,7 @@ def test_a_bit_two_files_differ_in_is_half_set_and_one_click_evens_it_out():
         app.mark_current_row()
         app.press("Return", mods=["alt"])
         window = app.wait_for_dialog("Свойства: 2 объекта")
+        assert _property(app, "Свойства: 2 объекта", "Расположение") == app.home
         box = _permission_box(app, window, "Для группы", "Запись")
         _wait_until(
             lambda: box.get_state_set().contains(Atspi.StateType.INDETERMINATE),
@@ -6685,6 +6686,18 @@ def test_names_are_found_below_and_the_folder_column_says_where():
         assert app.row_cells("top.txt")[1] == ""
         # The other panel is a folder still.
         assert "Папка" not in app.panel_columns(1)
+
+
+@NEEDS_KEYBOARD
+def test_the_properties_of_results_from_many_folders_name_none_of_them():
+    """The window showed the first one's folder as the place of them all."""
+    with App(**SEARCH_TREE) as app:
+        app.search("*.txt")
+        app.press("a", mods=["ctrl"])
+        app.press("Return", mods=["alt"])
+        window = app.wait_for_dialog("Свойства: 3 объекта")
+        rows = [row.get_name() for row in app.find_all("list item", root=window, depth=DIALOG_DEPTH)]
+        assert "Содержимое" in rows and "Расположение" not in rows, rows
 
 
 @NEEDS_KEYBOARD
