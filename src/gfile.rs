@@ -652,8 +652,9 @@ impl<N: Iterator<Item = io::Result<(u64, OsString)>>> Iterator for Named<N> {
                     entry => return Some(entry),
                 }
             }
-            if let Some(error) = &self.failed {
-                return Some(Err(from_io(error)));
+            // Once: a reader that goes on past an error is to come to an end.
+            if let Some(error) = self.failed.take() {
+                return Some(Err(from_io(&error)));
             }
             while self.batch.len() < NAMES_AT_A_TIME {
                 match self.names.next() {
@@ -1648,8 +1649,15 @@ mod tests {
         let (names, error) = broken::during(tmp.path(), 4, || listed(tmp.path()));
         assert_eq!(names.len(), 4);
         assert_eq!(to_io(error.unwrap()).to_string(), "Input/output error (os error 5)");
-        let listed = broken::during(tmp.path(), 4, || list_children(tmp.path(), &never()));
-        assert!(listed.is_err());
+        let children = broken::during(tmp.path(), 4, || list_children(tmp.path(), &never()));
+        assert!(children.is_err());
+        // Said once: what goes on past the error comes to the end.
+        let entries = broken::during(tmp.path(), 4, || {
+            let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+            let entries = listing(&file(tmp.path()), "standard::name", flags, &never()).unwrap();
+            entries.take(100).map(|entry| entry.is_ok()).collect::<Vec<_>>()
+        });
+        assert_eq!(entries, [true, true, true, true, false]);
     }
 
     /// More names than are read at a time, and one of them gone before it is asked about.
