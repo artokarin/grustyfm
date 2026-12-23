@@ -408,7 +408,12 @@ share that is already mounted there) does.
   that goes between being listed and being read — a row its list has just replaced —
   raises another code, 1 ("no interface Accessible on the object"), which failed a walk
   of the tree one full run in a few on either display; the walks skip such a node and
-  what was under it (`_gone` in the driver), and still raise the application's. **GTK 4.14
+  what was under it (`gone` in the driver), and still raise the application's. What a walk
+  has found is read after it, and may go in between just the same — a column header did, its
+  columns put back in order, and failed a run in CI: so what reads several nodes is begun
+  again whole (`_read_whole`), and `_wait_until` takes it for "not yet". A new reader of
+  the driver's gets that decorator, unless it presses something: a press is not to be made
+  twice. **GTK 4.14
   says code 0 of every node in a window that is closing**: a search from `app_root()` begun
   at once after the F5 dialog's "Копировать" went into that dialog, every time on 24.04 —
   two tests failed so in their first CI run. Below a walk's root code 0 is therefore skipped

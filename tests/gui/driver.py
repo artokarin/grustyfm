@@ -53,6 +53,7 @@ cursor, so most tests need no marks at all.
 """
 
 import contextlib
+import functools
 import glob
 import os
 import pathlib
@@ -336,6 +337,27 @@ def _deadline(timeout):
 
 class Timeout(AssertionError):
     """The expected UI state did not arrive in the time allowed."""
+
+
+def _read_whole(read):
+    """Has `read`, a look at several nodes, begun again when one of them goes meanwhile: a
+    list built anew, a window closed. What it had read by then was of a tree that is no more.
+
+    The walks (`_search`, `_collect`) pass over a node that is gone, but what they find is
+    read after them: a column header gone between the two failed a run in CI. An application
+    that has gone itself says the same of every node, and is told by saying so still."""
+    @functools.wraps(read)
+    def whole(*args, **kwargs):
+        for _ in range(20):
+            try:
+                return read(*args, **kwargs)
+            except GLib.Error as error:
+                if not gone(error, below_root=True):
+                    raise
+            time.sleep(POLL_INTERVAL)
+        return read(*args, **kwargs)
+
+    return whole
 
 
 def gvfs_dir():
@@ -1020,19 +1042,25 @@ class App:
         """The header bar's button of the operations, or None while it is hidden."""
         return _search(self.main_window(), "toggle button", self.OPERATIONS, limit=SEARCH_DEPTH)
 
+    @_read_whole
+    def _operations_say(self):
+        """What the operations' button says of them, or None while it is hidden."""
+        button = self.operations_button()
+        return None if button is None else button.get_description()
+
     def wait_for_operations_done(self, timeout=30):
         """Waits until no operation is going on: the button says all are done, or it has
         stayed away long enough that one still going would have brought it up."""
         quiet_since = None
         for _ in _deadline(timeout):
-            button = self.operations_button()
-            if button is None:
+            says = self._operations_say()
+            if says is None:
                 quiet_since = quiet_since or time.monotonic()
                 if time.monotonic() - quiet_since > 0.8:
                     return
                 continue
             quiet_since = None
-            if button.get_description() == self.OPERATIONS_DONE:
+            if says == self.OPERATIONS_DONE:
                 return
         raise Timeout(f"the operations were still going after {timeout} s")
 
@@ -1051,6 +1079,7 @@ class App:
                 return names
         raise Timeout("the operations' list never opened")
 
+    @_read_whole
     def operation_buttons(self):
         """The names of the buttons in the open operations' list."""
         return [
@@ -1059,18 +1088,24 @@ class App:
             if ": " in (name := button.get_name() or "")
         ]
 
+    @_read_whole
+    def _operation_button(self, action, operation):
+        for button in self.find_all("push button", root=self.app_root(), depth=POPOVER_DEPTH):
+            wanted, _, title = (button.get_name() or "").partition(": ")
+            if wanted == action and (operation is None or title == operation):
+                return button
+        return None
+
     def click_operation(self, action, operation=None):
         """Presses the button `action` ("Пауза", "Продолжить", "Отменить", "Подробнее",
         "Начать сейчас", "Убрать из списка") of an operation in the list — of the one
         whose title is `operation`, or of the only one there."""
         self.open_operations()
         for _ in _deadline(ACTION_TIMEOUT):
-            for button in self.find_all("push button", root=self.app_root(), depth=POPOVER_DEPTH):
-                name = button.get_name() or ""
-                wanted, _, title = name.partition(": ")
-                if wanted == action and (operation is None or title == operation):
-                    button.do_action(0)
-                    return
+            button = self._operation_button(action, operation)
+            if button is not None:
+                button.do_action(0)
+                return
         raise Timeout(f"no {action!r} for {operation!r} in {self.operation_buttons()}")
 
     # --- finding widgets ---
@@ -1184,6 +1219,7 @@ class App:
         a row, as ``Insert`` does in Total Commander."""
         self.press("Insert")
 
+    @_read_whole
     def marked_rows(self, side=0):
         """The names of the marked rows a panel shows: 0 is the left one, 1 the right.
 
@@ -1204,6 +1240,7 @@ class App:
                     break
         return marked
 
+    @_read_whole
     def focused_row(self):
         """The name of the row under the cursor in the file list, or None.
 
@@ -1235,6 +1272,7 @@ class App:
             self.press("Up" if above else "Down")
         raise Timeout(f"could not walk the cursor to {name!r}; it is at {self.focused_row()!r}")
 
+    @_read_whole
     def keyboard_side(self):
         """Which panel's list the keyboard is in: 0 the left, 1 the right, None neither."""
         for side, table in enumerate(self.find_all("tree table")):
@@ -1267,6 +1305,7 @@ class App:
                 return
         raise Timeout(f"panel {side} still shows {before}")
 
+    @_read_whole
     def _cursor_and_rows(self):
         """The name of the row under the cursor and the names of its list's rows on screen,
         in order — `(None, [])` while no list has the keyboard."""
@@ -1462,6 +1501,7 @@ class App:
             self._display.key(MODIFIER[mod], False)
         time.sleep(0.3)
 
+    @_read_whole
     def selection_active(self):
         """Whether the "F3 Просмотр" button is enabled.
 
@@ -1496,6 +1536,7 @@ class App:
                     return rows
         raise Timeout(f"panel {side} never filled up")
 
+    @_read_whole
     def panel_columns(self, side=0, timeout=ACTION_TIMEOUT):
         """The titles of the columns a panel shows, in order: 0 is the left one, 1 the right.
 
@@ -1563,6 +1604,7 @@ class App:
                 return node
         raise AssertionError(f"the widgets of panel {side} could not be told apart")
 
+    @_read_whole
     def path_entry(self, side=0):
         """A panel's path entry: 0 is the left one, 1 the right.
 
@@ -1582,6 +1624,7 @@ class App:
             raise AssertionError(f"panel {side} shows no path entry")
         return entries[0]
 
+    @_read_whole
     def refresh_button(self, side=0):
         """A panel's refresh button: 0 is the left one, 1 the right. Each panel has one,
         named alike, so it is looked for under the panel."""
@@ -1595,11 +1638,13 @@ class App:
         if not self.refresh_button(side).do_action(0):
             raise AssertionError(f"could not press panel {side}'s refresh button")
 
+    @_read_whole
     def panel_path(self, side=0):
         """What a panel's path entry says — a path, or the address of a server."""
         entry = self.path_entry(side)
         return Atspi.Text.get_text(entry, 0, Atspi.Text.get_character_count(entry))
 
+    @_read_whole
     def quick_search(self):
         """The quick search under the list, while one is on: ``(text, found)``, or None.
 
@@ -1691,6 +1736,7 @@ class App:
         self.wait_for_dialog_closed(SEARCH_DIALOG)
         return self.wait_for_search()
 
+    @_read_whole
     def search_statuses(self):
         """What the line under the results says, in each panel showing results: the
         line is not in the tree while a panel shows a folder."""
@@ -1779,6 +1825,7 @@ class App:
     CONNECT_ITEM = "Подключиться к серверу…"
     FORGET_ITEM = 'Забыть сервер "{}"'
 
+    @_read_whole
     def admin_buttons(self):
         """The two lock buttons, left first; none where gvfs's admin backend is missing,
         which is when the application hides them — and a hidden widget is not in the
@@ -1847,7 +1894,7 @@ class App:
                 if buttons:
                     items.append(buttons[0].get_name())
             except GLib.Error as error:
-                if not _gone(error, below_root=True):
+                if not gone(error, below_root=True):
                     raise
         return items
 
@@ -1874,6 +1921,7 @@ class App:
                 return items
         raise Timeout("the context menu never opened")
 
+    @_read_whole
     def menu_items(self):
         """The items of the menu that is open, in order, as ``MenuItem``s.
 
@@ -1966,7 +2014,7 @@ _ATSPI_APPLICATION = 0
 _ATSPI_IPC = 1
 
 
-def _gone(error, below_root=False):
+def gone(error, below_root=False):
     """Whether an AT-SPI error says the node itself is gone: a row its list replaced, or
     any widget destroyed, between being listed and being read — "no interface Accessible
     on the object". It failed a walk of the tree one run in a few, on X11 and on Wayland
@@ -1988,7 +2036,7 @@ def _search(node, role, label, depth=0, limit=SEARCH_DEPTH):
             return node
         children = _children(node) if depth < limit else []
     except GLib.Error as error:
-        if not _gone(error, below_root=depth > 0):
+        if not gone(error, below_root=depth > 0):
             raise
         return None
     for child in children:
@@ -2004,7 +2052,7 @@ def _cells(row):
     try:
         return [child.get_name() for child in _children(row) if role_of(child) == "table cell"]
     except GLib.Error as error:
-        if not _gone(error):
+        if not gone(error):
             raise
         return []
 
@@ -2035,7 +2083,7 @@ def _collect_roles(node, roles, out, depth=0, limit=SEARCH_DEPTH):
         matches = role_of(node) in roles
         children = _children(node) if depth < limit else []
     except GLib.Error as error:
-        if not _gone(error, below_root=depth > 0):
+        if not gone(error, below_root=depth > 0):
             raise
         return
     if matches:

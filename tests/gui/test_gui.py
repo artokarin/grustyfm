@@ -23,8 +23,8 @@ import urllib.parse
 import pytest
 
 from driver import (
-    App, C_LOCALE, DIALOG_DEPTH, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, gvfs_dir, has_action, keyboard_supported,
-    role_of, tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
+    App, C_LOCALE, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, gone, gvfs_dir, has_action,
+    keyboard_supported, role_of, tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
 )
 
 
@@ -3156,7 +3156,14 @@ def _share_subdir_on_the_left(app, then_switch=True):
 
 def _wait_until(condition, what, timeout=10):
     end = time.monotonic() + timeout
-    while not condition():
+    while True:
+        try:
+            if condition():
+                return
+        except GLib.Error as error:
+            # What it looked at went while it was read: not yet, and looked at again.
+            if not gone(error, below_root=True):
+                raise
         assert time.monotonic() < end, what
         time.sleep(0.1)
 
