@@ -4,6 +4,7 @@ mod admin;
 mod app;
 mod archive;
 mod aside;
+mod attributes;
 mod checksum;
 mod copy_manager;
 mod copy_plan;

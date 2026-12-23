@@ -1480,6 +1480,22 @@ pub fn set_mode(path: &Path, mode: u32, cancellable: &gio::Cancellable) -> io::R
     })
 }
 
+/// Gives `target` the extended attributes of `source`, and for a move its access control lists:
+/// see [`crate::attributes`]. Nothing where either is a place the system has not mounted.
+pub fn carry_attributes(
+    source: &Path,
+    target: &Path,
+    carry: crate::modes::Carry,
+    cancellable: &gio::Cancellable,
+) -> io::Result<()> {
+    if !file(source).is_native() || !file(target).is_native() {
+        return Ok(());
+    }
+    let far = is_far(source) || is_far_itself(target);
+    let (source, target) = (source.to_path_buf(), target.to_path_buf());
+    reach(far, cancellable, move |_| crate::attributes::carry(&source, &target, carry))
+}
+
 /// Sets when a file or a folder was last changed — never a link, which has
 /// [`set_link_modified`]: GIO sets the time of what a link points at, told not to follow it
 /// or not (measured on GLib 2.88).

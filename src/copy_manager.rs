@@ -635,6 +635,7 @@ fn copy_file(
     on_wait(None);
     closed?;
 
+    carry_attributes(source_path, target_path, carry, cancellable);
     // Not fatal, and deliberately so: the bytes are already written, and a filesystem that
     // has no permissions to set is not a filesystem that failed. WebDAV answers `chmod`
     // with "operation not supported" (measured), which used to abort a copy that had in
@@ -654,6 +655,21 @@ fn copy_file(
     }
 
     Ok(Written { modified: source_info.modified, created: over.is_none() && destination.created })
+}
+
+/// Gives the copy at `target` what `source` has besides its contents and its permissions, before
+/// it is given those ([`crate::attributes`]). What cannot be kept is logged and no error, as with
+/// the permissions: the data is there, and FAT keeps none of it.
+fn carry_attributes(source: &Path, target: &Path, carry: Carry, cancellable: &gio::Cancellable) {
+    match gfile::carry_attributes(source, target, carry, cancellable) {
+        Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+            debug!(path = %target.display(), "The place of the copy keeps no extended attributes");
+        }
+        Err(error) => {
+            warn!(path = %target.display(), %error, "The copy could not be given its source's extended attributes");
+        }
+        Ok(()) => {}
+    }
 }
 
 /// Whether the copy at `target` has the owner and the group of the source `source` was
@@ -1266,6 +1282,7 @@ impl<'a> Execution<'a> {
             };
             let info = gfile::query(source, true, cancellable)
                 .io_ctx(|| tr!("Metadata of {}", source.display()))?;
+            carry_attributes(source, target, self.carry, cancellable);
             apply_directory_mode(&info, target, self.carry, cancellable);
             self.dates.carry(target, info.modified, cancellable);
         }
@@ -3295,6 +3312,41 @@ mod tests {
         };
         execute(&plan, &reporter, WriteMode::Cached, &mut places, &Cleanup::default()).unwrap();
         (plan, places)
+    }
+
+    /// A copy lost where a download had come from, and a move to another disk took a file away
+    /// from whom it was shared with by its list. A file closed to writing is given them all the
+    /// same, and a folder.
+    #[test]
+    fn a_copy_keeps_the_attributes_of_its_source_and_a_move_its_lists() {
+        use crate::attributes::tests::{a_list, give, of};
+        for carry in [Carry::Copy, Carry::Move] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let tree = make_temp_dir(tmp.path(), "tree");
+            let file = make_temp_file(&tree, "a.txt", b"aaa");
+            let given = [&file, &tree].map(|path| {
+                give(path, c"user.origin", b"there")
+                    .and_then(|()| give(path, c"system.posix_acl_access", &a_list()))
+            });
+            if given.iter().any(Result::is_err) {
+                return;
+            }
+            // The list lets nobody into the folder, its owner included.
+            set_mode_of(&tree, 0o770);
+            set_mode_of(&file, 0o440);
+            let dst = make_temp_dir(tmp.path(), "dst");
+            let list = of(&file, c"system.posix_acl_access");
+
+            copy_or_move(std::slice::from_ref(&tree), &dst, carry);
+
+            for path in [dst.join("tree"), dst.join("tree/a.txt")] {
+                assert_eq!(of(&path, c"user.origin").unwrap(), b"there", "{carry:?}");
+            }
+            let copied = of(&dst.join("tree/a.txt"), c"system.posix_acl_access");
+            assert_eq!(copied, list.filter(|_| carry == Carry::Move), "{carry:?}");
+            let folders = of(&dst.join("tree"), c"system.posix_acl_access");
+            assert_eq!(folders.is_some(), carry == Carry::Move, "{carry:?}");
+        }
     }
 
     /// Everything copied was dated today, and a move to another disk lost the dates for good.

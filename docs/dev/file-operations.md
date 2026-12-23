@@ -152,6 +152,14 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   shared folder stays one; a `chmod` to the source's permissions took it away. The umask is
   read once from `/proc/self/status` (`modes::umask`): `umask(2)` tells it only by setting
   it, under every other thread's feet.
+- **A copy has its source's extended attributes, and a move its access lists too**
+  ([attributes.rs](../../src/attributes.rs)): `user.*` — where a download came from, tags — as
+  Nautilus's copy has them, and `system.posix_acl_*` as `mv` keeps them; a copy's permissions are
+  its maker's own, and a list is a part of them. A move to another disk used to lose both for
+  good. By the system's calls, `getxattr` and the like: GIO gives no lists. Given before the
+  permissions — an attribute of a file closed to writing is refused — and the lists after the
+  rest for the same reason. A folder's with its permissions. A disk that keeps none (FAT) is no
+  error, and only the log says of it, as of permissions.
 - **A copy has its source's date** (`Dates` in [copy_manager.rs](../../src/copy_manager.rs)):
   files, folders and links, F5's as F6's, as `mv` and Nautilus leave them. It had the day
   of the copy, and two things went wrong. A folder a week old, copied to a stick today, was
