@@ -176,6 +176,23 @@ impl AppWindow {
 
         main_box.append(&ui::framed(&info_frame_title, &files_box));
 
+        // "Replace" was offered all the same, and always ended in "No such file or directory":
+        // the folder was moved aside with what was to take its place.
+        let can_replace = !item.holds_a_source;
+        if !can_replace {
+            let why = gtk::Label::new(Some(&match operation {
+                ConflictOperation::Copy => {
+                    tr!("The folder cannot be replaced: what is being copied is inside it.")
+                }
+                ConflictOperation::Move => {
+                    tr!("The folder cannot be replaced: what is being moved is inside it.")
+                }
+            }));
+            why.set_halign(gtk::Align::Start);
+            why.set_wrap(true);
+            main_box.append(&why);
+        }
+
         // Buttons
         let button_box = ui::button_row();
 
@@ -198,14 +215,16 @@ impl AppWindow {
             None
         };
 
-        button_box.append(&replace_button);
+        if can_replace {
+            button_box.append(&replace_button);
+        }
 
         // The "Replace all" button is added only when asked for (BEFORE the dialog
         // gets its content). It answers for conflicts of this one kind, and says which:
         // pressed on a file it used to take whole folders away further down the list, and
         // nothing on the button told it would. The kinds here are the same on both sides —
         // a folder meeting a file is refused before any question.
-        let replace_all_button = if show_replace_all {
+        let replace_all_button = if show_replace_all && can_replace {
             let label =
                 if is_directory { tr!("Replace all folders") } else { tr!("Replace all files") };
             let button = gtk::Button::with_label(&label);

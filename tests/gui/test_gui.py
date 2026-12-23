@@ -2376,6 +2376,27 @@ def test_ctrl_z_puts_back_what_a_move_did_not_merge(app_with_tree):
 
 
 @NEEDS_KEYBOARD
+def test_a_folder_holding_what_is_moved_is_merged_and_not_replaced():
+    """project/project taken a level up, as an archive unpacks: "Заменить" would take the
+    outer folder away with the inner one in it, and is not offered; "Слить" is."""
+    with App(files={"project/project/inner.txt": "inner", "project/outer.txt": "outer"}) as app:
+        app.enter("project")
+        app.focus_row("project")
+        app.press("F6")
+        _confirm_move(app)
+        conflict = app.wait_for_dialog("Конфликт при перемещении")
+        assert app.find(
+            "label", "Заменить папку нельзя: то, что перемещается, лежит внутри неё.", root=conflict, depth=DIALOG_DEPTH
+        )
+        buttons = [b.get_name() for b in app.find_all("push button", root=conflict, depth=DIALOG_DEPTH)]
+        assert "Заменить" not in buttons and "Слить" in buttons, buttons
+        app.click("Слить", root=conflict)
+        app.wait_for_operations_done()
+        _wait_until(lambda: app.exists("project", "inner.txt"), "the inner folder was never merged")
+        assert app.exists("project", "outer.txt") and not app.exists("project", "project")
+
+
+@NEEDS_KEYBOARD
 def test_calling_the_merge_question_off_copies_nothing(app_with_tree):
     app = app_with_tree
     os.makedirs(app.path("dest", "tree"))

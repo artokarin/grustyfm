@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 10:32+0300\n"
+"POT-Creation-Date: 2026-12-23 10:34+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -854,7 +854,7 @@ msgstr ""
 #: src/app/delete_ops.rs:248 src/app/helpers.rs:110
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:141 src/app/permissions.rs:610
-#: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
+#: src/app/replace_dialog.rs:199 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:299 src/app/undo.rs:415
 #: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1067
@@ -2068,23 +2068,31 @@ msgstr ""
 msgid "Existing folder:"
 msgstr ""
 
-#: src/app/replace_dialog.rs:183 src/app/transfer_dialog.rs:439
+#: src/app/replace_dialog.rs:185
+msgid "The folder cannot be replaced: what is being copied is inside it."
+msgstr ""
+
+#: src/app/replace_dialog.rs:188
+msgid "The folder cannot be replaced: what is being moved is inside it."
+msgstr ""
+
+#: src/app/replace_dialog.rs:200 src/app/transfer_dialog.rs:439
 msgid "Skip"
 msgstr ""
 
-#: src/app/replace_dialog.rs:184
+#: src/app/replace_dialog.rs:201
 msgid "Replace"
 msgstr ""
 
-#: src/app/replace_dialog.rs:193
+#: src/app/replace_dialog.rs:210
 msgid "Merge"
 msgstr ""
 
-#: src/app/replace_dialog.rs:210
+#: src/app/replace_dialog.rs:229
 msgid "Replace all files"
 msgstr ""
 
-#: src/app/replace_dialog.rs:210
+#: src/app/replace_dialog.rs:229
 msgid "Replace all folders"
 msgstr ""
 

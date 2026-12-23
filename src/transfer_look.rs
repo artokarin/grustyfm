@@ -15,7 +15,7 @@
 //! the copy and the move already meet: a place that was free when it was asked about is
 //! taken only as new, and what has turned up there is left as it is and said.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -43,6 +43,10 @@ pub struct Looked {
     /// For a move: the source and the folder it goes to are on one filesystem, so it is
     /// the backend's own move ([`gfile::same_filesystem`]). Always `false` for a copy.
     pub same_filesystem: bool,
+    /// A folder is to go where a folder stands, and that one holds something of what is being
+    /// transferred — as in `project/project` going a level up. It cannot be replaced: what is
+    /// to take its place would be moved aside with it.
+    pub holds_a_source: bool,
 }
 
 impl Looked {
@@ -92,6 +96,9 @@ pub fn look(
 
     // A folder's own filesystem, asked once however many items go there.
     let mut filesystems: HashMap<PathBuf, Option<String>> = HashMap::new();
+    // The folders the items are in: one, but for what a search found.
+    let sources_in: BTreeSet<&Path> =
+        items.iter().filter_map(|(source, _)| source.parent()).collect();
     let mut looked = Vec::with_capacity(items.len());
     for (source, arrival) in items {
         stop_if_cancelled(cancellable)?;
@@ -135,6 +142,12 @@ pub fn look(
             },
             None => None,
         };
+        let onto_folder = there.as_ref().is_some_and(|there| there.kind == Kind::Dir);
+        let holds_a_source = is_folder
+            && onto_folder
+            && target.as_ref().is_some_and(|target| {
+                sources_in.iter().any(|folder| whereabouts.inside(folder, target))
+            });
 
         looked.push(Looked {
             source: source.clone(),
@@ -143,6 +156,7 @@ pub fn look(
             target,
             there,
             same_filesystem,
+            holds_a_source,
         });
     }
     Ok(Look::Items(looked))
@@ -287,6 +301,27 @@ mod tests {
             Look::Blocked(TransferBlock::IntoOwnSubtree)
         );
         assert!(matches!(look(&here, false, false, &cancellable).unwrap(), Look::Items(_)));
+    }
+
+    /// A folder in the way that holds what is to take its place, or anything else of what is
+    /// transferred, is told from one that does not.
+    #[test]
+    fn a_folder_in_the_way_that_holds_a_source_is_known() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for dir in ["project/project", "projects/notes", "notes", "elsewhere/project"] {
+            std::fs::create_dir_all(tmp.path().join(dir)).unwrap();
+        }
+        std::fs::write(tmp.path().join("project/a.txt"), b"a").unwrap();
+        let holds = |sources: &[&str]| -> Vec<bool> {
+            let sources: Vec<PathBuf> = sources.iter().map(|name| tmp.path().join(name)).collect();
+            let looked = looked(&items(&sources, tmp.path()), true);
+            looked.iter().map(|item| item.holds_a_source).collect()
+        };
+        assert_eq!(holds(&["project/project"]), [true]);
+        assert_eq!(holds(&["elsewhere/project"]), [false]);
+        assert_eq!(holds(&["projects/notes"]), [false]);
+        // Out of a search's results: the folder replaced would go with a.txt in it.
+        assert_eq!(holds(&["elsewhere/project", "project/a.txt"]), [true, false]);
     }
 
     /// Called off, the pass says so rather than handing on half an answer.

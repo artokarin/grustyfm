@@ -597,7 +597,7 @@ impl AppWindow {
             }
 
             // "Replace all" pressed for this kind of conflict: taken without asking.
-            if !resolution.needs_prompt(folder) {
+            if !resolution.needs_prompt(folder) && !item.holds_a_source {
                 resolution.accept_replacing(source_path, target_path, &there);
                 continue;
             }

@@ -270,6 +270,10 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   puts a folder in place of is ever displaced (`Places::way`). **"Replace all" answers for
   one kind**, the one it was pressed on — "Replace all files", "Replace all folders"
   (`ReplaceAll`): pressed on a file, it used to take later folders away with no question.
+  **A folder that holds what is to take its place is not offered for replacing**
+  (`Looked::holds_a_source`), nor swept up by "Replace all": `project/project` going a level up
+  would be moved aside with the outer one, and it always ended in "No such file or
+  directory". The dialog says why, and "Merge" is there.
 - **A move never rolls back the copy.** If the source cannot be removed after a
   successful copy, the copy stays and the user is told. Deleting a tree is not atomic —
   it can empty a directory and still fail to unlink it — so deleting the destination on

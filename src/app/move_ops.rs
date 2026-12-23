@@ -665,7 +665,7 @@ impl AppWindow {
             // The kinds match, so this is a conflict over a folder or over a file.
             let folder = situation.target_is_dir;
 
-            if asking.replace_all.covers(folder) {
+            if asking.replace_all.covers(folder) && !item.holds_a_source {
                 // "Replace all" carries the replacing answer to every item of its kind it
                 // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
                 let standing = Some(Standing::Replace(there));
