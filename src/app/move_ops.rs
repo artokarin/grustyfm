@@ -325,6 +325,9 @@ struct MoveTally {
     items: Vec<(PathBuf, PathBuf, bool)>,
     /// What went wrong first, for the journal; the user has been told each time.
     first_error: Option<String>,
+    /// What the items that were not moved have left at the destination: a copy of a part of
+    /// each, stopped or broken off, the source being whole. Undone as any copy is.
+    parts: Vec<crate::journal::Item>,
     /// When the walk began.
     began: i64,
 }
@@ -332,6 +335,16 @@ struct MoveTally {
 impl MoveTally {
     fn total(&self) -> usize {
         self.moved + self.failed
+    }
+
+    /// How it ended, for the journal.
+    fn outcome(&self, cancelled: bool) -> crate::journal::Outcome {
+        use crate::journal::Outcome;
+        match &self.first_error {
+            _ if cancelled => Outcome::Cancelled,
+            None if self.failed == 0 => Outcome::Completed,
+            error => Outcome::Failed(error.clone().unwrap_or_default()),
+        }
     }
 }
 
@@ -1073,8 +1086,16 @@ impl AppWindow {
                     }
                 }
             }
-            Err(error) if error.is_cancelled() => MoveOutcome::Cancelled,
+            // Nothing goes from the source now, and what has been copied stays: gigabytes of a
+            // folder may be there, to go on from. It is journalled as the copy it is.
             Err(error) => {
+                let made = crate::copy_manager::made_by(std::mem::take(&mut places.made), progress);
+                let folder = &item.arrival.folder;
+                let part = super::copy_ops::journal_items(&plan, &places.done, &made, folder);
+                run.tally.parts.extend(part);
+                if error.is_cancelled() {
+                    return MoveOutcome::Cancelled;
+                }
                 error!(%error, "Move failed");
                 MoveOutcome::Failed(error.to_string())
             }
@@ -1181,8 +1202,8 @@ impl AppWindow {
         }
     }
 
-    /// The outcome of the whole operation, in one toast, and in the journal — or, for a
-    /// move back, as the undoing of the move it takes back.
+    /// The outcome of the whole operation: what moved, in one toast and in the journal, and
+    /// then what was copied of the items that did not.
     ///
     /// Shown at the end of the walk rather than per file. Nothing is said when the walk
     /// came to nothing: the user cancelled or skipped everything, and there is nothing
@@ -1194,48 +1215,55 @@ impl AppWindow {
         cancelled: bool,
         journalled: Journalled,
     ) {
-        if let Journalled::UndoOf(id) = journalled {
-            let partly = tally.moved < asked;
-            crate::journal::end_undo(id, (tally.moved > 0).then_some(partly));
-            if tally.moved > 0 {
-                let message = if partly {
-                    tr!("Move undone in part: {} of {} put back", tally.moved, asked)
-                } else {
-                    tr!("Move undone: {n} item put back"
-                        | "Move undone: {n} items put back" % tally.moved)
-                };
-                if let Some(window) = &window {
-                    window.show_toast(&message);
-                }
-            }
+        match journalled {
+            Journalled::New => Self::report_moved(window, &tally, asked, cancelled),
+            Journalled::UndoOf(id) => Self::report_moved_back(window, &tally, asked, id),
+        }
+        Self::report_parts(window, tally, cancelled);
+    }
+
+    /// A move back, which is journalled as the undoing of the move it takes back.
+    fn report_moved_back(window: Option<&AppWindow>, tally: &MoveTally, asked: usize, id: u64) {
+        let partly = tally.moved < asked;
+        crate::journal::end_undo(id, (tally.moved > 0).then_some(partly));
+        if tally.moved == 0 {
             return;
         }
+        let message = if partly {
+            tr!("Move undone in part: {} of {} put back", tally.moved, asked)
+        } else {
+            tr!("Move undone: {n} item put back" | "Move undone: {n} items put back" % tally.moved)
+        };
+        if let Some(window) = window {
+            window.show_toast(&message);
+        }
+    }
 
+    fn report_moved(window: Option<&AppWindow>, tally: &MoveTally, asked: usize, cancelled: bool) {
+        use crate::journal::{Item, Kind, Operation};
         if tally.total() == 0 {
             return;
         }
 
-        let id = {
-            use crate::journal::{Item, Kind, Operation, Outcome};
-            let items = tally
-                .items
-                .iter()
-                .map(|(from, to, merged)| Item {
-                    merged: *merged,
-                    ..Item::new(Some(from), Some(to), false)
-                })
-                .collect();
-            let outcome = match &tally.first_error {
-                _ if cancelled => Outcome::Cancelled,
-                None if tally.failed == 0 => Outcome::Completed,
-                error => Outcome::Failed(error.clone().unwrap_or_default()),
-            };
-            crate::journal::record(Operation::new(Kind::Move, tally.began, items, asked, outcome))
-        };
+        let items = tally
+            .items
+            .iter()
+            .map(|(from, to, merged)| Item {
+                merged: *merged,
+                ..Item::new(Some(from), Some(to), false)
+            })
+            .collect();
+        let outcome = tally.outcome(cancelled);
+        let id =
+            crate::journal::record(Operation::new(Kind::Move, tally.began, items, asked, outcome));
 
         let message = if tally.failed == 0 {
             tr!("{n} item moved" | "{n} items moved" % tally.moved)
         } else if tally.moved == 0 {
+            // Said with what there is of it at the destination (`report_parts`).
+            if !tally.parts.is_empty() {
+                return;
+            }
             tr!("Nothing was moved")
         } else {
             // Every failure has its own reason, and each is already in the log
@@ -1244,6 +1272,40 @@ impl AppWindow {
 
         if let Some(window) = window {
             match id {
+                Some(id) => window.show_toast_with_undo(&message, id),
+                None => window.show_toast(&message),
+            }
+        }
+    }
+
+    /// Says what was copied of the items that were not moved, and journals it as a copy, after
+    /// the move: Ctrl+Z takes the part away first, and then moves the rest back.
+    ///
+    /// It used to stay with nothing said, and Ctrl+Z went on to the operation before.
+    ///
+    /// Not so with an item copied whole whose source could not be removed: some of the source
+    /// may be gone by then, and the copy is all there is of that.
+    fn report_parts(window: Option<&AppWindow>, tally: MoveTally, cancelled: bool) {
+        use crate::journal::{Kind, Operation};
+        let outcome = tally.outcome(cancelled);
+        let message = match tally.parts.as_slice() {
+            [] => return,
+            [one] => tr!(
+                "\"{}\" was not moved: only a part of it was copied, and the original is untouched",
+                one.name()
+            ),
+            many => tr!(
+                "{n} item was not moved: only a part of it was copied, and the original is untouched"
+                    | "{n} items were not moved: only a part of each was copied, and the originals are untouched"
+                        % many.len()
+            ),
+        };
+        let asked = tally.parts.len();
+        let copy = Operation::new(Kind::Copy, tally.began, tally.parts, asked, outcome);
+        let undoable = copy.undoable();
+        let id = crate::journal::record(copy);
+        if let Some(window) = window {
+            match id.filter(|_| undoable) {
                 Some(id) => window.show_toast_with_undo(&message, id),
                 None => window.show_toast(&message),
             }
@@ -1813,6 +1875,144 @@ mod tests {
         assert_eq!(std::fs::read_to_string(there.join("a.jpg")).unwrap(), "first");
         assert_eq!(std::fs::read_to_string(tree.join("a.jpg")).unwrap(), "second");
         assert!(there.join("b.jpg").exists() && !tree.join("b.jpg").exists());
+    }
+
+    /// Moves `item` by copying it, as onto another disk; `before` is called with the plan made.
+    fn move_copying(
+        item: &Planned,
+        progress: &crate::progress_dialog::MultiFileProgressReporter,
+        before: &dyn Fn(),
+    ) -> (MoveOutcome, MoveRun) {
+        let never = crate::gfile::never();
+        let folder = item.arrival.folder.as_path();
+        let sources = std::slice::from_ref(&item.source);
+        let plan =
+            crate::copy_plan::build_copy_plan(sources, folder, SymlinkMode::Preserve, &never);
+        let answers = item.standing.iter().map(|seen| (item.source.clone(), seen.clone()));
+        let (settled, places) =
+            Places::settle(plan.unwrap(), folder, &answers.collect(), &Default::default(), &never)
+                .unwrap();
+        before();
+        let mut run = MoveRun::stopped(MoveTally::default(), progress, false);
+        let mode = WriteMode::Cached;
+        let outcome = AppWindow::move_by_copying(item, settled, places, progress, mode, &mut run);
+        (outcome, run)
+    }
+
+    /// A folder of three files and the folder it is to be moved into.
+    fn three_to_move(tmp: &Path) -> (PathBuf, PathBuf) {
+        let (tree, dest) = (tmp.join("tree"), tmp.join("dest"));
+        for dir in [&tree, &dest] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(tree.join(name), name).unwrap();
+        }
+        (tree, dest)
+    }
+
+    /// What a copy of `tree` into `dest` takes, in the order it goes: the folder, then the files
+    /// as the disk lists them.
+    fn order_of(tree: &Path, dest: &Path) -> Vec<PathBuf> {
+        let sources = [tree.to_path_buf()];
+        let never = crate::gfile::never();
+        let plan = crate::copy_plan::build_copy_plan(&sources, dest, SymlinkMode::Preserve, &never);
+        plan.unwrap().items.iter().map(|item| item.source().to_path_buf()).collect()
+    }
+
+    /// A move onto another disk stopped halfway used to leave what it had copied with nothing
+    /// said of it, and nothing for Ctrl+Z, which went on to the operation before.
+    #[test]
+    fn what_a_move_stopped_halfway_has_copied_is_there_to_be_undone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dest) = three_to_move(tmp.path());
+        let item = planned(&tree, &dest, None);
+        let progress = crate::progress_dialog::MultiFileProgressReporter::detached();
+        let order = order_of(&tree, &dest);
+
+        let (outcome, run) = crate::copy_manager::tests::stopped_at(
+            &order[2],
+            &progress,
+            || {},
+            |stop_here| move_copying(&item, &progress, stop_here),
+        );
+
+        assert!(matches!(outcome, MoveOutcome::Cancelled));
+        assert_eq!(std::fs::read_dir(&tree).unwrap().count(), 3, "the source is whole");
+        let there: Vec<_> = std::fs::read_dir(dest.join("tree")).unwrap().flatten().collect();
+        assert_eq!(there.len(), 1);
+        assert_eq!(there[0].file_name(), order[1].file_name().unwrap());
+        let [part] = run.tally.parts.as_slice() else { panic!("{:?}", run.tally.parts) };
+        assert_eq!((&part.from, &part.to), (&Some(tree), &Some(dest.join("tree"))));
+        let print = crate::fingerprint::of(&dest.join("tree"), &crate::gfile::never()).unwrap();
+        assert!(part.fresh);
+        assert_eq!(part.made, Some(print.value));
+        assert!(run.tally.items.is_empty(), "nothing was moved");
+    }
+
+    /// Broken off by an error, the same; and the items after it go on being moved.
+    #[test]
+    fn what_a_move_that_failed_halfway_has_copied_is_there_to_be_undone() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dest) = three_to_move(tmp.path());
+        // A file nobody may read. Root may.
+        let closed = tree.join("b.txt");
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&closed).is_ok() {
+            return;
+        }
+        let progress = crate::progress_dialog::MultiFileProgressReporter::detached();
+
+        let (outcome, run) = move_copying(&planned(&tree, &dest, None), &progress, &|| {});
+
+        assert!(matches!(outcome, MoveOutcome::Failed(_)));
+        assert_eq!(std::fs::read_dir(&tree).unwrap().count(), 3);
+        assert_eq!(run.tally.parts.len(), 1);
+        assert!(run.tally.parts[0].fresh);
+    }
+
+    /// Replacing a folder, one that stopped puts the old folder back and takes its own away:
+    /// there is no part of it left to speak of.
+    #[test]
+    fn a_folder_put_back_by_a_move_that_stopped_leaves_no_part_of_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dest) = three_to_move(tmp.path());
+        std::fs::create_dir(dest.join("tree")).unwrap();
+        std::fs::write(dest.join("tree/old.txt"), "old").unwrap();
+        let progress = crate::progress_dialog::MultiFileProgressReporter::detached();
+
+        let (outcome, run) = crate::copy_manager::tests::stopped_at(
+            &tree.join("c.txt"),
+            &progress,
+            || {},
+            |stop_here| move_copying(&replacing(&tree, &dest), &progress, stop_here),
+        );
+
+        assert!(matches!(outcome, MoveOutcome::Cancelled));
+        assert_eq!(std::fs::read_to_string(dest.join("tree/old.txt")).unwrap(), "old");
+        assert!(run.tally.parts.is_empty(), "{:?}", run.tally.parts);
+    }
+
+    /// Poured into a folder that was there, the part is not to be taken away with it: it is
+    /// journalled, and an undo says why it cannot.
+    #[test]
+    fn a_part_merged_into_a_folder_is_not_offered_to_be_undone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dest) = three_to_move(tmp.path());
+        std::fs::create_dir(dest.join("tree")).unwrap();
+        let item = planned(&tree, &dest, Some(Standing::Merge));
+        let progress = crate::progress_dialog::MultiFileProgressReporter::detached();
+
+        let (_, run) = crate::copy_manager::tests::stopped_at(
+            &order_of(&tree, &dest)[2],
+            &progress,
+            || {},
+            |stop_here| move_copying(&item, &progress, stop_here),
+        );
+
+        assert_eq!(run.tally.parts.len(), 1);
+        assert!(!run.tally.parts[0].fresh);
     }
 
     /// Moves onto a real disk that does not tell the case of letters, within it and from

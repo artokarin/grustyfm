@@ -133,7 +133,7 @@ impl KindClash {
 
 /// What the journal keeps of a copy: what it did at the top of `folder`, each item with
 /// where it came from, and — made where nothing stood — what it was like then.
-fn journal_items(
+pub(super) fn journal_items(
     plan: &crate::copy_plan::CopyPlan,
     done: &[PathBuf],
     created: &[(PathBuf, Option<u64>)],

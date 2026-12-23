@@ -1921,7 +1921,7 @@ pub fn copy_async<C>(
 /// like: so of one it is looked at after all, but for no longer than its patience lasts, and
 /// all of it together. Stopped in the looking, a copy is still one that was made. What was not
 /// looked at in time is kept without its likeness, and undoing it asks.
-fn made_by(
+pub(crate) fn made_by(
     made: Vec<PathBuf>,
     reporter: &MultiFileProgressReporter,
 ) -> Vec<(PathBuf, Option<u64>)> {
@@ -1943,7 +1943,7 @@ fn made_by(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn make_temp_file(dir: &Path, name: &str, content: &[u8]) -> PathBuf {
@@ -4095,8 +4095,7 @@ mod tests {
     }
 
     /// Copies `sources` as [`copy_by`] does and stops the copy while it reads `file`, having
-    /// run `meanwhile`. The file is a FIFO by then, so the copy waits there for as long as it
-    /// takes: whatever the machine, it is stopped in the middle of that file.
+    /// run `meanwhile`.
     fn copy_stopped_at(
         file: &Path,
         sources: &[PathBuf],
@@ -4104,9 +4103,24 @@ mod tests {
         answers: &Answers,
         meanwhile: impl FnOnce() + Send,
     ) -> Ran {
+        let reporter = MultiFileProgressReporter::detached();
+        stopped_at(file, &reporter, meanwhile, |wait_at_the_file| {
+            copy_reported(sources, folder, answers, &reporter, wait_at_the_file)
+        })
+    }
+
+    /// Does `work`, a copy, and stops it while it reads `file`, having run `meanwhile`. The
+    /// file is a FIFO once `work` has called what it is given, with its plan made: the copy
+    /// waits there for as long as it takes, so whatever the machine, it is stopped in the
+    /// middle of that file.
+    pub(crate) fn stopped_at<T>(
+        file: &Path,
+        reporter: &MultiFileProgressReporter,
+        meanwhile: impl FnOnce() + Send,
+        work: impl FnOnce(&dyn Fn()) -> T,
+    ) -> T {
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-        let reporter = MultiFileProgressReporter::detached();
         let wait_at_the_file = || {
             std::fs::remove_file(file).unwrap();
             let name = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
@@ -4128,9 +4142,9 @@ mod tests {
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 };
                 meanwhile();
-                reporter.cancellable.cancel();
+                reporter.cancel();
             });
-            copy_reported(sources, folder, answers, &reporter, wait_at_the_file)
+            work(&wait_at_the_file)
         })
     }
 

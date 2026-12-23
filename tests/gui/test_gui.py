@@ -690,6 +690,37 @@ def test_a_move_cancelled_says_not_everything_was_moved():
         shutil.rmtree(shm, ignore_errors=True)
 
 
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_what_a_cancelled_move_has_copied_is_said_and_undone():
+    """A folder on its way to another disk, stopped halfway: the part of it that is there used
+    to stay with nothing said, and Ctrl+Z went on to the operation before."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        os.mkdir(os.path.join(shm, "photos"))
+        with open(os.path.join(shm, "photos", "big.bin"), "wb") as fh:
+            fh.truncate(BIG)
+        with App(copy_limit=COPY_LIMIT) as app:
+            app.go_to(shm)
+            app.wait_for_file_in_panel("photos")
+            app.focus_row("photos")
+            app.press("F6")
+            dialog = app.wait_for_dialog("Переместить файлы")
+            app.type_into(_destination_field(app, dialog), app.home)
+            app.click("Переместить", root=dialog)
+            app.click_operation("Пауза", 'Перемещение "photos"')
+            app.click_operation("Отменить", 'Перемещение "photos"')
+            said = ('Перемещение "photos" не закончено: скопирована только часть, '
+                    'оригинал на месте')
+            app.find("label", said)
+            assert os.path.isdir(app.path("photos"))
+            app.press("z", mods=["ctrl"])
+            _wait_until(lambda: not app.exists("photos"), "Ctrl+Z left the part there")
+            assert os.path.getsize(os.path.join(shm, "photos", "big.bin")) == BIG
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
 def _wait_for_copy_to_close_itself_as(app, name, timeout=30):
     """Like _wait_for_copy_to_close_itself, for a file other than gamma.log."""
     end = time.monotonic() + timeout

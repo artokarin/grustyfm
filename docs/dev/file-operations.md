@@ -326,6 +326,14 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   merge kept, what changed or turned up while the copy ran, and the special files and
   online documents the plan leaves out, none of which existed anywhere else. What stays is
   counted and said in a toast; the move counts as done.
+- **What a move stopped or broken off halfway has copied stays, and is said**
+  (`MoveTally::parts`, `report_parts`): the source is whole, since nothing goes from it before
+  its copy is, and gigabytes of a folder may be at the destination. It used to stay in
+  silence, and Ctrl+Z went on to the operation before. The part is journalled as a copy of its
+  own, after the move's entry, with the likeness undoing goes by: a toast offers "Undo", and
+  Ctrl+Z takes the part away first and moves the rest back after. A folder that was being
+  replaced is put back and leaves no part. An item copied whole whose source could not be
+  removed is not journalled so: some of the source may be gone, and the copy be all there is.
 - **A merge asks once about what is there already**
   ([merge_question.rs](../../src/app/merge_question.rs), [merge.rs](../../src/merge.rs)). "Merge" used
   to overwrite every file of the same name inside the folder, in silence — an older copy of
