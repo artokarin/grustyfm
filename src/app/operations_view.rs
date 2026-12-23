@@ -67,6 +67,39 @@ fn stopping(unfinished: usize, failed: bool, waited: Duration, asked: bool) -> S
     }
 }
 
+/// What the window does when it is asked to close, and a tick at a time after it, while
+/// operations are begun and not over.
+#[derive(Debug, PartialEq, Eq)]
+enum Closing {
+    /// All of them were begun a moment ago: they may be over in another.
+    Wait,
+    /// Whether to stop them is asked.
+    Ask,
+    /// None is left.
+    Close,
+    /// None is left, but one failed while the window waited: it stays, saying why.
+    Stay,
+}
+
+/// What a request to close comes to: how many operations are `unfinished`, whether one has been
+/// going long enough to be `shown` in the header bar, whether one `failed` since the request,
+/// and how long ago that was.
+fn closing(unfinished: usize, shown: bool, failed: bool, waited: Duration) -> Closing {
+    match unfinished {
+        0 if failed => Closing::Stay,
+        0 => Closing::Close,
+        _ if shown || waited >= SHOWN_AFTER => Closing::Ask,
+        _ => Closing::Wait,
+    }
+}
+
+/// Whether an operation has been running for long enough to be shown by the button.
+fn long_going() -> bool {
+    operations::all().iter().any(|operation| {
+        matches!(operation.state(), State::Running { since } if since.elapsed() >= SHOWN_AFTER)
+    })
+}
+
 /// The list scrolls past this height.
 const LIST_HEIGHT: i32 = 420;
 
@@ -209,12 +242,51 @@ impl AppWindow {
 
     /// The last window closing while operations are unfinished asks first: closed, it
     /// takes them with it. Another window keeps them going, and asks nothing.
+    ///
+    /// Nor is it asked about one begun a moment ago, which nothing shows yet: the window waits
+    /// for it, and closes. Closed right after F8, it asked about a deletion that was over
+    /// before the question was up — and stayed, waiting for an answer about nothing.
     pub(super) fn close_requested(&self) -> glib::Propagation {
         let others =
             self.application().map(|application| application.windows().len() > 1).unwrap_or(false);
-        if self.imp().closing_anyway.get() || others || operations::unfinished() == 0 {
+        if self.imp().closing_anyway.get() || others {
             return glib::Propagation::Proceed;
         }
+        match closing(operations::unfinished(), long_going(), false, Duration::ZERO) {
+            Closing::Close | Closing::Stay => return glib::Propagation::Proceed,
+            Closing::Wait => self.close_once_over(),
+            Closing::Ask => self.ask_before_closing(),
+        }
+        glib::Propagation::Stop
+    }
+
+    /// Closes the window once the operations, all begun a moment ago, are over; asks when they
+    /// turn out to take longer.
+    fn close_once_over(&self) {
+        if self.imp().closing_soon.replace(true) {
+            return;
+        }
+        let failed_before = operations::failed();
+        let began = Instant::now();
+        let window = self.downgrade();
+        glib::timeout_add_local(Duration::from_millis(20), move || {
+            let Some(window) = window.upgrade() else { return glib::ControlFlow::Break };
+            let failed = operations::failed().iter().any(|id| !failed_before.contains(id));
+            let next = closing(operations::unfinished(), long_going(), failed, began.elapsed());
+            if next == Closing::Wait {
+                return glib::ControlFlow::Continue;
+            }
+            window.imp().closing_soon.set(false);
+            match next {
+                Closing::Close => window.close(),
+                Closing::Ask => window.ask_before_closing(),
+                Closing::Wait | Closing::Stay => {}
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    fn ask_before_closing(&self) {
         let dialog = crate::ui::question(
             &tr!("File operations are still going on"),
             &tr!("If the window is closed, they are stopped, and what is half written is removed."),
@@ -233,7 +305,6 @@ impl AppWindow {
             }
         });
         dialog.present(Some(self));
-        glib::Propagation::Stop
     }
 
     /// Stops every operation, and closes the window once each has cleaned up what it was
@@ -672,5 +743,18 @@ mod tests {
         assert_eq!(stopping(1, false, late, false), Stopping::Ask);
         assert_eq!(stopping(1, false, late, true), Stopping::Wait);
         assert_eq!(stopping(2, true, late * 10, true), Stopping::Wait);
+    }
+
+    /// What is begun a moment ago is waited for, and what takes longer is asked about: at once
+    /// where the button shows it already.
+    #[test]
+    fn closing_asks_only_about_what_has_been_going_for_a_moment() {
+        let now = Duration::ZERO;
+        assert_eq!(closing(0, false, false, now), Closing::Close);
+        assert_eq!(closing(1, true, false, now), Closing::Ask);
+        assert_eq!(closing(1, false, false, now), Closing::Wait);
+        assert_eq!(closing(1, false, true, now), Closing::Wait);
+        assert_eq!(closing(1, false, false, SHOWN_AFTER), Closing::Ask);
+        assert_eq!(closing(0, false, true, SHOWN_AFTER / 2), Closing::Stay);
     }
 }

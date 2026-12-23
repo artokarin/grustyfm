@@ -121,6 +121,8 @@ mod imp {
         pub disposed: Cell<bool>,
         /// The user agreed to stop the operations; the close request lets the window go.
         pub closing_anyway: Cell<bool>,
+        /// Asked to close, and waiting for operations begun a moment ago to be over.
+        pub closing_soon: Cell<bool>,
     }
 
     #[glib::object_subclass]

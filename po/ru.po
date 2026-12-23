@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 12:49+0300\n"
+"POT-Creation-Date: 2026-12-23 14:38+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1543,19 +1543,19 @@ msgstr "в источнике старше"
 msgid "the same date"
 msgstr "даты одинаковые"
 
-#: src/app/mod.rs:702
+#: src/app/mod.rs:704
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:719
+#: src/app/mod.rs:721
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:812
+#: src/app/mod.rs:814
 msgid "These are the recent files, not a folder"
 msgstr "Это недавние файлы, а не папка"
 
-#: src/app/mod.rs:816
+#: src/app/mod.rs:818
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -1642,29 +1642,29 @@ msgstr "Перемещено {} из {}"
 msgid "Could not show the properties: {}"
 msgstr "Не удалось показать свойства: {}"
 
-#: src/app/operations_view.rs:219
+#: src/app/operations_view.rs:291
 msgid "File operations are still going on"
 msgstr "Операции с файлами ещё идут"
 
-#: src/app/operations_view.rs:220
+#: src/app/operations_view.rs:292
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr "Если закрыть окно, они прервутся, а недописанные файлы будут удалены."
 
-#: src/app/operations_view.rs:222
+#: src/app/operations_view.rs:294
 msgid "Do Not Close"
 msgstr "Не закрывать"
 
-#: src/app/operations_view.rs:222
+#: src/app/operations_view.rs:294
 msgid "Stop and Close"
 msgstr "Прервать и закрыть"
 
-#: src/app/operations_view.rs:299
+#: src/app/operations_view.rs:370
 msgid "Not everything has stopped yet"
 msgstr "Остановилось ещё не всё"
 
-#: src/app/operations_view.rs:301
+#: src/app/operations_view.rs:372
 msgid ""
 "{n} operation has not stopped yet: it is waiting for the disk or the server. "
 "If the window is closed now, what it was writing may stay half-written, and "
@@ -1686,59 +1686,59 @@ msgstr[2] ""
 "окно сейчас, то, что они записывали, может остаться недописанным, а папка, "
 "которую они заменяли, — под временным именем."
 
-#: src/app/operations_view.rs:306
+#: src/app/operations_view.rs:377
 msgid "Close Anyway"
 msgstr "Закрыть всё равно"
 
-#: src/app/operations_view.rs:306
+#: src/app/operations_view.rs:377
 msgid "Wait"
 msgstr "Подождать"
 
-#: src/app/operations_view.rs:328 src/app/operations_view.rs:401
+#: src/app/operations_view.rs:399 src/app/operations_view.rs:472
 msgid "Details"
 msgstr "Подробнее"
 
-#: src/app/operations_view.rs:414 src/app/operations_view.rs:530
+#: src/app/operations_view.rs:485 src/app/operations_view.rs:601
 #: src/progress_dialog.rs:308 src/progress_dialog.rs:422
 msgid "Pause"
 msgstr "Пауза"
 
-#: src/app/operations_view.rs:422 src/progress_dialog.rs:416
+#: src/app/operations_view.rs:493 src/progress_dialog.rs:416
 msgid "Start now"
 msgstr "Начать сейчас"
 
-#: src/app/operations_view.rs:430
+#: src/app/operations_view.rs:501
 msgid "Cancel the operation"
 msgstr "Отменить"
 
-#: src/app/operations_view.rs:438
+#: src/app/operations_view.rs:509
 msgid "Remove from the list"
 msgstr "Убрать из списка"
 
-#: src/app/operations_view.rs:492 src/app/operations_view.rs:533
+#: src/app/operations_view.rs:563 src/app/operations_view.rs:604
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app/operations_view.rs:530 src/progress_dialog.rs:422
+#: src/app/operations_view.rs:601 src/progress_dialog.rs:422
 msgid "Resume"
 msgstr "Продолжить"
 
-#: src/app/operations_view.rs:617
+#: src/app/operations_view.rs:688
 msgid "{}% done"
 msgstr "Готово на {}%"
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:618 src/operations.rs:400 src/operations.rs:418
+#: src/app/operations_view.rs:689 src/operations.rs:400 src/operations.rs:418
 #: src/progress_dialog.rs:265 src/progress_dialog.rs:427
 msgid "Preparing..."
 msgstr "Подготовка..."
 
-#: src/app/operations_view.rs:620
+#: src/app/operations_view.rs:691
 msgid "All operations are done"
 msgstr "Все операции завершены"
 
-#: src/app/operations_view.rs:621
+#: src/app/operations_view.rs:692
 msgid "An operation failed"
 msgstr "Операция не удалась"
 

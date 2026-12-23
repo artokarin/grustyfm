@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 12:56+0300\n"
+"POT-Creation-Date: 2026-12-23 14:38+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1444,19 +1444,19 @@ msgstr ""
 msgid "the same date"
 msgstr ""
 
-#: src/app/mod.rs:702
+#: src/app/mod.rs:704
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:719
+#: src/app/mod.rs:721
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:812
+#: src/app/mod.rs:814
 msgid "These are the recent files, not a folder"
 msgstr ""
 
-#: src/app/mod.rs:816
+#: src/app/mod.rs:818
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1534,29 +1534,29 @@ msgstr ""
 msgid "Could not show the properties: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:219
+#: src/app/operations_view.rs:291
 msgid "File operations are still going on"
 msgstr ""
 
-#: src/app/operations_view.rs:220
+#: src/app/operations_view.rs:292
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr ""
 
-#: src/app/operations_view.rs:222
+#: src/app/operations_view.rs:294
 msgid "Do Not Close"
 msgstr ""
 
-#: src/app/operations_view.rs:222
+#: src/app/operations_view.rs:294
 msgid "Stop and Close"
 msgstr ""
 
-#: src/app/operations_view.rs:299
+#: src/app/operations_view.rs:370
 msgid "Not everything has stopped yet"
 msgstr ""
 
-#: src/app/operations_view.rs:301
+#: src/app/operations_view.rs:372
 msgid ""
 "{n} operation has not stopped yet: it is waiting for the disk or the server. "
 "If the window is closed now, what it was writing may stay half-written, and "
@@ -1568,59 +1568,59 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/operations_view.rs:306
+#: src/app/operations_view.rs:377
 msgid "Close Anyway"
 msgstr ""
 
-#: src/app/operations_view.rs:306
+#: src/app/operations_view.rs:377
 msgid "Wait"
 msgstr ""
 
-#: src/app/operations_view.rs:328 src/app/operations_view.rs:401
+#: src/app/operations_view.rs:399 src/app/operations_view.rs:472
 msgid "Details"
 msgstr ""
 
-#: src/app/operations_view.rs:414 src/app/operations_view.rs:530
+#: src/app/operations_view.rs:485 src/app/operations_view.rs:601
 #: src/progress_dialog.rs:308 src/progress_dialog.rs:422
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:422 src/progress_dialog.rs:416
+#: src/app/operations_view.rs:493 src/progress_dialog.rs:416
 msgid "Start now"
 msgstr ""
 
-#: src/app/operations_view.rs:430
+#: src/app/operations_view.rs:501
 msgid "Cancel the operation"
 msgstr ""
 
-#: src/app/operations_view.rs:438
+#: src/app/operations_view.rs:509
 msgid "Remove from the list"
 msgstr ""
 
-#: src/app/operations_view.rs:492 src/app/operations_view.rs:533
+#: src/app/operations_view.rs:563 src/app/operations_view.rs:604
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:530 src/progress_dialog.rs:422
+#: src/app/operations_view.rs:601 src/progress_dialog.rs:422
 msgid "Resume"
 msgstr ""
 
-#: src/app/operations_view.rs:617
+#: src/app/operations_view.rs:688
 msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:618 src/operations.rs:400 src/operations.rs:418
+#: src/app/operations_view.rs:689 src/operations.rs:400 src/operations.rs:418
 #: src/progress_dialog.rs:265 src/progress_dialog.rs:427
 msgid "Preparing..."
 msgstr ""
 
-#: src/app/operations_view.rs:620
+#: src/app/operations_view.rs:691
 msgid "All operations are done"
 msgstr ""
 
-#: src/app/operations_view.rs:621
+#: src/app/operations_view.rs:692
 msgid "An operation failed"
 msgstr ""
 

@@ -56,7 +56,10 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   in the background, or neither (`ask_before_closing` in
   [progress_dialog.rs](../../src/progress_dialog.rs)); it used to *be* the operation, its X a
   Cancel. The main window asks before it closes while operations are unfinished (see
-  "File operations run in the background"). And the
+  "File operations run in the background") — but for those begun less than half a second ago,
+  which nothing shows yet: it waits for them, then closes, or asks when they take longer
+  (`closing` in [operations_view.rs](../../src/app/operations_view.rs)). Closed right after F8, it
+  asked about a deletion that was over the next moment, and stayed. And the
   connect dialog captures its panel **strongly**: with
   `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
   body, navigation included, so the share mounted and the panel never went there.

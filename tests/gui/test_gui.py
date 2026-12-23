@@ -3932,6 +3932,8 @@ def _do_the_four_operations(app):
     app.press("F8")
     app.click("Удалить", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
+    # Gone, and the operation not over yet: the window, closed now, may ask about it.
+    app.wait_for_operations_done()
 
 
 @NEEDS_KEYBOARD
@@ -4477,6 +4479,25 @@ def test_closing_the_window_in_the_middle_of_f8_asks_and_keeps_what_went_in_the_
             journal = fh.read()
         noted = [name for name in SIXTY if f"/{name}'" in journal]
         assert noted == gone, f"the journal has {noted}"
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
+def test_closing_the_window_right_after_f8_waits_for_it_and_asks_nothing():
+    """Closed as soon as the file was gone, the window asked about a deletion that was over
+    the next moment, and stayed there with the question. A quarter of a second passes between
+    the two files here, less than an operation is shown after."""
+    with App(files=["a.txt", "b.txt"], entry_pace=4) as app:
+        app.press("a", mods=["ctrl"])
+        app.press("F8")
+        app.click("Удалить", root=app.wait_for_dialog("Удалить 2 элемента?"))
+        _wait_until(lambda: _trashed(app), "nothing went into the wastebasket")
+        code, output = app.close_window_gracefully()
+        assert code == 0, f"the application exited with {code}:\n{output}"
+        assert _trashed(app) == ["a.txt", "b.txt"]
+        with open(app.operations_file()) as fh:
+            journal = fh.read()
+        assert "/a.txt'" in journal and "/b.txt'" in journal, journal
 
 
 @NEEDS_KEYBOARD
