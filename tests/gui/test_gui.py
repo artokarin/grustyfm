@@ -4793,6 +4793,36 @@ def test_undoing_a_copy_made_where_there_is_no_wastebasket_asks_to_delete_it():
 
 
 @NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_a_copy_changed_while_its_deletion_is_asked_about_is_kept():
+    """The question about undoing a copy may stand open for an hour: what was changed in the
+    copy meanwhile was deleted for good with the "Удалить" pressed after it."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    copy = os.path.join(shm, "a.txt")
+    try:
+        with App(files=["a.txt"]) as app:
+            app.focus_row("a.txt")
+            app.press("F5")
+            dialog = app.wait_for_dialog("Копировать файлы")
+            app.type_into(_destination_field(app, dialog), copy)
+            button = app.find("push button", "Копировать", root=dialog)
+            _wait_until(lambda: _sensitive(button), "the path was never let through")
+            app.click("Копировать", root=dialog)
+            _wait_until(lambda: os.path.exists(copy), "the file was never copied")
+            app.wait_for_operations_done()
+            app.press("z", mods=["ctrl"])
+            question = app.wait_for_dialog("Отменить копирование?")
+            with open(copy, "w") as handle:
+                handle.write("worked on since")
+            app.click("Удалить", root=question)
+            assert app.find("label", 'Копия "a.txt" оставлена: её изменили после копирования')
+            with open(copy) as handle:
+                assert handle.read() == "worked on since"
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
+@NEEDS_KEYBOARD
 def test_delete_is_f8_and_shift_delete_is_shift_f8(app):
     """Total Commander's and Nautilus's: Delete into the wastebasket, Shift+Delete past it."""
     app.focus_row("alpha.txt")

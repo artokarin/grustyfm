@@ -43,6 +43,7 @@ use crate::operations;
 use crate::progress_dialog::{MultiFileProgressReporter, OperationOutcome, Steps};
 
 use super::AppWindow;
+use super::delete_ops::Doomed;
 
 /// What came of undoing one item: done, or why it was not — `None` where the undo was called off
 /// before it was done.
@@ -272,51 +273,69 @@ impl AppWindow {
             .filter(|item| !item.fresh)
             .map(|item| name_in(&item.to_title).to_owned())
             .collect();
-        let copies: Vec<(PathBuf, String, Option<u64>)> = op
+        let copies: Vec<Made> = op
             .items
             .iter()
             .filter(|item| item.fresh)
             .filter_map(|item| {
-                Some((item.to.clone()?, name_in(&item.to_title).to_owned(), item.made))
+                let name = name_in(&item.to_title).to_owned();
+                Some(Made { path: item.to.clone()?, name, print: item.made })
             })
             .collect();
         let (window, id) = (self.clone(), op.id);
+        self.look_at_copies(copies, move |found| match found {
+            Some(found) => window.undo_copy_as_found(id, found, stays),
+            // Called off: nothing has been taken away, and it can be undone yet.
+            None => journal::end_undo(id, None),
+        });
+    }
+
+    /// Looks at the `copies`, aside, and hands what became of them to `then` — `None` when that
+    /// was called off.
+    fn look_at_copies(&self, copies: Vec<Made>, then: impl FnOnce(Option<Vec<Found>>) + 'static) {
         self.look_aside(
             tr!("Checking whether the copies have been changed..."),
             move |cancellable| {
-                let look = |(path, name, made): (PathBuf, String, Option<u64>)| {
-                    let since = look_at_copy(&path, made, cancellable);
+                let look = |Made { path, name, print }| {
+                    let since = look_at_copy(&path, print, cancellable);
                     Found { path, name, since }
                 };
                 copies.into_iter().map(look).collect()
             },
-            move |found| match found {
-                Some(found) => window.undo_copy_as_found(id, found, stays),
-                // Called off: nothing has been taken away, and it can be undone yet.
-                None => journal::end_undo(id, None),
-            },
+            then,
         );
     }
 
-    /// Goes on with undoing copy `id` once its copies have been looked at; `stays` are the names
-    /// of what it replaced or merged into.
-    fn undo_copy_as_found(&self, id: u64, found: Vec<Found>, stays: Vec<String>) {
-        let mut same = Vec::new();
-        let mut unknown = Vec::new();
-        let mut changed = Vec::new();
-        let mut unreadable = Vec::new();
-        let mut gone = Vec::new();
-        for each in found {
-            match each.since {
-                Since::Same => same.push(each.path),
-                Since::Unknown => unknown.push(each.path),
-                Since::Changed { folder } => changed.push((each.name, folder)),
-                Since::Unreadable(error) => unreadable.push((each.name, error)),
-                Since::Gone => gone.push(each.name),
+    /// Looks at `copies` once more, a question about them having been answered, and hands on
+    /// those that are what the question was about; what has been changed since is kept, and
+    /// said. `then` gets with them whether any had gone meanwhile; or `None` when the look was
+    /// called off.
+    ///
+    /// A question may stand open over somebody's lunch. What was changed on the server
+    /// meanwhile went for good with the "Delete" pressed after it.
+    pub(super) fn those_still_so(
+        &self,
+        copies: Vec<Doomed>,
+        then: impl FnOnce(Option<(Vec<Doomed>, bool)>) + 'static,
+    ) {
+        let window = self.clone();
+        let copies = copies
+            .into_iter()
+            .map(|copy| Made { path: copy.path, name: copy.name, print: copy.print })
+            .collect();
+        self.look_at_copies(copies, move |found| {
+            let Some(found) = found.map(Sorted::from) else { return then(None) };
+            window.say_what_is_kept(&found);
+            if found.keeps_any() {
+                journal::undo_in_part();
             }
-        }
+            then(Some((found.same, !found.gone.is_empty())));
+        });
+    }
 
-        match changed.as_slice() {
+    /// Says which of the copies are not taken away, and why.
+    fn say_what_is_kept(&self, found: &Sorted) {
+        match found.changed.as_slice() {
             [] => {}
             [(name, true)] => self.show_toast(&tr!(
                 "The folder \"{}\" is kept: something in it has been changed since it was copied",
@@ -332,8 +351,9 @@ impl AppWindow {
                         % many.len()))
             }
         }
-        if !unreadable.is_empty() {
-            let lines: Vec<String> = unreadable
+        if !found.unreadable.is_empty() {
+            let lines: Vec<String> = found
+                .unreadable
                 .iter()
                 .map(|(name, error)| {
                     tr!(
@@ -349,7 +369,15 @@ impl AppWindow {
                 &lines.join("\n"),
             );
         }
-        let kept = !changed.is_empty() || !unreadable.is_empty();
+    }
+
+    /// Goes on with undoing copy `id` once its copies have been looked at; `stays` are the names
+    /// of what it replaced or merged into.
+    fn undo_copy_as_found(&self, id: u64, found: Vec<Found>, stays: Vec<String>) {
+        let found = Sorted::from(found);
+        self.say_what_is_kept(&found);
+        let kept = found.keeps_any();
+        let Sorted { mut same, unknown, gone, .. } = found;
 
         if same.is_empty() && unknown.is_empty() {
             // Nothing to take away. Undone, if what is gone is all there was left of it.
@@ -375,7 +403,7 @@ impl AppWindow {
         }
 
         let on_server =
-            same.iter().chain(&unknown).any(|copy| crate::remote::deletes_permanently(copy));
+            same.iter().chain(&unknown).any(|copy| crate::remote::deletes_permanently(&copy.path));
         if unknown.is_empty() && !on_server {
             self.say_what_stays(&stays);
             return self.take_copies_away(id, same, false);
@@ -402,8 +430,16 @@ impl AppWindow {
                 return;
             }
             same.extend(unknown);
-            window.say_what_stays(&stays);
-            window.take_copies_away(id, same, on_server);
+            let then = window.clone();
+            window.those_still_so(same, move |still| match still {
+                Some((same, _)) if !same.is_empty() => {
+                    then.say_what_stays(&stays);
+                    then.take_copies_away(id, same, on_server);
+                }
+                Some((_, true)) => journal::end_undo(id, Some(false)),
+                // Every one was changed while the question stood, or the look was called off.
+                Some((_, false)) | None => journal::end_undo(id, None),
+            });
         });
     }
 
@@ -444,10 +480,9 @@ impl AppWindow {
 
     /// Takes the copies away: into the wastebasket, or on a server — asked already — for good.
     /// Where the wastebasket turns out to refuse them, there being none, it asks then.
-    fn take_copies_away(&self, id: u64, copies: Vec<PathBuf>, on_server: bool) {
-        let panel = self.panel_showing(copies.first().and_then(|copy| copy.parent()));
+    fn take_copies_away(&self, id: u64, copies: Vec<Doomed>, on_server: bool) {
+        let panel = self.panel_showing(copies.first().and_then(|copy| copy.path.parent()));
         let window = self.clone().upcast::<gtk::ApplicationWindow>();
-        let copies = copies.into_iter().map(super::delete_ops::Doomed::at).collect();
         if on_server {
             Self::delete_permanently(
                 copies,
@@ -510,16 +545,23 @@ fn undo_one_by_one(
 /// What became of a copy since it was made.
 #[derive(Debug, PartialEq)]
 enum Since {
-    /// As it was made: taken away.
-    Same,
+    /// As it was made, which is this: taken away.
+    Same(u64),
     /// Changed since: kept. Whether it is a folder, for what is said.
     Changed { folder: bool },
     /// Not there any more: nothing to take away.
     Gone,
-    /// There, and nothing was noted of what it was like: asked about.
-    Unknown,
+    /// There, and nothing was noted of what it was like: asked about, as it is now.
+    Unknown(u64),
     /// Could not be looked at: kept, and the error said.
     Unreadable(String),
+}
+
+/// One copy to be looked at, and what it was like when it was made, or was last looked at.
+struct Made {
+    path: PathBuf,
+    name: String,
+    print: Option<u64>,
 }
 
 /// One copy, looked at.
@@ -529,17 +571,46 @@ struct Found {
     since: Since,
 }
 
+/// The copies looked at, by what became of them.
+#[derive(Default)]
+struct Sorted {
+    same: Vec<Doomed>,
+    unknown: Vec<Doomed>,
+    /// The name of each, and whether it is a folder.
+    changed: Vec<(String, bool)>,
+    /// The name of each, and the error.
+    unreadable: Vec<(String, String)>,
+    gone: Vec<String>,
+}
+
+impl From<Vec<Found>> for Sorted {
+    fn from(found: Vec<Found>) -> Self {
+        let mut sorted = Self::default();
+        for Found { path, name, since } in found {
+            match since {
+                Since::Same(print) => sorted.same.push(Doomed::copy(path, name, print)),
+                Since::Unknown(print) => sorted.unknown.push(Doomed::copy(path, name, print)),
+                Since::Changed { folder } => sorted.changed.push((name, folder)),
+                Since::Unreadable(error) => sorted.unreadable.push((name, error)),
+                Since::Gone => sorted.gone.push(name),
+            }
+        }
+        sorted
+    }
+}
+
+impl Sorted {
+    /// Whether any is there and stays there.
+    fn keeps_any(&self) -> bool {
+        !self.changed.is_empty() || !self.unreadable.is_empty()
+    }
+}
+
 /// What became of the copy at `path` that was `made` like that. Blocking: the whole tree.
 fn look_at_copy(path: &Path, made: Option<u64>, cancellable: &gio::Cancellable) -> Since {
-    let Some(made) = made else {
-        return match crate::gfile::query(path, false, cancellable) {
-            Ok(_) => Since::Unknown,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Since::Gone,
-            Err(error) => Since::Unreadable(error.to_string()),
-        };
-    };
     match crate::fingerprint::of(path, cancellable) {
-        Ok(print) if print.value == made => Since::Same,
+        Ok(print) if made.is_none() => Since::Unknown(print.value),
+        Ok(print) if made == Some(print.value) => Since::Same(print.value),
         Ok(print) => Since::Changed { folder: print.folder },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Since::Gone,
         Err(error) => Since::Unreadable(error.to_string()),
@@ -972,9 +1043,14 @@ mod tests {
             |path: &Path| Some(crate::fingerprint::of(path, &crate::gfile::never()).unwrap().value);
         let (folder_made, file_made) = (made(&folder), made(&file));
 
-        assert_eq!(look_at_copy(&folder, folder_made, &gfile::never()), Since::Same);
-        assert_eq!(look_at_copy(&file, file_made, &gfile::never()), Since::Same);
-        assert_eq!(look_at_copy(&file, None, &gfile::never()), Since::Unknown);
+        let same = |made: Option<u64>| Since::Same(made.unwrap());
+        assert_eq!(look_at_copy(&folder, folder_made, &gfile::never()), same(folder_made));
+        assert_eq!(look_at_copy(&file, file_made, &gfile::never()), same(file_made));
+        // Asked about as it is now, and looked at by that once the question is answered.
+        let shown = look_at_copy(&file, None, &gfile::never());
+        assert_eq!(shown, Since::Unknown(file_made.unwrap()));
+        let found = Found { path: file.clone(), name: "report.txt".to_owned(), since: shown };
+        assert_eq!(Sorted::from(vec![found]).unknown[0].print, file_made);
 
         std::fs::write(folder.join("src/main.rs"), "fn main() { work(); }").unwrap();
         assert_eq!(

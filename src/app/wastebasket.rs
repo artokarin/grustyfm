@@ -219,5 +219,6 @@ impl AppWindow {
 fn named_as_it_was(item: &Path, cancellable: &gio::Cancellable) -> Doomed {
     let shown = crate::trash::display(item).unwrap_or_default();
     let name = shown.rsplit('/').next().unwrap_or_default().to_owned();
-    Doomed { path: item.to_path_buf(), name, folder: crate::gfile::is_dir(item, cancellable) }
+    let folder = crate::gfile::is_dir(item, cancellable);
+    Doomed { path: item.to_path_buf(), name, folder, print: None }
 }

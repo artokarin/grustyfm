@@ -26,19 +26,19 @@ pub(crate) struct Doomed {
     pub name: String,
     /// A folder, or a link to one: what the row knows, with no `stat` on the main thread.
     pub folder: bool,
+    /// What a copy that an undo takes away was like when it was looked at
+    /// ([`crate::fingerprint`]): once a question about it is answered, it is looked at again.
+    pub print: Option<u64>,
 }
 
 impl Doomed {
     pub fn of(entry: &FileEntry) -> Self {
-        Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir() }
+        Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir(), print: None }
     }
 
-    /// What is known of a path with no row behind it — the copies an undo takes away. It is
-    /// never asked about by name: their deletion asks nothing.
-    pub fn at(path: PathBuf) -> Self {
-        let name =
-            path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        Doomed { path, name, folder: false }
+    /// A copy an undo takes away, with no row behind it.
+    pub fn copy(path: PathBuf, name: String, print: u64) -> Self {
+        Doomed { path, name, folder: false, print: Some(print) }
     }
 }
 
@@ -433,25 +433,35 @@ impl AppWindow {
             "There is no wastebasket where the copies are, so they will be deleted permanently."
         );
         Self::ask_to_undo_copy(self.upcast_ref(), &body, &tr!("Delete"), move |yes| {
-            if yes {
+            let done = window.clone();
+            let kept = move |ending: Ending| {
+                crate::journal::undo_in_part();
+                ending.journal();
+                if ending.asked() > 0 {
+                    done.say_deleted(id, &ending, None);
+                }
+            };
+            if !yes {
+                return kept(ending);
+            }
+            let then = window.clone();
+            window.those_still_so(refused, move |still| {
+                // Changed while the question stood, every one, or the look was called off.
+                let Some((refused, _)) = still.filter(|(same, _)| !same.is_empty()) else {
+                    return kept(ending);
+                };
                 if !ending.deleted.failures.is_empty() {
                     crate::journal::undo_in_part();
-                    window.say_not_deleted(id, &ending);
+                    then.say_not_deleted(id, &ending);
                 }
                 Self::delete_permanently(
                     refused,
                     Why::NoWastebasket,
                     &source_panel,
-                    window.upcast_ref(),
+                    then.upcast_ref(),
                     ending.journalled,
                 );
-            } else {
-                crate::journal::undo_in_part();
-                ending.journal();
-                if ending.asked() > 0 {
-                    window.say_deleted(id, &ending, None);
-                }
-            }
+            });
         });
     }
 
@@ -667,7 +677,8 @@ mod tests {
     use super::*;
 
     fn doomed(name: &str) -> Doomed {
-        Doomed { path: PathBuf::from("/tmp").join(name), name: name.to_owned(), folder: false }
+        let path = PathBuf::from("/tmp").join(name);
+        Doomed { path, name: name.to_owned(), folder: false, print: None }
     }
 
     #[test]

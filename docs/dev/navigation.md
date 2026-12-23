@@ -176,7 +176,10 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   it is kept and a toast says so, and the operation is undone in part
   (`journal::undo_in_part`); gone, it is let be — a copy that is all gone counts as undone,
   and Ctrl+Z goes on past it; one with no `made` (a copy version 1 recorded) is asked
-  about, in the question a server asks anyway, which then says both. A server that changes a
+  about, in the question a server asks anyway, which then says both. **Once a question is
+  answered, they are looked at once more** (`those_still_so`), by what they were like when it was
+  asked: it may have stood open for an hour, and what was changed on the server meanwhile went
+  for good. So where the wastebasket refused them and the question came after. A server that changes a
   file's time by itself after the write — SMB's delayed write time, Drive after processing an
   upload — makes its copy look changed: it is kept, which is the side to err on; a deletion into the wastebasket is put
   back by [trash.rs](../../src/trash.rs), which takes from gvfsd-trash's listing the latest item of
