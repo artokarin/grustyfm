@@ -483,6 +483,14 @@ pub fn same_file(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
     }
 }
 
+/// Whether both paths are names of one object, a link being itself and not what it leads to: two
+/// hard links, one folder mounted in two places. A move of one over the other does nothing and
+/// says it is done: that is `rename(2)`. `false` where the backend gives a file no number.
+pub fn same_object(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
+    let id = |path| query(path, false, cancellable).ok().and_then(|info| info.file_id);
+    id(a).is_some_and(|a| Some(a) == id(b))
+}
+
 /// One entry of a directory, as a walk over it needs to know it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Child {
@@ -1315,11 +1323,8 @@ fn set_name(path: &Path, new_name: &str, cancellable: &gio::Cancellable) -> io::
 ///
 /// `false` where the backend gives a file no number.
 pub fn one_entry(path: &Path, other: &Path, cancellable: &gio::Cancellable) -> bool {
-    let id = |path| query(path, false, cancellable).ok().and_then(|info| info.file_id);
     let (Some(folder), Some(name)) = (other.parent(), other.file_name()) else { return false };
-    let (own, others) = (id(path), id(other));
-    own.is_some()
-        && own == others
+    same_object(path, other, cancellable)
         && list_children(folder, cancellable)
             .is_ok_and(|listed| listed.entries.iter().all(|entry| entry.name != name))
 }

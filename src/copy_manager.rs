@@ -1657,6 +1657,9 @@ fn name_of(path: &Path) -> String {
 /// unfinished copy, and that was the source, moved. A file put over a file is not judged
 /// so: the file there before is no sign of anything.
 ///
+/// **A file is not moved over another name of itself**, a hard link: `rename(2)` says it is done
+/// and leaves both. Refused, as a copy is, where it was reported and journalled as moved.
+///
 /// `cancellable` stops it before the source is moved. The move itself is one request, which
 /// either happens or does not, and a cancellation in the middle of it says nothing of which: so
 /// it is waited for, as what is cleared away is ([`Cleanup::until`]).
@@ -1667,6 +1670,9 @@ pub(crate) fn rename_over(
     cleanup: &Cleanup,
     cancellable: &gio::Cancellable,
 ) -> FmResult<()> {
+    if over.is_some() && gfile::same_object(source, target, cancellable) {
+        return Err(FmError::SameFile(source.to_path_buf()));
+    }
     let until =
         if gfile::is_far_itself(source) { cleanup.until(source) } else { cleanup.until(target) };
     let mv = |source: &Path, target: &Path, overwrite| {
@@ -4613,6 +4619,29 @@ pub(crate) mod tests {
 
         assert!(target.is_dir(), "the replaced folder was not put back");
         assert_eq!(std::fs::read_to_string(target.join("precious.txt")).unwrap(), "precious");
+    }
+
+    #[test]
+    fn a_file_is_not_moved_over_another_name_of_itself() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = make_temp_file(tmp.path(), "a.txt", b"one file");
+        let target = tmp.path().join("b.txt");
+        std::fs::hard_link(&source, &target).unwrap();
+        let onto = |target: &Path| {
+            let seen = seen(target);
+            rename_over(&source, target, Some(&seen), &Cleanup::default(), &gfile::never())
+        };
+
+        let error = onto(&target).unwrap_err();
+        assert!(matches!(error, FmError::SameFile(_)), "{error:?}");
+        assert_eq!(entries(tmp.path()), ["a.txt", "b.txt"]);
+
+        // A link that leads to it is a thing of its own, and is replaced.
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&source, &link).unwrap();
+        onto(&link).unwrap();
+        assert_eq!(entries(tmp.path()), ["b.txt", "link"]);
+        assert!(!link.is_symlink());
     }
 
     #[test]
