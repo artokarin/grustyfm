@@ -180,8 +180,10 @@ fn read_trash_entries(
     let mut owners = Owners::default();
     let mut entries = Vec::new();
     for item in items {
-        let Ok(mut entry) = read_entry_at(&item.path, &mut owners) else {
-            continue;
+        let mut entry = match read_entry_at(&item.path, &mut owners) {
+            Ok(entry) => entry,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => entry_by_name(item.path.clone(), None),
         };
         if let Some((original, deleted)) = item.origin {
             if let Some(name) = original.file_name() {
@@ -212,10 +214,15 @@ fn read_mounted_entries(
 ) -> (Vec<EntryData>, Option<String>, bool) {
     let folder = path.to_path_buf();
     let read = crate::gfile::reach(far, cancellable, move |cancellable| {
-        read_local_entries(&folder, show_hidden, cancellable)
+        Ok(read_local_entries(std::fs::read_dir(&folder)?, show_hidden, cancellable))
     });
     match read {
-        Ok(entries) => (entries, None, false),
+        Ok(Ok(entries)) => (entries, None, false),
+        // As on a server ([`remote_entries`]): what came before the error is not the folder.
+        Ok(Err(error)) => {
+            warn!(path = %path.display(), %error, "The listing stopped short");
+            (Vec::new(), Some(tr!("Could not read the whole folder: {}", error)), false)
+        }
         Err(error) if crate::gfile::is_cancelled(&error) => (Vec::new(), None, false),
         Err(error) => {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
@@ -225,34 +232,54 @@ fn read_mounted_entries(
     }
 }
 
+/// The entries `listed` gives, or the error it stopped at: a disk that failed halfway used to
+/// show half the folder as the whole of it.
+///
+/// An entry nothing can be asked about is a row all the same, by its name and kind and with
+/// empty columns: a folder that may be listed and not entered (`r--`) looked like an empty
+/// one. Only what has gone since it was listed is left out.
 fn read_local_entries(
-    path: &Path,
+    listed: impl IntoIterator<Item = std::io::Result<std::fs::DirEntry>>,
     show_hidden: bool,
     cancellable: &gio::Cancellable,
 ) -> std::io::Result<Vec<EntryData>> {
     let mut entries = Vec::new();
     let mut owners = Owners::default();
-    for dir_entry in std::fs::read_dir(path)?.flatten() {
+    for dir_entry in listed {
         // Nobody waits for the rest: each entry is a call or two more.
         if cancellable.is_cancelled() {
             break;
         }
+        let dir_entry = dir_entry?;
+        if !show_hidden && utils::is_hidden_file(&dir_entry.path()) {
+            continue;
+        }
         match read_entry(&dir_entry, &mut owners) {
-            Ok(entry) => {
-                if !show_hidden && utils::is_hidden_file(&entry.path) {
-                    continue;
-                }
-                entries.push(entry);
+            Ok(entry) => entries.push(entry),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                debug!(path = %dir_entry.path().display(), %error, "Only the name is known");
+                entries.push(entry_by_name(dir_entry.path(), dir_entry.file_type().ok()));
             }
-            Err(error) => warn!(
-                path = %dir_entry.path().display(),
-                %error,
-                "Failed to determine entry type"
-            ),
         }
     }
 
     Ok(entries)
+}
+
+/// The row of an entry that would tell nothing of itself: its name, and its kind as the
+/// folder's own list has it, which on most filesystems takes no question about the entry.
+fn entry_by_name(path: PathBuf, kind: Option<std::fs::FileType>) -> EntryData {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    EntryData {
+        sort_key: sorting::SortKey::of(&name),
+        name,
+        path,
+        is_dir: kind.is_some_and(|kind| kind.is_dir()),
+        is_symlink: kind.is_some_and(|kind| kind.is_symlink()),
+        is_broken: false,
+        details: Details::default(),
+    }
 }
 
 /// Everything one enumeration has to bring back, so that no entry needs a query of its
@@ -847,6 +874,41 @@ mod tests {
 
         assert!(listing.entries.is_empty());
         assert!(listing.error.is_some(), "an unreadable folder looked like an empty one");
+    }
+
+    /// A folder that may be listed and not entered: every name in it is a row, a folder as a
+    /// folder, with nothing in the columns. It looked like an empty one, and nothing was said.
+    #[test]
+    fn a_directory_that_may_only_be_listed_shows_its_names() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let listed = tmp.path().join("listed");
+        std::fs::create_dir_all(listed.join("folder")).unwrap();
+        std::fs::write(listed.join("a.txt"), b"a").unwrap();
+        std::fs::write(listed.join(".hidden"), b"a").unwrap();
+        std::fs::set_permissions(&listed, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+        let listing = read(&listed);
+        std::fs::set_permissions(&listed, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(listing.error, None);
+        assert_eq!(listing.entries.len(), 2);
+        let (folder, file) = (entry(&listing, "folder"), entry(&listing, "a.txt"));
+        assert!(folder.is_dir && !file.is_dir && !file.is_broken);
+        assert_eq!(file.details, Details::default());
+    }
+
+    /// A disk that fails halfway: what came before is not the folder, and is not shown as it.
+    #[test]
+    fn a_listing_that_stops_short_is_an_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), b"a").unwrap();
+        let failed = Err(std::io::Error::from_raw_os_error(libc::EIO));
+        let listed = std::fs::read_dir(tmp.path()).unwrap().chain([failed]);
+
+        let read = read_local_entries(listed, true, &gio::Cancellable::new());
+        assert_eq!(read.unwrap_err().raw_os_error(), Some(libc::EIO));
     }
 
     fn entry<'a>(listing: &'a DirectoryListing, name: &str) -> &'a EntryData {

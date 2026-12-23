@@ -75,10 +75,13 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
   empty, which is exactly what an empty directory looks like. **One read only in part is
-  one that could not be read**: a listing on a server that fails halfway — the connection
-  lost — is an error, "Could not read the whole folder", and nothing it read is shown
-  (`remote_entries` in [directory.rs](../../src/file_panel/directory.rs)). The error was
-  passed over, and half the folder showed as the whole of it. An errored listing is also
+  one that could not be read**: a listing that fails halfway — the connection lost, a disk
+  failing — is an error, "Could not read the whole folder", and nothing it read is shown
+  (`remote_entries` and `read_local_entries` in
+  [directory.rs](../../src/file_panel/directory.rs)). The error was
+  passed over, and half the folder showed as the whole of it. What cannot be asked about
+  though its name is known — a folder that may be listed and not entered, `r--` — is a row
+  by its name and kind, its columns empty. An errored listing is also
   not applied, so the rows already on screen stay: `navigate_to` no longer gates on
   `exists()` and `is_dir()` — two `stat` calls that block the main loop on a hung mount,
   the very freeze the asynchronous read exists to avoid — and instead lets the read
