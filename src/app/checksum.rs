@@ -339,7 +339,7 @@ impl AppWindow {
 
         let status_icon = gtk::Image::new();
         if success {
-            status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+            status_icon.set_icon_name(Some("object-select-symbolic"));
             status_icon.add_css_class("success");
         } else {
             status_icon.set_icon_name(Some("dialog-error-symbolic"));
@@ -442,7 +442,7 @@ impl AppWindow {
             if result.interrupted {
                 file_status_icon.set_icon_name(Some("media-playback-pause-symbolic"));
             } else if result.checksums_match && result.error_message.is_none() {
-                file_status_icon.set_icon_name(Some("emblem-ok-symbolic"));
+                file_status_icon.set_icon_name(Some("object-select-symbolic"));
             } else {
                 file_status_icon.set_icon_name(Some("dialog-error-symbolic"));
             }
