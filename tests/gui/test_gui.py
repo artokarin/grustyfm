@@ -4207,6 +4207,16 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
         assert fh.read() == "beta.txt", "undoing took away what the copy had replaced"
     assert app.exists("alpha.txt"), "undoing touched the source"
 
+    # One was not brought back, and that is said, there and in the history.
+    stays = '"beta.txt" остаётся: копия заменила то, что там было, или слилась с ним'
+    _wait_until(lambda: app.find("label", stays) is not None, "nothing said what was left as it was")
+    app.press("h", mods=["ctrl", "shift"])
+    history = app.wait_for_dialog("История")
+    _wait_until(
+        lambda: any("Отменено частично" in (label.get_name() or "") for label in app.find_all("label", root=history)),
+        "the history calls it undone altogether",
+    )
+
 
 @NEEDS_KEYBOARD
 def test_ctrl_z_keeps_a_copied_folder_worked_on_since(app_with_tree):

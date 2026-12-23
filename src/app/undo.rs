@@ -212,6 +212,9 @@ impl AppWindow {
                     % many.len()
             )),
         }
+        if !merged.is_empty() {
+            journal::undo_in_part();
+        }
         let items: Vec<(PathBuf, Arrival)> = moved
             .into_iter()
             .filter_map(|item| {
@@ -240,8 +243,15 @@ impl AppWindow {
     /// Each copy is looked at first, off the main thread — the whole tree of it, which on a
     /// server may take a while, or for ever: a toast says so, with a "Cancel". What has been
     /// changed is kept, and said; what is gone is let be; what nothing was noted of — a copy an
-    /// earlier version recorded — is asked about.
+    /// earlier version recorded — is asked about. What the copy replaced or merged into is not
+    /// brought back, which is said too, and then the copy is undone only in part.
     fn undo_copy(&self, op: Operation) {
+        let stays: Vec<String> = op
+            .items
+            .iter()
+            .filter(|item| !item.fresh)
+            .map(|item| name_in(&item.to_title).to_owned())
+            .collect();
         let copies: Vec<(PathBuf, String, Option<u64>)> = op
             .items
             .iter()
@@ -261,15 +271,16 @@ impl AppWindow {
                 copies.into_iter().map(look).collect()
             },
             move |found| match found {
-                Some(found) => window.undo_copy_as_found(id, found),
+                Some(found) => window.undo_copy_as_found(id, found, stays),
                 // Called off: nothing has been taken away, and it can be undone yet.
                 None => journal::end_undo(id, None),
             },
         );
     }
 
-    /// Goes on with undoing copy `id` once its copies have been looked at.
-    fn undo_copy_as_found(&self, id: u64, found: Vec<Found>) {
+    /// Goes on with undoing copy `id` once its copies have been looked at; `stays` are the names
+    /// of what it replaced or merged into.
+    fn undo_copy_as_found(&self, id: u64, found: Vec<Found>, stays: Vec<String>) {
         let mut same = Vec::new();
         let mut unknown = Vec::new();
         let mut changed = Vec::new();
@@ -333,16 +344,20 @@ impl AppWindow {
                 )),
                 _ => {}
             }
-            journal::end_undo(id, (!gone.is_empty()).then_some(kept));
+            if !gone.is_empty() {
+                self.say_what_stays(&stays);
+            }
+            journal::end_undo(id, (!gone.is_empty()).then_some(kept || !stays.is_empty()));
             return;
         }
-        if kept {
+        if kept || !stays.is_empty() {
             journal::undo_in_part();
         }
 
         let on_server =
             same.iter().chain(&unknown).any(|copy| crate::remote::deletes_permanently(copy));
         if unknown.is_empty() && !on_server {
+            self.say_what_stays(&stays);
             return self.take_copies_away(id, same, false);
         }
 
@@ -367,8 +382,25 @@ impl AppWindow {
                 return;
             }
             same.extend(unknown);
+            window.say_what_stays(&stays);
             window.take_copies_away(id, same, on_server);
         });
+    }
+
+    /// Says that undoing the copy leaves the items of these names as they are.
+    fn say_what_stays(&self, names: &[String]) {
+        match names {
+            [] => {}
+            [name] => self.show_toast(&tr!(
+                "\"{}\" stays as it is: the copy replaced what was there, or merged into it",
+                name
+            )),
+            many => self.show_toast(&tr!(
+                "{n} item stays as it is: the copy replaced what was there, or merged into it"
+                    | "{n} items stay as they are: the copy replaced what was there, or merged into it"
+                    % many.len()
+            )),
+        }
     }
 
     /// Asks whether to take the copies away, `take` being the answer that does, and gives

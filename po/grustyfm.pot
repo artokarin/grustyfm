@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 02:37+0300\n"
+"POT-Creation-Date: 2026-12-23 10:32+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -128,7 +128,7 @@ msgstr ""
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:116 src/app/copy_ops.rs:440
+#: src/app/app_window.blp:116 src/app/copy_ops.rs:460
 msgid "Copy the file (F5)"
 msgstr ""
 
@@ -613,7 +613,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/delete_ops.rs:157
-#: src/app/delete_ops.rs:349 src/app/shortcuts.rs:108 src/app/undo.rs:362
+#: src/app/delete_ops.rs:349 src/app/shortcuts.rs:108 src/app/undo.rs:377
 msgid "Delete"
 msgstr ""
 
@@ -690,8 +690,8 @@ msgstr ""
 msgid "Opening the terminal..."
 msgstr ""
 
-#: src/app/context_menu.rs:641 src/file_panel/directory.rs:223
-#: src/file_panel/directory.rs:320
+#: src/app/context_menu.rs:641 src/file_panel/directory.rs:230
+#: src/file_panel/directory.rs:347
 msgid "Could not open the folder: {}"
 msgstr ""
 
@@ -735,108 +735,108 @@ msgid ""
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:170
+#: src/app/copy_ops.rs:190
 msgid ""
 "Several of the items are called \"{}\", and the target folder can hold only "
 "one of that name: the first of them is copied, the others are not. Rename "
 "them first, or copy them into another folder."
 msgstr ""
 
-#: src/app/copy_ops.rs:174
+#: src/app/copy_ops.rs:194
 msgid ""
 "Several of the items are called \"{}\", and the target folder can hold only "
 "one of that name: the first of them is moved, the others stay where they "
 "are. Rename them first, or move them into another folder."
 msgstr ""
 
-#: src/app/copy_ops.rs:187
+#: src/app/copy_ops.rs:207
 msgid ""
 "\"{}\" turned up in the target folder after the question about it, so it was "
 "left as it is and the copy was not made. Copy it again to say what to do "
 "with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:191
+#: src/app/copy_ops.rs:211
 msgid ""
 "\"{}\" turned up in the target folder after the question about it, so it was "
 "left as it is, and what was to be moved there stays where it was. Move it "
 "again to say what to do with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:195
+#: src/app/copy_ops.rs:215
 msgid ""
 "\"{}\" in the target folder changed after the question about it, so it was "
 "left as it is and the copy was not made. Copy it again to say what to do "
 "with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:199
+#: src/app/copy_ops.rs:219
 msgid ""
 "\"{}\" in the target folder changed after the question about it, so it was "
 "left as it is, and what was to be moved there stays where it was. Move it "
 "again to say what to do with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:206
+#: src/app/copy_ops.rs:226
 msgid ""
 "\"{}\" was not copied. The disk it was to go to does not tell this name from "
 "\"{}\". Rename one of the two and copy it again."
 msgstr ""
 
-#: src/app/copy_ops.rs:211
+#: src/app/copy_ops.rs:231
 msgid ""
 "\"{}\" was not moved and stays where it was. The disk it was to go to does "
 "not tell this name from \"{}\". Rename one of the two and move it again."
 msgstr ""
 
-#: src/app/copy_ops.rs:240
+#: src/app/copy_ops.rs:260
 msgid "…and {n} more"
 msgid_plural "…and {n} more"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:441
+#: src/app/copy_ops.rs:461
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:442
+#: src/app/copy_ops.rs:462
 msgid "Copy at once, without the dialog (F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:443
+#: src/app/copy_ops.rs:463
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:544 src/app/move_ops.rs:636
+#: src/app/copy_ops.rs:564 src/app/move_ops.rs:636
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:636
+#: src/app/copy_ops.rs:656
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:769
+#: src/app/copy_ops.rs:787
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:777
+#: src/app/copy_ops.rs:795
 msgid "Not everything was copied"
 msgstr ""
 
-#: src/app/copy_ops.rs:845
+#: src/app/copy_ops.rs:869
 msgid "Copying failed: {}"
 msgstr ""
 
-#: src/app/copy_ops.rs:864
+#: src/app/copy_ops.rs:888
 msgid "Copying \"{}\""
 msgstr ""
 
-#: src/app/copy_ops.rs:867
+#: src/app/copy_ops.rs:891
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] ""
@@ -855,7 +855,7 @@ msgstr ""
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:141 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
-#: src/app/transfer_dialog.rs:299 src/app/undo.rs:383
+#: src/app/transfer_dialog.rs:299 src/app/undo.rs:415
 #: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1067
 msgid "Cancel"
@@ -2623,7 +2623,7 @@ msgstr[1] ""
 msgid "Undoing the operation..."
 msgstr ""
 
-#: src/app/undo.rs:180 src/app/undo.rs:317
+#: src/app/undo.rs:180 src/app/undo.rs:328
 msgid "Undo error"
 msgstr ""
 
@@ -2642,109 +2642,123 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:255
+#: src/app/undo.rs:265
 msgid "Checking whether the copies have been changed..."
 msgstr ""
 
-#: src/app/undo.rs:291
+#: src/app/undo.rs:302
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr ""
 
-#: src/app/undo.rs:295
+#: src/app/undo.rs:306
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr ""
 
-#: src/app/undo.rs:299
+#: src/app/undo.rs:310
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:309
+#: src/app/undo.rs:320
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 
-#: src/app/undo.rs:328
+#: src/app/undo.rs:339
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:332
+#: src/app/undo.rs:343
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:353
+#: src/app/undo.rs:368
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:356
+#: src/app/undo.rs:371
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
 "permanently, without going to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:359
+#: src/app/undo.rs:374
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:362
+#: src/app/undo.rs:377
 msgid "Move to Wastebasket"
 msgstr ""
 
-#: src/app/undo.rs:382
+#: src/app/undo.rs:395
+msgid ""
+"\"{}\" stays as it is: the copy replaced what was there, or merged into it"
+msgstr ""
+
+#: src/app/undo.rs:399
+msgid ""
+"{n} item stays as it is: the copy replaced what was there, or merged into it"
+msgid_plural ""
+"{n} items stay as they are: the copy replaced what was there, or merged into "
+"it"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/undo.rs:414
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:515
+#: src/app/undo.rs:547
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:530 src/app/undo.rs:564 src/app/undo.rs:591
-#: src/app/undo.rs:614 src/app/undo.rs:630
+#: src/app/undo.rs:562 src/app/undo.rs:596 src/app/undo.rs:623
+#: src/app/undo.rs:646 src/app/undo.rs:662
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:536 src/trash.rs:717
+#: src/app/undo.rs:568 src/trash.rs:717
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:568
+#: src/app/undo.rs:600
 msgid "\"{}\" is not a folder any more"
 msgstr ""
 
-#: src/app/undo.rs:572
+#: src/app/undo.rs:604
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:580
+#: src/app/undo.rs:612
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:596
+#: src/app/undo.rs:628
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:603
+#: src/app/undo.rs:635
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr ""
 
-#: src/app/undo.rs:620
+#: src/app/undo.rs:652
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:653
+#: src/app/undo.rs:685
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -3021,7 +3035,7 @@ msgstr ""
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:482
 #: src/file_panel/address.rs:504 src/file_panel/address.rs:539
-#: src/file_panel/search.rs:1115
+#: src/file_panel/search.rs:1152
 msgid "Not found: {}"
 msgstr ""
 
@@ -3155,7 +3169,7 @@ msgstr ""
 msgid "Connect"
 msgstr ""
 
-#: src/file_panel/directory.rs:369
+#: src/file_panel/directory.rs:224 src/file_panel/directory.rs:396
 msgid "Could not read the whole folder: {}"
 msgstr ""
 
@@ -3296,50 +3310,50 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr ""
 
-#: src/file_panel/search.rs:438
+#: src/file_panel/search.rs:479
 msgid "Recent files"
 msgstr ""
 
-#: src/file_panel/search.rs:438
+#: src/file_panel/search.rs:479
 msgid "Search: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:593
+#: src/file_panel/search.rs:634
 msgid "Found: {}"
 msgstr ""
 
-#: src/file_panel/search.rs:595
+#: src/file_panel/search.rs:636
 msgid "searching in {}…"
 msgstr ""
 
-#: src/file_panel/search.rs:595
+#: src/file_panel/search.rs:636
 msgid "searching…"
 msgstr ""
 
-#: src/file_panel/search.rs:597
+#: src/file_panel/search.rs:638
 msgid "stopped"
 msgstr ""
 
-#: src/file_panel/search.rs:601
+#: src/file_panel/search.rs:642
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/file_panel/search.rs:894
+#: src/file_panel/search.rs:930
 msgid "Recent files: {}"
 msgstr ""
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:899
+#: src/file_panel/search.rs:935
 msgid "{} in {}"
 msgstr ""
 
-#: src/file_panel/search.rs:1098
+#: src/file_panel/search.rs:1135
 msgid "Connect to \"{}\" first"
 msgstr ""
 
-#: src/file_panel/search.rs:1114
+#: src/file_panel/search.rs:1151
 msgid "Not a folder: {}"
 msgstr ""
 
