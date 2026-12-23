@@ -4004,9 +4004,7 @@ msgstr "Продолжить в фоне"
 
 #: src/remote.rs:605
 msgid "Could not connect: {}"
-msgstr ""
-"Не удалось подключиться: {}Не удалось удалить:\n"
-"{}"
+msgstr "Не удалось подключиться: {}"
 
 #: src/remote.rs:606
 msgid "Connecting to a server needs the gvfs-fuse package"

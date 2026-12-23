@@ -223,6 +223,66 @@ mod tests {
         assert_eq!(items(u64::from(u32::MAX) + 2), "{n} items", "past u32, still not one");
     }
 
+    /// The strings of one entry of a catalogue, by what each is: `msgid`, `msgstr[0]`, …
+    fn strings_of(entry: &str) -> Vec<(&str, String)> {
+        let mut strings: Vec<(&str, String)> = Vec::new();
+        for line in entry.lines().filter(|line| !line.starts_with('#')) {
+            let (key, quoted) = line.split_once('"').expect("a line of an entry has a string");
+            let text = quoted.strip_suffix('"').expect("a string is closed");
+            match (key.trim(), strings.last_mut()) {
+                ("", Some((_, last))) => last.push_str(text),
+                (key, _) => strings.push((key, text.to_owned())),
+            }
+        }
+        strings
+    }
+
+    /// What is put into a message, `{}` or `{n}`, sorted.
+    fn filled_in(text: &str) -> Vec<&str> {
+        let mut places: Vec<&str> = text
+            .match_indices('{')
+            .filter_map(|(at, _)| Some(&text[at..=at + text[at..].find('}')?]))
+            .collect();
+        places.sort();
+        places
+    }
+
+    /// A translation has the places of what is put into it that its message has. `msgfmt
+    /// --check` does not ask: "Could not connect: {}" went for months with a piece of another
+    /// message on its end, a second `{}` and all, and that is what a wrong password showed.
+    #[test]
+    fn a_translation_takes_what_its_message_takes() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("po");
+        let mut seen = 0;
+        for language in std::fs::read_to_string(folder.join("LINGUAS")).unwrap().lines() {
+            let language = language.split('#').next().unwrap().trim();
+            if language.is_empty() {
+                continue;
+            }
+            let catalogue = std::fs::read_to_string(folder.join(format!("{language}.po"))).unwrap();
+            for entry in catalogue.split("\n\n") {
+                let strings = strings_of(entry);
+                let of = |key: &str| strings.iter().find(|(name, _)| *name == key);
+                // Of a message with a plural, by the plural: the singular may say "one file".
+                let Some((_, message)) = of("msgid_plural").or_else(|| of("msgid")) else {
+                    continue;
+                };
+                for (key, text) in strings.iter().filter(|(key, _)| key.starts_with("msgstr")) {
+                    // Not translated yet, which is shown in English.
+                    if !text.is_empty() && !message.is_empty() {
+                        assert_eq!(
+                            filled_in(text),
+                            filled_in(message),
+                            "{language}: {key} of {message:?} is {text:?}"
+                        );
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 0, "no translation was looked at");
+    }
+
     #[test]
     fn a_translation_is_shown_as_it_is_and_a_key_as_its_msgid() {
         assert_eq!(without_context("Папка".to_owned()), "Папка");
