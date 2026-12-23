@@ -1554,6 +1554,19 @@ def test_broken_symlink_is_listed(app_with_link):
 
 
 @NEEDS_KEYBOARD
+def test_enter_on_a_broken_link_says_where_it_leads(app_with_link):
+    app = app_with_link
+    said = 'Ссылка "broken.link" никуда не ведёт: "/nonexistent_target_12345" не найдено'
+    app.focus_row("broken.link")
+    app.press("Return")
+    assert app.find("label", said)
+    # F3 and F4 alike, once that toast has gone.
+    _wait_until(lambda: not any(label.get_name() == said for label in app.find_all("label")), "the toast stays")
+    app.press("F4")
+    assert app.find("label", said)
+
+
+@NEEDS_KEYBOARD
 def test_broken_symlink_can_be_deleted(app_with_link):
     """Since the link is visible, it must be possible to select and delete it."""
     app = app_with_link

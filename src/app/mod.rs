@@ -700,7 +700,9 @@ impl AppWindow {
         if let Some(selected) = panel.cursor_entry() {
             if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be viewed"));
-            } else if !selected.is_broken() {
+            } else if selected.is_broken() {
+                panel.say_link_is_broken(&selected);
+            } else {
                 self.preview_file(&selected.path());
             }
         }
@@ -715,7 +717,9 @@ impl AppWindow {
             }
             if selected.is_dir() {
                 self.show_toast(&tr!("A folder cannot be edited"));
-            } else if !selected.is_broken() {
+            } else if selected.is_broken() {
+                panel.say_link_is_broken(&selected);
+            } else {
                 self.edit_file(&selected.path());
             }
         }

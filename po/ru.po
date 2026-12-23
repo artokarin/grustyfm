@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 10:35+0300\n"
+"POT-Creation-Date: 2026-12-23 10:37+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -925,7 +925,7 @@ msgstr "В имени не может быть \"/\""
 #: src/app/replace_dialog.rs:199 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:299 src/app/undo.rs:415
 #: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
-#: src/file_panel/volumes.rs:1067
+#: src/file_panel/volumes.rs:1069
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1513,15 +1513,15 @@ msgstr "даты одинаковые"
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:717
+#: src/app/mod.rs:719
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:808
+#: src/app/mod.rs:812
 msgid "These are the recent files, not a folder"
 msgstr "Это недавние файлы, а не папка"
 
-#: src/app/mod.rs:812
+#: src/app/mod.rs:816
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -3485,6 +3485,14 @@ msgstr "Чтение папки"
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
+#: src/file_panel/handlers.rs:150
+msgid "The link \"{}\" leads nowhere: \"{}\" is not found"
+msgstr "Ссылка \"{}\" никуда не ведёт: \"{}\" не найдено"
+
+#: src/file_panel/handlers.rs:154
+msgid "The link \"{}\" leads nowhere"
+msgstr "Ссылка \"{}\" никуда не ведёт"
+
 #: src/file_panel/lists.rs:62
 msgctxt "file list column"
 msgid "Deleted"
@@ -3610,39 +3618,43 @@ msgstr "Корзина"
 msgid "Filesystem root"
 msgstr "Корень файловой системы"
 
-#: src/file_panel/volumes.rs:778
+#: src/file_panel/volumes.rs:566
+msgid "\"{}\" cannot be opened: it has no folder on this computer"
+msgstr "\"{}\" не открыть: у него нет папки на этом компьютере"
+
+#: src/file_panel/volumes.rs:776
 msgid "Could not mount the volume \"{}\""
 msgstr "Не удалось смонтировать том \"{}\""
 
-#: src/file_panel/volumes.rs:779 src/progress_dialog.rs:398
+#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:398
 msgid "Error: {}"
 msgstr "Ошибка: {}"
 
-#: src/file_panel/volumes.rs:968
+#: src/file_panel/volumes.rs:966
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: src/file_panel/volumes.rs:970
+#: src/file_panel/volumes.rs:968
 msgid "Eject"
 msgstr "Извлечь"
 
-#: src/file_panel/volumes.rs:972
+#: src/file_panel/volumes.rs:970
 msgid "Unmount"
 msgstr "Размонтировать"
 
-#: src/file_panel/volumes.rs:1031 src/file_panel/volumes.rs:1094
+#: src/file_panel/volumes.rs:1033 src/file_panel/volumes.rs:1099
 msgid "Could not disconnect \"{}\": {}"
 msgstr "Не удалось отключить \"{}\": {}"
 
-#: src/file_panel/volumes.rs:1064
+#: src/file_panel/volumes.rs:1066
 msgid "The volume \"{}\" is in use by applications"
 msgstr "Том \"{}\" используется приложениями"
 
-#: src/file_panel/volumes.rs:1065
+#: src/file_panel/volumes.rs:1067
 msgid "Do you want to disconnect it by force?"
 msgstr "Вы хотите принудительно отключить его?"
 
-#: src/file_panel/volumes.rs:1067
+#: src/file_panel/volumes.rs:1069
 msgid "Disconnect by force"
 msgstr "Принудительно отключить"
 
@@ -3887,7 +3899,7 @@ msgstr ""
 msgid "Connecting to a server needs the gvfs-fuse package"
 msgstr "Для подключения к серверу нужен пакет gvfs-fuse"
 
-#: src/remote.rs:715
+#: src/remote.rs:714
 msgid "Not a place on this machine: {}"
 msgstr "Не на этом компьютере: {}"
 

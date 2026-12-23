@@ -544,15 +544,7 @@ impl FilePanel {
             // is nowhere to go for those.
             match mount.default_location().path() {
                 Some(mount_path) => self.navigate_to(&mount_path),
-                None => {
-                    warn!(
-                        volume = %volume_item.name(),
-                        "The volume has no local path, cannot navigate to it"
-                    );
-                    // The pick moved the selection onto it; put the label back on the
-                    // volume the panel is really standing on, since it did not move.
-                    self.sync_volume_selection();
-                }
+                None => self.stay_out_of_volume(&volume_item.name()),
             }
         } else if let Some(volume) = volume_item.volume() {
             self.start_mounting(&self.imp().volumes_dropdown, &volume, &volume_item.name());
@@ -564,6 +556,14 @@ impl FilePanel {
                 self.navigate_to(&path);
             }
         }
+    }
+
+    /// Says that the volume picked, though mounted, has no folder to go to, and puts the
+    /// dropdown's label back on the one the panel stands on: the pick moved it.
+    fn stay_out_of_volume(&self, name: &str) {
+        warn!(volume = %name, "The volume has no local path, cannot navigate to it");
+        self.sync_volume_selection();
+        self.report_error(&tr!("\"{}\" cannot be opened: it has no folder on this computer", name));
     }
 
     /// The list inside the dropdown's popup.
@@ -744,13 +744,7 @@ impl FilePanel {
                     if let Some(mount) = volume.get_mount() {
                         match mount.default_location().path() {
                             Some(mount_path) => panel.navigate_to(&mount_path),
-                            None => {
-                                warn!(
-                                    volume = %volume_name,
-                                    "The volume is mounted but has no local path"
-                                );
-                                panel.sync_volume_selection();
-                            }
+                            None => panel.stay_out_of_volume(&volume_name),
                         }
                     }
                 }

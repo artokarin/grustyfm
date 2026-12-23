@@ -12,7 +12,8 @@ use gtk::gdk::{Key, ModifierType};
 use gtk::prelude::*;
 use gtk::{Box, EventControllerKey, GestureClick, Image, Label, ListItem};
 use std::path::Path;
-use tracing::{debug, warn};
+use tr::tr;
+use tracing::debug;
 
 use crate::file_entry::FileEntry;
 use crate::utils;
@@ -103,8 +104,7 @@ impl FilePanel {
     /// application the desktop has for it.
     pub fn open_entry(&self, entry: &FileEntry) {
         if entry.is_broken() {
-            warn!(path = %entry.path().display(), "Broken link, nothing to open");
-            return;
+            return self.say_link_is_broken(entry);
         }
 
         // Not as the administrator: gvfsd-archive would have to mount `admin:///` in a
@@ -128,6 +128,34 @@ impl FilePanel {
                 ),
             );
         }
+    }
+
+    /// Says of a link that leads nowhere where it was to lead: Enter, F3 and F4 on one did
+    /// nothing at all.
+    pub fn say_link_is_broken(&self, entry: &FileEntry) {
+        let (link, name) = (crate::gfile::file(&entry.path()), entry.name());
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            async move {
+                let info = link
+                    .query_info_future(
+                        "standard::symlink-target",
+                        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+                        glib::Priority::DEFAULT,
+                    )
+                    .await;
+                let message = match info.ok().and_then(|info| info.symlink_target()) {
+                    Some(target) => tr!(
+                        "The link \"{}\" leads nowhere: \"{}\" is not found",
+                        name,
+                        target.to_string_lossy()
+                    ),
+                    None => tr!("The link \"{}\" leads nowhere", name),
+                };
+                panel.report_error(&message);
+            }
+        ));
     }
 
     /// A right click or a long press on back or forward lists where that button leads, as
