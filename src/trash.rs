@@ -725,8 +725,10 @@ impl RestoreError {
 ///
 /// A path with a `..` in it is no place of origin: the specification forbids one, GLib and
 /// Nautilus never write one, and it is how a trash made elsewhere would lead a restore out
-/// of its filesystem's top. Such an item is listed with no original place, and is not put
-/// back.
+/// of its filesystem's top. Nor is a whole path in such a trash that leads outside that top,
+/// which the specification leaves to the home trash: a stick brought from elsewhere put a file
+/// of its own among the programs that start with the session. Such an item is listed with no
+/// original place, and is not put back.
 pub fn parse_info(text: &str, topdir: Option<&Path>) -> Option<(PathBuf, i64)> {
     use std::os::unix::ffi::OsStrExt;
 
@@ -749,10 +751,10 @@ pub fn parse_info(text: &str, topdir: Option<&Path>) -> Option<(PathBuf, i64)> {
         return None;
     }
     let path = match topdir {
-        Some(top) if path.is_relative() => top.join(path),
-        _ => path,
+        Some(top) => Some(top.join(path)).filter(|path| path.starts_with(top)),
+        None => Some(path).filter(|path| path.is_absolute()),
     };
-    Some((path, deleted?))
+    Some((path?, deleted?))
 }
 
 /// The item `original` became when it was deleted between `began` and `ended`: the latest,
@@ -1010,6 +1012,21 @@ mod tests {
             let text = format!("[Trash Info]\nPath={path}\nDeletionDate=2026-10-21T18:44:05\n");
             assert_eq!(parse_info(&text, Some(Path::new("/media/stick"))), None, "{path}");
         }
+    }
+
+    /// A stick's own trash puts back onto the stick and nowhere else, and the home one knows
+    /// whole paths only.
+    #[test]
+    fn a_sticks_trash_names_no_place_outside_the_stick() {
+        let from = |path: &str, top: Option<&str>| {
+            let text = format!("[Trash Info]\nPath={path}\nDeletionDate=2026-10-21T18:44:05\n");
+            parse_info(&text, top.map(Path::new)).map(|(path, _)| path)
+        };
+        let stick = Some("/media/stick");
+        assert_eq!(from("/home/u/.config/autostart/x.desktop", stick), None);
+        assert_eq!(from("/media/stick2/a.txt", stick), None);
+        assert_eq!(from("/media/stick/a.txt", stick), Some("/media/stick/a.txt".into()));
+        assert_eq!(from("a.txt", None), None);
     }
 
     #[test]
