@@ -109,6 +109,11 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   normally and complete the replacement with the partial content. `Drop` closes it with an
   already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
   `a_replacement_cancelled_halfway_keeps_the_old_content` is the test).
+  **A file that may not itself be written to** — read-only, somebody else's in a folder of the
+  user's, a program that is running — `g_file_replace` refuses, opening it for writing before
+  anything else (`not_to_be_written`), though a name is its folder's to give: `mv` replaces one,
+  and F6 within a disk did. It is replaced as on a server, below, by a file written beside it,
+  synced, and put in its place by one `rename(2)`.
   **On a server there is no giving a file up**: gvfsd takes the client's going for the end of
   the file and completes the replacement with what had come, whatever was done about the stream
   (`g_vfs_channel_connection_closed` in `gvfschannel.c`; measured on `localtest://`, and every

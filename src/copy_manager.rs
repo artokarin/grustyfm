@@ -135,7 +135,8 @@ pub fn why(error: &std::io::Error) -> String {
 /// **On this machine's disks** a file replaced is a `g_file_replace` stream
 /// ([`gfile::replace`]): the content goes to `.goutputstream-XXXXXX` beside it and replaces the
 /// old file only on `close`, so a copy that is cancelled or fails leaves the previous version
-/// as it was, and a link in the destination is replaced rather than written through.
+/// as it was, and a link in the destination is replaced rather than written through. One that
+/// may not be written to is replaced as on a server, below ([`not_to_be_written`]).
 ///
 /// **A gvfs backend has no way to give a file up.** Whatever is done about the stream — closed
 /// with a cancelled `Cancellable`, dropped, the program killed — gvfsd takes the client's going
@@ -159,7 +160,7 @@ struct Destination<'a> {
     /// Where it is written.
     path: PathBuf,
     /// Where it goes once it is whole, and what the user answered about there: a file replaced
-    /// on a server. `None` for one written where it is to be.
+    /// by one written beside it. `None` for one written where it is to be.
     place: Option<(PathBuf, Info)>,
     /// Written over a file that an online drive keeps the versions of.
     over_a_version: bool,
@@ -231,17 +232,38 @@ impl<'a> Destination<'a> {
         cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
         if replacing == Replacing::Beside {
-            let mut beside = Self::open_new(&temp_path_beside(path), mode, cleanup, cancellable)?;
-            // Of its own whatever the backend can say about it: the name is nobody else's.
-            beside.created = true;
-            beside.place = Some((path.to_path_buf(), seen.clone()));
-            return Ok(beside);
+            return Self::open_beside(path, mode, seen, cleanup, cancellable);
         }
-        let writer = gfile::replace(path, cancellable, cleanup.until(path))
-            .io_ctx(|| tr!("Creating {}", path.display()))?;
+        let writer = match gfile::replace(path, cancellable, cleanup.until(path)) {
+            Ok(writer) => writer,
+            Err(refused) => {
+                if replacing == Replacing::AtOnce
+                    && not_to_be_written(&refused)
+                    && let Ok(beside) = Self::open_beside(path, mode, seen, cleanup, cancellable)
+                {
+                    return Ok(beside);
+                }
+                return Err(FmError::io(refused, tr!("Creating {}", path.display())));
+            }
+        };
         let mut over = Self::opened(path, writer, false, mode, cleanup)?;
         over.over_a_version = replacing == Replacing::Version;
         Ok(over)
+    }
+
+    /// [`Self::open_over`] by a file written beside the one there ([`Replacing::Beside`]).
+    fn open_beside(
+        path: &Path,
+        mode: WriteMode,
+        seen: &Info,
+        cleanup: &'a Cleanup,
+        cancellable: &gio::Cancellable,
+    ) -> FmResult<Self> {
+        let mut beside = Self::open_new(&temp_path_beside(path), mode, cleanup, cancellable)?;
+        // Of its own whatever the backend can say about it: the name is nobody else's.
+        beside.created = true;
+        beside.place = Some((path.to_path_buf(), seen.clone()));
+        Ok(beside)
     }
 
     /// [`Self::open`] where nobody answered about anything ([`Places`]): made only as a new
@@ -350,6 +372,11 @@ impl<'a> Destination<'a> {
     /// written beside its place goes there ([`put_in_place`]).
     fn close(&mut self, cancellable: &gio::Cancellable) -> FmResult<()> {
         let place = self.place.as_ref().map_or(&self.path, |(place, _)| place);
+        // On the disk before it takes the old one's place, as `g_file_replace` has it: a power
+        // cut would leave the name with an empty file otherwise.
+        if self.place.is_some() && self.fd.is_some() && !self.waits_for_the_disk {
+            self.writer.sync(false).io_ctx(|| tr!("Flushing the buffer of {}", place.display()))?;
+        }
         self.writer.close(cancellable).io_ctx(|| tr!("Writing {}", place.display()))?;
         if let Some((place, seen)) = &self.place {
             put_in_place(&self.path, place, seen, self.cleanup)?;
@@ -389,6 +416,15 @@ impl Drop for Destination<'_> {
             _ => self.cleanup.heard(),
         }
     }
+}
+
+/// Whether a file on this machine's disk was not replaced only because it may not itself be
+/// written to: it is read-only, somebody else's, or a program that is running (`ETXTBSY`).
+/// `g_file_replace` opens the old file for writing before anything else, though it goes on to
+/// put a new one in its place — which the folder decides about, not the file: `mv` does it, and
+/// so did F6 within one disk, where "Replace" in F5 ended in "Permission denied".
+fn not_to_be_written(error: &std::io::Error) -> bool {
+    matches!(error.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy)
 }
 
 /// Turns `O_DIRECT` on or off on an open descriptor.
@@ -1647,17 +1683,18 @@ pub(crate) fn rename_over(
     moved
 }
 
-/// Puts the file at `whole`, written beside its place on a server ([`Destination`]), there:
-/// `place`, over what is `seen` there.
+/// Puts the file at `whole`, written beside its place ([`Destination`]), there: `place`, over
+/// what is `seen` there.
 ///
-/// The old one is renamed aside, the new one to the name, and the old one deleted — three
+/// On this machine's disks that is one `rename(2)` over the old one. **On a server**
+/// the old one is renamed aside, the new one to the name, and the old one deleted — three
 /// renames within one folder, which every backend does ([`gfile::rename_to`]), and at every
 /// moment both are whole under some name. A move over it would not do: sftp's deletes the file
 /// there and then renames, mtp refuses one within a folder, and gphoto2 downloads the file and
 /// uploads it again. In an administrator's place it is a move after all, `rename(2)` by the
 /// backend: a file of the system's is not to be missing for a moment.
 fn put_in_place(whole: &Path, place: &Path, seen: &Info, cleanup: &Cleanup) -> FmResult<()> {
-    let at_once = crate::admin::is_admin(place);
+    let at_once = crate::admin::is_admin(place) || gfile::file(place).is_native();
     let until = cleanup.until(place);
     rename_over_with(whole, place, Some(seen), !at_once, cleanup, until, |whole, place, over| {
         if over {
@@ -2316,6 +2353,78 @@ mod tests {
         });
         assert_eq!(std::fs::read(&dst).unwrap(), b"somebody else's work");
         assert_eq!(entries(tmp.path()), ["dst.bin"]);
+    }
+
+    /// The file at `path` replaced through [`Destination::open`] by one holding `new`, on this
+    /// machine's disk.
+    fn replaced_here(path: &Path) -> FmResult<()> {
+        let left_aside = Cleanup::default();
+        let (mode, never) = (WriteMode::Cached, gfile::never());
+        let shown = seen(path);
+        let mut destination = Destination::open(path, mode, Some(&shown), &left_aside, &never)?;
+        destination.write_block(b"new", &never).unwrap();
+        let closed = destination.close(&never);
+        drop(destination);
+        assert_eq!(left_aside.len(), 0, "{left_aside:?}");
+        closed
+    }
+
+    /// "Replace" about a file that is read-only ended in "Permission denied": GIO opens the old
+    /// file for writing first. What may be done to a name is the folder's to say.
+    #[test]
+    fn a_read_only_file_is_replaced() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dst = make_temp_file(tmp.path(), "dst.bin", b"old");
+        set_mode_of(&dst, 0o444);
+
+        replaced_here(&dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+        assert_eq!(entries(tmp.path()), ["dst.bin"]);
+    }
+
+    /// Neither may a program that is running be written to, and one is replaced all the same.
+    #[test]
+    fn a_running_program_is_replaced() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let program = tmp.path().join("sleep");
+        std::fs::copy("/usr/bin/sleep", &program).unwrap();
+        // One of another test's children, begun just then, may still hold the file open for
+        // writing, and it cannot be run until that one is on its way.
+        let mut running = (0..100)
+            .find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::process::Command::new(&program).arg("60").spawn().ok()
+            })
+            .expect("the program did not start");
+
+        let replaced = replaced_here(&program);
+        running.kill().unwrap();
+        running.wait().unwrap();
+        replaced.unwrap();
+        assert_eq!(std::fs::read(&program).unwrap(), b"new");
+        assert_eq!(entries(tmp.path()), ["sleep"]);
+    }
+
+    /// In a folder closed to writing nothing can be put beside the file either, and what is said
+    /// is what was said of the file itself.
+    #[test]
+    fn a_read_only_file_in_a_read_only_folder_stays() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = make_temp_dir(tmp.path(), "closed");
+        let dst = make_temp_file(&folder, "dst.bin", b"old");
+        set_mode_of(&dst, 0o444);
+        set_mode_of(&folder, 0o555);
+        // The superuser writes anywhere.
+        let as_root = std::fs::File::options().write(true).open(&dst).is_ok();
+
+        let replaced = replaced_here(&dst);
+        set_mode_of(&folder, 0o755);
+        if !as_root {
+            let refused = replaced.unwrap_err().to_string();
+            assert!(refused.contains("dst.bin") && !refused.contains(".grustyfm-tmp"), "{refused}");
+            assert_eq!(std::fs::read(&dst).unwrap(), b"old");
+            assert_eq!(entries(&folder), ["dst.bin"]);
+        }
     }
 
     /// The new file whole and refused its place: the old one, aside by then, goes back.
