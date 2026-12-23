@@ -280,7 +280,8 @@ mod tests {
 
     #[test]
     fn the_bookmarks_file_is_read_line_by_line_with_or_without_a_name() {
-        let content = "file:///home/u/Work Work things\nsftp://example-server/srv\n\nfile:///tmp \n";
+        let content =
+            "file:///home/u/Work Work things\nsftp://example-server/srv\n\nfile:///tmp \n";
         assert_eq!(
             read_bookmarks_file(content),
             [

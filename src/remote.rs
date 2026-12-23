@@ -904,7 +904,8 @@ mod tests {
         ] {
             assert!(is_device_uri(uri), "{uri}");
         }
-        for uri in ["sftp://example-server/", "smb://server/share", "dav://example.com/", "localtest:///"]
+        for uri in
+            ["sftp://example-server/", "smb://server/share", "dav://example.com/", "localtest:///"]
         {
             assert!(!is_device_uri(uri), "{uri}");
         }

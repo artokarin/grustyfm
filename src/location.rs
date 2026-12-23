@@ -421,7 +421,10 @@ mod tests {
 
     #[test]
     fn an_scp_path_is_read_as_sftp() {
-        assert_eq!(read("example-server:/mnt/storage"), exactly("sftp://example-server/mnt/storage"));
+        assert_eq!(
+            read("example-server:/mnt/storage"),
+            exactly("sftp://example-server/mnt/storage")
+        );
         assert_eq!(read("user@example-server:/mnt"), exactly("sftp://user@example-server/mnt"));
         assert_eq!(read("10.0.0.5:/srv"), exactly("sftp://10.0.0.5/srv"));
     }

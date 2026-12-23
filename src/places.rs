@@ -590,9 +590,13 @@ mod tests {
 
     #[test]
     fn a_share_is_searched_by_its_address_too() {
-        let places = places(&[("sftp://example-server/mnt/storage", NOW), ("sftp://example-server", NOW)]);
+        let places =
+            places(&[("sftp://example-server/mnt/storage", NOW), ("sftp://example-server", NOW)]);
         assert_eq!(titles(&places.search_words("exam", NOW)), ["sftp://example-server"]);
-        assert_eq!(titles(&places.search_words("exam stor", NOW)), ["sftp://example-server/mnt/storage"]);
+        assert_eq!(
+            titles(&places.search_words("exam stor", NOW)),
+            ["sftp://example-server/mnt/storage"]
+        );
     }
 
     #[test]
