@@ -264,8 +264,7 @@ fn remove_moved_items(
             // Not empty is what a folder with something left in it says — each backend in
             // words of its own, so it is asked rather than read off the error. Something
             // passed over for its name counts.
-            let holds_something =
-                gfile::list_children(folder, until).is_ok_and(|children| !children.is_empty());
+            let holds_something = gfile::holds_anything(folder, until).unwrap_or(false);
             if !holds_something && error.kind() != std::io::ErrorKind::NotFound {
                 first_error.get_or_insert(error);
             }
@@ -294,14 +293,16 @@ fn files_under(path: &Path, cleanup: &Cleanup) -> usize {
     // A loop over a stack of its own: a call for each folder overflowed the thread's stack
     // in a tree some thousands of folders deep.
     let mut count = 0;
-    let mut stack = vec![path.to_path_buf()];
-    while let Some(entry) = stack.pop() {
-        match gfile::query(&entry, false, until) {
+    let mut stack = vec![(path.to_path_buf(), None)];
+    while let Some((entry, info)) = stack.pop() {
+        // What its folder's listing said it is, or else what it says itself.
+        match info.map_or_else(|| gfile::query(&entry, false, until), Ok) {
             Ok(info) if info.kind == Kind::Dir => {
                 if let Ok(children) = gfile::list_children(&entry, until) {
                     // What no name could reach stays as well, and is counted with the rest.
                     count += children.passed_over.len();
-                    stack.extend(children.entries.into_iter().map(|child| entry.join(child.name)));
+                    let below = children.entries.into_iter();
+                    stack.extend(below.map(|child| (entry.join(child.name), child.info)));
                 }
                 cleanup.heard();
             }
@@ -1260,6 +1261,20 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let top = deep::tree(tmp.path());
         assert_eq!(deep::on_a_small_stack(move || files_under(&top, &Cleanup::default())), 1);
+    }
+
+    #[test]
+    fn the_files_left_are_counted_without_a_question_about_each() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let count = |files: usize| {
+            let folder = tmp.path().join(files.to_string());
+            std::fs::create_dir(&folder).unwrap();
+            for n in 0..files {
+                std::fs::write(folder.join(n.to_string()), b"").unwrap();
+            }
+            crate::gfile::asked::by(|| files_under(&folder, &Cleanup::default()))
+        };
+        assert_eq!((count(5), count(50)), ((2, 5), (2, 50)));
     }
 
     #[cfg(unix)]

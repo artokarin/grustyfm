@@ -319,7 +319,9 @@ listing gives — on Google Drive the id, as the panel does. Run against Drive w
 it takes about a minute there, every call being a round trip to Google. Note that gvfs mounts
 a phone in PTP mode as `mtp:` anyway; to reach the gphoto2 backend, unmount that first and
 mount `gphoto2://[usb:<bus>,<device>]/` in the same breath — the phone drops back to
-charging mode if left alone in between.
+charging mode if left alone in between. `listing_probe`, in
+[gfile.rs](../../src/gfile.rs), is run the same way on a folder that holds something, and only
+reads: whether a listing there says of each entry what a question about it does.
 
 **A GNOME Online Accounts drive can be checked without the account** — for Nextcloud, at
 least. Put an `owncloud` account in a throwaway `accounts.conf`, serve a folder with

@@ -30,6 +30,7 @@
 // The one place such calls are made: `clippy.toml` refuses them anywhere else.
 #![allow(clippy::disallowed_methods)]
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -159,6 +160,13 @@ pub mod asked {
 
     pub fn count() -> usize {
         ASKED.get()
+    }
+
+    /// How many `work` asks, and what it came to.
+    pub fn by<T>(work: impl FnOnce() -> T) -> (usize, T) {
+        let before = count();
+        let came = work();
+        (count() - before, came)
     }
 
     pub(super) fn note() {
@@ -457,6 +465,9 @@ pub struct Child {
     /// (`1AbC-dEfGhIj…`), not anything the user ever typed.
     pub name: OsString,
     pub titles: Titles,
+    /// What [`query`] would say of it, a link not followed: said by the listing itself, or
+    /// `None` where that did not say enough, and it has to be asked about ([`told`]).
+    pub info: Option<Info>,
 }
 
 /// What the backend says an entry is called, besides the name its path is made of.
@@ -656,18 +667,16 @@ pub struct Children {
     pub passed_over: Vec<OsString>,
 }
 
-impl Children {
-    /// Whether the directory holds nothing at all, what was passed over included.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.passed_over.is_empty()
-    }
-}
-
-/// What is in a directory, sorted by name, links not followed.
+/// What is in a directory, sorted by name, links not followed, each with what a question
+/// about it would say. On a server that is one round trip for all of them, where a question
+/// apiece took as many as there are files: 300 of them 20 ms away took 6.7 s, and their
+/// listing takes 0.04 s.
 pub fn list_children(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<Children> {
+    #[cfg(test)]
+    asked::note();
     let mut listing = listing(
         &file(dir),
-        TITLE_ATTRIBUTES,
+        &format!("{QUERY_ATTRIBUTES},{TITLE_ATTRIBUTES}"),
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         cancellable,
     )
@@ -676,10 +685,101 @@ pub fn list_children(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<C
     let mut entries = Vec::new();
     for info in &mut listing {
         let info = info.map_err(to_io)?;
-        entries.push(Child { name: info.name().into_os_string(), titles: titles_of(&info) });
+        entries.push(Child {
+            name: info.name().into_os_string(),
+            titles: titles_of(&info),
+            info: told(&info),
+        });
     }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Children { entries, passed_over: listing.passed_over })
+}
+
+/// What a listing says of an entry, where that is all [`query`] would say. What it leaves out
+/// a caller would take for the answer: a file with no size for an empty one, a move with no
+/// filesystem for one to another disk. And a volatile link is no link: see [`query`].
+fn told(info: &gio::FileInfo) -> Option<Info> {
+    let has = |attribute| info.has_attribute(attribute);
+    let enough = match info.file_type() {
+        gio::FileType::Unknown => false,
+        gio::FileType::Regular => has("standard::size") && has("time::modified"),
+        gio::FileType::SymbolicLink => {
+            has("standard::symlink-target") && !info.boolean("standard::is-volatile")
+        }
+        _ => true,
+    };
+    (enough && has("id::filesystem")).then(|| info_of(info))
+}
+
+/// Whether there is anything in a directory, what a [`Listing`] passes over included: by the
+/// names alone, and no further than the first.
+pub fn holds_anything(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<bool> {
+    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+    let mut listing = listing(&file(dir), "", flags, cancellable).map_err(to_io)?;
+    match listing.next() {
+        Some(entry) => entry.map(|_| true).map_err(to_io),
+        None => Ok(!listing.passed_over.is_empty()),
+    }
+}
+
+/// How many paths of one far away folder are asked about one by one, before it is listed.
+const ONE_BY_ONE: usize = 32;
+
+/// [`query_titled`] for many paths, as those picked in a panel are. Where more than
+/// [`ONE_BY_ONE`] of them are in one far away folder it is listed once, and answers for them:
+/// a thousand photographs picked on a server were a thousand round trips. What the listing
+/// does not answer for — a name that is not in it, too — is asked about by itself.
+#[derive(Default)]
+pub struct Picked {
+    /// The folders to be listed, and what each held once it was.
+    folders: HashMap<PathBuf, Option<Told>>,
+}
+
+/// What a folder's listing answers for, by name.
+type Told = HashMap<OsString, (Info, Titles)>;
+
+impl Picked {
+    pub fn new<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Self {
+        Self::in_far(paths, is_far)
+    }
+
+    /// `far` says which folders are far away.
+    fn in_far<'a>(paths: impl IntoIterator<Item = &'a Path>, far: impl Fn(&Path) -> bool) -> Self {
+        let mut counts: HashMap<&Path, usize> = HashMap::new();
+        for folder in paths.into_iter().filter_map(Path::parent) {
+            *counts.entry(folder).or_default() += 1;
+        }
+        let crowded =
+            counts.into_iter().filter(|(folder, count)| *count > ONE_BY_ONE && far(folder));
+        Self { folders: crowded.map(|(folder, _)| (folder.to_path_buf(), None)).collect() }
+    }
+
+    /// What is at `path`, a link not followed.
+    pub fn query_titled(
+        &mut self,
+        path: &Path,
+        cancellable: &gio::Cancellable,
+    ) -> io::Result<(Info, Titles)> {
+        if let (Some(folder), Some(name)) = (path.parent(), path.file_name())
+            && let Some(listed) = self.folders.get_mut(folder)
+        {
+            // One that cannot be listed answers for nothing: each is asked about, and says why.
+            let listed = listed.get_or_insert_with(|| {
+                let children = list_children(folder, cancellable).unwrap_or_default().entries;
+                let told = |child: Child| Some((child.name, (child.info?, child.titles)));
+                children.into_iter().filter_map(told).collect()
+            });
+            if let Some(told) = listed.get(name) {
+                return Ok(told.clone());
+            }
+        }
+        query_titled(path, false, cancellable)
+    }
+
+    /// [`Self::query_titled`], the titles left out.
+    pub fn query(&mut self, path: &Path, cancellable: &gio::Cancellable) -> io::Result<Info> {
+        self.query_titled(path, cancellable).map(|(info, _)| info)
+    }
 }
 
 /// The [`Titles`] of one path.
@@ -1106,33 +1206,51 @@ pub fn trash(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
 
 /// `path` and everything under it, each folder after its contents and those by name — the
 /// order a tree is deleted in, `g_file_delete` refusing a folder that is not empty. A link
-/// is listed as a link and never walked into, wherever it points. `go_on` is asked before
-/// each entry is looked at; `false` ends the walk with an error.
+/// is listed as a link and never walked into, wherever it points. `kind` is what `path` is,
+/// where that is known. `go_on` is asked before each entry is looked at; `false` ends the walk
+/// with an error.
+///
+/// What an entry is, its folder's listing says. Only a folder is asked about again, right
+/// before it is walked into: a link put in its place since would lead the deletion out of the
+/// tree.
 ///
 /// A loop over a stack of its own: a folder comes off it twice, its contents put on it the
 /// first time — the first on top — and itself listed the second. A call for each folder, as
 /// it was, overflowed the thread's stack in a tree some thousands of folders deep.
 pub fn contents_first(
     path: &Path,
+    kind: Option<Kind>,
     cancellable: &gio::Cancellable,
     mut go_on: impl FnMut() -> bool,
 ) -> io::Result<Vec<PathBuf>> {
+    enum Visit {
+        /// Not looked at yet, and what it is, where that is known.
+        First(Option<Kind>),
+        /// A folder whose contents are in the list by now.
+        Last,
+    }
     let mut entries = Vec::new();
-    let mut stack = vec![(path.to_path_buf(), false)];
-    while let Some((entry, listed)) = stack.pop() {
-        if listed {
+    let mut stack = vec![(path.to_path_buf(), Visit::First(kind))];
+    while let Some((entry, visit)) = stack.pop() {
+        let Visit::First(kind) = visit else {
             entries.push(entry);
             continue;
-        }
+        };
         if !go_on() {
             return Err(io::Error::other("cancelled"));
         }
-        if query(&entry, false, cancellable)?.kind == Kind::Dir {
+        let is_folder = match kind {
+            None | Some(Kind::Dir) => query(&entry, false, cancellable)?.kind == Kind::Dir,
+            Some(_) => false,
+        };
+        if is_folder {
             // What was passed over stays, and so does the folder: `g_file_delete` refuses
             // one that is not empty, and says so.
             let children = list_children(&entry, cancellable)?.entries;
-            stack.push((entry.clone(), true));
-            stack.extend(children.into_iter().rev().map(|child| (entry.join(&child.name), false)));
+            stack.push((entry.clone(), Visit::Last));
+            stack.extend(children.into_iter().rev().map(|child| {
+                (entry.join(&child.name), Visit::First(child.info.map(|info| info.kind)))
+            }));
         } else {
             entries.push(entry);
         }
@@ -1152,7 +1270,7 @@ pub fn delete_tree(
         heard();
         true
     };
-    for entry in contents_first(path, cancellable, go_on)? {
+    for entry in contents_first(path, None, cancellable, go_on)? {
         delete(&entry, cancellable)?;
         heard();
     }
@@ -1280,8 +1398,9 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let top = deep::tree(tmp.path());
         let walked = top.clone();
-        let entries =
-            deep::on_a_small_stack(move || contents_first(&walked, &never(), || true).unwrap());
+        let entries = deep::on_a_small_stack(move || {
+            contents_first(&walked, None, &never(), || true).unwrap()
+        });
         assert_eq!(entries.len(), deep::DEPTH + 1);
         assert!(entries[0].ends_with("leaf.txt"));
         assert_eq!(entries.last(), Some(&top));
@@ -1401,6 +1520,142 @@ mod tests {
         assert!(read_back == content, "{} bytes of {}", read_back.len(), content.len());
         let listed = list_children(dir.path(), &nobody).unwrap().entries;
         assert_eq!(listed.iter().map(|child| &child.name).collect::<Vec<_>>(), ["f"]);
+    }
+
+    /// What the walks and the plan of a copy go by instead of a question about each entry.
+    #[test]
+    fn a_listing_says_of_each_entry_what_a_question_about_it_would() {
+        let dir = tmp();
+        std::fs::write(dir.path().join("file"), b"12345").unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        std::os::unix::fs::symlink("folder", dir.path().join("link")).unwrap();
+        std::os::unix::fs::symlink("nowhere", dir.path().join("broken")).unwrap();
+        let path = std::ffi::CString::new(dir.path().join("fifo").as_os_str().as_bytes()).unwrap();
+        // SAFETY: a path that ends in a NUL.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+
+        let children = list_children(dir.path(), &never()).unwrap().entries;
+        assert_eq!(children.len(), 5);
+        for child in children {
+            let asked = query(&dir.path().join(&child.name), false, &never()).unwrap();
+            assert_eq!(child.info, Some(asked), "{:?}", child.name);
+        }
+    }
+
+    /// Whatever a backend's listing leaves out has the entry asked about by itself: taken as
+    /// it is, a file with no size said would pass for an empty one.
+    #[test]
+    fn a_listing_that_does_not_say_enough_is_not_gone_by() {
+        let whole = |kind| {
+            let info = gio::FileInfo::new();
+            info.set_file_type(kind);
+            info.set_size(5);
+            info.set_attribute_uint64("time::modified", 1);
+            info.set_attribute_string("id::filesystem", "sftp:host=example-server");
+            info.set_symlink_target("there");
+            info
+        };
+        let without = |kind, attribute: &str| {
+            let info = whole(kind);
+            info.remove_attribute(attribute);
+            told(&info)
+        };
+        use gio::FileType as T;
+        for kind in [T::Regular, T::Directory, T::SymbolicLink, T::Special] {
+            assert!(told(&whole(kind)).is_some(), "{kind:?}");
+            assert_eq!(without(kind, "id::filesystem"), None, "{kind:?}");
+        }
+        assert_eq!(told(&whole(T::Unknown)), None);
+        assert_eq!(without(T::Regular, "standard::size"), None);
+        assert_eq!(without(T::Regular, "time::modified"), None);
+        assert_eq!(without(T::SymbolicLink, "standard::symlink-target"), None);
+        assert!(without(T::Directory, "standard::size").is_some());
+
+        let volatile = whole(T::SymbolicLink);
+        volatile.set_attribute_boolean("standard::is-volatile", true);
+        assert_eq!(told(&volatile), None);
+    }
+
+    #[test]
+    fn a_walk_asks_about_folders_and_not_about_the_files_in_them() {
+        let dir = tmp();
+        let walk = |files: usize| {
+            let tree = dir.path().join(files.to_string());
+            std::fs::create_dir_all(tree.join("inner")).unwrap();
+            for n in 0..files {
+                std::fs::write(tree.join(format!("inner/{n}")), b"").unwrap();
+            }
+            let (asked, entries) =
+                asked::by(|| contents_first(&tree, None, &never(), || true).unwrap());
+            assert_eq!(entries.len(), files + 2);
+            asked
+        };
+        assert_eq!((walk(5), walk(50)), (4, 4));
+    }
+
+    /// Whether each backend's listing says of an entry what a question about it does, field by
+    /// field. A move deletes the original only while its size and date are what the plan has,
+    /// which is the listing's word now: said otherwise, the originals would all stay.
+    ///
+    /// ```text
+    /// GRUSTYFM_GVFS_DIR="/run/user/1000/gvfs/sftp:host=…/folder" \
+    ///   cargo test listing_probe -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn listing_probe() {
+        let base = std::env::var("GRUSTYFM_GVFS_DIR").expect("set GRUSTYFM_GVFS_DIR to a folder");
+        let children = list_children(Path::new(&base), &never()).unwrap().entries;
+        assert!(!children.is_empty(), "nothing to compare in {base}");
+        let mut said = 0;
+        for child in &children {
+            let (info, titles) =
+                query_titled(&Path::new(&base).join(&child.name), false, &never()).unwrap();
+            assert_eq!(child.titles, titles, "{:?}", child.name);
+            match &child.info {
+                Some(told) => {
+                    assert_eq!(told, &info, "{:?}", child.name);
+                    said += 1;
+                }
+                None => println!("{:?} is asked about: {info:?}", child.name),
+            }
+        }
+        println!("the listing said enough of {said} of {}", children.len());
+    }
+
+    /// Picked by the dozen on a server, files are looked at in their folder's listing; one that
+    /// is not in it is asked about, and says it is not there.
+    #[test]
+    fn many_picked_in_one_far_folder_take_one_listing() {
+        let dir = tmp();
+        let paths: Vec<PathBuf> = (0..100).map(|n| dir.path().join(n.to_string())).collect();
+        for path in &paths {
+            std::fs::write(path, b"12").unwrap();
+        }
+        let ask = |count: usize, far: bool| {
+            let paths = || paths[..count].iter().map(PathBuf::as_path);
+            let mut picked = Picked::in_far(paths(), |_| far);
+            let all =
+                asked::by(|| paths().all(|path| picked.query(path, &never()).unwrap().size == 2));
+            assert!(all.1);
+            all.0
+        };
+        assert_eq!(ask(100, true), 1);
+        assert_eq!(ask(100, false), 100, "a folder of this machine's was listed for them");
+        assert_eq!(ask(3, true), 3, "a folder was listed for a few files");
+
+        let mut picked = Picked::in_far(paths.iter().map(PathBuf::as_path), |_| true);
+        let gone = picked.query(&dir.path().join("gone"), &never()).unwrap_err();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_folder_that_holds_anything_says_so() {
+        let dir = tmp();
+        assert!(!holds_anything(dir.path(), &never()).unwrap());
+        std::os::unix::fs::symlink("nowhere", dir.path().join("broken")).unwrap();
+        assert!(holds_anything(dir.path(), &never()).unwrap());
+        assert!(holds_anything(&dir.path().join("gone"), &never()).is_err());
     }
 
     #[test]

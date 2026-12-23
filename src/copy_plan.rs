@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use tr::tr;
 
 use crate::errors::{FmError, FmResult, IoContext};
-use crate::gfile::{self, Kind, Modified};
+use crate::gfile::{self, Kind, Modified, Picked};
 
 /// How symbolic links are treated while copying.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -214,7 +214,8 @@ pub fn build_copy_plan(
 /// holding its target's contents.
 ///
 /// Through GIO ([`gfile`]), so a tree on a server or a phone is walked by its backend
-/// rather than `lstat` by `lstat` over FUSE. `cancellable` lets a long walk be stopped.
+/// rather than `lstat` by `lstat` over FUSE; and by its listings, a round trip a folder, not
+/// a question about each file in it. `cancellable` lets a long walk be stopped.
 pub fn build_copy_plan_named(
     sources: &[PathBuf],
     target_dir: &Path,
@@ -224,18 +225,26 @@ pub fn build_copy_plan_named(
 ) -> FmResult<CopyPlan> {
     let mut plan = CopyPlan::default();
     let rename = rename.filter(|_| sources.len() == 1);
+    let mut picked = Picked::new(sources.iter().map(PathBuf::as_path));
 
     for source in sources {
         let file_name = source.file_name().ok_or_else(|| FmError::NoFileName(source.clone()))?;
-        let titles = gfile::titles(source, cancellable).unwrap_or_default();
+        let (info, titles) = picked
+            .query_titled(source, cancellable)
+            .io_ctx(|| tr!("Metadata of {}", source.display()))?;
         let name = match rename {
             Some(name) => name.to_os_string(),
             None => name_for_copy(file_name, &titles),
         };
         let target = target_dir.join(&name);
-        let display_name = name.to_string_lossy();
-        let title = title_shown(&name, &titles);
-        add_to_plan(source, &target, &display_name, &title, symlink_mode, cancellable, &mut plan)?;
+        let entry = Pending {
+            source: source.clone(),
+            target,
+            display_name: name.to_string_lossy().into_owned(),
+            title: title_shown(&name, &titles),
+            info: Some(info),
+        };
+        add_to_plan(entry, symlink_mode, cancellable, &mut plan)?;
     }
 
     Ok(plan)
@@ -301,37 +310,30 @@ pub(crate) fn name_for_copy(name: &OsStr, titles: &gfile::Titles) -> OsString {
     }
 }
 
-/// One entry still to be added to the plan, with what [`add_to_plan`] is given for it.
+/// One entry still to be added to the plan.
 struct Pending {
     source: PathBuf,
     target: PathBuf,
+    /// Its path within the selection, by the names the copies get.
     display_name: String,
+    /// Its own name as the user knows it, for when it is left out.
     title: String,
+    /// What it is, where its folder's listing said it; else it is asked about.
+    info: Option<gfile::Info>,
 }
 
 /// Adds one entry, and everything below it, to the plan: each folder before what is in it,
 /// and what is in it by name.
 ///
-/// `display_name` is the entry's path within the selection, by the names the copies get;
-/// `title` is the entry's own name as the user knows it, for when it is left out.
-///
 /// A loop over a stack of its own, not a call for each folder: a tree some thousands of
 /// folders deep overflowed the thread's stack, which aborts the whole application.
 fn add_to_plan(
-    source: &Path,
-    target: &Path,
-    display_name: &str,
-    title: &str,
+    entry: Pending,
     symlink_mode: SymlinkMode,
     cancellable: &gio::Cancellable,
     plan: &mut CopyPlan,
 ) -> FmResult<()> {
-    let mut stack = vec![Pending {
-        source: source.to_path_buf(),
-        target: target.to_path_buf(),
-        display_name: display_name.to_owned(),
-        title: title.to_owned(),
-    }];
+    let mut stack = vec![entry];
     while let Some(entry) = stack.pop() {
         add_entry(entry, symlink_mode, cancellable, plan, &mut stack)?;
     }
@@ -346,9 +348,12 @@ fn add_entry(
     plan: &mut CopyPlan,
     stack: &mut Vec<Pending>,
 ) -> FmResult<()> {
-    let Pending { source, target, display_name, title } = entry;
-    let info = gfile::query(&source, false, cancellable)
-        .io_ctx(|| tr!("Metadata of {}", source.display()))?;
+    let Pending { source, target, display_name, title, info } = entry;
+    let info = match info {
+        Some(info) => info,
+        None => gfile::query(&source, false, cancellable)
+            .io_ctx(|| tr!("Metadata of {}", source.display()))?,
+    };
 
     if info.kind == Kind::Symlink {
         match symlink_mode {
@@ -422,6 +427,7 @@ fn add_entry(
                 target: target.join(&arrival),
                 display_name: format!("{display_name}/{}", arrival.to_string_lossy()),
                 title: title_shown(&arrival, &child.titles),
+                info: child.info,
             });
         }
         // Pushed before its contents, and pushed even when there are none: an empty
@@ -467,6 +473,26 @@ mod tests {
                 .len()
         });
         assert_eq!(plan, deep::DEPTH + 1);
+    }
+
+    /// Each file used to be asked about by itself, a round trip on a server.
+    #[test]
+    fn a_plan_asks_about_folders_and_not_about_the_files_in_them() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = dir(tmp.path(), "target");
+        let asked = |files: usize| {
+            let source = dir(tmp.path(), &files.to_string());
+            for n in 0..files {
+                file(&source, &n.to_string(), b"12");
+            }
+            let sources = [source];
+            let (asked, plan) = crate::gfile::asked::by(|| {
+                build_copy_plan(&sources, &target, SymlinkMode::Preserve, &crate::gfile::never())
+            });
+            assert_eq!(plan.unwrap().total_bytes, 2 * files as u64);
+            asked
+        };
+        assert_eq!((asked(5), asked(50)), (2, 2));
     }
 
     fn dir(parent: &Path, name: &str) -> PathBuf {

@@ -12,6 +12,23 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   what counts, and the one that drove the copy held *files only*: empty directories and
   links were silently dropped while the operation reported success. Anything that needs
   to know what a copy will do asks the plan.
+- **What an entry is, its folder's listing says** (`gfile::list_children`, each `Child` with
+  its `Info`), and no walk asks about it again: on a server a question apiece was a round trip
+  a file, where the listing is one for all of them. So the plan, the deletions, the count of
+  what a move left; and files picked by the dozen in one far away folder are looked at in that
+  folder's listing too (`gfile::Picked`, for the plan, a deletion and the look before a
+  transfer). Measured on WebDAV 20 ms away, 150 files: the plan of a folder **3.4 s → 0.06 s**,
+  of the files picked **6.7 s → 0.03 s**, a deletion **9.8 s → 6.5 s** — the rest of it is the
+  deletions themselves. An entry the listing does not say enough of (`gfile::told`) is asked
+  about by itself. **Still asked about one by one**, each for a reason: a source right before a
+  move deletes it, and a file right before it is read; a folder right before a deletion walks
+  into it, since a link put in its place would lead out of the tree; and whether a name is taken
+  at the destination, which a listing cannot say — `Readme.txt` and `README.TXT` are one name on
+  FAT and SMB, and on Google Drive a listing holds ids. **The two have to agree to the
+  nanosecond**: a move deletes the original only while its size and date are the plan's.
+  `listing_probe` in gfile.rs compares them field by field on whatever is mounted: the same on
+  sftp, SMB, FTP, WebDAV, an archive, an rclone mount and here (gvfs 1.60). For a phone, a camera
+  and Google Drive only gvfs's source was read: one function fills in both.
 - **No walk over a tree is a call for each folder**: the plan's (`add_to_plan`), the one
   deletions share (`gfile::contents_first`, behind `delete_tree` and Shift+F8), the folder's
   size, the permissions given to contents and the count of what a move left are loops over

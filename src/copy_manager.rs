@@ -1566,9 +1566,7 @@ fn delete_made(
             && error.kind() != std::io::ErrorKind::NotFound
         {
             // Not empty is said by each backend in words of its own, so it is asked.
-            let holds_something =
-                gfile::list_children(&at, until).is_ok_and(|children| !children.is_empty());
-            if !holds_something {
+            if !gfile::holds_anything(&at, until).unwrap_or(false) {
                 first_error.get_or_insert(error);
             }
         }
@@ -4154,7 +4152,7 @@ mod tests {
             ),
         ];
         let count = |tree: &str| {
-            gfile::contents_first(&back.join(tree), &gfile::never(), || true)
+            gfile::contents_first(&back.join(tree), None, &gfile::never(), || true)
                 .map_or(0, |entries| entries.len())
         };
 

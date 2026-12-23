@@ -5,10 +5,9 @@
 //!
 //! [`crate::gfile::delete_tree`] deletes as it walks, which leaves nothing to count
 //! against: a deletion of a tree on a server took minutes with nothing on screen, on the
-//! shared pool, and nothing could stop it. Here the walk comes first — one enumeration per
-//! folder and one look per entry, which deleting as it walked asked as well — and the
-//! deletion then goes down the list, on the operation's thread of its own
-//! ([`crate::operations`]).
+//! shared pool, and nothing could stop it. Here the walk comes first — a round trip or two a
+//! folder, whatever it holds — and the deletion then goes down the list, on the operation's
+//! thread of its own ([`crate::operations`]).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -71,6 +70,7 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
         .any(|item| crate::trash::is_item(item))
         .then(|| crate::trash::Contents::read(&progress.cancellable));
 
+    let mut picked = gfile::Picked::new(items.iter().map(PathBuf::as_path));
     for (index, item) in items.iter().enumerate() {
         if let Some(listed) = &in_wastebasket
             && crate::trash::is_item(item)
@@ -85,7 +85,7 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             continue;
         }
         let mut entries = Vec::new();
-        match walk(item, &mut entries, progress) {
+        match walk(item, &mut picked, &mut entries, progress) {
             Ok(()) => plan.extend(entries.into_iter().map(|entry| (index, Step::Entry(entry)))),
             Err(_) if progress.is_cancelled() => {
                 outcome.cancelled = true;
@@ -155,10 +155,14 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
 /// Links are not followed: a link goes as a link, wherever it leads.
 fn walk(
     path: &Path,
+    picked: &mut gfile::Picked,
     entries: &mut Vec<PathBuf>,
     progress: &MultiFileProgressReporter,
 ) -> std::io::Result<()> {
-    entries.extend(gfile::contents_first(path, &progress.cancellable, || !progress.checkpoint())?);
+    let cancellable = &progress.cancellable;
+    let kind = picked.query(path, cancellable)?.kind;
+    entries
+        .extend(gfile::contents_first(path, Some(kind), cancellable, || !progress.checkpoint())?);
     Ok(())
 }
 

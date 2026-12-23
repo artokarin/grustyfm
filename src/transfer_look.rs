@@ -8,8 +8,9 @@
 //! met a file, one filesystem or two: four calls an item for a copy, up to nine for a
 //! move, each a round trip on a server. 2000 photographs on a phone, F5, and the window
 //! stood still for minutes; a server that stopped answering held it for good. Now the
-//! items are looked at here, two calls each and one for each folder they go to, and the
-//! questions walk the answer ([`Looked`]) without touching the disk.
+//! items are looked at here, two calls each at most ([`gfile::Picked`]) and one for each
+//! folder they go to, and the questions walk the answer ([`Looked`]) without touching the
+//! disk.
 //!
 //! An answer may be out of date by the time the user has given theirs. That is the case
 //! the copy and the move already meet: a place that was free when it was asked about is
@@ -99,10 +100,11 @@ pub fn look(
     // The folders the items are in: one, but for what a search found.
     let sources_in: BTreeSet<&Path> =
         items.iter().filter_map(|(source, _)| source.parent()).collect();
+    let mut picked = gfile::Picked::new(items.iter().map(|(source, _)| source.as_path()));
     let mut looked = Vec::with_capacity(items.len());
     for (source, arrival) in items {
         stop_if_cancelled(cancellable)?;
-        let (source_info, titles) = match gfile::query_titled(source, false, cancellable) {
+        let (source_info, titles) = match picked.query_titled(source, cancellable) {
             Ok((info, titles)) => (Some(info), titles),
             Err(error) if gfile::is_cancelled(&error) => return Err(error),
             Err(_) => (None, gfile::Titles::default()),

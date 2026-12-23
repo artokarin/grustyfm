@@ -157,7 +157,8 @@ fn newer(copied: Option<Modified>, there: Option<Modified>) -> Option<Ordering> 
 /// into, without following a link: the files already there, and what cannot be done. What
 /// lies under a mismatched folder is not looked at — it is left out with it.
 ///
-/// One query per item: a round trip on a server. Blocking.
+/// One query per item: a round trip on a server — but for what would lie in a folder that is
+/// not there, and so is not there either. Blocking.
 pub fn look(
     plan: &CopyPlan,
     roots: &[PathBuf],
@@ -168,19 +169,29 @@ pub fn look(
         return Ok(findings);
     }
     let mut cut: Vec<&Path> = Vec::new();
+    // The folder of the plan that is not there, and what the plan has under it comes next.
+    let mut missing: Option<&Path> = None;
     for item in &plan.items {
         let target = item.target();
-        if !inside(target, roots) || cut.iter().any(|folder| target.starts_with(folder)) {
+        if !inside(target, roots)
+            || cut.iter().any(|folder| target.starts_with(folder))
+            || missing.is_some_and(|folder| target.starts_with(folder))
+        {
             continue;
         }
+        let folder = matches!(item, CopyItem::Directory { .. });
         let there = match gfile::query(target, false, cancellable) {
             Ok(there) => there,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if folder {
+                    missing = Some(target);
+                }
+                continue;
+            }
             Err(error) => {
                 return Err(error).io_ctx(|| tr!("Metadata of {}", target.display()));
             }
         };
-        let folder = matches!(item, CopyItem::Directory { .. });
         if let Some(clash) = Clash::of_kinds(folder, there.kind) {
             findings.mismatches.push(Mismatch { target: target.to_path_buf(), clash });
             if folder {
@@ -275,6 +286,27 @@ mod tests {
     fn changed_at(path: &Path, seconds: u64) {
         let file = std::fs::File::options().write(true).open(path).unwrap();
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
+    }
+
+    /// What would lie in a folder that is not there is not there either, and is not asked about:
+    /// a round trip apiece on a server. What comes after that folder is.
+    #[test]
+    fn nothing_is_asked_about_under_a_folder_that_is_not_there() {
+        let asked = |files: usize| {
+            let merge = Merge::new();
+            for n in 0..files {
+                write(&merge.source.join(format!("new/{n}")), "new");
+            }
+            write(&merge.source.join("newer.txt"), "new");
+            write(&merge.dest.join("newer.txt"), "old");
+            let plan = merge.plan();
+            let (asked, found) = crate::gfile::asked::by(|| {
+                look(&plan, std::slice::from_ref(&merge.dest), &crate::gfile::never()).unwrap()
+            });
+            assert_eq!(found.meetings.len(), 1);
+            asked
+        };
+        assert_eq!((asked(5), asked(50)), (2, 2));
     }
 
     /// `source/tree` and `dest/tree`, and the plan of copying the first into `dest`.
