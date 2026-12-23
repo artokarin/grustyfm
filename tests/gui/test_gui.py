@@ -791,6 +791,7 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 
 BIG = 3 * 1024 ** 3
 GAMMA_COPY = 'Копирование "gamma.log"'
+GAMMA_MOVE = 'Перемещение "gamma.log"'
 
 
 def _big_copy_paused(app):
@@ -7598,6 +7599,35 @@ def test_a_copy_from_a_silent_share_is_cancelled_and_lets_the_next_one_go():
             _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the next copy waits still", timeout=15)
             app.wait_for_operations_done()
             assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "inside.txt"]
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_move_from_a_silent_share_is_cancelled_and_leaves_the_original():
+    """A move to another disk is a copy and then a deletion, and waits for the share as the copy
+    does. Cancelled, it has the original where it was, whole, and nothing of it in the folder
+    it was going to."""
+    with App(
+        files={"gamma.log": "", "subdir/inside.txt": ""},
+        copy_limit=COPY_LIMIT,
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        with open(app.path("gamma.log"), "wb") as handle:
+            handle.truncate(BIG)
+        _right_panel_into_subdir(app)
+        _open_the_share(app)
+        _into_the_home_on_the_share(app)
+        _wait_until(lambda: "gamma.log" in app.panel_files(0), "the share does not show the file")
+        app.focus_row("gamma.log")
+        app.press("F6")
+        _confirm_move(app)
+        _wait_until(lambda: app.exists("subdir", "gamma.log"), "the move never began")
+        with _share_silent():
+            time.sleep(0.5)
+            app.click_operation("Отменить", GAMMA_MOVE)
+            app.wait_for_operations_done()
+            assert os.listdir(app.path("subdir")) == ["inside.txt"]
+        assert os.path.getsize(app.path("gamma.log")) == BIG
 
 
 @NEEDS_GVFS
