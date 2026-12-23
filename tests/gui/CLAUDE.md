@@ -414,11 +414,13 @@ share that is already mounted there) does.
   two tests failed so in their first CI run. Below a walk's root code 0 is therefore skipped
   too; at the root it is still raised, and a polling search meets a crash there at its next
   look.
-- **A `GtkSpinner` does not appear in the AT-SPI tree at all**, visible or not — during a
-  read the only node that shows up is the scroll bar. So the busy spinner has **no GUI
-  test**; it was verified by recording the screen with `ffmpeg -f x11grab` while a slow
-  read ran and looking at the frames. A single `import -window root` is too slow for this
-  (~0.8 s per shot) and misses windows shorter than that.
+- **A `GtkSpinner` does not appear in the AT-SPI tree of GTK 4.14 at all**, visible or not —
+  during a read the only node that shows up is the scroll bar. In 4.22 it is a "progress
+  bar". So a test asks `App.busy_spinners()`, which says None where they cannot be seen, and
+  goes on without them there: two tests written on 26.04 waited for one and failed in CI on
+  24.04. How it looks was verified by recording the screen with `ffmpeg -f x11grab` while a
+  slow read ran and looking at the frames. A single `import -window root` is too slow for
+  this (~0.8 s per shot) and misses windows shorter than that.
 - **The tree walks stop at a depth, and a popover's contents are past it.** `find`,
   `find_all` and `click` default to `SEARCH_DEPTH` (12), which covers the main window;
   anything inside a popover needs `depth=POPOVER_DEPTH`. This is not theoretical — wrapping
@@ -584,6 +586,13 @@ share that is already mounted there) does.
   trash, a `.trashinfo` and a file each, and lists `trash:///` for gvfsd-trash to see them.
   `App.request_close()` asks the window to close without waiting for the process, for the
   question it puts up first.
+  **Run in parts at once, the suite wants its files in memory**: the tests of the big copy
+  stand together, so that the parts come to them at the same moment, 3 GB each. On a disk —
+  a container's `/tmp` — everything stood still for seconds, the application's main thread
+  included, and the tests about there failed, another few each time ("open: []", "shows no
+  main window"). With `/tmp` itself a tmpfs none did. Not `TMPDIR` pointed at one elsewhere:
+  the tests of a share look for its folder under `/tmp`, and those of the wastebasket fail
+  there too.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
   `combo box` with no actions and no child buttons, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents

@@ -7500,14 +7500,14 @@ def test_an_archive_slow_to_open_does_not_pull_the_panel_back():
         with _silent("gvfsd"):
             app.focus_row("slow.zip")
             app.press("Return")
-            _wait_until(lambda: app.find_all("progress bar"), "nothing says the archive is being opened")
+            _wait_until(lambda: app.busy_spinners() != [], "nothing says the archive is being opened")
             # Again: it waits for the same opening.
             app.press("Return")
-            _wait_until(lambda: app.find_all("progress bar"), "the second Enter ended the wait")
+            _wait_until(lambda: app.busy_spinners() != [], "the second Enter ended the wait")
             app.focus_row("subdir")
             app.press("Return")
             _wait_for_files(app, ["..", "b.txt"])
-            assert not app.find_all("progress bar"), "the folder is read, and the spinner goes on"
+            assert not app.busy_spinners(), "the folder is read, and the spinner goes on"
         _wait_until(lambda: len(_archives_mounted()) > before, "the archive was never mounted")
         time.sleep(1)
         assert app.panel_files(0) == ["..", "b.txt"], "the archive pulled the panel away"
@@ -7531,7 +7531,9 @@ def test_a_slow_server_leaves_the_keyboard_to_the_other_panel():
         with _silent("gvfsd"):
             app.open_network_menu(0)
             app.click_network_item(SHARE)
-            _wait_until(lambda: app.find_all("progress bar"), "nothing says the server is being reached")
+            # Tab pressed while the menu is still closing is the menu's, on GTK 4.14.
+            _wait_until(lambda: not app.network_menu_items(), "the network menu stayed open")
+            _wait_until(lambda: app.busy_spinners() != [], "nothing says the server is being reached")
             app.press("Tab")
             app.focus_row("beta.txt")
             assert app.panel_path(0) == app.home

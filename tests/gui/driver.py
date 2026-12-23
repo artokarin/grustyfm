@@ -948,6 +948,12 @@ class App:
         """
         return self._accessible
 
+    def busy_spinners(self):
+        """The spinners that turn now, or None where they cannot be seen: GTK 4.14 has no
+        `GtkSpinner` in the AT-SPI tree at all, 4.22 has it as a "progress bar"."""
+        version = tuple(int(part) for part in self._accessible.get_toolkit_version().split(".")[:2])
+        return self.find_all("progress bar") if version >= (4, 22) else None
+
     def wait_for_dialog(self, title, timeout=ACTION_TIMEOUT):
         """Waits for the window with the given title and returns it."""
         for _ in _deadline(timeout):
