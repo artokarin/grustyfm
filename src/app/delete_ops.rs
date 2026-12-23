@@ -298,12 +298,16 @@ impl AppWindow {
     ) {
         glib::spawn_future_local(async move {
             let began = crate::utils::now();
+            let mut gone = Vec::new();
             let mut failures = Vec::new();
             let mut refused = Vec::new();
 
             for each in &doomed {
                 match crate::gfile::file(&each.path).trash_future(glib::Priority::DEFAULT).await {
-                    Ok(()) => info!(path = %each.path.display(), "File moved to trash"),
+                    Ok(()) => {
+                        info!(path = %each.path.display(), "File moved to trash");
+                        gone.push(each.path.clone());
+                    }
                     Err(error) => {
                         error!(path = %each.path.display(), %error, "Failed to move file to trash");
                         if no_wastebasket_there(&error) {
@@ -323,13 +327,7 @@ impl AppWindow {
             }
             let ending = TrashEnding {
                 asked: doomed.len() - refused.len(),
-                gone: doomed
-                    .iter()
-                    .map(|each| &each.path)
-                    .filter(|path| !refused.iter().any(|other| other.path == **path))
-                    .filter(|path| !failures.iter().any(|(failed, _)| failed == *path))
-                    .cloned()
-                    .collect(),
+                gone,
                 failures,
                 journalled,
                 began,

@@ -69,13 +69,13 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     let in_wastebasket = items
         .iter()
         .any(|item| crate::trash::is_item(item))
-        .then(|| crate::trash::list(&progress.cancellable));
+        .then(|| crate::trash::Contents::read(&progress.cancellable));
 
     for (index, item) in items.iter().enumerate() {
         if let Some(listed) = &in_wastebasket
             && crate::trash::is_item(item)
         {
-            match listed.as_ref().map(|listed| listed.iter().find(|each| each.path == *item)) {
+            match listed.as_ref().map(|listed| listed.at(item)) {
                 Ok(Some(found)) => plan.push((index, Step::Item(found.clone()))),
                 Ok(None) => outcome
                     .failures

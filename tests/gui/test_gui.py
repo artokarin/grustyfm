@@ -1502,6 +1502,46 @@ def test_checksum_results_dialog_is_reachable(app):
     app.wait_for_dialog_closed("Результат проверки контрольных сумм")
 
 
+def _labels_built(app, dialog):
+    return len(app.find_all("label", root=dialog, depth=DIALOG_DEPTH))
+
+
+@NEEDS_KEYBOARD
+def test_the_lists_of_many_files_build_what_is_seen_and_are_one_stop_of_tab():
+    """F5's list of files, and the MD5 results after the copy: a widget for every file
+    was twenty thousand of them built before the dialog came up. The list is one stop of
+    Tab, with the arrows inside it: the rows were a stop each, and the buttons sixty
+    presses away."""
+    files = [f"file{number:02}.txt" for number in range(60)]
+    with App(files=files, dirs=["zub"]) as app:
+        app.press("Tab")
+        app.enter("zub")
+        app.press("Tab")
+        app.press("Down")
+        app.press("Down")
+        app.press_holding(["shift"], "End")
+
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        assert app.find("label", "file00.txt", root=dialog, depth=DIALOG_DEPTH)
+        assert _labels_built(app, dialog) < 40, "a row was built for every file"
+        # The field, the list, the options, and the button.
+        app.tab_to(app.find("push button", "Отмена", root=dialog), limit=5)
+
+        _unfold_options(app, dialog, "Параметры копирования")
+        app.find(
+            "check box", "Включить проверку целостности файлов с помощью MD5", root=dialog
+        ).do_action(0)
+        app.click("Копировать", root=dialog)
+        app.find("label", "Контрольные суммы совпали: 60 файлов", timeout=30)
+        app.click("Показать", depth=POPOVER_DEPTH)
+        results = app.wait_for_dialog("Результат проверки контрольных сумм")
+        assert app.find("label", "file00.txt", root=results, depth=DIALOG_DEPTH)
+        assert _labels_built(app, results) < 100, "a row was built for every file"
+        app.click("Закрыть", root=results)
+        app.wait_for_dialog_closed("Результат проверки контрольных сумм")
+
+
 def _md5_held_to(test):
     """Holds the copy and the MD5 pass after it to 50 MB a second: 200 MB copied in four
     seconds, read back twice in eight."""

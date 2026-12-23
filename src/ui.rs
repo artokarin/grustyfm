@@ -193,8 +193,10 @@ pub fn short_list(rows: Vec<ListRow>) -> gtk::ScrolledWindow {
         .model(&gtk::NoSelection::new(Some(store)))
         .factory(&factory)
         .show_separators(true)
+        // One stop of Tab, the arrows going over the rows: by default Tab went from row to
+        // row, and the buttons after four hundred files were four hundred presses away.
+        .tab_behavior(gtk::ListTabBehavior::Item)
         .build();
-    // Nothing in it takes the keyboard: the answers do.
     view.set_focusable(false);
 
     let sample = list_row();

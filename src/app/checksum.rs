@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use gtk::glib;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Window};
+use gtk::{gio, glib};
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, error, info, warn};
@@ -22,6 +22,11 @@ pub(crate) struct ChecksumResult {
 }
 
 impl ChecksumResult {
+    /// Nothing to say of it: it was read to the end, and is what the source is.
+    fn fine(&self) -> bool {
+        self.checksums_match && self.error_message.is_none()
+    }
+
     fn interrupted(source_path: &Path) -> Self {
         ChecksumResult {
             source_path: source_path.to_path_buf(),
@@ -405,100 +410,121 @@ impl AppWindow {
         main_box.append(&crate::ui::framed(&tr!("Statistics"), &stats_box));
     }
 
+    /// The files, a row each, the troublesome ones first — and alone, with `only_errors`.
+    ///
+    /// A `GtkListView`, so that a copy of thousands of files builds the rows on the screen
+    /// and not thousands.
     fn build_file_results_list(main_box: &gtk::Box, results: &[ChecksumResult], only_errors: bool) {
+        let mut shown: Vec<&ChecksumResult> =
+            results.iter().filter(|result| !(only_errors && result.fine())).collect();
+        shown.sort_by_key(|result| result.fine());
+        let objects: Vec<glib::BoxedAnyObject> =
+            shown.into_iter().cloned().map(glib::BoxedAnyObject::new).collect();
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        store.splice(0, 0, &objects);
+
+        let factory = gtk::SignalListItemFactory::new();
+        factory.connect_bind(|_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            item.set_activatable(false);
+            item.set_selectable(false);
+            let Some(object) = item.item().and_downcast::<glib::BoxedAnyObject>() else { return };
+            item.set_child(Some(&Self::file_row(&object.borrow::<ChecksumResult>())));
+        });
+        factory.connect_unbind(|_, item| {
+            let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+            item.set_child(None::<&gtk::Widget>);
+        });
+
+        let view = gtk::ListView::builder()
+            .model(&gtk::NoSelection::new(Some(store)))
+            .factory(&factory)
+            .show_separators(true)
+            // Tab goes over one file's sums, and on to "Close": the arrows to the other files.
+            .tab_behavior(gtk::ListTabBehavior::Item)
+            .build();
+        let scrolled = gtk::ScrolledWindow::builder()
+            .child(&view)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .min_content_height(200)
+            .build();
+
         let files_frame = gtk::Frame::new(Some(&tr!("Per-file verification details")));
-        let scrolled = gtk::ScrolledWindow::new();
-        scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
-        scrolled.set_vexpand(true);
-        scrolled.set_min_content_height(200);
-
-        let files_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        files_box.set_margin_top(12);
-        files_box.set_margin_bottom(12);
-        files_box.set_margin_start(16);
-        files_box.set_margin_end(16);
-
-        // Sort the troublesome files to the top
-        let mut sorted_results: Vec<&ChecksumResult> = results.iter().collect();
-        sorted_results
-            .sort_by_key(|r| if !r.checksums_match || r.error_message.is_some() { 0 } else { 1 });
-
-        for result in sorted_results {
-            // When only errors are wanted, drop the successes
-            if only_errors && result.checksums_match && result.error_message.is_none() {
-                continue;
-            }
-
-            let file_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-            file_box.add_css_class("card");
-            file_box.set_margin_top(4);
-            file_box.set_margin_bottom(4);
-            file_box.set_margin_start(8);
-            file_box.set_margin_end(8);
-
-            let file_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-
-            let file_status_icon = gtk::Image::new();
-            if result.interrupted {
-                file_status_icon.set_icon_name(Some("media-playback-pause-symbolic"));
-            } else if result.checksums_match && result.error_message.is_none() {
-                file_status_icon.set_icon_name(Some("object-select-symbolic"));
-            } else {
-                file_status_icon.set_icon_name(Some("dialog-error-symbolic"));
-            }
-            file_status_icon.set_pixel_size(16);
-
-            let file_name = result.source_path.file_name().unwrap_or_default().to_string_lossy();
-            let file_name_label = gtk::Label::new(Some(&file_name));
-            file_name_label.add_css_class("heading");
-            file_name_label.set_halign(gtk::Align::Start);
-
-            file_header.append(&file_status_icon);
-            file_header.append(&file_name_label);
-            file_box.append(&file_header);
-
-            if result.interrupted {
-                let stopped_label = gtk::Label::new(Some(&tr!("The verification was stopped")));
-                stopped_label.add_css_class("dim-label");
-                stopped_label.add_css_class("caption");
-                stopped_label.set_halign(gtk::Align::Start);
-                file_box.append(&stopped_label);
-            } else if let Some(error_message) = &result.error_message {
-                let error_label = gtk::Label::new(Some(error_message));
-                error_label.add_css_class("error");
-                error_label.set_halign(gtk::Align::Start);
-                error_label.set_wrap(true);
-                file_box.append(&error_label);
-            } else if result.checksums_match {
-                let success_label = gtk::Label::new(Some(&tr!("\u{2713} The checksums match")));
-                success_label.add_css_class("success");
-                success_label.add_css_class("caption");
-                success_label.set_halign(gtk::Align::Start);
-                file_box.append(&success_label);
-            }
-
-            if let (Some(source_cs), Some(target_cs)) =
-                (&result.source_checksum, &result.target_checksum)
-            {
-                let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-
-                Self::build_checksum_label(&checksum_box, &tr!("Source:"), source_cs, None);
-                Self::build_checksum_label(
-                    &checksum_box,
-                    &tr!("Target:"),
-                    target_cs,
-                    Some(result.checksums_match),
-                );
-
-                file_box.append(&checksum_box);
-            }
-
-            files_box.append(&file_box);
-        }
-
-        scrolled.set_child(Some(&files_box));
+        // The list is drawn to the frame's edges, its round corners with it.
+        files_frame.set_overflow(gtk::Overflow::Hidden);
         files_frame.set_child(Some(&scrolled));
         main_box.append(&files_frame);
+    }
+
+    fn file_row(result: &ChecksumResult) -> gtk::Box {
+        let file_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        file_box.set_margin_top(8);
+        file_box.set_margin_bottom(8);
+        file_box.set_margin_start(14);
+        file_box.set_margin_end(14);
+
+        let file_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+
+        let file_status_icon = gtk::Image::new();
+        if result.interrupted {
+            file_status_icon.set_icon_name(Some("media-playback-pause-symbolic"));
+        } else if result.fine() {
+            file_status_icon.set_icon_name(Some("object-select-symbolic"));
+        } else {
+            file_status_icon.set_icon_name(Some("dialog-error-symbolic"));
+        }
+        file_status_icon.set_pixel_size(16);
+
+        let file_name = result.source_path.file_name().unwrap_or_default().to_string_lossy();
+        let file_name_label = gtk::Label::new(Some(&file_name));
+        file_name_label.add_css_class("heading");
+        file_name_label.set_halign(gtk::Align::Start);
+        file_name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+
+        file_header.append(&file_status_icon);
+        file_header.append(&file_name_label);
+        file_box.append(&file_header);
+
+        if result.interrupted {
+            let stopped_label = gtk::Label::new(Some(&tr!("The verification was stopped")));
+            stopped_label.add_css_class("dim-label");
+            stopped_label.add_css_class("caption");
+            stopped_label.set_halign(gtk::Align::Start);
+            file_box.append(&stopped_label);
+        } else if let Some(error_message) = &result.error_message {
+            let error_label = gtk::Label::new(Some(error_message));
+            error_label.add_css_class("error");
+            error_label.set_halign(gtk::Align::Start);
+            error_label.set_xalign(0.0);
+            error_label.set_wrap(true);
+            error_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            file_box.append(&error_label);
+        } else if result.checksums_match {
+            let success_label = gtk::Label::new(Some(&tr!("\u{2713} The checksums match")));
+            success_label.add_css_class("success");
+            success_label.add_css_class("caption");
+            success_label.set_halign(gtk::Align::Start);
+            file_box.append(&success_label);
+        }
+
+        if let (Some(source_cs), Some(target_cs)) =
+            (&result.source_checksum, &result.target_checksum)
+        {
+            let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+
+            Self::build_checksum_label(&checksum_box, &tr!("Source:"), source_cs, None);
+            Self::build_checksum_label(
+                &checksum_box,
+                &tr!("Target:"),
+                target_cs,
+                Some(result.checksums_match),
+            );
+
+            file_box.append(&checksum_box);
+        }
+
+        file_box
     }
 
     fn build_checksum_label(

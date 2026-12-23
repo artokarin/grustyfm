@@ -545,7 +545,10 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   typing below, where what is typed is the confirmation and Enter in the field deletes once
   it is right; undoing a copy on a server asks the same way. Several files
   are listed there, a `GtkListView` measured on a row beforehand as the checksum window's,
-  so that Ctrl+A over thousands builds a screenful. With `confirm-permanent-deletion` (off
+  so that Ctrl+A over thousands builds a screenful. It is `ui::short_list`, which the F5 and
+  F6 dialogs and the merge's question list their files in too, and **one stop of Tab**
+  (`GtkListTabBehavior::Item`; the arrows go over the rows): by default every row is a stop,
+  and the buttons were as many presses away as there were files. With `confirm-permanent-deletion` (off
   by default, "Deletion" in the preferences) the answer is greyed until what is typed
   matches: one file's or folder's name to the letter, or the number of several — it
   changes from one deletion to the next, so no habit types it unseen, and it is what tells

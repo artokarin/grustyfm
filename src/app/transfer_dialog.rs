@@ -262,26 +262,25 @@ impl AppWindow {
 
         // The file list (when there is more than one)
         if count > 1 {
-            let scrolled = gtk::ScrolledWindow::new();
-            scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-            scrolled.set_max_content_height(100);
-            scrolled.set_propagate_natural_height(true);
-
-            let files_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            for source in sources {
-                let file_label = gtk::Label::new(Some(&source.name));
-                file_label.set_halign(gtk::Align::Start);
-                file_label.add_css_class("monospace");
-                files_box.append(&file_label);
-            }
-
-            scrolled.set_child(Some(&files_box));
-            let heading = match purpose {
+            let heading = gtk::Label::new(Some(&match purpose {
                 Purpose::Transfer(Transfer::Copy) => tr!("Files to copy"),
                 Purpose::Transfer(Transfer::Move) => tr!("Files to move"),
                 Purpose::Link(_) => tr!("What the links will lead to"),
-            };
-            main_box.append(&ui::framed(&heading, &scrolled));
+            }));
+            heading.set_halign(gtk::Align::Start);
+            main_box.append(&heading);
+            let rows = sources
+                .iter()
+                .map(|source| ui::ListRow {
+                    icon: match source.folder {
+                        Some(true) => "folder-symbolic",
+                        Some(false) | None => "text-x-generic-symbolic",
+                    },
+                    text: source.name.clone(),
+                    detail: None,
+                })
+                .collect();
+            main_box.append(&ui::short_list(rows));
         }
 
         let (switches, relative) = match purpose {
