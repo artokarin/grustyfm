@@ -773,6 +773,10 @@ impl FilePanel {
                         }
                     ));
 
+                    // The password dialog closed with "Cancel" is an answer, not a failure.
+                    if crate::admin::was_dismissed(&error) {
+                        return;
+                    }
                     crate::ui::error_dialog(
                         &panel,
                         &tr!("Could not mount the volume \"{}\"", volume_name),
@@ -1013,6 +1017,10 @@ impl FilePanel {
                 Ok(()) => {
                     info!(volume = %volume_name, "Volume ejected/unmounted successfully");
                 }
+                // Whatever it asked was called off, or it has said why itself.
+                Err(error) if crate::admin::was_dismissed(&error) => {
+                    debug!(volume = %volume_name, %error, "Not disconnected");
+                }
                 Err(error) => {
                     // The error code is what decides. The message was matched
                     // before, against a string gio localises — which worked only for
@@ -1087,6 +1095,9 @@ impl FilePanel {
                 .await
                 {
                     Ok(()) => info!(volume = %volume_name, "Volume force ejected/unmounted"),
+                    Err(error) if crate::admin::was_dismissed(&error) => {
+                        debug!(volume = %volume_name, %error, "Not disconnected");
+                    }
                     Err(error) => {
                         error!(volume = %volume_name, %error, "Failed to force eject/unmount volume");
                         if let Some(panel) = panel_for_report.upgrade() {

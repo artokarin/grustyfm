@@ -660,8 +660,7 @@ where
             // FailedHandled is gio's way of saying the mount operation has already
             // put the reason in front of the user — a second dialog would only
             // repeat it. Cancelled is the user closing the password prompt.
-            let handled = error.matches(gio::IOErrorEnum::FailedHandled)
-                || error.matches(gio::IOErrorEnum::Cancelled);
+            let handled = crate::admin::was_dismissed(&error);
 
             warn!(%error, "The location could not be mounted");
             on_done(Err(if handled {
