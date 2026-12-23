@@ -161,7 +161,7 @@ impl NameQuestion {
                                 // On a disk that does not tell case apart, "Report" for
                                 // "report" finds the file itself.
                                 && !itself.is_some_and(|itself| {
-                                    crate::gfile::same_file(&candidate, &itself, &cancellable)
+                                    crate::gfile::one_entry(&itself, &candidate, &cancellable)
                                 })
                         })
                         .await
@@ -324,7 +324,8 @@ impl AppWindow {
     /// `g_file_set_display_name`, asynchronously. Not a move: on gvfs a rename through FUSE
     /// is `g_file_move`, which mtp refuses within a folder and gphoto2 performs by
     /// downloading the file and uploading it again. And no look for the name first beyond
-    /// the line's: the backend's answer is `Exists`.
+    /// the line's: the backend's answer is `Exists`. That may be about the file itself, on a disk
+    /// that does not tell "Report" from "report", and is seen to on a thread of its own.
     fn rename(
         parent: &ApplicationWindow,
         panel: &FilePanel,
@@ -333,23 +334,14 @@ impl AppWindow {
     ) {
         let Some((file_path, current_name)) = question.renaming.clone() else { return };
         let (parent, panel) = (parent.clone(), panel.clone());
-        glib::spawn_future_local(async move {
-            let began = crate::utils::now();
-            // Asked before: afterwards the old path names nothing.
-            let before = crate::journal::Item::new(Some(&file_path), None, false);
-            let result = crate::gfile::file(&file_path)
-                .set_display_name_future(&new_name, glib::Priority::DEFAULT)
-                .await;
+        let began = crate::utils::now();
+        // Asked before: afterwards the old path names nothing.
+        let before = crate::journal::Item::new(Some(&file_path), None, false);
+        let (path, name) = (file_path.clone(), new_name.clone());
+        let ended = move |result: std::io::Result<Option<PathBuf>>| {
             match result {
-                Ok(renamed) => {
-                    info!(old = %file_path.display(), new = %renamed.uri(), "Renamed");
-                    // `path_of`, not `path`: in an administrator's place the renamed file
-                    // has none, and the journal knew of nowhere to undo it from.
-                    let after = crate::journal::Item::new(
-                        None,
-                        crate::gfile::path_of(&renamed).as_deref(),
-                        false,
-                    );
+                Ok(to) => {
+                    info!(old = %file_path.display(), new = ?to, "Renamed");
                     // Named by the names the user saw and typed. On Google Drive the path
                     // ends in an id and stays as it was, and the titles the listings taught
                     // still had the old one: the history read "a → a".
@@ -358,7 +350,7 @@ impl AppWindow {
                         crate::journal::Kind::Rename,
                         began,
                         vec![crate::journal::Item {
-                            to: after.to,
+                            to,
                             from_title: titled_in(folder, &current_name),
                             to_title: titled_in(folder, &new_name),
                             ..before
@@ -370,7 +362,7 @@ impl AppWindow {
                 }
                 // A failure is not journalled: the question comes up again, to try again.
                 Err(err) => {
-                    let why = if err.matches(gio::IOErrorEnum::Exists) {
+                    let why = if err.kind() == std::io::ErrorKind::AlreadyExists {
                         tr!("\"{}\" is already in this folder", new_name)
                     } else {
                         error!(
@@ -383,6 +375,27 @@ impl AppWindow {
                     };
                     Self::ask_for_name(&parent, &panel, question.again(why));
                 }
+            }
+        };
+        glib::spawn_future_local(async move {
+            let result = crate::gfile::file(&path)
+                .set_display_name_future(&name, glib::Priority::DEFAULT)
+                .await;
+            match result {
+                // `path_of`, not `path`: in an administrator's place the renamed file has none,
+                // and the journal knew of nowhere to undo it from.
+                Ok(renamed) => ended(Ok(crate::gfile::path_of(&renamed))),
+                Err(error) if error.matches(gio::IOErrorEnum::Exists) => {
+                    let ended = glib::thread_guard::ThreadGuard::new(ended);
+                    crate::thread_pool::spawn_own("rename", move || {
+                        // Nothing cancels F2: the question about it is closed.
+                        let cancellable = gio::Cancellable::new();
+                        let result = crate::gfile::rename_in_place(&path, &name, &cancellable)
+                            .map(|()| Some(path.with_file_name(&name)));
+                        glib::idle_add_once(move || ended.into_inner()(result));
+                    });
+                }
+                Err(error) => ended(Err(crate::gfile::to_io(error))),
             }
         });
     }

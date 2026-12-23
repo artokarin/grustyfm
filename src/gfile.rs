@@ -38,6 +38,7 @@ use std::os::unix::fs::DirEntryExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
+use tr::tr;
 
 use crate::aside;
 
@@ -1279,15 +1280,83 @@ pub fn create(
 /// `admin://` file does not have: in an administrator's place every rename reported a
 /// failure after it had happened, and "Replace" on a folder left the folder hidden beside
 /// itself. Where a renamed file has to be named, [`path_of`] names it.
+///
+/// **A name the disk takes for the one it has** — "Report.txt" for "report.txt" on FAT, exFAT,
+/// NTFS — is refused by GLib as taken, by the file itself, and `rename(2)` says it is done and
+/// does nothing (measured on a tmpfs with `casefold`, Linux 7.0). So there the file goes
+/// through another name ([`respell`]).
 pub fn rename_in_place(
     path: &Path,
     new_name: &str,
     cancellable: &gio::Cancellable,
 ) -> io::Result<()> {
+    match set_name(path, new_name, cancellable) {
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && one_entry(path, &path.with_file_name(new_name), cancellable) =>
+        {
+            respell(path, new_name, cancellable)
+        }
+        result => result,
+    }
+}
+
+/// `g_file_set_display_name`, and what it says.
+fn set_name(path: &Path, new_name: &str, cancellable: &gio::Cancellable) -> io::Result<()> {
     let new_name = new_name.to_owned();
     reach_file(path, cancellable, move |file, cancellable| {
         file.set_display_name(&new_name, Some(cancellable)).map(drop)
     })
+}
+
+/// Whether `other`, a name in the folder of `path`, is only another spelling of `path`'s own, on
+/// a disk that does not tell the two apart: one file by its number, and the folder lists nothing
+/// called `other`. A hard link is one file as well, and its name is listed.
+///
+/// `false` where the backend gives a file no number.
+pub fn one_entry(path: &Path, other: &Path, cancellable: &gio::Cancellable) -> bool {
+    let id = |path| query(path, false, cancellable).ok().and_then(|info| info.file_id);
+    let (Some(folder), Some(name)) = (other.parent(), other.file_name()) else { return false };
+    let (own, others) = (id(path), id(other));
+    own.is_some()
+        && own == others
+        && list_children(folder, cancellable)
+            .is_ok_and(|listed| listed.entries.iter().all(|entry| entry.name != name))
+}
+
+/// Renames `path` to `new_name` through a name of its own between them. Whatever stands under
+/// the new name by the second step is not written over; the file then has its old name back, and
+/// where that fails too, what it is called is in the error.
+fn respell(path: &Path, new_name: &str, cancellable: &gio::Cancellable) -> io::Result<()> {
+    let between = temp_path_beside(path);
+    let name_of = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    set_name(path, &name_of(&between), cancellable)?;
+    let Err(error) = set_name(&between, new_name, cancellable) else { return Ok(()) };
+    // Cancelled or not, and for as long as anything answers.
+    let patience = aside::Patience::default();
+    patience.begin();
+    if rename_to(&between, path, patience.over()).is_ok() {
+        return Err(error);
+    }
+    Err(io::Error::other(tr!(
+        "\"{}\" could not be renamed, and is called \"{}\" now: {}",
+        name_of(path),
+        name_of(&between),
+        error
+    )))
+}
+
+/// A name nothing else holds, in the folder of `path`.
+///
+/// Used for what has to be put aside and possibly put back — a folder being replaced, a link
+/// being swapped — so it never leaves the folder: a rename within one folder is the one rename
+/// every backend performs properly ([`rename_to`]).
+pub fn temp_path_beside(path: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let folder = path.parent().unwrap_or(Path::new("."));
+    folder.join(format!(".grustyfm-tmp-{}-{}", std::process::id(), counter))
 }
 
 /// Renames `path` to `new_path`, which is in the same folder.
@@ -2021,6 +2090,73 @@ mod tests {
 
         assert!(!a.exists());
         assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"content");
+    }
+
+    /// Every name in `dir`, sorted.
+    fn names(dir: &Path) -> Vec<String> {
+        let listed = list_children(dir, &never()).unwrap().entries;
+        listed.iter().map(|entry| entry.name.to_string_lossy().into_owned()).collect()
+    }
+
+    /// Another name of one file is taken all the same, on a disk that tells the two apart: a
+    /// hard link is one file with this one, and a step by way of a third name would put it over.
+    #[test]
+    fn a_hard_link_is_no_other_spelling_of_a_name() {
+        let dir = tmp();
+        let (a, b) = (dir.path().join("report"), dir.path().join("Report"));
+        std::fs::write(&a, b"one file").unwrap();
+        assert!(!one_entry(&a, &b, &never()), "there is no such name");
+        std::fs::hard_link(&a, &b).unwrap();
+
+        assert!(!one_entry(&a, &b, &never()));
+        let error = rename_in_place(&a, "Report", &never()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(names(dir.path()), ["Report", "report"]);
+    }
+
+    #[test]
+    fn a_rename_by_way_of_another_name_leaves_nothing_under_it() {
+        let dir = tmp();
+        let a = dir.path().join("a.txt");
+        std::fs::write(&a, b"content").unwrap();
+        respell(&a, "b.txt", &never()).unwrap();
+        assert_eq!(names(dir.path()), ["b.txt"]);
+
+        // Refused at the second step: the old name back, and what was there as it was.
+        std::fs::write(&a, b"another").unwrap();
+        let error = respell(&a, "b.txt", &never()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(names(dir.path()), ["a.txt", "b.txt"]);
+        assert_eq!(std::fs::read(&a).unwrap(), b"another");
+        assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"content");
+    }
+
+    /// On a disk that does not tell the case of letters: see `casefold_probe` in
+    /// [`crate::copy_manager`], which this is run with.
+    #[test]
+    #[ignore]
+    fn casefold_probe_of_renames() {
+        let base = PathBuf::from(std::env::var("GRUSTYFM_CASEFOLD_DIR").unwrap()).join("renames");
+        std::fs::create_dir(&base).unwrap();
+        for folder in [false, true] {
+            let path = base.join("отчёт");
+            if folder {
+                std::fs::create_dir_all(path.join("inside")).unwrap();
+            } else {
+                std::fs::write(&path, b"content").unwrap();
+            }
+            rename_in_place(&path, "Отчёт", &never()).unwrap();
+            assert_eq!(names(&base), ["Отчёт"]);
+            // And another file is another file, however it is spelled.
+            std::fs::write(base.join("other"), b"").unwrap();
+            let error = rename_in_place(&base.join("other"), "ОТЧЁТ", &never()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(names(&base), ["other", "Отчёт"]);
+            for name in ["other", "Отчёт"] {
+                let path = base.join(name);
+                let _ = std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir_all(&path));
+            }
+        }
     }
 
     #[test]

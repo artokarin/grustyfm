@@ -94,7 +94,10 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   thread, which on a server froze the window for a round trip. **The line under the name
   says why the answer is grey** as it is typed: no name, a slash, or a name the folder has
   (asked off the main thread 150 ms after the typing rests; on a disk blind to case, F2's
-  "Report" for "report" finds the file itself and is no clash). That look is no promise:
+  "Report" for "report" finds the file itself and is no clash — `gfile::one_entry`). There
+  GLib refuses it as taken, and `rename(2)` answers that it is done and does nothing
+  (measured on a tmpfs with `casefold`), so the file goes by way of another name
+  (`gfile::respell`), back by Ctrl+Z too. That look is no promise:
   the backend's `Exists` decides, and since a question closes as it is answered, a refusal
   puts it up again with the text and the reason under it. F2 left as it came — compared
   before trimming — renames nothing; edited, the name is trimmed, as Nautilus trims it.

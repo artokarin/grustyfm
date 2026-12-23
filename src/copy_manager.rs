@@ -71,9 +71,6 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize
     Ok(filled)
 }
 
-/// Distinguishes the temporary names of concurrent operations within one process.
-static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// What an operation clears away after itself — a file half-written, a folder it replaced — and
 /// what of that it could not: whole sentences, said to the user when the operation is over.
 ///
@@ -259,7 +256,8 @@ impl<'a> Destination<'a> {
         cleanup: &'a Cleanup,
         cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
-        let mut beside = Self::open_new(&temp_path_beside(path), mode, cleanup, cancellable)?;
+        let mut beside =
+            Self::open_new(&gfile::temp_path_beside(path), mode, cleanup, cancellable)?;
         // Of its own whatever the backend can say about it: the name is nobody else's.
         beside.created = true;
         beside.place = Some((path.to_path_buf(), seen.clone()));
@@ -436,17 +434,6 @@ pub(crate) fn set_direct(fd: RawFd, on: bool) -> std::io::Result<()> {
         flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags) == 0
     };
     if done { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-}
-
-/// A name nothing else holds, in the destination's own directory.
-///
-/// Used for what has to be put aside and possibly put back — a directory being replaced,
-/// a link being swapped — so it never leaves the folder: a rename within one folder is the
-/// one rename every backend performs properly ([`gfile::rename_to`]).
-fn temp_path_beside(target: &Path) -> PathBuf {
-    let parent = target.parent().unwrap_or(Path::new("."));
-    let counter = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    parent.join(format!(".grustyfm-tmp-{}-{}", std::process::id(), counter))
 }
 
 // === The shared file-copying loop ===
@@ -1326,7 +1313,7 @@ fn create_symlink(
         return gfile::make_symlink(target, link_target, cancellable).io_ctx(context);
     };
 
-    let temp = temp_path_beside(target);
+    let temp = gfile::temp_path_beside(target);
     gfile::make_symlink(&temp, link_target, cancellable).io_ctx(context)?;
     let swapped = match Replacing::at(target) {
         Replacing::AtOnce => gfile::move_to(&temp, target, cancellable).io_ctx(context),
@@ -1421,7 +1408,7 @@ impl<'a> Displaced<'a> {
         cleanup: &'a Cleanup,
         rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
     ) -> FmResult<Option<Self>> {
-        let aside = temp_path_beside(target);
+        let aside = gfile::temp_path_beside(target);
         let displaced =
             |aside| Self { aside: Some(aside), original: target.to_path_buf(), folder, cleanup };
         let error = match rename(target, &aside) {
@@ -1532,7 +1519,7 @@ impl<'a> Displaced<'a> {
                 });
                 return;
             }
-            let out_of_the_way = temp_path_beside(original);
+            let out_of_the_way = gfile::temp_path_beside(original);
             match gfile::rename_to(original, &out_of_the_way, until) {
                 Ok(()) => unfinished = Some(out_of_the_way),
                 // Whatever of it stays keeps the old folder out, which is said below.

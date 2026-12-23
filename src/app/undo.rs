@@ -605,6 +605,8 @@ fn rename_back(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String
         Some(WayBack::Path { now, before }) => {
             at(now, name_in(&item.to_title), cancellable)?;
             match gfile::query(before, false, cancellable) {
+                // On a disk that does not tell case apart, the old name finds the file itself.
+                Ok(_) if gfile::one_entry(now, before, cancellable) => {}
                 Ok(_) => {
                     return Err(tr!(
                         "Something called \"{}\" is in its place already",
@@ -866,6 +868,22 @@ mod tests {
         std::fs::write(&new, "other").unwrap();
         assert!(rename_back(&made(&old, &new), &gfile::never()).is_err());
         assert!(new.exists());
+    }
+
+    /// On a disk that does not tell the case of letters: see `casefold_probe` in
+    /// [`crate::copy_manager`], which this is run with.
+    #[test]
+    #[ignore]
+    fn casefold_probe_of_undoing_a_rename() {
+        let base = PathBuf::from(std::env::var("GRUSTYFM_CASEFOLD_DIR").unwrap()).join("undo");
+        std::fs::create_dir(&base).unwrap();
+        std::fs::write(base.join("Report"), "data").unwrap();
+        let (old, new) = (base.join("report"), base.join("Report"));
+
+        assert_eq!(rename_back(&made(&old, &new), &gfile::never()), Ok(()));
+
+        let names: Vec<_> = std::fs::read_dir(&base).unwrap().flatten().collect();
+        assert_eq!(names.iter().map(|entry| entry.file_name()).collect::<Vec<_>>(), ["report"]);
     }
 
     #[test]
