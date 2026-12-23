@@ -17,7 +17,8 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
   the rows are paths still, and a folder in it is walked into and looked at as before. Where
   it came from and when are read from its `.trashinfo` (`parse_info`), not taken as gvfs's
   `trash::orig-path`, a byte string — a path need not be UTF-8; a `Path=` holding a `..` is
-  no place of origin. Its top is `$XDG_DATA_HOME/Trash/files`, the home trash's own folder
+  no place of origin. Nor does a link on a disk brought from elsewhere lead what goes back out
+  of the disk's own trash off that disk (`trash::leads_off`): it stays, and is said. Its top is `$XDG_DATA_HOME/Trash/files`, the home trash's own folder
   (`trash::root`), so that going there, back and forth and refreshing are a folder's; the
   listing there is every trash's items, each by the name it had, with "Original location"
   (the folder column, retitled) and "Deleted", a column only it has. Where a path is in it is

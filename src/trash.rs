@@ -644,6 +644,11 @@ fn put_back(
     cancellable: &gio::Cancellable,
 ) -> Result<(), RestoreError> {
     use gio::prelude::*;
+    if let Some(top) = locate(&item.path).and_then(|located| located.trash.topdir)
+        && leads_off(&top, original, cancellable).map_err(RestoreError::Io)?
+    {
+        return Err(RestoreError::LeadsOff);
+    }
     if let Some(parent) = original.parent() {
         crate::gfile::make_dir_all(parent, cancellable).map_err(RestoreError::Io)?;
     }
@@ -658,6 +663,29 @@ fn put_back(
             RestoreError::NotThere
         }
         _ => RestoreError::Io(error),
+    })
+}
+
+/// Whether a link on the way to `original` leads off the disk with its top at `top`, whose own
+/// trash it is to go back out of: asked of the folder nearest to it that is there, before any
+/// is made. [`parse_info`] sees to what a disk's trash writes; a disk brought from elsewhere may
+/// hold a link as well, `photos` leading to `~/.config`, and `photos/autostart/x.desktop` in its
+/// trash went among the programs that start with the session.
+fn leads_off(top: &Path, original: &Path, cancellable: &gio::Cancellable) -> std::io::Result<bool> {
+    let far = crate::mounts::is_far(original);
+    let (top, original) = (top.to_path_buf(), original.to_path_buf());
+    crate::gfile::reach(far, cancellable, move |_| {
+        let top = top.canonicalize()?;
+        for folder in original.ancestors().skip(1) {
+            match folder.canonicalize() {
+                Ok(real) => return Ok(!real.starts_with(&top)),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                // A link that leads nowhere yet: nobody can say it stays on the disk.
+                Err(_) if folder.symlink_metadata().is_ok() => return Ok(true),
+                Err(_) => {}
+            }
+        }
+        Ok(true)
     })
 }
 
@@ -694,6 +722,9 @@ pub enum RestoreError {
     /// It is there, and nothing says where it was before: its `.trashinfo` is damaged, or names
     /// a place it cannot be ([`parse_info`]).
     NoOrigin,
+    /// The folder it was in is reached through a link that leads off the disk its trash is on
+    /// ([`leads_off`]).
+    LeadsOff,
     /// Something is where it was.
     Occupied,
     Io(std::io::Error),
@@ -706,6 +737,10 @@ impl RestoreError {
             Self::NoOrigin => {
                 tr!("\"{}\" stays in the wastebasket: where it was before is not known", name)
             }
+            Self::LeadsOff => tr!(
+                "\"{}\" stays in the wastebasket: a link on the way to where it was leads to another place, off its disk",
+                name
+            ),
             Self::Occupied => tr!("Something called \"{}\" is in its place already", name),
             Self::Io(error) => tr!("\"{}\" could not be put back: {}", name, error),
         }
@@ -1019,6 +1054,38 @@ mod tests {
         assert_eq!(from("/media/stick2/a.txt", stick), None);
         assert_eq!(from("/media/stick/a.txt", stick), Some("/media/stick/a.txt".into()));
         assert_eq!(from("a.txt", None), None);
+    }
+
+    /// Nor does a link on the stick lead what it puts back off it: the folder it was in is
+    /// asked about with the links followed, and nothing is made on the other side of one.
+    #[test]
+    fn a_link_on_a_stick_leads_nothing_put_back_off_it() {
+        use std::os::unix::fs::symlink;
+        let config = tempfile::TempDir::new().unwrap();
+        let was = "photos/autostart/x.desktop";
+        let (tmp, trash) = top_with(&[("x.desktop", was, false)]);
+        let top = tmp.path();
+        symlink(config.path(), top.join("photos")).unwrap();
+        let item = Item {
+            path: trash.files().join("x.desktop"),
+            uri: format!("{ADDRESS}no-such-item-of-a-test"),
+            origin: trash.origin_of(OsStr::new("x.desktop")),
+        };
+        let original = item.origin.clone().unwrap().0;
+        assert_eq!(original, top.join(was));
+
+        let back = put_back(&item, &original, &crate::gfile::never());
+
+        assert!(matches!(back, Err(RestoreError::LeadsOff)), "{back:?}");
+        assert!(!config.path().join("autostart").exists(), "a folder was made off the stick");
+
+        // Links within the stick, a folder that has gone, and one that leads nowhere.
+        std::fs::create_dir(top.join("2026")).unwrap();
+        symlink("2026", top.join("latest")).unwrap();
+        symlink("/no/such/place", top.join("nowhere")).unwrap();
+        let off = |was: &str| leads_off(top, &top.join(was), &crate::gfile::never()).unwrap();
+        assert!(!off("latest/a.jpg") && !off("gone/deeper/a.jpg") && !off("a.jpg"));
+        assert!(off("photos/a.jpg") && off("nowhere/a.jpg") && off("nowhere/deeper/a.jpg"));
     }
 
     #[test]
