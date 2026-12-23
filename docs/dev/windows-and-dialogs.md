@@ -60,6 +60,13 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   connect dialog captures its panel **strongly**: with
   `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
   body, navigation included, so the share mounted and the panel never went there.
+- **GTK does not always move the focus off a widget that is removed.** It does, a frame
+  later, where there is another to take it; in an open popover left with nothing focusable
+  it stays on the button that is gone, and every key goes nowhere, Escape included. With
+  4.14 it stayed so after the popover closed, too. The list of the operations was such a
+  one: emptied, it closes (`View::rebuild` in
+  [operations_view.rs](../../src/app/operations_view.rs)), and a focus on a widget that is
+  not mapped counts as lost.
 - **Signals in markup**: toolbar clicks are declared in `app_window.blp` as
   `clicked => $handle_copy() swapped` and resolved through
   `#[gtk::template_callbacks]` on the `AppWindow` wrapper, bound by

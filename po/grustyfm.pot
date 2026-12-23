@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 01:07+0300\n"
+"POT-Creation-Date: 2026-12-23 02:37+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -152,7 +152,7 @@ msgstr ""
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:140 src/app/delete_ops.rs:189
+#: src/app/app_window.blp:140 src/app/delete_ops.rs:187
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -612,13 +612,13 @@ msgstr ""
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:206 src/app/delete_ops.rs:159
-#: src/app/delete_ops.rs:354 src/app/shortcuts.rs:108 src/app/undo.rs:362
+#: src/app/context_menu.rs:206 src/app/delete_ops.rs:157
+#: src/app/delete_ops.rs:349 src/app/shortcuts.rs:108 src/app/undo.rs:362
 msgid "Delete"
 msgstr ""
 
 #: src/app/context_menu.rs:206 src/app/context_menu.rs:232
-#: src/app/context_menu.rs:286 src/app/delete_ops.rs:251
+#: src/app/context_menu.rs:286 src/app/delete_ops.rs:246
 msgid "Delete permanently"
 msgstr ""
 
@@ -850,10 +850,10 @@ msgstr ""
 msgid "A name cannot contain \"/\""
 msgstr ""
 
-#: src/app/create_rename.rs:91 src/app/delete_ops.rs:159
-#: src/app/delete_ops.rs:253 src/app/helpers.rs:110
+#: src/app/create_rename.rs:91 src/app/delete_ops.rs:157
+#: src/app/delete_ops.rs:248 src/app/helpers.rs:110
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
-#: src/app/merge_question.rs:144 src/app/permissions.rs:610
+#: src/app/merge_question.rs:141 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:182 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:299 src/app/undo.rs:383
 #: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
@@ -925,140 +925,140 @@ msgid_plural "Delete {n} items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:157
+#: src/app/delete_ops.rs:156
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:187
+#: src/app/delete_ops.rs:185
 msgid "Delete permanently, past the wastebasket (Shift+F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:188
+#: src/app/delete_ops.rs:186
 msgid "Delete permanently: there is no wastebasket here (F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:212
+#: src/app/delete_ops.rs:210
 msgid "Empty the wastebasket?"
 msgstr ""
 
-#: src/app/delete_ops.rs:213
+#: src/app/delete_ops.rs:211
 msgid "Delete the folder \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:214
+#: src/app/delete_ops.rs:212
 msgid "Delete the file \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:216
+#: src/app/delete_ops.rs:214
 msgid "Delete {n} item permanently?"
 msgid_plural "Delete {n} items permanently?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:221
+#: src/app/delete_ops.rs:219
 msgid "What is deleted from the wastebasket cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:224
+#: src/app/delete_ops.rs:222
 msgid "{n} item will be deleted permanently, and it cannot be brought back."
 msgid_plural ""
 "All {n} items will be deleted permanently, and they cannot be brought back."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:229
+#: src/app/delete_ops.rs:227
 msgid "It will not go to the wastebasket, and it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:232
+#: src/app/delete_ops.rs:230
 msgid "They will not go to the wastebasket, and they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:235
+#: src/app/delete_ops.rs:233
 msgid "There is no wastebasket here, so it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:238
+#: src/app/delete_ops.rs:236
 msgid "There is no wastebasket here, so they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:249
+#: src/app/delete_ops.rs:244
 msgid "Empty the Wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:352
+#: src/app/delete_ops.rs:347
 msgid ""
 "There is no wastebasket where the copies are, so they will be deleted "
 "permanently."
 msgstr ""
 
-#: src/app/delete_ops.rs:531
+#: src/app/delete_ops.rs:526
 msgid "Deletion stopped: {} of {} deleted"
 msgstr ""
 
-#: src/app/delete_ops.rs:546
+#: src/app/delete_ops.rs:541
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:548
+#: src/app/delete_ops.rs:543
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:607 src/app/history_window.rs:116
+#: src/app/delete_ops.rs:602 src/app/history_window.rs:116
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:609 src/app/history_window.rs:112
+#: src/app/delete_ops.rs:604 src/app/history_window.rs:112
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:628
+#: src/app/delete_ops.rs:623
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:630
+#: src/app/delete_ops.rs:625
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:633
+#: src/app/delete_ops.rs:628
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/delete_ops.rs:702
+#: src/app/delete_ops.rs:697
 msgid "Emptying the wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:703
+#: src/app/delete_ops.rs:698
 msgid "Deleting \"{}\""
 msgstr ""
 
-#: src/app/delete_ops.rs:704
+#: src/app/delete_ops.rs:699
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:715
+#: src/app/delete_ops.rs:710
 msgid "To confirm, type the name of the folder:"
 msgstr ""
 
-#: src/app/delete_ops.rs:716
+#: src/app/delete_ops.rs:711
 msgid "To confirm, type the name of the file:"
 msgstr ""
 
-#: src/app/delete_ops.rs:717
+#: src/app/delete_ops.rs:712
 msgid "To confirm, type how many items are deleted:"
 msgstr ""
 
@@ -1388,27 +1388,27 @@ msgid_plural "{n} files are there already. Keep them, or replace them?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/merge_question.rs:145
+#: src/app/merge_question.rs:142
 msgid "Keep"
 msgstr ""
 
-#: src/app/merge_question.rs:146
+#: src/app/merge_question.rs:143
 msgid "Replace older"
 msgstr ""
 
-#: src/app/merge_question.rs:147
+#: src/app/merge_question.rs:144
 msgid "Replace all"
 msgstr ""
 
-#: src/app/merge_question.rs:157
+#: src/app/merge_question.rs:154
 msgid "newer in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:158
+#: src/app/merge_question.rs:155
 msgid "older in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:159
+#: src/app/merge_question.rs:156
 msgid "the same date"
 msgstr ""
 
@@ -1502,29 +1502,29 @@ msgstr ""
 msgid "Could not show the properties: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:231
+#: src/app/operations_view.rs:234
 msgid "File operations are still going on"
 msgstr ""
 
-#: src/app/operations_view.rs:233
+#: src/app/operations_view.rs:235
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr ""
 
-#: src/app/operations_view.rs:236
+#: src/app/operations_view.rs:237
 msgid "Do Not Close"
 msgstr ""
 
-#: src/app/operations_view.rs:236
+#: src/app/operations_view.rs:237
 msgid "Stop and Close"
 msgstr ""
 
-#: src/app/operations_view.rs:311
+#: src/app/operations_view.rs:314
 msgid "Not everything has stopped yet"
 msgstr ""
 
-#: src/app/operations_view.rs:313
+#: src/app/operations_view.rs:316
 msgid ""
 "{n} operation has not stopped yet: it is waiting for the disk or the server. "
 "If the window is closed now, what it was writing may stay half-written, and "
@@ -1536,59 +1536,59 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/operations_view.rs:318
+#: src/app/operations_view.rs:321
 msgid "Close Anyway"
 msgstr ""
 
-#: src/app/operations_view.rs:318
+#: src/app/operations_view.rs:321
 msgid "Wait"
 msgstr ""
 
-#: src/app/operations_view.rs:340 src/app/operations_view.rs:405
+#: src/app/operations_view.rs:343 src/app/operations_view.rs:416
 msgid "Details"
 msgstr ""
 
-#: src/app/operations_view.rs:418 src/app/operations_view.rs:534
+#: src/app/operations_view.rs:429 src/app/operations_view.rs:545
 #: src/progress_dialog.rs:307 src/progress_dialog.rs:421
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:426 src/progress_dialog.rs:415
+#: src/app/operations_view.rs:437 src/progress_dialog.rs:415
 msgid "Start now"
 msgstr ""
 
-#: src/app/operations_view.rs:434
+#: src/app/operations_view.rs:445
 msgid "Cancel the operation"
 msgstr ""
 
-#: src/app/operations_view.rs:442
+#: src/app/operations_view.rs:453
 msgid "Remove from the list"
 msgstr ""
 
-#: src/app/operations_view.rs:496 src/app/operations_view.rs:537
+#: src/app/operations_view.rs:507 src/app/operations_view.rs:548
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:534 src/progress_dialog.rs:421
+#: src/app/operations_view.rs:545 src/progress_dialog.rs:421
 msgid "Resume"
 msgstr ""
 
-#: src/app/operations_view.rs:621
+#: src/app/operations_view.rs:632
 msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:622 src/operations.rs:398 src/operations.rs:416
+#: src/app/operations_view.rs:633 src/operations.rs:398 src/operations.rs:416
 #: src/progress_dialog.rs:264 src/progress_dialog.rs:426
 msgid "Preparing..."
 msgstr ""
 
-#: src/app/operations_view.rs:624
+#: src/app/operations_view.rs:635
 msgid "All operations are done"
 msgstr ""
 
-#: src/app/operations_view.rs:625
+#: src/app/operations_view.rs:636
 msgid "An operation failed"
 msgstr ""
 
@@ -3773,7 +3773,7 @@ msgstr ""
 msgid "\"{}\" could not be put back: {}"
 msgstr ""
 
-#: src/ui.rs:51
+#: src/ui.rs:83
 msgid "OK"
 msgstr ""
 
