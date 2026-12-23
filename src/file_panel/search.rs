@@ -1087,8 +1087,7 @@ impl FilePanel {
         cancellable: &gio::Cancellable,
         answer: impl FnOnce(Result<PathBuf, String>) + 'static,
     ) {
-        let text = text.trim();
-        if text.is_empty() {
+        if text.trim().is_empty() {
             answer(Ok(self.current_path()));
             return;
         }

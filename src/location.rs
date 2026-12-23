@@ -57,7 +57,9 @@ pub struct Context<'a> {
 /// The rules, in the order they are tried:
 ///
 /// 1. Whitespace around it goes, and so does a pair of quotes around the whole of it —
-///    a path copied from a terminal often comes with either.
+///    a path copied from a terminal often comes with either. Not from a [`Context::known`]
+///    place as it was put into the entry: a name may end in a space, and F5 with the other
+///    panel in `Photos ` made a `Photos` beside it, or poured the files into the one there.
 /// 2. Text that starts with one of the [`Context::known`] places is read against that
 ///    place's real path. The longest one wins.
 /// 3. `~` is the home folder, and `trash:///` the wastebasket — read here, not by gvfs,
@@ -78,6 +80,13 @@ pub struct Context<'a> {
 /// archive, where the real parent is the gvfs directory. A trailing slash goes too, so
 /// `/a/`, `/a/.` and `/a` are one place and one history entry.
 pub fn interpret(text: &str, cx: &Context) -> Option<Target> {
+    if text.trim() != text
+        && let Some((_, real)) =
+            cx.known.iter().find(|(shown, _)| rest_after(text, shown) == Some(""))
+    {
+        return Some(Target::Local(real.clone()));
+    }
+
     let text = unquoted(text.trim());
     if text.is_empty() {
         return None;
@@ -356,6 +365,25 @@ mod tests {
         assert_eq!(read("~/My\\ Files"), local("/home/u/My Files"));
         // Unmatched quotes are part of the name.
         assert_eq!(read("'/home/u"), local("/home/u/docs/'/home/u"));
+    }
+
+    /// A name ending in a space, as an archive or another system's disk brings: the place the
+    /// entry shows is that place, with a slash after it or not, and so is what is inside it.
+    /// Typed by hand, a space at the end is still a slip, and quotes keep it.
+    #[test]
+    fn a_place_whose_name_ends_in_a_space_is_itself() {
+        let photos = Path::new("/home/u/Photos ");
+        let places = [
+            ("/home/u/Photos ".to_owned(), photos.to_path_buf()),
+            ("/home/u".to_owned(), PathBuf::from("/home/u")),
+        ];
+        let read = |text| read_in(photos, &places, text);
+        assert_eq!(read("/home/u/Photos "), local("/home/u/Photos "));
+        assert_eq!(read("/home/u/Photos /"), local("/home/u/Photos "));
+        assert_eq!(read("/home/u/Photos /2024 "), local("/home/u/Photos /2024"));
+        assert_eq!(read("/home/u "), local("/home/u"));
+        assert_eq!(read("/home/u/Videos "), local("/home/u/Videos"));
+        assert_eq!(read("'/home/u/Videos '"), local("/home/u/Videos "));
     }
 
     // === addresses ===
