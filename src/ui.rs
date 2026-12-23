@@ -111,12 +111,17 @@ pub fn question(heading: &str, body: &str) -> adw::AlertDialog {
 /// libadwaita's question, as every question here is: GTK's `AlertDialog` was a third kind
 /// beside it and the hand-built forms. Its parent may be any widget — a dialog's own, so
 /// that an error raised from inside a window belongs to that window, not to the one behind.
-pub fn error_dialog(parent: &impl IsA<gtk::Widget>, title: &str, message: &str) {
+pub fn error_dialog(
+    parent: &impl IsA<gtk::Widget>,
+    title: &str,
+    message: &str,
+) -> adw::AlertDialog {
     let dialog = question(title, message);
     dialog.add_response("ok", &tr!("OK"));
     dialog.set_default_response(Some("ok"));
     dialog.set_close_response("ok");
     dialog.present(Some(parent));
+    dialog
 }
 
 /// A toast that says `message` as it is.

@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tr::tr;
 
+use crate::copy_manager::Pace;
 use crate::operations::{Kind, Operation, State};
 
 /// How an operation ended.
@@ -228,14 +229,14 @@ pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operatio
 /// touched all of them ten times a second. The engine copies one file at a time, so one
 /// file is what the window shows.
 pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operation>) {
-    // The operation goes on, without the window. A deletion has no window at all — its row
-    // in the list is all of it, there being no file in flight worth one — and its row
-    // offers no "Details". Asked before anything is built: a window made and never shown
+    // The operation goes on, without the window. One that carries no data has no window at
+    // all — its row in the list is all of it, there being no file in flight worth one — and
+    // its row offers no "Details" ([`Kind::carries_data`]). Asked before anything is built: a window made and never shown
     // would be a hidden one, which GTK 4.14 crashes over under AT-SPI.
     let background_label = match operation.kind {
         Kind::Copy => tr!("Copy in the Background"),
         Kind::Move => tr!("Move in the Background"),
-        Kind::Delete | Kind::Restore => return,
+        _ => return,
     };
     if let Some(window) = operation.window.borrow().as_ref().and_then(|window| window.upgrade()) {
         window.present();
@@ -491,9 +492,8 @@ fn ask_before_closing(
     let (heading, stop) = match operation.kind {
         Kind::Copy => (tr!("Cancel the copy?"), tr!("Cancel the Copy")),
         Kind::Move => (tr!("Cancel the move?"), tr!("Cancel the Move")),
-        // Never: a deletion has no window to close (`present_operation_window`), nor has a
-        // putting back from the wastebasket.
-        Kind::Delete | Kind::Restore => return,
+        // Never: the others have no window to close ([`present_operation_window`]).
+        _ => return,
     };
     let dialog = crate::ui::question(
         &heading,
@@ -718,6 +718,54 @@ impl MultiFileProgressReporter {
     pub fn is_in_checksum_phase(&self) -> bool {
         self.checksum_phase.load(Ordering::Relaxed)
     }
+}
+
+/// The steps of an operation counted by the entry — a deletion, items put into the
+/// wastebasket or back, links made, an undo — as its loop takes them.
+pub struct Steps<'a> {
+    progress: &'a MultiFileProgressReporter,
+    pace: Option<Pace>,
+    begun: bool,
+}
+
+impl<'a> Steps<'a> {
+    /// `count` of them, known from now on.
+    pub fn new(progress: &'a MultiFileProgressReporter, count: usize) -> Self {
+        progress.set_total(0, count as u64);
+        Self { progress, pace: test_pace().map(Pace::new), begun: false }
+    }
+
+    /// Whether to take the next step: waited for while the operation is paused, and `false`
+    /// once it is cancelled.
+    pub fn go_on(&mut self) -> bool {
+        if std::mem::replace(&mut self.begun, true)
+            && let Some(pace) = &mut self.pace
+            && !pace.wait(1, &|| self.progress.checkpoint())
+        {
+            return false;
+        }
+        !self.progress.checkpoint()
+    }
+
+    /// The step has done what it was for.
+    pub fn done(&self) {
+        self.progress.complete_current_file();
+    }
+}
+
+/// The environment variable that holds such an operation to so many entries a second — for
+/// the GUI tests, and nothing else sets it: one paused in a test has to be still going when the
+/// pause arrives, and a thousand files here go in hundredths of a second.
+const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_ENTRIES_PER_SECOND";
+
+/// The pace the tests ask for, in entries a second; `None` everywhere else.
+fn test_pace() -> Option<u64> {
+    static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *PACE.get_or_init(|| {
+        crate::utils::test_hook(TEST_PACE_VARIABLE)
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|per_second| *per_second > 0)
+    })
 }
 
 #[cfg(test)]

@@ -388,8 +388,8 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   on the operation's thread.
 - **File operations run in the background** ([operations.rs](../../src/operations.rs),
   [operations_view.rs](../../src/app/operations_view.rs)): a copy, a move, the MD5 pass after
-  a copy and a deletion past the wastebasket — F5, F6, a drop, an undo's move back,
-  Shift+F8, the wastebasket emptied — go into a queue, one for the application
+  a copy, a deletion into the wastebasket or past it, putting back from it, the links made
+  from the menu, and whatever an undo does — go into a queue, one for the application
   (a `thread_local!`: `activate` may build a second window), and a button in the header
   bar shows them: a ring of how far they are together, opening a list with a row per
   operation — its bar, what it is doing, Pause, Cancel, "Details" (which brings it back in
@@ -408,21 +408,35 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     same window, modal, with the button and the question on its X. It used to open a view
     instead — not modal, with neither — and the one operation's window behaved two ways
     (reported, with the two side by side).
-  - **A deletion past the wastebasket is a row and nothing more**
-    ([deletion.rs](../../src/deletion.rs)): always in the background, with no window and so no
-    "Details" — no file is in flight worth one. It walks first ("Preparing..."), then
-    counts by the entry, not the byte — "Deleted 1200 of 3401 · About 0:12 left" — since a
-    file of gigabytes goes as fast as one of a few bytes (`Operation::units`); the ring and
-    the dock go by bytes while anything is copied or moved, and by entries while only
-    deletions run (`combined`). It writes no data and takes no turn (`Footprint::Delete`).
-    **Putting back from the wastebasket is one too** (`Kind::Restore`, `trash::restore_items`):
-    the wastebasket read once ("Preparing..."), then "Restored 12 of 5000", paused and
-    stopped between items, a toast saying how far a stopped one got. It used to run with
-    nothing on screen, reading the whole wastebasket again for each item it put back, and
-    once more after it. Neither has a window: `Kind::carries_data` tells them from a copy
-    and a move.
-    An item whose walk fails is left whole and named, rather than deleted as far as it
-    could be read; stopped, it says in a toast how far it got — what went is gone.
+  - **What carries no data is a row and nothing more** (`Kind::carries_data` tells it from a
+    copy and a move): always in the background, with no window and so no "Details" — no
+    file is in flight worth one — writing nothing and taking no turn (`Footprint::NoData`).
+    It is counted by the entry, not the byte, since a file of gigabytes goes as fast as one
+    of a few bytes (`Operation::units`), paused and stopped between two of them (`Steps` in
+    [progress_dialog.rs](../../src/progress_dialog.rs)); the ring and the dock go by bytes
+    while anything is copied or moved, and by entries otherwise (`combined`).
+    `AppWindow::run_operation` runs all of them. They are:
+    - **a deletion past the wastebasket** (`Kind::Delete`,
+      [deletion.rs](../../src/deletion.rs)): it walks first ("Preparing..."), then "Deleted
+      1200 of 3401 · About 0:12 left". An item whose walk fails is left whole and named,
+      rather than deleted as far as it could be read; stopped, it says in a toast how far
+      it got — what went is gone;
+    - **F8** (`Kind::Trash`, `deletion::to_wastebasket`), by the item: one call moves a whole
+      folder. Stopped, what went stays in the wastebasket and in the journal, and the toast
+      that says how much has an "Undo". It used to be no operation: the window closed in
+      the middle of a thousand files without a word, and what had gone by then was noted
+      nowhere, so that neither Ctrl+Z nor the history knew of it;
+    - **putting back from the wastebasket** (`Kind::Restore`, `trash::restore_items`): the
+      wastebasket read once ("Preparing..."), then "Restored 12 of 5000". It used to run
+      with nothing on screen, reading the whole wastebasket again for each item it put
+      back, and once more after it;
+    - **the links** (`Kind::Link`), and stopped, the same toast with an "Undo";
+    - **what an undo does** — a restoring, a deletion, a renaming back (`Kind::Rename`, one
+      item and no count) — named by what it does and not "Undoing" (`listed_title` in
+      [undo.rs](../../src/app/undo.rs)); the undo of a move is a move, as it was.
+  - **What failed stays in the list until it is dismissed**, for a copy's error is said in a
+    toast that goes. A failure said in a dialog leaves the list once the dialog is read
+    (`say_operation_failed`): the warning stayed in the header bar for what had been read.
   - **The queue goes by disks.** Two copies onto one stick or one spinning disk take
     longer side by side than one after the other. An operation names the disks it reads
     and writes (`Footprint`), worked out off the main thread, and starts once none is
@@ -596,7 +610,9 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     system mount such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no
     trash folder can be made. For a deletion of the user's that is answered by offering to
     delete those files past it, as Nautilus does, with what did go into the wastebasket
-    said after the answer; any other refusal is an error, as before. The GUI test deletes
+    said after the answer — but journalled before the question: a window closed over it
+    lost the record. Stopped by the user, F8 does not ask about them. Any other refusal is
+    an error, as before. The GUI test deletes
     in `/dev/shm`. **Undoing a copy made in such a place asks the same**
     (`ask_to_undo_copy`), as it does of a copy on a server: it ended in the error, and
     Ctrl+Z, which goes no further than an operation it could not undo, came back to that
@@ -678,5 +694,5 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   to the server — and the switch is greyed with a word on why; an administrator's place is
   written as the path it stands for. For one symbolic link the line under the path says
   what it will hold ("Path in the link: ../docs/a.txt") and follows the switch. The links
-  are made on the pool, journalled as `symlink` or `hard-link`, take the marks off what
+  are made as an operation, journalled as `symlink` or `hard-link`, take the marks off what
   they lead to as a copy does, and a failure is a toast, or for several an error window.

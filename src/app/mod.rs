@@ -1018,7 +1018,6 @@ impl AppWindow {
             selected.iter().map(delete_ops::Doomed::of).collect(),
             permanent,
             &panel,
-            &self.imp().toast_overlay,
         );
     }
 

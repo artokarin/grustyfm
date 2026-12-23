@@ -3,8 +3,8 @@
 //! Making links from the menu of files: a symbolic one to anything, a hard one to files.
 //!
 //! The dialog is F5's ([`super::transfer_dialog`]), opened on the other panel's folder, and
-//! what may be made where is [`crate::links`]. The links are made on a thread of their own — on
-//! a server each is a round trip — and journalled, so Ctrl+Z takes them away again.
+//! what may be made where is [`crate::links`]. The links are made as an operation in the list —
+//! on a server each is a round trip — and journalled, so Ctrl+Z takes them away again.
 
 use std::path::PathBuf;
 
@@ -14,6 +14,8 @@ use tr::tr;
 use crate::file_entry::{FileEntry, Named};
 use crate::journal::{self, Item, Operation, Outcome};
 use crate::links::{self, LinkKind};
+use crate::operations;
+use crate::progress_dialog::{MultiFileProgressReporter, OperationOutcome, Steps};
 
 use super::AppWindow;
 
@@ -57,11 +59,10 @@ impl AppWindow {
         );
     }
 
-    /// Makes the links on a thread of their own, then journals what was made and says what
-    /// was not. Not on the pool: in a folder on a server each link is a round trip or two,
-    /// and one that stopped answering held a thread of the pool for good. The toast that comes
-    /// up while they are made has a "Cancel": the links already made stay, and undoing takes
-    /// them away.
+    /// Makes the links, as an operation in the list, then journals what was made and says what
+    /// was not. In a folder on a server each link is a round trip or two, and thousands of them
+    /// used to go on with the window closed over them, in no journal. Stopped, the links already
+    /// made stay, and undoing takes them away.
     fn create_links(
         &self,
         kind: LinkKind,
@@ -69,14 +70,26 @@ impl AppWindow {
         arrival: crate::destination::Arrival,
         relative: bool,
     ) {
+        let title = match sources.as_slice() {
+            [one] => tr!(
+                "Making a link to \"{}\"",
+                one.file_name().unwrap_or_default().to_string_lossy()
+            ),
+            many => tr!("Making {n} link" | "Making {n} links" % many.len()),
+        };
+        let listed_as = operations::Kind::Link;
         let window = self.clone();
-        let began = crate::utils::now();
         let folder = arrival.folder.clone();
         let count = sources.len();
-        let make = move |cancellable: &gio::Cancellable| {
+        let make = move |progress: &MultiFileProgressReporter| {
+            let cancellable = &progress.cancellable;
+            let mut steps = Steps::new(progress, sources.len());
             let mut made = Vec::new();
             let mut failures = Vec::new();
             for source in &sources {
+                if !steps.go_on() {
+                    return (made, failures, true);
+                }
                 // The name a copy would take; failing that, its own.
                 let Some(name) = arrival
                     .name_of(source, cancellable)
@@ -86,10 +99,11 @@ impl AppWindow {
                 };
                 let link = arrival.folder.join(&name);
                 match links::make(kind, source, &link, relative, cancellable) {
-                    Ok(()) => made.push((source.clone(), link)),
-                    Err(error) if crate::gfile::is_cancelled(&error) => {
-                        return (made, failures, true);
+                    Ok(()) => {
+                        steps.done();
+                        made.push((source.clone(), link));
                     }
+                    Err(_) if progress.is_cancelled() => return (made, failures, true),
                     Err(error) => {
                         tracing::warn!(link = %link.display(), %error, "The link was not made");
                         failures.push(tr!(
@@ -102,8 +116,8 @@ impl AppWindow {
             }
             (made, failures, false)
         };
-        self.work_aside(tr!("Making the links..."), make, move |done| {
-            let Some((made, failures, cancelled)) = done else { return };
+        Self::run_operation(listed_as, title, make, move |id, began, done| {
+            let (made, failures, cancelled) = done;
             let items = made
                 .iter()
                 .map(|(source, link)| Item::new(Some(source), Some(link), false))
@@ -119,9 +133,19 @@ impl AppWindow {
                 LinkKind::Symbolic => journal::Kind::Symlink,
                 LinkKind::Hard => journal::Kind::HardLink,
             };
-            journal::record(Operation::new(journal_kind, began, items, count, outcome));
+            let noted = journal::record(Operation::new(journal_kind, began, items, count, outcome));
+            operations::end(
+                id,
+                match failures.first() {
+                    Some(error) => OperationOutcome::Failed(error.clone()),
+                    None if cancelled => OperationOutcome::Cancelled,
+                    None => OperationOutcome::Completed,
+                },
+            );
+            let Some(window) = Self::reporting_window(window.upcast_ref()) else { return };
 
             // As after a copy: what the links were made to is done with.
+            let done = made.len();
             let linked: Vec<PathBuf> = made.into_iter().map(|(source, _)| source).collect();
             window.unmark(&linked);
             let (active, other) = window.panels();
@@ -130,14 +154,17 @@ impl AppWindow {
                     panel.refresh();
                 }
             }
-            match failures.as_slice() {
-                [] => {}
-                [one] => window.show_toast(one),
-                many => Self::show_error_dialog(
-                    window.upcast_ref::<gtk::ApplicationWindow>(),
-                    &tr!("Links not made"),
-                    &many.join("\n"),
+            match (failures.as_slice(), noted) {
+                // How far it got; the links themselves say it is done.
+                ([], Some(noted)) if cancelled => window.show_toast_with_undo(
+                    &tr!("Making the links stopped: {} of {} made", done, count),
+                    noted,
                 ),
+                ([], _) => {}
+                ([one], _) => window.show_toast(one),
+                (many, _) => {
+                    window.say_operation_failed(id, &tr!("Links not made"), &many.join("\n"))
+                }
             }
         });
     }

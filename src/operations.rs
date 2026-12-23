@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! File operations that run in the background — a copy, a move, the MD5 pass after a
-//! copy, a deletion past the wastebasket — and the queue they take turns in.
+//! copy, a deletion into the wastebasket or past it, links made, an undo of any of these — and
+//! the queue they take turns in.
 //!
 //! An operation is started where it always was (the F5 and F6 dialogs, a drop, an undo)
 //! and handed here instead of to a modal window: [`begin`] puts it in the queue, the queue
@@ -57,19 +58,22 @@ const LAUNCHER_ENTRY_PATH: &str = "/io/github/artokarin/GrustyFM/LauncherEntry";
 pub enum Kind {
     Copy,
     Move,
-    /// Past the wastebasket: Shift+F8, the wastebasket emptied, a copy on a server undone.
-    /// Counted by the entry, not the byte, and with no window of its own — its row in the
-    /// list is all of it.
+    /// Into the wastebasket: F8, and a copy or a putting back undone.
+    Trash,
+    /// Past the wastebasket: Shift+F8, the wastebasket emptied, a copy on a server undone,
+    /// links or a new folder.
     Delete,
-    /// Putting back from the wastebasket: counted by the item, as a deletion by the entry,
-    /// and with no window of its own either.
+    /// Putting back from the wastebasket: the menu's, and F8 undone.
     Restore,
+    /// Links made.
+    Link,
+    /// F2 undone: one entry, so its row counts nothing.
+    Rename,
 }
 
 impl Kind {
-    /// Whether it carries data, counted by the byte and with a window of its own — a copy
-    /// or a move — or goes by the entry with its row in the list all of it: a deletion, a
-    /// putting back from the wastebasket.
+    /// Whether it carries data, counted by the byte and with a window of its own: a copy or a
+    /// move. The rest go by the entry, and their row in the list is all of them.
     pub fn carries_data(self) -> bool {
         matches!(self, Kind::Copy | Kind::Move)
     }
@@ -97,11 +101,9 @@ pub enum Footprint {
     /// source is on its folder's filesystem and no folder is merged into one there: then
     /// it only renames, and takes no turn.
     Move { moves: Vec<(PathBuf, PathBuf)>, merges: bool },
-    /// A deletion: it writes no data, and takes no turn — as a move that only renames.
-    Delete,
-    /// Putting back from the wastebasket: a rename out of a trash into its own disk, which
-    /// takes no turn either.
-    Restore,
+    /// What writes no data takes no turn, as a move that only renames: a deletion, into the
+    /// wastebasket or not, a putting back from it, links.
+    NoData,
 }
 
 impl Footprint {
@@ -122,7 +124,7 @@ impl Footprint {
                     .flat_map(|(source, folder)| [standing_for(source, &mounts), folder.as_path()])
                     .collect()
             }
-            Footprint::Delete | Footprint::Restore => return Vec::new(),
+            Footprint::NoData => return Vec::new(),
         };
         let mut asked = HashSet::new();
         let mut disks = Vec::new();
@@ -334,21 +336,20 @@ impl Operation {
     }
 
     /// How much is done and how much there is, in the operation's own measure: bytes for a
-    /// copy or a move, entries for a deletion — whose time goes by the entry, not the byte:
-    /// a file of gigabytes goes as fast as one of a few bytes.
+    /// copy or a move, entries for the rest — a deletion's time goes by the entry, not the
+    /// byte: a file of gigabytes goes as fast as one of a few bytes.
     fn units(&self) -> (u64, u64) {
         use std::sync::atomic::Ordering::Relaxed;
         let progress = &self.progress;
-        match self.kind {
-            // The MD5 pass after a copy reads both copies again, and takes as long as the
-            // copy did: the bar goes again, by what it has read. It stood at the end.
-            Kind::Copy | Kind::Move if progress.is_in_checksum_phase() => {
-                (progress.checksum_done.load(Relaxed), progress.checksum_total.load(Relaxed))
-            }
-            Kind::Copy | Kind::Move => (progress.get_copied(), progress.total_bytes.load(Relaxed)),
-            Kind::Delete | Kind::Restore => {
-                (progress.files_done.load(Relaxed), progress.file_count.load(Relaxed))
-            }
+        if !self.kind.carries_data() {
+            return (progress.files_done.load(Relaxed), progress.file_count.load(Relaxed));
+        }
+        // The MD5 pass after a copy reads both copies again, and takes as long as the
+        // copy did: the bar goes again, by what it has read. It stood at the end.
+        if progress.is_in_checksum_phase() {
+            (progress.checksum_done.load(Relaxed), progress.checksum_total.load(Relaxed))
+        } else {
+            (progress.get_copied(), progress.total_bytes.load(Relaxed))
         }
     }
 
@@ -381,10 +382,11 @@ impl Operation {
         waiting
             .or_else(|| {
                 let rate = self.meter.borrow().bytes_per_second().filter(|_| remaining > 0)?;
-                match self.kind {
-                    Kind::Copy | Kind::Move => Some(format_rate_line(rate, remaining)),
+                if self.kind.carries_data() {
+                    Some(format_rate_line(rate, remaining))
+                } else {
                     // Entries a second say nothing worth reading; the time left does.
-                    Kind::Delete | Kind::Restore => format_time_left(rate, remaining),
+                    format_time_left(rate, remaining)
                 }
             })
             .unwrap_or_default()
@@ -422,8 +424,11 @@ impl Operation {
                         crate::utils::format_file_size(done),
                         crate::utils::format_file_size(total)
                     ),
+                    Kind::Trash => tr!("{} of {} in the wastebasket", done, total),
                     Kind::Delete => tr!("Deleted {} of {}", done, total),
                     Kind::Restore => tr!("Restored {} of {}", done, total),
+                    Kind::Link => tr!("Made {} of {}", done, total),
+                    Kind::Rename => tr!("Renaming..."),
                 };
                 let rate = self.rate_line();
                 if rate.is_empty() {
@@ -594,19 +599,37 @@ fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
         (Kind::Move, OperationOutcome::Completed) => {
             (tr!("Moving is done"), operation.title.clone())
         }
+        (Kind::Trash, OperationOutcome::Completed) => {
+            (tr!("Moving to the wastebasket is done"), operation.title.clone())
+        }
         (Kind::Delete, OperationOutcome::Completed) => {
             (tr!("Deleting is done"), operation.title.clone())
         }
         (Kind::Restore, OperationOutcome::Completed) => {
             (tr!("Restoring is done"), operation.title.clone())
         }
+        (Kind::Link, OperationOutcome::Completed) => {
+            (tr!("Making links is done"), operation.title.clone())
+        }
+        (Kind::Rename, OperationOutcome::Completed) => {
+            (tr!("Renaming is done"), operation.title.clone())
+        }
         (Kind::Copy, OperationOutcome::Failed(message)) => (tr!("Copying failed"), message.clone()),
         (Kind::Move, OperationOutcome::Failed(message)) => (tr!("Moving failed"), message.clone()),
+        (Kind::Trash, OperationOutcome::Failed(message)) => {
+            (tr!("Moving to the wastebasket failed"), message.clone())
+        }
         (Kind::Delete, OperationOutcome::Failed(message)) => {
             (tr!("Deleting failed"), message.clone())
         }
         (Kind::Restore, OperationOutcome::Failed(message)) => {
             (tr!("Restoring failed"), message.clone())
+        }
+        (Kind::Link, OperationOutcome::Failed(message)) => {
+            (tr!("Making links failed"), message.clone())
+        }
+        (Kind::Rename, OperationOutcome::Failed(message)) => {
+            (tr!("Renaming failed"), message.clone())
         }
     };
     let notification = gio::Notification::new(&title);
@@ -916,8 +939,8 @@ mod tests {
 
     /// A deletion writes no data: it waits for no disk, whatever is busy.
     #[test]
-    fn a_deletion_takes_no_turn() {
-        assert!(Footprint::Delete.disks(&crate::gfile::never()).is_empty());
+    fn what_writes_no_data_takes_no_turn() {
+        assert!(Footprint::NoData.disks(&crate::gfile::never()).is_empty());
     }
 
     /// The disk of a source is asked of its folder, once for all in it — of the source

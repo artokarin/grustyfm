@@ -2,6 +2,7 @@
 
 use crate::destination::Arrival;
 use crate::file_panel::FilePanel;
+use crate::progress_dialog::MultiFileProgressReporter;
 use crate::transfer_look::{Look, Looked, look};
 use adw::prelude::*;
 use glib::subclass::prelude::*;
@@ -77,33 +78,13 @@ impl AppWindow {
     /// Called off, or if `work` panicked, `then` gets `None`, and nothing is to follow. Called
     /// off by the button, whatever `work` came to: the answer may have been on its way as the
     /// button was pressed, and what had been called off began.
+    ///
+    /// What changes something as it goes is no look, but an operation: [`Self::run_operation`].
     pub(crate) fn look_aside<T: Send + 'static>(
         &self,
         saying: String,
         work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
         then: impl FnOnce(Option<T>) + 'static,
-    ) {
-        self.run_aside(saying, work, |found, called_off| then(found.filter(|_| !called_off)));
-    }
-
-    /// [`Self::look_aside`] for work that changes something as it goes: `then` is handed what it
-    /// came to, called off or not — what was done by then is done — and `None` only if it
-    /// panicked.
-    pub(crate) fn work_aside<T: Send + 'static>(
-        &self,
-        saying: String,
-        work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
-        then: impl FnOnce(Option<T>) + 'static,
-    ) {
-        self.run_aside(saying, work, |done, _| then(done));
-    }
-
-    /// Hands `then` what `work` came to, and whether it was called off.
-    fn run_aside<T: Send + 'static>(
-        &self,
-        saying: String,
-        work: impl FnOnce(&gio::Cancellable) -> T + Send + 'static,
-        then: impl FnOnce(Option<T>, bool) + 'static,
     ) {
         let cancellable = gio::Cancellable::new();
         let toast = crate::ui::toast(&saying);
@@ -145,7 +126,30 @@ impl AppWindow {
                 let (then, toast, looked) = back.into_inner();
                 looked.set(true);
                 toast.dismiss();
-                then(came, cancellable.is_cancelled());
+                then(came.filter(|_| !cancellable.is_cancelled()));
+            });
+        });
+    }
+
+    /// Runs `work` as an operation that carries no data ([`crate::operations::Kind`]): in the
+    /// list, with its count, a pause and a cancellation, and asked about before the last window
+    /// closes. On a thread of its own, once the operation starts. `then` is handed on the main
+    /// thread the operation's id — ending it is `then`'s ([`crate::operations::end`]) — when
+    /// `work` began, and what it came to, called off or not: what was done by then is done.
+    pub(super) fn run_operation<T: Send + 'static>(
+        kind: crate::operations::Kind,
+        title: String,
+        work: impl FnOnce(&MultiFileProgressReporter) -> T + Send + 'static,
+        then: impl FnOnce(crate::operations::Id, i64, T) + 'static,
+    ) {
+        let footprint = crate::operations::Footprint::NoData;
+        crate::operations::begin(kind, title, footprint, move |id, progress| {
+            // Only the main thread may touch it; the guard carries it through the worker.
+            let then = glib::thread_guard::ThreadGuard::new(then);
+            let began = crate::utils::now();
+            crate::thread_pool::spawn_own("operation", move || {
+                let came = work(&progress);
+                glib::idle_add_once(move || then.into_inner()(id, began, came));
             });
         });
     }

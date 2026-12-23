@@ -73,6 +73,21 @@ impl AppWindow {
     ) {
         crate::ui::error_dialog(parent_window, title, message);
     }
+
+    /// Tells the user what went wrong with operation `id`. Read, it is done with: the
+    /// operation, which stays in the list with its reason until it is, leaves it.
+    pub(super) fn say_operation_failed(
+        &self,
+        id: crate::operations::Id,
+        title: &str,
+        message: &str,
+    ) {
+        use libadwaita::prelude::AlertDialogExt;
+        let dialog = crate::ui::error_dialog(self, title, message);
+        AlertDialogExt::connect_response(&dialog, None, move |_, _| {
+            crate::operations::dismiss(id);
+        });
+    }
 }
 
 #[cfg(test)]

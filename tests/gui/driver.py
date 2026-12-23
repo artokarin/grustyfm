@@ -413,8 +413,7 @@ class App:
         modes=None,
         apps=None,
         copy_limit=None,
-        delete_pace=None,
-        restore_pace=None,
+        entry_pace=None,
         recent=(),
         file_manager=None,
         bookmarks=(),
@@ -458,13 +457,11 @@ class App:
         are read, written and reported as without it — and a file under a megabyte waits
         for nanoseconds, so a test of small copies would not see it anyway.
 
-        delete_pace holds the application's permanent deletions to so many files and folders
-        a second (``GRUSTYFM_TEST_DELETES_PER_SECOND``, which nothing but the tests sets): for
-        a test whose deletion has to be still going when it is paused. On this machine a
-        thousand files go in a few hundredths of a second.
-
-        restore_pace does the same for putting back from the wastebasket, by the item
-        (``GRUSTYFM_TEST_RESTORES_PER_SECOND``).
+        entry_pace holds the operations that go by the entry — deletions, into the
+        wastebasket or past it, items put back, links, an undo — to so many a second
+        (``GRUSTYFM_TEST_ENTRIES_PER_SECOND``, which nothing but the tests sets): for a test
+        whose deletion has to be still going when it is paused. On this machine a thousand
+        files go in a few hundredths of a second.
 
         recent is names in the home, or whole paths, the last opened first, put on GTK's list of recent
         files (``recently-used.xbel`` in the home's data folder) as opened a minute apart.
@@ -549,12 +546,9 @@ class App:
         env.pop("GRUSTYFM_TEST_COPY_MBPS", None)
         if copy_limit:
             env["GRUSTYFM_TEST_COPY_MBPS"] = str(copy_limit)
-        env.pop("GRUSTYFM_TEST_DELETES_PER_SECOND", None)
-        if delete_pace:
-            env["GRUSTYFM_TEST_DELETES_PER_SECOND"] = str(delete_pace)
-        env.pop("GRUSTYFM_TEST_RESTORES_PER_SECOND", None)
-        if restore_pace:
-            env["GRUSTYFM_TEST_RESTORES_PER_SECOND"] = str(restore_pace)
+        env.pop("GRUSTYFM_TEST_ENTRIES_PER_SECOND", None)
+        if entry_pace:
+            env["GRUSTYFM_TEST_ENTRIES_PER_SECOND"] = str(entry_pace)
         if recent:
             self._plant_recent(env["XDG_DATA_HOME"], recent)
         self._config_home = env["XDG_CONFIG_HOME"]

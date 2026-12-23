@@ -30,7 +30,7 @@ src/
     move_ops.rs      — move, sequential traversal of the file list
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded;
                        the links' dialog too
-    link_ops.rs      — making links from the menu of files: the dialog's answer, made on the pool
+    link_ops.rs      — making links from the menu of files: the dialog's answer, an operation
     opening.rs       — what other programs hand over (`grustyfm <path>`): to the panels there are
     window_state.rs  — the window's size and the divider between the panels, kept between runs
     mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
@@ -38,7 +38,7 @@ src/
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
     history_window.rs — the history window: visits and file operations, one timeline
-    undo.rs          — undoing a file operation: Ctrl+Z, a toast's button, the history
+    undo.rs          — undoing a file operation, as an operation: Ctrl+Z, a toast's button, the history
     wastebasket.rs   — putting back from the wastebasket and emptying it: the menu, the bar
     column_chooser.rs — the preferences page of the file list: columns, dates, sorting
     context_menu.rs  — the file list's context menu: what it offers, the actions behind it
@@ -104,7 +104,7 @@ src/
   transfer_look.rs   — what the questions before a copy or a move go by: one look, off the main thread
   merge.rs           — what a merge finds already in the folder it pours into, and does with it
   copy_manager.rs    — carrying a copy plan out, with progress
-  deletion.rs        — deleting past the wastebasket: one walk, then each entry, counted
+  deletion.rs        — deleting: into the wastebasket by the item, past it one walk and each entry
   operations.rs      — the operations in the background: the queue by disks, sleep held off, the dock
   progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
   aside.rs           — calls to a server or a far disk, made so that they can be let go; how long
@@ -189,11 +189,11 @@ to exist on the machine — see "the locale is pinned" in tests/gui/CLAUDE.md �
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 334 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 338 passed.
 # What a GNOME 50 session is; see "the Wayland run" in tests/gui/CLAUDE.md.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~26 min → 329 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~26 min → 333 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single

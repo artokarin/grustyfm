@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::deletion::Deleted;
 use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::journal::{Journalled, Kind};
+use crate::operations;
+use crate::progress_dialog::OperationOutcome;
 use adw::prelude::*;
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, gio, glib};
 use libadwaita as adw;
-use libadwaita::ToastOverlay;
 use std::path::PathBuf;
 use tr::tr;
-use tracing::{debug, error, info};
+use tracing::debug;
 
 use super::AppWindow;
 
@@ -38,14 +40,6 @@ impl Doomed {
             path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         Doomed { path, name, folder: false }
     }
-}
-
-/// Whether the wastebasket refused a file because there is none where it is, rather than
-/// for something about the file. GIO's own word for it (`g_file_trash`): a system mount
-/// such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no trash folder can be
-/// made.
-fn no_wastebasket_there(error: &glib::Error) -> bool {
-    error.matches(gio::IOErrorEnum::NotSupported)
 }
 
 /// Why a deletion goes past the wastebasket — which is what its question says.
@@ -106,12 +100,10 @@ impl AppWindow {
         doomed: Vec<Doomed>,
         permanent: bool,
         source_panel: &FilePanel,
-        toast_overlay: &ToastOverlay,
     ) {
         let file_paths: Vec<PathBuf> = doomed.iter().map(|each| each.path.clone()).collect();
         let source_panel = source_panel.clone();
         let window_for_report = parent_window.clone();
-        let toast_overlay = toast_overlay.clone();
 
         // There is no wastebasket on a server: gvfs answers `trash` with "operation not
         // supported" while deleting works (measured on WebDAV). The selection comes from
@@ -163,13 +155,7 @@ impl AppWindow {
                 debug!("Delete cancelled");
                 return;
             }
-            Self::move_to_wastebasket(
-                doomed,
-                source_panel,
-                window_for_report,
-                toast_overlay,
-                Journalled::New,
-            );
+            Self::move_to_wastebasket(doomed, &source_panel, &window_for_report, Journalled::New);
         });
     }
 
@@ -276,117 +262,27 @@ impl AppWindow {
         });
     }
 
-    /// Moves the files to the wastebasket, which is gio's job and an asynchronous one.
+    /// Moves the files to the wastebasket, as an operation in the list: counted by the item,
+    /// paused and stopped there ([`crate::deletion::to_wastebasket`]).
     ///
-    /// A `gio trash` subprocess used to be run per file, synchronously on the UI thread,
-    /// which froze the window for the whole operation.
+    /// They used to go one after another with nothing on screen and nothing to stop them, and
+    /// the window closed meanwhile without asking: of a thousand files, those that had gone by
+    /// then were in no journal, and could not be brought back but by hand.
     ///
     /// `journalled` says whether this is a deletion of the user's or the undoing of a copy.
-    ///
-    /// What the wastebasket refuses for want of one where it is — `/dev/shm`, a disk with no
-    /// room for a trash folder — a deletion of the user's offers to delete past it, as
-    /// Nautilus does, rather than ending in an error with the file still there. What went
-    /// into the wastebasket is said after the answer, and is undone as ever; what was
-    /// deleted past it is an operation of its own. The undoing of a copy asks the same in its
-    /// own words: it used to end in that error, and Ctrl+Z stayed on the copy for good.
     pub(super) fn move_to_wastebasket(
         doomed: Vec<Doomed>,
-        source_panel: FilePanel,
-        parent_window: ApplicationWindow,
-        toast_overlay: ToastOverlay,
+        source_panel: &FilePanel,
+        parent_window: &ApplicationWindow,
         journalled: Journalled,
     ) {
-        glib::spawn_future_local(async move {
-            let began = crate::utils::now();
-            let mut gone = Vec::new();
-            let mut failures = Vec::new();
-            let mut refused = Vec::new();
-
-            for each in &doomed {
-                match crate::gfile::file(&each.path).trash_future(glib::Priority::DEFAULT).await {
-                    Ok(()) => {
-                        info!(path = %each.path.display(), "File moved to trash");
-                        gone.push(each.path.clone());
-                    }
-                    Err(error) => {
-                        error!(path = %each.path.display(), %error, "Failed to move file to trash");
-                        if no_wastebasket_there(&error) {
-                            refused.push(each.clone());
-                        } else {
-                            failures.push((each.path.clone(), error.to_string()));
-                        }
-                    }
-                }
-            }
-
-            source_panel.refresh();
-            // A panel at the wastebasket's top shows what came in; on a stick's own trash,
-            // nothing else would.
-            if let Some(window) = parent_window.downcast_ref::<AppWindow>() {
-                window.refresh_wastebasket();
-            }
-            let ending = TrashEnding {
-                asked: doomed.len() - refused.len(),
-                gone,
-                failures,
-                journalled,
-                began,
-                parent_window,
-                toast_overlay,
-            };
-            if refused.is_empty() {
-                ending.say();
-                return;
-            }
-
-            let window = ending.parent_window.clone();
-            if let Journalled::UndoOf(id) = journalled {
-                let body = tr!(
-                    "There is no wastebasket where the copies are, so they will be deleted permanently."
-                );
-                Self::ask_to_undo_copy(&window, &body, &tr!("Delete"), move |yes| {
-                    // An undoing ends once: with the deletion, or here.
-                    if yes {
-                        ending.say_failures();
-                        Self::delete_permanently(
-                            refused,
-                            Why::NoWastebasket,
-                            &source_panel,
-                            &ending.parent_window,
-                            journalled,
-                        );
-                    } else if ending.asked == 0 {
-                        crate::journal::end_undo(id, None);
-                    } else {
-                        crate::journal::undo_in_part();
-                        ending.say();
-                    }
-                });
-                return;
-            }
-
-            let to_delete = refused.clone();
-            Self::confirm_permanent(&window, &refused, Why::NoWastebasket, move |yes| {
-                if yes {
-                    Self::delete_permanently(
-                        to_delete,
-                        Why::NoWastebasket,
-                        &source_panel,
-                        &ending.parent_window,
-                        Journalled::New,
-                    );
-                }
-                if ending.asked > 0 {
-                    ending.say();
-                }
-            });
-        });
+        let title = trashing_title(&names_of(&doomed));
+        Self::begin_deletion(Kind::Trash, title, doomed, source_panel, parent_window, journalled);
     }
 
     /// Deletes `doomed` for good, each with everything under it, as an operation in the
     /// list: its progress counted by the entry, a pause, a cancellation, the question before
-    /// the last window closes — what a copy has. [`crate::deletion`] does it, on the
-    /// operation's thread of its own.
+    /// the last window closes — what a copy has. [`crate::deletion::delete`] does it.
     ///
     /// It used to be a walk of unknown size on the shared pool, with nothing on screen and
     /// no way to stop it: a tree on a server took minutes, and a few of them left no thread
@@ -403,212 +299,204 @@ impl AppWindow {
         parent_window: &ApplicationWindow,
         journalled: Journalled,
     ) {
-        let title = deletion_title(&doomed, why);
-        let file_paths: Vec<PathBuf> = doomed.into_iter().map(|each| each.path).collect();
-        let source_panel = source_panel.clone();
-        let parent_window = parent_window.clone();
+        let title = match why {
+            Why::Emptying => tr!("Emptying the wastebasket"),
+            _ => deleting_title(&names_of(&doomed)),
+        };
+        Self::begin_deletion(Kind::Delete, title, doomed, source_panel, parent_window, journalled);
+    }
 
-        crate::operations::begin(
-            crate::operations::Kind::Delete,
+    /// Begins the operation: into the wastebasket for [`Kind::Trash`], else for good.
+    fn begin_deletion(
+        kind: Kind,
+        title: String,
+        doomed: Vec<Doomed>,
+        source_panel: &FilePanel,
+        parent_window: &ApplicationWindow,
+        journalled: Journalled,
+    ) {
+        let (listed_as, delete): (_, fn(&[PathBuf], &_) -> Deleted) = match kind {
+            Kind::Trash => (operations::Kind::Trash, crate::deletion::to_wastebasket),
+            _ => (operations::Kind::Delete, crate::deletion::delete),
+        };
+        let paths: Vec<PathBuf> = doomed.iter().map(|each| each.path.clone()).collect();
+        let source_panel = source_panel.clone();
+        let began_in = parent_window.clone();
+        Self::run_operation(
+            listed_as,
             title,
-            crate::operations::Footprint::Delete,
-            move |id, progress| {
-                // The widgets go to the worker and back untouched: a `ThreadGuard` is Send
-                // for any T, and opens only on the main thread, where the answer is handled.
-                let ui = glib::thread_guard::ThreadGuard::new((source_panel, parent_window));
-                let began = crate::utils::now();
-                crate::thread_pool::spawn_own("operation", move || {
-                    let deleted = crate::deletion::delete(&file_paths, &progress);
-                    glib::idle_add_once(move || {
-                        let (source_panel, parent_window) = ui.into_inner();
-                        Self::finish_permanent_deletion(
-                            id,
-                            journalled,
-                            began,
-                            &file_paths,
-                            deleted,
-                            &source_panel,
-                            &parent_window,
-                        );
-                    });
-                });
+            move |progress| delete(&paths, progress),
+            move |id, began, deleted| {
+                let ending = Ending { kind, journalled, began, doomed, deleted };
+                Self::deletion_ended(id, ending, &source_panel, &began_in);
             },
         );
     }
 
-    /// The end of a permanent deletion, on the main thread: the operation ended, the panels
-    /// read again, the journal and what the user is told. In the window it began in — or,
-    /// that one closed, in another ([`AppWindow::reporting_window`]).
-    fn finish_permanent_deletion(
-        id: crate::operations::Id,
-        journalled: Journalled,
-        began: i64,
-        asked: &[PathBuf],
-        deleted: crate::deletion::Deleted,
+    /// The end of a deletion, on the main thread: the journal, the operation ended, the panels
+    /// read again and what the user is told. In the window it began in — or, that one closed,
+    /// in another ([`AppWindow::reporting_window`]).
+    ///
+    /// What the wastebasket refused for want of one where it is — `/dev/shm`, a disk with no
+    /// room for a trash folder — is asked about: whether to delete it past it, as Nautilus
+    /// does, rather than ending in an error with the file still there. **What went is
+    /// journalled before that**, and said after the answer: it used to wait for the answer
+    /// too, and a window closed over the question had it in no journal.
+    fn deletion_ended(
+        id: operations::Id,
+        ending: Ending,
         source_panel: &FilePanel,
         began_in: &ApplicationWindow,
     ) {
-        use crate::progress_dialog::OperationOutcome;
-        crate::operations::end(
-            id,
-            match (deleted.failures.first(), deleted.cancelled) {
-                (Some((_, error)), _) => OperationOutcome::Failed(error.clone()),
-                (None, true) => OperationOutcome::Cancelled,
-                (None, false) => OperationOutcome::Completed,
-            },
-        );
+        let refused = ending.to_ask_about();
+        // The undoing of a copy ends once, after the answer.
+        let undoing = matches!(ending.journalled, Journalled::UndoOf(_));
+        let noted = if undoing && !refused.is_empty() { None } else { ending.journal() };
+        operations::end(id, ending.outcome());
 
-        let reporting = AppWindow::reporting_window(began_in);
-        if let Some(window) = &reporting {
-            if window.upcast_ref::<ApplicationWindow>() == began_in {
-                // A folder of the wastebasket may be what went: that panel is the
-                // wastebasket's to read again, up to its top.
-                if !source_panel.in_wastebasket() {
-                    source_panel.refresh();
-                }
-            } else {
-                let mut folders: Vec<&std::path::Path> =
-                    asked.iter().filter_map(|path| path.parent()).collect();
-                folders.sort();
-                folders.dedup();
-                for folder in folders {
-                    window.refresh_showing(folder);
-                }
+        let Some(window) = AppWindow::reporting_window(began_in) else {
+            // Nobody to ask: what was refused stays.
+            if undoing && !refused.is_empty() {
+                crate::journal::undo_in_part();
+                ending.journal();
             }
-            window.refresh_wastebasket();
-        }
-
-        let tally = Tally {
-            asked: asked.len(),
-            gone: &deleted.gone,
-            in_part: &deleted.in_part,
-            failures: &deleted.failures,
-            stopped: deleted.cancelled.then_some((deleted.done, deleted.total)),
+            return;
         };
-        match &reporting {
-            Some(window) => Self::finish_deletion(
-                journalled,
-                Kind::Delete,
-                began,
-                tally,
-                window.upcast_ref(),
-                &window.imp().toast_overlay,
-            ),
-            // No window left to say it in: the journal still has to hear of it.
-            None => {
-                Self::journal_ending(journalled, Kind::Delete, began, &tally);
+        if window.upcast_ref::<ApplicationWindow>() == began_in {
+            // A folder of the wastebasket may be what went: that panel is the
+            // wastebasket's to read again, up to its top.
+            if !source_panel.in_wastebasket() {
+                source_panel.refresh();
             }
+        } else {
+            let mut folders: Vec<&std::path::Path> =
+                ending.doomed.iter().filter_map(|each| each.path.parent()).collect();
+            folders.sort();
+            folders.dedup();
+            for folder in folders {
+                window.refresh_showing(folder);
+            }
+        }
+        // A panel at the wastebasket's top shows what came in; on a stick's own trash,
+        // nothing else would.
+        window.refresh_wastebasket();
+
+        if refused.is_empty() {
+            window.say_deleted(id, &ending, noted);
+        } else if undoing {
+            window.ask_about_refused_copies(id, ending, refused, source_panel);
+        } else {
+            window.ask_about_refused(id, ending, noted, refused, source_panel);
         }
     }
 
-    /// Journals a deletion and says how it went — or, for the undoing of a copy, marks the
-    /// copy undone and says that.
-    fn finish_deletion(
-        journalled: Journalled,
-        kind: Kind,
-        began: i64,
-        tally: Tally,
-        parent_window: &ApplicationWindow,
-        toast_overlay: &ToastOverlay,
+    /// Offers to delete `refused`, which there is no wastebasket for, past it. That is an
+    /// operation of its own; what went into the wastebasket, `noted` in the journal, is said
+    /// after the answer.
+    fn ask_about_refused(
+        &self,
+        id: operations::Id,
+        ending: Ending,
+        noted: Option<u64>,
+        refused: Vec<Doomed>,
+        source_panel: &FilePanel,
     ) {
-        let permanent = kind == Kind::Delete;
-        let journalled_as = Self::journal_ending(journalled, kind, began, &tally);
-        if !tally.failures.is_empty() {
-            Self::report_delete_result(parent_window, toast_overlay, &tally, permanent, None);
+        let (window, source_panel) = (self.clone(), source_panel.clone());
+        let to_delete = refused.clone();
+        Self::confirm_permanent(self.upcast_ref(), &refused, Why::NoWastebasket, move |yes| {
+            if yes {
+                Self::delete_permanently(
+                    to_delete,
+                    Why::NoWastebasket,
+                    &source_panel,
+                    window.upcast_ref(),
+                    Journalled::New,
+                );
+            }
+            if ending.asked() > 0 {
+                window.say_deleted(id, &ending, noted);
+            }
+        });
+    }
+
+    /// [`Self::ask_about_refused`] for the undoing of a copy, in its own words. It used to end
+    /// in an error, and Ctrl+Z stayed on the copy for good.
+    fn ask_about_refused_copies(
+        &self,
+        id: operations::Id,
+        ending: Ending,
+        refused: Vec<Doomed>,
+        source_panel: &FilePanel,
+    ) {
+        let (window, source_panel) = (self.clone(), source_panel.clone());
+        let body = tr!(
+            "There is no wastebasket where the copies are, so they will be deleted permanently."
+        );
+        Self::ask_to_undo_copy(self.upcast_ref(), &body, &tr!("Delete"), move |yes| {
+            if yes {
+                if !ending.deleted.failures.is_empty() {
+                    crate::journal::undo_in_part();
+                    window.say_not_deleted(id, &ending);
+                }
+                Self::delete_permanently(
+                    refused,
+                    Why::NoWastebasket,
+                    &source_panel,
+                    window.upcast_ref(),
+                    ending.journalled,
+                );
+            } else {
+                crate::journal::undo_in_part();
+                ending.journal();
+                if ending.asked() > 0 {
+                    window.say_deleted(id, &ending, None);
+                }
+            }
+        });
+    }
+
+    /// Says how the deletion went; `noted` is its id in the journal, for undoing it.
+    fn say_deleted(&self, id: operations::Id, ending: &Ending, noted: Option<u64>) {
+        let Deleted { gone, failures, cancelled, done, total, .. } = &ending.deleted;
+        let permanent = ending.kind == Kind::Delete;
+        if !failures.is_empty() {
+            self.say_not_deleted(id, ending);
             return;
         }
-        if let Some((done, total)) = tally.stopped {
-            // What went is gone for good, so how far it got is said; nothing gone, nothing to say.
-            if done > 0 {
-                toast_overlay.add_toast(crate::ui::toast(&tr!(
-                    "Deletion stopped: {} of {} deleted",
-                    done,
-                    total
-                )));
+        let message = match (ending.journalled, *cancelled) {
+            // How far it got; nothing gone, nothing to say.
+            (_, true) if *done == 0 => return,
+            (_, true) if permanent => {
+                tr!("Deletion stopped: {} of {} deleted", done, total)
             }
-            return;
-        }
-        match journalled {
-            Journalled::New => {
-                let undo = (!permanent).then_some(journalled_as).flatten();
-                Self::report_delete_result(parent_window, toast_overlay, &tally, permanent, undo);
+            (_, true) => tr!("Moving to the wastebasket stopped: {} of {} moved", done, total),
+            // Two whole sentences rather than one with a word swapped in: what happened is
+            // different in each case, and Russian inflects the noun after the verb.
+            (Journalled::New, false) if permanent => {
+                tr!("{n} item deleted permanently" | "{n} items deleted permanently" % gone.len())
             }
-            Journalled::UndoOf(_) => {
-                let done = tally.gone.len();
-                let message = if permanent {
-                    tr!("Copy undone: {n} copy deleted" | "Copy undone: {n} copies deleted" % done)
-                } else {
-                    tr!("Copy undone: {n} copy moved to the wastebasket"
-                        | "Copy undone: {n} copies moved to the wastebasket" % done)
-                };
-                toast_overlay.add_toast(crate::ui::toast(&message));
+            (Journalled::New, false) => tr!("{n} item moved to the wastebasket"
+                | "{n} items moved to the wastebasket" % gone.len()),
+            (Journalled::UndoOf(_), false) if permanent => {
+                tr!("Copy undone: {n} copy deleted"
+                    | "Copy undone: {n} copies deleted" % gone.len())
             }
+            (Journalled::UndoOf(_), false) => tr!("Copy undone: {n} copy moved to the wastebasket"
+                | "Copy undone: {n} copies moved to the wastebasket" % gone.len()),
+        };
+        // What went into the wastebasket can be brought back, stopped halfway too.
+        match noted.filter(|_| !permanent) {
+            Some(noted) => self.show_toast_with_undo(&message, noted),
+            None => self.show_toast(&message),
         }
     }
 
-    /// What the journal keeps of a deletion: a new operation, its id returned — or the
-    /// copy it undid marked undone, in part where only part went.
-    ///
-    /// A folder deleted in part is kept with those gone whole: what was in it is gone for good,
-    /// and Ctrl+Z says so rather than undoing what was done before it. And a copy on a server
-    /// taken away in part is undone in part: it is not what was copied any more, and undoing it
-    /// again would keep it for changed, each time.
-    fn journal_ending(
-        journalled: Journalled,
-        kind: Kind,
-        began: i64,
-        tally: &Tally,
-    ) -> Option<u64> {
-        use crate::journal::{Item, Operation, Outcome};
-        match journalled {
-            Journalled::New => {
-                // Titled now, while the panel's Drive titles still name them.
-                let went = tally.gone.iter().chain(tally.in_part);
-                let items = went.map(|path| Item::new(Some(path), None, false)).collect();
-                let outcome = match (tally.failures.first(), tally.stopped) {
-                    (Some((_, error)), _) => Outcome::Failed(error.clone()),
-                    (None, Some(_)) => Outcome::Cancelled,
-                    (None, None) => Outcome::Completed,
-                };
-                crate::journal::record(Operation::new(kind, began, items, tally.asked, outcome))
-            }
-            Journalled::UndoOf(id) => {
-                let partly = !tally.failures.is_empty() || tally.stopped.is_some();
-                let went = !tally.gone.is_empty() || !tally.in_part.is_empty();
-                crate::journal::end_undo(id, went.then_some(partly));
-                None
-            }
-        }
-    }
-
-    /// Tells the user how the deletion went.
+    /// Says what would not go, and why.
     ///
     /// Errors used to go to the log and nowhere else: the user pressed F8 and got
     /// neither a result nor any explanation of why the file was still there.
-    fn report_delete_result(
-        parent_window: &ApplicationWindow,
-        toast_overlay: &ToastOverlay,
-        tally: &Tally,
-        permanent: bool,
-        undo: Option<u64>,
-    ) {
-        let (total, failures) = (tally.asked, tally.failures);
-        if failures.is_empty() {
-            // Two whole sentences rather than one with a word swapped in: what happened is
-            // different in each case, and Russian inflects the noun after the verb.
-            let message = if permanent {
-                tr!("{n} item deleted permanently" | "{n} items deleted permanently" % total)
-            } else {
-                tr!("{n} item moved to the wastebasket"
-                    | "{n} items moved to the wastebasket" % total)
-            };
-            toast_overlay.add_toast(match undo {
-                Some(id) => super::undo::undo_toast(&message, id),
-                None => crate::ui::toast(&message),
-            });
-            return;
-        }
-
+    fn say_not_deleted(&self, id: operations::Id, ending: &Ending) {
+        let Deleted { gone, failures, .. } = &ending.deleted;
         let details = failures
             .iter()
             .map(|(path, error)| format!("  {} — {}", path.display(), error))
@@ -617,83 +505,104 @@ impl AppWindow {
 
         // What went, not what did not fail: a deletion stopped halfway reached some of them
         // not at all.
-        let message = if tally.gone.is_empty() {
+        let message = if gone.is_empty() {
             tr!("Could not delete:\n{}", details)
         } else {
-            tr!("Deleted {} of {}. Could not delete:\n{}", tally.gone.len(), total, details)
+            tr!("Deleted {} of {}. Could not delete:\n{}", gone.len(), ending.asked(), details)
         };
-
-        Self::show_error_dialog(parent_window, &tr!("Deletion error"), &message);
+        self.say_operation_failed(id, &tr!("Deletion error"), &message);
     }
 }
 
-/// How a deletion ended, as the journal and the user are told: of how many items asked
-/// for, which went, which went in part, which would not and why, and — stopped by the user —
-/// how many entries had gone of how many.
-struct Tally<'a> {
-    asked: usize,
-    gone: &'a [PathBuf],
-    in_part: &'a [PathBuf],
-    failures: &'a [(PathBuf, String)],
-    stopped: Option<(u64, u64)>,
-}
-
-/// What came of moving files to the wastebasket, but for those it refused for want of one:
-/// kept to be said once the question about them is answered.
-struct TrashEnding {
-    asked: usize,
-    gone: Vec<PathBuf>,
-    failures: Vec<(PathBuf, String)>,
+/// How a deletion ended, as the journal and the user are told.
+struct Ending {
+    /// Into the wastebasket, or for good.
+    kind: Kind,
     journalled: Journalled,
     began: i64,
-    parent_window: ApplicationWindow,
-    toast_overlay: ToastOverlay,
+    /// What was to go.
+    doomed: Vec<Doomed>,
+    deleted: Deleted,
 }
 
-impl TrashEnding {
-    fn tally(&self) -> Tally<'_> {
-        Tally {
-            asked: self.asked,
-            gone: &self.gone,
-            // Into the wastebasket an item goes whole or not at all.
-            in_part: &[],
-            failures: &self.failures,
-            stopped: None,
+impl Ending {
+    /// How many items it was about: those there is no wastebasket for are another deletion's.
+    fn asked(&self) -> usize {
+        self.doomed.len() - self.deleted.refused.len()
+    }
+
+    /// The items there is no wastebasket for, whose deletion for good is asked about — unless
+    /// the user has stopped it all.
+    fn to_ask_about(&self) -> Vec<Doomed> {
+        if self.deleted.cancelled {
+            return Vec::new();
+        }
+        let refused = |each: &&Doomed| self.deleted.refused.contains(&each.path);
+        self.doomed.iter().filter(refused).cloned().collect()
+    }
+
+    /// How it ends in the operations' list. With a question to follow it is not done yet, and
+    /// has nothing to say.
+    fn outcome(&self) -> OperationOutcome {
+        match self.deleted.failures.first() {
+            Some((_, error)) => OperationOutcome::Failed(error.clone()),
+            None if self.deleted.cancelled || !self.deleted.refused.is_empty() => {
+                OperationOutcome::Cancelled
+            }
+            None => OperationOutcome::Completed,
         }
     }
 
-    /// Journals it and says how it went.
-    fn say(&self) {
-        AppWindow::finish_deletion(
-            self.journalled,
-            Kind::Trash,
-            self.began,
-            self.tally(),
-            &self.parent_window,
-            &self.toast_overlay,
-        );
-    }
-
-    /// Says what could not be moved, if anything, of an undoing that goes on without it.
-    fn say_failures(&self) {
-        if !self.failures.is_empty() {
-            crate::journal::undo_in_part();
-            AppWindow::report_delete_result(
-                &self.parent_window,
-                &self.toast_overlay,
-                &self.tally(),
-                false,
-                None,
-            );
+    /// What the journal keeps of it: a new operation, its id returned — or the copy it undid
+    /// marked undone, in part where only part went.
+    ///
+    /// A folder deleted in part is kept with those gone whole: what was in it is gone for good,
+    /// and Ctrl+Z says so rather than undoing what was done before it. And a copy on a server
+    /// taken away in part is undone in part: it is not what was copied any more, and undoing it
+    /// again would keep it for changed, each time.
+    fn journal(&self) -> Option<u64> {
+        use crate::journal::{Item, Operation, Outcome};
+        let Deleted { gone, in_part, failures, cancelled, .. } = &self.deleted;
+        match self.journalled {
+            Journalled::New => {
+                // Titled now, while the panel's Drive titles still name them.
+                let went = gone.iter().chain(in_part);
+                let items = went.map(|path| Item::new(Some(path), None, false)).collect();
+                let outcome = match failures.first() {
+                    Some((_, error)) => Outcome::Failed(error.clone()),
+                    None if *cancelled => Outcome::Cancelled,
+                    None => Outcome::Completed,
+                };
+                let operation = Operation::new(self.kind, self.began, items, self.asked(), outcome);
+                crate::journal::record(operation)
+            }
+            Journalled::UndoOf(id) => {
+                let partly = !failures.is_empty() || *cancelled;
+                let went = !gone.is_empty() || !in_part.is_empty();
+                crate::journal::end_undo(id, went.then_some(partly));
+                None
+            }
         }
     }
 }
 
-/// What the operations' list calls a permanent deletion.
-fn deletion_title(doomed: &[Doomed], why: Why) -> String {
-    match doomed {
-        _ if why == Why::Emptying => tr!("Emptying the wastebasket"),
-        [one] => tr!("Deleting \"{}\"", one.name),
+fn names_of(doomed: &[Doomed]) -> Vec<String> {
+    doomed.iter().map(|each| each.name.clone()).collect()
+}
+
+/// What the operations' list calls putting items of these names into the wastebasket.
+pub(super) fn trashing_title(names: &[String]) -> String {
+    match names {
+        [one] => tr!("Moving \"{}\" to the wastebasket", one),
+        many => tr!("Moving {n} item to the wastebasket"
+            | "Moving {n} items to the wastebasket" % many.len()),
+    }
+}
+
+/// What the operations' list calls deleting items of these names for good.
+pub(super) fn deleting_title(names: &[String]) -> String {
+    match names {
+        [one] => tr!("Deleting \"{}\"", one),
         many => tr!("Deleting {n} item" | "Deleting {n} items" % many.len()),
     }
 }
@@ -759,15 +668,6 @@ mod tests {
 
     fn doomed(name: &str) -> Doomed {
         Doomed { path: PathBuf::from("/tmp").join(name), name: name.to_owned(), folder: false }
-    }
-
-    #[test]
-    fn only_the_want_of_a_wastebasket_offers_deleting_past_it() {
-        let error = |kind| glib::Error::new(kind, "whatever the backend says");
-        assert!(no_wastebasket_there(&error(gio::IOErrorEnum::NotSupported)));
-        assert!(!no_wastebasket_there(&error(gio::IOErrorEnum::PermissionDenied)));
-        assert!(!no_wastebasket_there(&error(gio::IOErrorEnum::NotFound)));
-        assert!(!no_wastebasket_there(&error(gio::IOErrorEnum::Busy)));
     }
 
     #[test]

@@ -21,13 +21,12 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
   `gio::spawn_blocking`, which is Gio's own pool and not ours.
 
-  **So no operation is in it at all**: a copy, a move, the MD5 pass and a deletion past the
-  wastebasket each have a thread of their own (`thread_pool::spawn_own`), and so do the walks
-  of unknown size outside the queue — a folder counted for its properties, what is put back
-  from the wastebasket, an undo item by item, the reading again of a search's results, the
-  links made from the menu, the look at the items before F5 and F6: each is a call to its
-  backend, and a server
-  that stops answering held a thread of the pool for as long as it liked. A permanent
+  **So no operation is in it at all** — neither a copy, nor F8, nor an undo: each has a thread
+  of its own (`thread_pool::spawn_own`), and so do the walks of unknown size outside the
+  queue — a folder counted for its properties, the reading again of a search's results, the
+  look at the items before F5 and F6, at the copies before they are undone: each is a call to
+  its backend, and a server that stops answering held a thread of the pool for as long as it
+  liked. A permanent
   deletion used to be a walk on the pool, with nothing on screen and no way to stop it. A
   paused operation parks its thread
   on a `Condvar` (`PauseGate` in [progress_dialog.rs](../../src/progress_dialog.rs)) for as long
@@ -105,7 +104,7 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   it touch widgets directly, with no `ThreadGuard`.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
-- **File operations**: a copy, a move, the MD5 pass and a deletion past the wastebasket on a thread of their own (`thread_pool::spawn_own`); the short ones — a listing, the wastebasket's included, with the read's cancellable — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
+- **File operations**: whatever is in the operations' list on a thread of its own (`thread_pool::spawn_own`); the short ones — a listing, the wastebasket's included, with the read's cancellable — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
 - **Panel refresh**: happens in those completion callbacks, when the folder's watch
   reports a change (see "The panel's folder is watched" in [navigation.md](navigation.md)), and by hand — never on a timer. By hand is each panel's
   button between the history's and the path, and Ctrl+R (Total Commander's, Double

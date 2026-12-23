@@ -30,6 +30,7 @@ use tr::tr;
 
 use gtk::glib;
 
+use crate::progress_dialog::{MultiFileProgressReporter, Steps};
 use crate::remote::Crumb;
 
 /// How the wastebasket's top is written: what the path entry shows, and takes back.
@@ -515,10 +516,7 @@ pub struct Restored {
 /// ("Preparing..." in the operations' list), then each item counted, the pause and the
 /// cancellation looked at before each, and the cancellation reaching the move in flight.
 /// Blocking: on the operation's thread of its own.
-pub fn restore_items(
-    items: &[PathBuf],
-    progress: &crate::progress_dialog::MultiFileProgressReporter,
-) -> Restored {
+pub fn restore_items(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Restored {
     let mut outcome = Restored::default();
     let contents = match Contents::read(&progress.cancellable) {
         Ok(contents) => contents,
@@ -538,13 +536,11 @@ pub fn restore_items(
         }
     };
     outcome.total = items.len() as u64;
-    progress.set_total(0, outcome.total);
-
-    let mut pace = test_pace().map(crate::copy_manager::Pace::new);
+    let mut steps = Steps::new(progress, items.len());
     // After a restore that was stopped too: what it had put back is out of the wastebasket.
     let _settle = Settle(progress.patience.over());
     for path in items {
-        if progress.checkpoint() {
+        if !steps.go_on() {
             outcome.cancelled = true;
             break;
         }
@@ -555,7 +551,7 @@ pub fn restore_items(
         match result {
             Ok(original) => {
                 outcome.done += 1;
-                progress.complete_current_file();
+                steps.done();
                 outcome.restored.push((path.clone(), original));
             }
             Err(RestoreError::Io(error)) if progress.is_cancelled() => {
@@ -564,12 +560,6 @@ pub fn restore_items(
                 break;
             }
             Err(error) => outcome.failures.push((path.clone(), error)),
-        }
-        if let Some(pace) = pace.as_mut()
-            && !pace.wait(1, &|| progress.checkpoint())
-        {
-            outcome.cancelled = true;
-            break;
         }
     }
     outcome
@@ -580,7 +570,8 @@ pub fn restore_items(
 const JUST_DELETED: i64 = 5;
 
 /// Puts each of `originals` back where it was, from the wastebasket it went into between
-/// `began` and `ended` — undoing F8 — and says how each went, in the same order. Blocking.
+/// `began` and `ended` — undoing F8, as an operation — and says how each went, in the same
+/// order: `None` for one that was not reached before it was called off. Blocking.
 ///
 /// The wastebasket is read once. What is not in it is looked for again, for a couple of
 /// seconds, only where the F8 ended a moment ago: gvfsd-trash may not list it yet. An F8 of
@@ -590,24 +581,24 @@ pub fn restore_all(
     originals: &[PathBuf],
     began: i64,
     ended: i64,
-    cancellable: &gio::Cancellable,
-) -> Vec<Result<(), RestoreError>> {
+    progress: &MultiFileProgressReporter,
+) -> Vec<Option<Result<(), RestoreError>>> {
     let mut results: Vec<Option<Result<(), RestoreError>>> =
         originals.iter().map(|_| None).collect();
-    let _settle = Settle(cancellable);
+    let mut steps = Steps::new(progress, originals.len());
+    // Called off too: what it had put back is out of the wastebasket.
+    let _settle = Settle(progress.patience.over());
     let mut tries = 0;
     loop {
-        let contents = match Contents::read(cancellable) {
+        let contents = match Contents::read(&progress.cancellable) {
             Ok(contents) => contents,
+            Err(_) if progress.is_cancelled() => return results,
             Err(error) => {
                 let message = error.to_string();
+                let failed = || Err(RestoreError::Io(std::io::Error::other(message.clone())));
                 return results
                     .into_iter()
-                    .map(|result| {
-                        result.unwrap_or_else(|| {
-                            Err(RestoreError::Io(std::io::Error::other(message.clone())))
-                        })
-                    })
+                    .map(|result| result.or_else(|| Some(failed())))
                     .collect();
             }
         };
@@ -615,8 +606,18 @@ pub fn restore_all(
             if result.is_some() {
                 continue;
             }
-            if let Some(item) = contents.chosen(original, began, ended) {
-                *result = Some(put_back(item, original, cancellable));
+            let Some(item) = contents.chosen(original, began, ended) else { continue };
+            if !steps.go_on() {
+                return results;
+            }
+            match put_back(item, original, &progress.cancellable) {
+                Err(RestoreError::Io(_)) if progress.is_cancelled() => return results,
+                back => {
+                    if back.is_ok() {
+                        steps.done();
+                    }
+                    *result = Some(back);
+                }
             }
         }
         tries += 1;
@@ -627,22 +628,7 @@ pub fn restore_all(
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    results.into_iter().map(|result| result.unwrap_or(Err(RestoreError::NotThere))).collect()
-}
-
-/// The environment variable that holds putting back from the wastebasket to so many items a
-/// second — for the GUI tests, and nothing else sets it: a restore paused in a test has to
-/// be still going when the pause arrives.
-const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_RESTORES_PER_SECOND";
-
-/// The pace the tests ask for, in items a second; `None` everywhere else.
-fn test_pace() -> Option<u64> {
-    static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    *PACE.get_or_init(|| {
-        crate::utils::test_hook(TEST_PACE_VARIABLE)
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|per_second| *per_second > 0)
-    })
+    results.into_iter().map(|result| result.or(Some(Err(RestoreError::NotThere)))).collect()
 }
 
 /// Moves `item` out of the wastebasket to `original`, through gvfs: `g_file_move` from its

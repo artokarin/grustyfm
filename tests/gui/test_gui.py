@@ -4396,6 +4396,109 @@ def _trashed(app):
     return sorted(os.listdir(files)) if os.path.isdir(files) else []
 
 
+# Sixty at two a second are half a minute, of which a test waits for a few seconds: a slow CI
+# machine takes that long to get as far as the pause.
+SIXTY = [f"f{number:02}.txt" for number in range(60)]
+
+
+def _all_sixty_into_the_wastebasket(app):
+    app.press("a", mods=["ctrl"])
+    app.press("F8")
+    app.click("Удалить", root=app.wait_for_dialog("Удалить 60 элементов?"))
+
+
+def _counted(app, starts):
+    """The list says how many of the sixty it has done, in a line that starts so."""
+    _wait_until(
+        lambda: any(text.startswith(starts) and " из 60" in text for text in _labels_in_the_list(app)),
+        f"the list has no line {starts!r}",
+    )
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
+def test_f8_is_an_operation_that_pauses_and_stops_and_ctrl_z_puts_back_what_went():
+    """F8 goes in the operations' list: counted, held by "Пауза", stopped by "Отменить". What
+    went by then is in the wastebasket and in the journal, and Ctrl+Z brings back just that —
+    an operation of its own, called what it does.
+
+    It went on with nothing on screen and no way to stop it, and nothing of it was noted until
+    the last file had gone."""
+    with App(files=SIXTY, entry_pace=2) as app:
+        _all_sixty_into_the_wastebasket(app)
+        title = "Перемещение в корзину 60 элементов"
+        buttons = app.open_operations()
+        assert f"Отменить: {title}" in buttons, buttons
+        assert not any(name.startswith("Подробнее:") for name in buttons), buttons
+        _counted(app, "В корзине ")
+
+        # Eight, for the undoing of them to last until the list is looked at.
+        _wait_until(lambda: len(_trashed(app)) >= 8, "the files are not going")
+        app.click_operation("Пауза", title)
+        time.sleep(0.7)
+        held = len(_trashed(app))
+        time.sleep(1.5)
+        assert held < 60, "the deletion was over before the pause"
+        assert len(_trashed(app)) == held, "the deletion went on through the pause"
+
+        app.click_operation("Отменить", title)
+        app.wait_for_operations_done()
+        gone = _trashed(app)
+        assert len(gone) < 60, "nothing was left to stop"
+        assert sorted(gone + [name for name in SIXTY if app.exists(name)]) == SIXTY
+        said = f"Перемещение в корзину остановлено: перемещено {len(gone)} из 60"
+        _wait_until(lambda: said in _labels_in_the_list(app), "no toast said how far it got")
+
+        # Open, the list takes the keys; it goes a moment after the last operation.
+        _wait_until(lambda: app.operations_button() is None, "the operations' list never went")
+        app.press("z", mods=["ctrl"])
+        buttons = app.open_operations()
+        assert any(name.startswith("Отменить: Восстановление ") for name in buttons), buttons
+        _wait_until(lambda: all(app.exists(name) for name in SIXTY), "not all came back", timeout=60)
+        assert _trashed(app) == []
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
+def test_closing_the_window_in_the_middle_of_f8_asks_and_keeps_what_went_in_the_journal():
+    """The window closed at once, and what had gone into the wastebasket by then was noted
+    nowhere: neither Ctrl+Z nor the history knew of it."""
+    with App(files=SIXTY, entry_pace=2) as app:
+        _all_sixty_into_the_wastebasket(app)
+        _wait_until(lambda: len(_trashed(app)) >= 2, "nothing went into the wastebasket")
+        app.request_close()
+        question = app.wait_for_dialog("Операции с файлами ещё идут")
+        app.click("Прервать и закрыть", root=question)
+        code, output = app.wait_for_exit()
+        assert code == 0, f"the application exited with {code}:\n{output}"
+        gone = _trashed(app)
+        assert 2 <= len(gone) < 60, f"{len(gone)} of the 60 went"
+        with open(app.operations_file()) as fh:
+            journal = fh.read()
+        noted = [name for name in SIXTY if f"/{name}'" in journal]
+        assert noted == gone, f"the journal has {noted}"
+
+
+@NEEDS_KEYBOARD
+def test_what_f8_could_not_take_is_said_and_then_done_with():
+    """The operation fails, and says so in a dialog; read, it leaves the operations' list — a
+    warning stayed in the header bar for what had been read already."""
+    with App(files=["held/a.txt"]) as app:
+        app.enter("held")
+        app.wait_for_file_in_panel("a.txt")
+        os.chmod(app.path("held"), 0o555)
+        try:
+            app.focus_row("a.txt")
+            app.press("F8")
+            app.click("Удалить", root=app.wait_for_dialog('Удалить файл "a.txt"?'))
+            app.click("ОК", root=app.wait_for_dialog("Ошибка удаления"))
+            app.wait_for_dialog_closed("Ошибка удаления")
+            _wait_until(lambda: app.operations_button() is None, "the failure stayed in the header bar")
+            assert app.exists("held", "a.txt")
+        finally:
+            os.chmod(app.path("held"), 0o755)
+
+
 @NEEDS_KEYBOARD
 def test_shift_f8_deletes_past_the_wastebasket(app):
     app.focus_row("alpha.txt")
@@ -4689,7 +4792,7 @@ def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
     """
     files = {f"heap/f{number:03}": "x" for number in range(300)}
     # Half a minute of it, for a slow CI machine to get as far as the pause: see the restore's.
-    with App(files=files, delete_pace=10) as app:
+    with App(files=files, entry_pace=10) as app:
         heap = app.path("heap")
         app.focus_row("heap")
         app.press("F8", mods=["shift"])
@@ -5283,6 +5386,50 @@ def test_a_hard_link_is_the_same_file_and_ctrl_z_takes_it_away(app):
     _wait_until(lambda: not app.lexists("subdir", "gamma.log"), "Ctrl+Z left the link")
     assert app.exists("gamma.log")
     assert app.find("label", "Удалена 1 ссылка")
+
+
+@NEEDS_KEYBOARD
+def test_links_are_made_as_an_operation_and_stopped_halfway_are_taken_away():
+    """Sixty links in the operations' list: counted, and stopped there. The ones made stay, and
+    Ctrl+Z takes away just those — of the links, it says, not of the files they lead to."""
+    files = [*(f"heap/{name}" for name in SIXTY), "subdir/inside.txt"]
+    with App(files=files, entry_pace=2) as app:
+        _right_panel_into_subdir(app)
+        app.enter("heap")
+        app.wait_for_file_in_panel(SIXTY[0])
+        app.focus_row(SIXTY[0])
+        app.press("a", mods=["ctrl"])
+        app.open_context_menu()
+        app.click_menu_item(SYMLINK_ITEM)
+        dialog = app.wait_for_dialog(SYMLINK_TITLE)
+        button = _create_button(app, dialog)
+        _wait_until(lambda: _sensitive(button), "the links were never let through")
+        app.click("Создать", root=dialog)
+
+        def made():
+            return sorted(name for name in os.listdir(app.path("subdir")) if name != "inside.txt")
+
+        buttons = app.open_operations()
+        title = "Создание 60 ссылок"
+        assert f"Отменить: {title}" in buttons, buttons
+        _counted(app, "Создано ")
+        # Eight, for the undoing of them to last until the list is looked at.
+        _wait_until(lambda: len(made()) >= 8, "the links are not being made")
+        app.click_operation("Отменить", title)
+        app.wait_for_operations_done()
+        links = made()
+        assert 8 <= len(links) < 60, f"{len(links)} links were made"
+        assert all(os.path.islink(app.path("subdir", name)) for name in links)
+        said = f"Создание ссылок остановлено: создано {len(links)} из 60"
+        _wait_until(lambda: said in _labels_in_the_list(app), "no toast said how far it got")
+
+        _wait_until(lambda: app.operations_button() is None, "the operations' list never went")
+        app.press("z", mods=["ctrl"])
+        buttons = app.open_operations()
+        assert any(name.startswith("Отменить: Удаление ") and name.endswith((" ссылок", " ссылки"))
+                   for name in buttons), buttons
+        _wait_until(lambda: made() == [], "not all the links were taken away", timeout=60)
+        assert sorted(os.listdir(app.path("heap"))) == SIXTY
 
 
 @NEEDS_KEYBOARD
@@ -7203,7 +7350,7 @@ def test_restoring_is_an_operation_that_pauses_and_stops():
     names = [f"f{number:02}.txt" for number in range(60)]
     # Half a minute of it, of which the test waits for a few seconds: at ten a second it was
     # over in six, before a slow CI machine had got as far as the pause.
-    with App(restore_pace=2) as app:
+    with App(entry_pace=2) as app:
         _plant_in_the_wastebasket(app, names)
         app.go_to(WASTEBASKET)
         _wait_until(lambda: any(name in app.panel_files(0) for name in names),
@@ -7660,7 +7807,8 @@ def test_undoing_on_a_silent_share_is_called_off_and_another_undo_goes_on():
 
         with _share_silent():
             app.press("z", mods=["ctrl"])
-            _call_off(app, "Отменяю операцию...")
+            app.click_operation("Отменить", 'Переименование "alpha2.txt" обратно в "alpha.txt"')
+            app.wait_for_operations_done()
             window = _open_history(app)
             app.click(
                 'Отменить: Переименовано: "beta.txt" → "beta2.txt"', root=window, depth=POPOVER_DEPTH

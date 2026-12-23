@@ -4050,7 +4050,7 @@ mod tests {
     ///
     /// ```text
     /// GRUSTYFM_FAR_DIR=<the folder as it is mounted> GRUSTYFM_FAR_BACK=<the same folder> \
-    ///   GRUSTYFM_FAR_PIDS=<pid,…> GRUSTYFM_TEST_COPY_MBPS=20 GRUSTYFM_TEST_DELETES_PER_SECOND=500 \
+    ///   GRUSTYFM_FAR_PIDS=<pid,…> GRUSTYFM_TEST_COPY_MBPS=20 GRUSTYFM_TEST_ENTRIES_PER_SECOND=500 \
     ///   cargo test silent_server_probe -- --ignored --nocapture
     /// ```
     #[test]

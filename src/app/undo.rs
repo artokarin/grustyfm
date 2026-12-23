@@ -21,11 +21,13 @@
 //! - a **hard link** is deleted only while it is still a second name of the file it was
 //!   made to: with that file gone or replaced, the link may be all that is left of the data.
 //!
-//! Undoing is not journalled itself: it marks the operation undone, in part where only part
-//! of it could be. One undo runs at a time — and can be called off: what it waits for may be a
-//! server that has stopped answering, and every later Ctrl+Z was refused on its account.
+//! **Undoing is an operation as any other**, in the list with its count, a pause and a
+//! cancellation, and called there what it does: a deletion undone puts back from the
+//! wastebasket, links undone are deleted. It is not journalled itself: it marks the operation
+//! undone, in part where only part of it could be. One undo runs at a time — and can be called
+//! off: what it waits for may be a server that has stopped answering, and every later Ctrl+Z was
+//! refused on its account.
 
-use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use libadwaita::Toast;
@@ -37,7 +39,8 @@ use crate::destination::Arrival;
 use crate::gfile;
 use crate::journal::{self, Item, Journalled, Kind, Operation};
 use crate::links;
-use crate::trash::RestoreError;
+use crate::operations;
+use crate::progress_dialog::{MultiFileProgressReporter, OperationOutcome, Steps};
 
 use super::AppWindow;
 
@@ -107,25 +110,33 @@ impl AppWindow {
             self.show_toast(&tr!("Another undo is still running"));
             return;
         }
+        use operations::Kind as Listed;
         match op.kind {
-            Kind::Rename => self.undo_each_item(op, rename_back, |_| tr!("Rename undone")),
+            Kind::Rename => {
+                self.undo_each_item(Listed::Rename, op, rename_back, |_| tr!("Rename undone"))
+            }
             Kind::CreateFolder => {
-                self.undo_each_item(op, remove_new_folder, |_| tr!("The new folder is removed"))
+                self.undo_each_item(Listed::Delete, op, remove_new_folder, |_| {
+                    tr!("The new folder is removed")
+                })
             }
             Kind::Trash => {
                 let (began, ended) = (op.began, op.at);
                 self.undo_items(
+                    Listed::Restore,
                     op,
-                    move |items, cancellable| put_back_all(items, began, ended, cancellable),
+                    move |items, progress| put_back_all(items, began, ended, progress),
                     |count| {
                         tr!("{n} item put back from the wastebasket"
                             | "{n} items put back from the wastebasket" % count)
                     },
                 )
             }
-            Kind::Symlink => self.undo_each_item(op, remove_symlink, links_removed),
-            Kind::HardLink => self.undo_each_item(op, remove_hard_link, links_removed),
-            Kind::Restore => self.undo_each_item(op, trash_again, |count| {
+            Kind::Symlink => self.undo_each_item(Listed::Delete, op, remove_symlink, links_removed),
+            Kind::HardLink => {
+                self.undo_each_item(Listed::Delete, op, remove_hard_link, links_removed)
+            }
+            Kind::Restore => self.undo_each_item(Listed::Trash, op, trash_again, |count| {
                 tr!("{n} item put back into the wastebasket"
                     | "{n} items put back into the wastebasket" % count)
             }),
@@ -139,47 +150,56 @@ impl AppWindow {
     /// Undoes each item with `work`: see [`Self::undo_items`].
     fn undo_each_item(
         &self,
+        listed_as: operations::Kind,
         op: Operation,
         work: impl Fn(&Item, &gio::Cancellable) -> Result<(), String> + Send + 'static,
         done: fn(usize) -> String,
     ) {
-        let each = move |items: &[Item], cancellable: &gio::Cancellable| {
-            undo_one_by_one(items, work, cancellable)
+        let each = move |items: &[Item], progress: &MultiFileProgressReporter| {
+            undo_one_by_one(items, work, progress)
         };
-        self.undo_items(op, each, done);
+        self.undo_items(listed_as, op, each, done);
     }
 
     /// Undoes the items with one piece of work, which answers for each in their order, then
     /// marks the operation undone as far as that went and says how it went.
     ///
-    /// Off the main thread, and should it take longer than a moment, a toast has a "Cancel"
-    /// ([`Self::work_aside`]): each item is a call to its backend, which may never answer. Called
-    /// off, the operation is undone in part — or not at all, and can be undone yet.
+    /// An operation in the list, as what it does ([`listed_title`]): each item is a call to its
+    /// backend, which may take its time, or never answer. Called off, what it undoes is undone
+    /// in part — or not at all, and can be undone yet.
     fn undo_items(
         &self,
+        listed_as: operations::Kind,
         op: Operation,
-        work: impl FnOnce(&[Item], &gio::Cancellable) -> Vec<Answer> + Send + 'static,
+        work: impl FnOnce(&[Item], &MultiFileProgressReporter) -> Vec<Answer> + Send + 'static,
         done: fn(usize) -> String,
     ) {
         let window = self.clone();
-        let (id, items) = (op.id, op.items);
+        let title = listed_title(op.kind, &op.items);
+        let (undoing, items) = (op.id, op.items);
         let count = items.len();
-        self.work_aside(
-            tr!("Undoing the operation..."),
-            move |cancellable| work(&items, cancellable),
-            move |answers| {
-                let answers = answers.unwrap_or_default();
+        Self::run_operation(
+            listed_as,
+            title,
+            move |progress| work(&items, progress),
+            move |id, _, answers| {
                 let undone = answers.iter().filter(|answer| answer.is_ok()).count();
+                let called_off = answers.contains(&Err(None));
                 let failures: Vec<String> =
                     answers.into_iter().filter_map(|answer| answer.err().flatten()).collect();
-                journal::end_undo(id, (undone > 0).then_some(undone < count));
+                journal::end_undo(undoing, (undone > 0).then_some(undone < count));
+                operations::end(
+                    id,
+                    match failures.first() {
+                        Some(error) => OperationOutcome::Failed(error.clone()),
+                        None if called_off => OperationOutcome::Cancelled,
+                        None => OperationOutcome::Completed,
+                    },
+                );
+                let Some(window) = Self::reporting_window(window.upcast_ref()) else { return };
                 window.refresh_both_panels();
                 if !failures.is_empty() {
-                    Self::show_error_dialog(
-                        window.upcast_ref::<gtk::ApplicationWindow>(),
-                        &tr!("Undo error"),
-                        &failures.join("\n"),
-                    );
+                    window.say_operation_failed(id, &tr!("Undo error"), &failures.join("\n"));
                 } else if undone > 0 {
                     window.show_toast(&done(undone));
                 }
@@ -437,8 +457,7 @@ impl AppWindow {
                 Journalled::UndoOf(id),
             );
         } else {
-            let overlay = self.imp().toast_overlay.get();
-            Self::move_to_wastebasket(copies, panel, window, overlay, Journalled::UndoOf(id));
+            Self::move_to_wastebasket(copies, &panel, &window, Journalled::UndoOf(id));
         }
     }
 
@@ -449,18 +468,41 @@ impl AppWindow {
     }
 }
 
+/// What the operations' list calls undoing `items` of an operation of `kind`: by what it does
+/// to them, as it calls the same done by the user. F2 renames one thing at a time.
+fn listed_title(kind: Kind, items: &[Item]) -> String {
+    // What there is now, not what it was made of: a link undone is not the file it leads to.
+    let now = items.first().map(|item| name_in(&item.to_title)).unwrap_or_default();
+    let names: Vec<String> = items.iter().map(Item::name).collect();
+    match (kind, names.as_slice()) {
+        (Kind::Rename, [before, ..]) => tr!("Renaming \"{}\" back to \"{}\"", now, before),
+        (Kind::Symlink | Kind::HardLink, [_]) => tr!("Deleting the link \"{}\"", now),
+        (Kind::Symlink | Kind::HardLink, many) => {
+            tr!("Deleting {n} link" | "Deleting {n} links" % many.len())
+        }
+        (Kind::Trash, [name]) => tr!("Restoring \"{}\"", name),
+        (Kind::Trash, many) => tr!("Restoring {n} item" | "Restoring {n} items" % many.len()),
+        (Kind::Restore, names) => super::delete_ops::trashing_title(names),
+        (_, names) => super::delete_ops::deleting_title(names),
+    }
+}
+
 /// Undoes the items with `work` until it is called off: the rest are left as they are.
 fn undo_one_by_one(
     items: &[Item],
     work: impl Fn(&Item, &gio::Cancellable) -> Result<(), String>,
-    cancellable: &gio::Cancellable,
+    progress: &MultiFileProgressReporter,
 ) -> Vec<Answer> {
+    let mut steps = Steps::new(progress, items.len());
     let undo = |item| {
-        if cancellable.is_cancelled() {
+        if !steps.go_on() {
             return Err(None);
         }
         // What fails once it is called off fails for that, whatever it says.
-        work(item, cancellable).map_err(|why| (!cancellable.is_cancelled()).then_some(why))
+        work(item, &progress.cancellable)
+            .map_err(|why| (!progress.is_cancelled()).then_some(why))?;
+        steps.done();
+        Ok(())
     };
     items.iter().map(undo).collect()
 }
@@ -671,7 +713,7 @@ fn put_back_all(
     items: &[Item],
     began: i64,
     ended: i64,
-    cancellable: &gio::Cancellable,
+    progress: &MultiFileProgressReporter,
 ) -> Vec<Answer> {
     let known: Vec<(usize, PathBuf)> = items
         .iter()
@@ -679,17 +721,17 @@ fn put_back_all(
         .filter_map(|(index, item)| Some((index, item.from.clone()?)))
         .collect();
     let originals: Vec<PathBuf> = known.iter().map(|(_, original)| original.clone()).collect();
-    let mut answers = crate::trash::restore_all(&originals, began, ended, cancellable).into_iter();
+    let mut answers = crate::trash::restore_all(&originals, began, ended, progress).into_iter();
     let mut results: Vec<Answer> = items
         .iter()
         .map(|item| Err(Some(tr!("Nothing is known of where \"{}\" was", item.name()))))
         .collect();
     for (index, _) in &known {
         if let Some(answer) = answers.next() {
-            results[*index] = answer.map_err(|error| {
-                let called_off = cancellable.is_cancelled() && matches!(error, RestoreError::Io(_));
-                (!called_off).then(|| error.message(&items[*index].name()))
-            });
+            results[*index] = match answer {
+                Some(back) => back.map_err(|error| Some(error.message(&items[*index].name()))),
+                None => Err(None),
+            };
         }
     }
     results
@@ -856,14 +898,14 @@ mod tests {
     fn an_undo_called_off_leaves_the_rest() {
         let items: Vec<Item> =
             ["a", "b", "c", "d"].map(|name| made(Path::new("/from"), Path::new(name))).to_vec();
-        let cancellable = gio::Cancellable::new();
+        let progress = MultiFileProgressReporter::new();
         let undone = std::cell::RefCell::new(Vec::new());
         let answers = undo_one_by_one(
             &items,
-            |item, cancellable| match item.to_title.as_str() {
+            |item, _| match item.to_title.as_str() {
                 "a" => Err("in its place already".to_owned()),
                 "c" => {
-                    cancellable.cancel();
+                    progress.cancel();
                     Err("Operation was cancelled".to_owned())
                 }
                 name => {
@@ -871,11 +913,31 @@ mod tests {
                     Ok(())
                 }
             },
-            &cancellable,
+            &progress,
         );
         assert_eq!(undone.into_inner(), ["b"]);
         let failed = Err(Some("in its place already".to_owned()));
         assert_eq!(answers, [failed, Ok(()), Err(None), Err(None)]);
+    }
+
+    /// The operations' list says of an undoing what it does. A link undone is called after itself:
+    /// "Deleting "a.txt"", after the file it was made to, read as that file going.
+    #[test]
+    fn an_undoing_is_called_what_it_does() {
+        let link = made(Path::new("/files/a.txt"), Path::new("/links/to a"));
+        for kind in [Kind::Symlink, Kind::HardLink] {
+            assert_eq!(
+                listed_title(kind, std::slice::from_ref(&link)),
+                "Deleting the link \"to a\""
+            );
+        }
+        assert_eq!(listed_title(Kind::Symlink, &[link.clone(), link]), "Deleting 2 links");
+        let renamed = made(Path::new("/files/a.txt"), Path::new("/files/b.txt"));
+        assert_eq!(listed_title(Kind::Rename, &[renamed]), "Renaming \"b.txt\" back to \"a.txt\"");
+        let trashed = Item::new(Some(Path::new("/files/a.txt")), None, false);
+        assert_eq!(listed_title(Kind::Trash, &[trashed]), "Restoring \"a.txt\"");
+        let folder = Item::new(None, Some(Path::new("/files/New")), true);
+        assert_eq!(listed_title(Kind::CreateFolder, &[folder]), "Deleting \"New\"");
     }
 
     /// A copy is taken away only as it was made: one changed since — deep inside, or by

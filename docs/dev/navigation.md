@@ -116,9 +116,9 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   F8, F2 and F7 did, and the links made from the menu, where each already knows how it
   ended: the copy's completion, the end of the move's walk (`report_move_result`, which
   sees the whole of it), the deletion's, F2's and F7's success — their failures keep the
-  dialog up to try again, so they are not operations — and the links' pass on the pool,
-  and putting back from the wastebasket (`restore`). An operation keeps what was picked, the top level only: per item where it
-  was and where it is (paths as bytes — they need not be UTF-8 — written as GVariant
+  dialog up to try again, so they are not operations — the links', and putting back from the
+  wastebasket (`restore`). An operation keeps what was picked, the top level only: per item
+  where it was and where it is (paths as bytes — they need not be UTF-8 — written as GVariant
   bytestrings, `b'…'`, which carry a NUL that reading strips), the titles as the panel
   showed them, how many were asked for against how many were done ("3 of 5"), how it ended
   and whether it was undone. A copy marks each item **`fresh`** when nothing stood at its
@@ -196,11 +196,13 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   operations back**, one per press, and stops at one it cannot undo rather than reaching
   past it; an operation from before is undone by its button in the history window, and a
   deletion's or a move's toast has one too (`app.undo-operation`). One undo runs at a time
-  (`journal::begin_undo`), **and can be called off**: whatever it does goes through
-  `AppWindow::look_aside` or `work_aside`, so that one that takes longer than a moment has a toast with a
-  "Cancel". A server that had stopped answering kept the undo for good, and every later
-  Ctrl+Z was told that the one before it was still running. Called off while the copies are looked
-  at, or before any item was done, the operation can be undone yet; later, it is undone in part.
+  (`journal::begin_undo`), **and can be called off**: what it does is an operation in the
+  list, with its count, a pause and a cancellation (`undo_items`, `AppWindow::run_operation`),
+  and asked about before the window closes; the look at the copies before it, which changes nothing, has
+  a toast with a "Cancel" (`AppWindow::look_aside`). A server that had stopped answering kept
+  the undo for good, and every later Ctrl+Z was told that the one before it was still running.
+  Called off while the copies are looked at, or before any item was done, the operation can be
+  undone yet; later, it is undone in part.
 
   **The history window is one timeline** ([history_window.rs](../../src/app/history_window.rs)):
   every visit the history keeps (ten per folder) and every operation shown, the latest

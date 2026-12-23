@@ -583,11 +583,12 @@ share that is already mounted there) does.
   commit before as much as after. Only the pace differs (`Pace` in
   [copy_manager.rs](../../src/copy_manager.rs), a sleep between blocks in slices of 5 ms, each
   followed by the checkpoint that parks a pause and takes a cancellation); a file under a
-  megabyte waits nanoseconds, and the tests of small copies are not held. A permanent
-  deletion is held the same way, by the entry (`App(delete_pace=…)`, through
-  `GRUSTYFM_TEST_DELETES_PER_SECOND`): three hundred files here go in a few hundredths of
-  a second. Putting back from the wastebasket likewise, by the item (`App(restore_pace=…)`,
-  `GRUSTYFM_TEST_RESTORES_PER_SECOND`); its test plants the items straight into the test's
+  megabyte waits nanoseconds, and the tests of small copies are not held. The operations that
+  go by the entry — deletions, into the wastebasket or past it, items put back, links, an
+  undo — are held the same way (`App(entry_pace=…)`, through
+  `GRUSTYFM_TEST_ENTRIES_PER_SECOND`, `Steps` in
+  [progress_dialog.rs](../../src/progress_dialog.rs)): three hundred files here go in a few
+  hundredths of a second. The test of putting back plants the items straight into the test's
   trash, a `.trashinfo` and a file each, and lists `trash:///` for gvfsd-trash to see them.
   `App.request_close()` asks the window to close without waiting for the process, for the
   question it puts up first.

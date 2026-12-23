@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Deleting for good, as an operation: one walk of what goes, then each entry in turn — a
-//! folder after what is in it — counted, paused and cancelled as a copy is.
+//! Deleting as an operation, counted, paused and cancelled as a copy is: into the
+//! wastebasket, an item at a time ([`to_wastebasket`]), or for good ([`delete`]) — one walk of
+//! what goes, then each entry in turn, a folder after what is in it.
 //!
 //! [`crate::gfile::delete_tree`] deletes as it walks, which leaves nothing to count
 //! against: a deletion of a tree on a server took minutes with nothing on screen, on the
@@ -12,9 +13,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::copy_manager::Pace;
 use crate::gfile;
-use crate::progress_dialog::MultiFileProgressReporter;
+use crate::progress_dialog::{MultiFileProgressReporter, Steps};
 use tr::tr;
 
 /// One step of a permanent deletion.
@@ -25,11 +25,14 @@ enum Step {
     Item(crate::trash::Item),
 }
 
-/// How a permanent deletion went.
+/// How a deletion went.
 #[derive(Debug, Default)]
 pub struct Deleted {
     /// The items asked for that are gone, with everything that was under them.
     pub gone: Vec<PathBuf>,
+    /// The items there is no wastebasket for: there still, and to be asked about. None from a
+    /// deletion for good.
+    pub refused: Vec<PathBuf>,
     /// The items that are there still, though something that was under them is gone: a folder
     /// the deletion was stopped in, or one with something in it that would not go. Gone for
     /// good all the same, and so the journal's to keep.
@@ -43,6 +46,43 @@ pub struct Deleted {
     /// Entries deleted, and how many the walk found: what the operations' list counted.
     pub done: u64,
     pub total: u64,
+}
+
+/// Puts `items` into the wastebasket, each whole: `g_file_trash`, an item a step, the pause
+/// and the cancellation looked at before each. Blocking: on the operation's thread of its own.
+///
+/// An item the wastebasket refuses for want of one where it is — GIO's own word for it: a
+/// system mount such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no trash
+/// folder can be made — is told from one it refuses for something about the item.
+pub fn to_wastebasket(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Deleted {
+    let mut outcome = Deleted { total: items.len() as u64, ..Deleted::default() };
+    let mut steps = Steps::new(progress, items.len());
+    for item in items {
+        if !steps.go_on() {
+            outcome.cancelled = true;
+            break;
+        }
+        match gfile::trash(item, &progress.cancellable) {
+            Ok(()) => {
+                tracing::info!(path = %item.display(), "Moved to the wastebasket");
+                outcome.done += 1;
+                steps.done();
+                outcome.gone.push(item.clone());
+            }
+            Err(_) if progress.is_cancelled() => {
+                outcome.cancelled = true;
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                outcome.refused.push(item.clone());
+            }
+            Err(error) => {
+                tracing::error!(path = %item.display(), %error, "Not moved to the wastebasket");
+                outcome.failures.push((item.clone(), error.to_string()));
+            }
+        }
+    }
+    outcome
 }
 
 /// Deletes `items` for good, each with everything under it: first a walk of all of them —
@@ -98,17 +138,16 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
         }
     }
     outcome.total = plan.len() as u64;
-    progress.set_total(0, outcome.total);
+    let mut steps = Steps::new(progress, plan.len());
 
     let mut touched: HashSet<usize> = HashSet::new();
-    let mut pace = test_pace().map(Pace::new);
     // Whatever way the loop ends, gvfsd-trash is told to look again once it has.
     let _settle = in_wastebasket.is_some().then_some(crate::trash::Settle);
     for (index, step) in &plan {
         if ended.contains(index) {
             continue;
         }
-        if progress.checkpoint() {
+        if !steps.go_on() {
             outcome.cancelled = true;
             break;
         }
@@ -119,7 +158,7 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
         match deleted {
             Ok(()) => {
                 outcome.done += 1;
-                progress.complete_current_file();
+                steps.done();
                 if *entry == items[*index] {
                     tracing::info!(path = %entry.display(), "Deleted permanently");
                     outcome.gone.push(entry.clone());
@@ -137,12 +176,6 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
                 ended.insert(*index);
                 outcome.failures.push((items[*index].clone(), error.to_string()));
             }
-        }
-        if let Some(pace) = pace.as_mut()
-            && !pace.wait(1, &|| progress.checkpoint())
-        {
-            outcome.cancelled = true;
-            break;
         }
     }
     let in_part = items.iter().enumerate().filter(|(index, _)| touched.contains(index));
@@ -164,21 +197,6 @@ fn walk(
     entries
         .extend(gfile::contents_first(path, Some(kind), cancellable, || !progress.checkpoint())?);
     Ok(())
-}
-
-/// The environment variable that holds deletions to so many entries a second — for the GUI
-/// tests, and nothing else sets it: a deletion paused in a test has to be still going when
-/// the pause arrives, and a thousand files here go in hundredths of a second.
-const TEST_PACE_VARIABLE: &str = "GRUSTYFM_TEST_DELETES_PER_SECOND";
-
-/// The pace the tests ask for, in entries a second; `None` everywhere else.
-fn test_pace() -> Option<u64> {
-    static PACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    *PACE.get_or_init(|| {
-        crate::utils::test_hook(TEST_PACE_VARIABLE)
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|per_second| *per_second > 0)
-    })
 }
 
 #[cfg(test)]
@@ -227,6 +245,85 @@ mod tests {
         assert_eq!(deleted.gone, vec![doomed.clone()]);
         assert!(!doomed.exists());
         assert!(kept.join("inner").join("c.txt").exists(), "the deletion went through the link");
+    }
+
+    /// Runs test `name` in a process of its own, whose home — and so whose wastebasket — is
+    /// `home`: GLib asks once where they are, and the developer's own is not for tests.
+    fn with_a_home_of_its_own(name: &str, home: &Path) {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("deletion::tests::{name}"), "--ignored", "--nocapture"])
+            .env("HOME", home)
+            .env("XDG_DATA_HOME", home.join(".local/share"))
+            .env("GRUSTYFM_TEST_ENTRIES_PER_SECOND", "50")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+    }
+
+    #[test]
+    fn what_goes_into_the_wastebasket_is_counted_and_stopped_halfway() {
+        let home = tempfile::tempdir().unwrap();
+        with_a_home_of_its_own("into_the_wastebasket_of_a_home_of_its_own", home.path());
+    }
+
+    /// Stopped, it has left what it did not reach where it was, and says what went: that is what
+    /// the journal keeps, and Ctrl+Z puts back.
+    #[test]
+    #[ignore = "run by the test above, with a home of its own"]
+    fn into_the_wastebasket_of_a_home_of_its_own() {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let items: Vec<PathBuf> = (0..20).map(|n| home.join(format!("f{n:02}"))).collect();
+        for item in &items {
+            std::fs::write(item, b"x").unwrap();
+        }
+        let progress = MultiFileProgressReporter::new();
+        let reached = {
+            let progress = progress.clone();
+            move || progress.files_done.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let stopper = std::thread::spawn({
+            let progress = progress.clone();
+            move || {
+                while reached() < 3 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                progress.cancel();
+            }
+        });
+        let stopped = to_wastebasket(&items, &progress);
+        stopper.join().unwrap();
+
+        assert!(stopped.cancelled && stopped.failures.is_empty(), "{stopped:?}");
+        assert!((3..20).contains(&stopped.gone.len()), "{stopped:?}");
+        assert_eq!((stopped.done, stopped.total), (stopped.gone.len() as u64, 20));
+        let (gone, left) = items.split_at(stopped.gone.len());
+        assert_eq!(stopped.gone, gone);
+        assert!(gone.iter().all(|item| !item.exists()) && left.iter().all(|item| item.exists()));
+        let files = home.join(".local/share/Trash/files");
+        assert_eq!(std::fs::read_dir(files).unwrap().count(), gone.len());
+
+        // One that is not there is named, and the rest go.
+        let rest = to_wastebasket(&[&gone[..1], left].concat(), &MultiFileProgressReporter::new());
+        assert_eq!((rest.gone.as_slice(), rest.failures.len()), (left, 1));
+        assert!(!rest.cancelled && rest.refused.is_empty());
+    }
+
+    /// GLib keeps system mounts out of the wastebasket, `/dev/shm` among them: what is there is
+    /// asked about, not failed over.
+    #[test]
+    fn what_there_is_no_wastebasket_for_is_told_apart() {
+        let Ok(dir) = tempfile::tempdir_in("/dev/shm") else { return };
+        let lone = dir.path().join("lone.txt");
+        std::fs::write(&lone, b"x").unwrap();
+        let gone = dir.path().join("gone.txt");
+
+        let ended =
+            to_wastebasket(&[lone.clone(), gone.clone()], &MultiFileProgressReporter::new());
+
+        assert_eq!(ended.refused, vec![lone.clone()]);
+        assert_eq!(ended.failures.iter().map(|(path, _)| path).collect::<Vec<_>>(), [&gone]);
+        assert!(ended.gone.is_empty() && lone.exists());
     }
 
     #[test]

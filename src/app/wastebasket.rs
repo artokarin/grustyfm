@@ -15,6 +15,8 @@ use tr::tr;
 use crate::file_entry::FileEntry;
 use crate::file_panel::{FilePanel, wastebasket::Ask};
 use crate::journal::{self, Item, Operation, Outcome};
+use crate::operations;
+use crate::progress_dialog::OperationOutcome;
 
 use super::delete_ops::{Doomed, Why};
 use super::{AppWindow, PanelSide};
@@ -76,21 +78,12 @@ impl AppWindow {
             many => tr!("Restoring {n} item" | "Restoring {n} items" % many.len()),
         };
         let window = self.clone();
-        crate::operations::begin(
-            crate::operations::Kind::Restore,
+        let paths: Vec<PathBuf> = items.iter().map(|(path, _)| path.clone()).collect();
+        Self::run_operation(
+            operations::Kind::Restore,
             title,
-            crate::operations::Footprint::Restore,
-            move |id, progress| {
-                let window = glib::thread_guard::ThreadGuard::new(window);
-                let began = crate::utils::now();
-                crate::thread_pool::spawn_own("operation", move || {
-                    let paths: Vec<PathBuf> = items.iter().map(|(path, _)| path.clone()).collect();
-                    let restored = crate::trash::restore_items(&paths, &progress);
-                    glib::idle_add_once(move || {
-                        window.into_inner().report_restored(id, began, &items, restored);
-                    });
-                });
-            },
+            move |progress| crate::trash::restore_items(&paths, progress),
+            move |id, began, restored| window.report_restored(id, began, &items, restored),
         );
     }
 
@@ -98,7 +91,7 @@ impl AppWindow {
     /// so — and how far it got, stopped.
     fn report_restored(
         &self,
-        id: crate::operations::Id,
+        id: operations::Id,
         began: i64,
         items: &[(PathBuf, String)],
         outcome: crate::trash::Restored,
@@ -133,23 +126,24 @@ impl AppWindow {
             items.len(),
             journalled,
         ));
-        crate::operations::end(
+        operations::end(
             id,
             match failures.first() {
-                _ if outcome.cancelled => crate::progress_dialog::OperationOutcome::Cancelled,
-                None => crate::progress_dialog::OperationOutcome::Completed,
-                Some(error) => crate::progress_dialog::OperationOutcome::Failed(error.clone()),
+                _ if outcome.cancelled => OperationOutcome::Cancelled,
+                None => OperationOutcome::Completed,
+                Some(error) => OperationOutcome::Failed(error.clone()),
             },
         );
 
-        self.refresh_wastebasket();
+        let Some(window) = Self::reporting_window(self.upcast_ref()) else { return };
+        window.refresh_wastebasket();
         for (_, original) in &outcome.restored {
             if let Some(folder) = original.parent() {
-                self.refresh_showing(folder);
+                window.refresh_showing(folder);
             }
         }
         if outcome.cancelled {
-            self.show_toast(&tr!(
+            window.show_toast(&tr!(
                 "Restoring stopped: {} of {} restored",
                 outcome.done,
                 outcome.total
@@ -159,16 +153,16 @@ impl AppWindow {
             [] if outcome.cancelled => {}
             [] => {
                 if let Some(journal_id) = journal_id {
-                    self.show_toast_with_undo(
+                    window.show_toast_with_undo(
                         &tr!("{n} item restored from the wastebasket"
                             | "{n} items restored from the wastebasket" % outcome.restored.len()),
                         journal_id,
                     );
                 }
             }
-            [one] => self.show_toast(one),
-            many => Self::show_error_dialog(
-                self.upcast_ref::<gtk::ApplicationWindow>(),
+            [one] => window.show_toast(one),
+            many => window.say_operation_failed(
+                id,
                 &tr!("Not everything was restored"),
                 &many.join("\n"),
             ),
