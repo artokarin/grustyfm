@@ -184,6 +184,8 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
   made active — so the toolbar, the keys and the menu share one path. What it holds is
   `sections`, a pure function of what it is about (files, folders, inside an archive), so
   every case is a unit test; inside an archive the writing items are greyed, not hidden.
+  "Open" asks first when it is about more than five files (`OPENED_AT_ONCE`): picked by a
+  slip with three hundred pictures marked, it opened three hundred windows.
   A right click puts the cursor on its row: a marked row's menu is about all the marks, a
   row not marked is about itself alone and the marks stay for the next F5, empty space and
   ".." get the folder's menu. The Menu key and Shift+F10 open the menu of what F5 would

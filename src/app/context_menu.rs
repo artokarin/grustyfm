@@ -20,6 +20,8 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::path::PathBuf;
 use tr::tr;
 use tracing::debug;
@@ -28,6 +30,9 @@ use super::AppWindow;
 use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::utils;
+
+/// How many files "Open" opens without asking.
+const OPENED_AT_ONCE: usize = 5;
 
 /// The window's actions the menu is made of, without the `win.` prefix.
 mod action {
@@ -527,20 +532,35 @@ impl AppWindow {
     }
 
     /// "Open": one row as Enter opens it. Of several, the files — walking into several
-    /// folders at once is not a thing a panel can do.
+    /// folders at once is not a thing a panel can do. Of more than a few, asked about first:
+    /// the item picked by a slip with three hundred pictures marked opened three hundred
+    /// windows.
     fn open_selection(&self) {
         let panel = self.active_panel();
-        match panel.targets().as_slice() {
-            [one] => panel.open_entry(one),
-            many => {
-                for entry in many
-                    .iter()
-                    .filter(|entry| !entry.is_dir() && !crate::archive::is_archive(&entry.path()))
-                {
-                    panel.open_entry(entry);
-                }
-            }
+        let targets = panel.targets();
+        if let [one] = targets.as_slice() {
+            return panel.open_entry(one);
         }
+        let files: Vec<FileEntry> = targets
+            .into_iter()
+            .filter(|entry| !entry.is_dir() && !crate::archive::is_archive(&entry.path()))
+            .collect();
+        if files.len() <= OPENED_AT_ONCE {
+            return files.iter().for_each(|entry| panel.open_entry(entry));
+        }
+        let dialog = crate::ui::question(
+            &tr!("Open {n} file?" | "Open {n} files?" % files.len()),
+            &tr!("Each will open in its own application, and there may be as many windows."),
+        );
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("open", &tr!("Open"))]);
+        dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("open"));
+        dialog.set_close_response("cancel");
+        dialog.choose(Some(self), gio::Cancellable::NONE, move |answer| {
+            if answer == "open" {
+                files.iter().for_each(|entry| panel.open_entry(entry));
+            }
+        });
     }
 
     /// Hands the selection to the application `id`, all of it in one launch: the

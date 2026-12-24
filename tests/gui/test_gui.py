@@ -5935,6 +5935,36 @@ def test_open_and_open_with_hand_the_file_to_an_application():
 
 
 @NEEDS_KEYBOARD
+def test_open_asks_before_it_opens_many_files():
+    """Five open at once; six ask first, and open once told to — the item picked by a slip with
+    three hundred pictures marked opened three hundred windows."""
+    names = [f"{number}.txt" for number in range(1, 7)]
+    with App(files=names, apps=FAKE_VIEWER) as app:
+        app.focus_row("1.txt")
+        app.press("a", mods=["ctrl"])
+        app.open_context_menu()
+        app.click_menu_item("Открыть")
+        app.wait_for_dialog("Открыть 6 файлов?")
+        app.press("Escape")
+        app.wait_for_dialog_closed("Открыть 6 файлов?")
+        time.sleep(1)
+        assert not os.path.exists(app.opened("fake")), "Escape opened them"
+
+        app.open_context_menu()
+        app.click_menu_item("Открыть")
+        app.click("Открыть", root=app.wait_for_dialog("Открыть 6 файлов?"))
+        every = [app.path(name) for name in names]
+        _wait_until(lambda: sorted(app.wait_for_opened("fake")) == every, "not all of the six were opened")
+
+        app.focus_row("6.txt")
+        app.mark_current_row()
+        app.open_context_menu()
+        app.click_menu_item("Открыть")
+        _wait_until(lambda: sorted(app.wait_for_opened("fake")) == sorted(every + every[:5]), "the five were not opened")
+        assert app.window_titles() == [""], f"five were asked about: {app.window_titles()}"
+
+
+@NEEDS_KEYBOARD
 def test_copying_the_path_puts_it_on_the_clipboard(app):
     """Ctrl+Shift+C, or the item, and the path is what Ctrl+V gives in the path entry: of
     the row under the cursor, nothing being marked. With the cursor on ".." it is the

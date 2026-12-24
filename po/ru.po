@@ -716,6 +716,19 @@ msgstr "Свойства"
 msgid "Open with"
 msgstr "Открыть с помощью"
 
+#: src/app/context_menu.rs:552
+msgid "Open {n} file?"
+msgid_plural "Open {n} files?"
+msgstr[0] "Открыть {n} файл?"
+msgstr[1] "Открыть {n} файла?"
+msgstr[2] "Открыть {n} файлов?"
+
+#: src/app/context_menu.rs:553
+msgid ""
+"Each will open in its own application, and there may be as many windows."
+msgstr ""
+"Каждый откроется в своей программе, так что окон может быть столько же."
+
 #: src/app/context_menu.rs:555 src/app/create_rename.rs:91
 #: src/app/delete_ops.rs:149 src/app/delete_ops.rs:234 src/app/helpers.rs:91
 #: src/app/history_window.rs:402 src/app/mark_group.rs:72
