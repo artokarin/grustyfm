@@ -149,7 +149,8 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
 
     let mut touched: HashSet<usize> = HashSet::new();
     // Whatever way the loop ends, gvfsd-trash is told to look again once it has.
-    let _settle = in_wastebasket.is_some().then_some(crate::trash::Settle);
+    let _settle: Option<crate::trash::Settle> =
+        in_wastebasket.is_some().then(|| crate::trash::Settle(progress.patience.over()));
     for (index, step) in &plan {
         if ended.contains(index) {
             continue;

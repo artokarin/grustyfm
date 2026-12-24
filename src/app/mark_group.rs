@@ -123,14 +123,17 @@ impl AppWindow {
             files_only: files_only.clone(),
         });
 
+        // The answer's handler alone holds the dialog: its own entry and switches holding it, it
+        // was never let go of, and went on counting the panel's rows at every change of a
+        // setting for as long as the application ran.
         entry.connect_changed(glib::clone!(
-            #[strong]
+            #[weak]
             dialog,
             move |_| dialog.show()
         ));
         for switch in [&regex, &case_sensitive, &files_only] {
             switch.connect_active_notify(glib::clone!(
-                #[strong]
+                #[weak]
                 dialog,
                 move |_| dialog.show()
             ));
