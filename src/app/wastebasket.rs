@@ -224,5 +224,5 @@ fn named_as_it_was(item: &Path, cancellable: &gio::Cancellable) -> Doomed {
         Ok(info) => (info.kind == crate::gfile::Kind::Dir, Asked::About(info.thing())),
         Err(error) => (false, Asked::Unseen(error.to_string())),
     };
-    Doomed { path: item.to_path_buf(), name, folder, asked: Some(asked) }
+    Doomed { path: item.to_path_buf(), name, folder, asked: Some(asked), leaving: Vec::new() }
 }

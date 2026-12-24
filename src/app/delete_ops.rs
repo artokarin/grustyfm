@@ -32,17 +32,20 @@ pub(crate) struct Doomed {
     /// What the question about it is about: that, and nothing that has come in its place since, is
     /// what goes. `None` until it is looked at ([`Looking`]).
     pub asked: Option<Asked>,
+    /// The disks and servers mounted inside, which the question says will stay.
+    pub leaving: Vec<PathBuf>,
 }
 
 impl Doomed {
     pub fn of(entry: &FileEntry) -> Self {
-        Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir(), asked: None }
+        let (path, name, folder) = (entry.path(), entry.name(), entry.is_dir());
+        Doomed { path, name, folder, asked: None, leaving: Vec::new() }
     }
 
     /// A copy an undo takes away, with no row behind it, and what it was like when it was looked
     /// at ([`crate::fingerprint`]): once a question about it is answered, it is looked at again.
     pub fn copy(path: PathBuf, name: String, print: u64) -> Self {
-        Doomed { path, name, folder: false, asked: Some(Asked::Copy(print)) }
+        Doomed { path, name, folder: false, asked: Some(Asked::Copy(print)), leaving: Vec::new() }
     }
 
     /// What a copy was like: see [`Self::copy`].
@@ -58,7 +61,7 @@ impl Doomed {
             warn!(path = %self.path.display(), "Nobody has looked at what is to be deleted");
             Asked::Unseen(crate::within::another_here().to_string())
         });
-        Item { path: self.path, asked }
+        Item { path: self.path, asked, leaving: self.leaving }
     }
 }
 
@@ -176,6 +179,7 @@ impl AppWindow {
         };
         let file_paths: Vec<PathBuf> = doomed.iter().map(|each| each.path.clone()).collect();
         let source_panel = source_panel.clone();
+        let mut doomed = doomed;
 
         // There is no wastebasket on a server: gvfs answers `trash` with "operation not
         // supported" while deleting works (measured on WebDAV). The selection comes from
@@ -185,6 +189,20 @@ impl AppWindow {
         let no_wastebasket = file_paths.iter().any(|path| crate::remote::deletes_permanently(path));
         // What is deleted there is gone: there is no wastebasket in the wastebasket.
         let from_wastebasket = file_paths.iter().any(|path| crate::trash::is_item(path));
+        // An item of the wastebasket cannot go in part: with a disk inside it stays, and is named.
+        if !from_wastebasket {
+            let mounted = crate::mounts::inside(file_paths.iter().map(PathBuf::as_path));
+            for (each, disks) in doomed.iter_mut().zip(mounted) {
+                if disks.contains(&each.path) {
+                    window.show_toast(&tr!(
+                        "\"{}\" was not deleted: a disk or a server is connected there. Disconnect it first",
+                        each.name
+                    ));
+                    return;
+                }
+                each.leaving = disks;
+            }
+        }
         if permanent || no_wastebasket || from_wastebasket {
             let why = if from_wastebasket {
                 Why::FromWastebasket
@@ -215,9 +233,14 @@ impl AppWindow {
             _ => tr!("Delete {n} item?" | "Delete {n} items?" % doomed.len()),
         };
 
-        let dialog =
-            crate::ui::question(&question, &tr!("The files will be moved to the wastebasket."));
-        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &tr!("Delete"))]);
+        let mut body = tr!("The files will be moved to the wastebasket.");
+        let mut answer_label = tr!("Delete");
+        if let Some((said, but_the_disks)) = around_the_disks(&doomed) {
+            body = format!("{body}\n\n{said}");
+            answer_label = but_the_disks;
+        }
+        let dialog = crate::ui::question(&question, &body);
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("delete", &answer_label)]);
         dialog.set_default_response(Some("delete"));
         dialog.set_close_response("cancel");
 
@@ -299,14 +322,14 @@ impl AppWindow {
             }
         };
 
+        let (body, answer_label) = match around_the_disks(doomed) {
+            Some((said, but_the_disks)) => (format!("{body}\n\n{said}"), but_the_disks),
+            None if why == Why::Emptying => (body, tr!("Empty the Wastebasket")),
+            None => (body, tr!("Delete permanently")),
+        };
         let dialog = crate::ui::question(&heading, &body);
         dialog.set_close_response(CANCEL);
         dialog.set_default_response(Some(CANCEL));
-        let answer_label = if why == Why::Emptying {
-            tr!("Empty the Wastebasket")
-        } else {
-            tr!("Delete permanently")
-        };
         dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (DELETE, &answer_label)]);
         dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
 
@@ -628,9 +651,9 @@ struct Ending {
 }
 
 impl Ending {
-    /// How many items it was about: those there is no wastebasket for are another deletion's.
+    /// How many things it was about: those there is no wastebasket for are another deletion's.
     fn asked(&self) -> usize {
-        self.doomed.len() - self.deleted.refused.len()
+        self.deleted.asked
     }
 
     /// The items there is no wastebasket for, whose deletion for good is asked about — unless
@@ -686,6 +709,18 @@ impl Ending {
             }
         }
     }
+}
+
+/// What a question about deleting `doomed` says of the disks mounted in there, which stay, and what
+/// its answer is called then. `None`, where there are none.
+fn around_the_disks(doomed: &[Doomed]) -> Option<(String, String)> {
+    let disks: Vec<PathBuf> = doomed.iter().flat_map(|each| each.leaving.clone()).collect();
+    let said = super::helpers::disks_that_stay(&disks, doomed.len() == 1)?;
+    let answer = match disks.as_slice() {
+        [_] => tr!("Delete everything but the disk"),
+        _ => tr!("Delete everything but the disks"),
+    };
+    Some((said, answer))
 }
 
 fn names_of(doomed: &[Doomed]) -> Vec<String> {
@@ -775,7 +810,7 @@ mod tests {
 
     fn doomed(name: &str) -> Doomed {
         let path = PathBuf::from("/tmp").join(name);
-        Doomed { path, name: name.to_owned(), folder: false, asked: None }
+        Doomed { path, name: name.to_owned(), folder: false, asked: None, leaving: Vec::new() }
     }
 
     #[test]

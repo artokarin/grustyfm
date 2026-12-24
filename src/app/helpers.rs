@@ -20,6 +20,25 @@ use super::AppWindow;
 /// before.
 const SAY_LOOKING_AFTER: Duration = Duration::from_millis(500);
 
+/// What a question about deleting or moving folders says of the `disks` mounted inside them, which
+/// stay where they are; nothing where there are none. `inside_one` says that the question names one
+/// folder, and the disk needs no more than its name.
+pub(super) fn disks_that_stay(disks: &[PathBuf], inside_one: bool) -> Option<String> {
+    let whole = |disk: &PathBuf| crate::utils::format_path_for_display(disk);
+    Some(match disks {
+        [] => return None,
+        [disk] => {
+            let name = disk.file_name().filter(|_| inside_one);
+            let name = name.map_or_else(|| whole(disk), |name| name.to_string_lossy().into_owned());
+            tr!("The disk \"{}\" is connected inside. It will stay, with everything on it.", name)
+        }
+        many => tr!(
+            "Disks are connected inside. They will stay, with everything on them:\n{}",
+            many.iter().map(whole).collect::<Vec<_>>().join("\n")
+        ),
+    })
+}
+
 impl AppWindow {
     // Updates the view and edit buttons for the row under the cursor, which they act on
     pub(crate) fn update_button_states(&self, panel: &FilePanel) {

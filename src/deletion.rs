@@ -10,9 +10,18 @@
 //! and the deletion then goes down the list, on the operation's thread of its own
 //! ([`crate::operations`]). Between the two minutes may pass, and a link put in a folder's place
 //! meanwhile leads it nowhere ([`crate::within`]).
+//!
+//! **Another disk or a server mounted inside a folder that is deleted stays, with all there is on
+//! it.** The user is told of it by the question, and the folder then goes in pieces: everything in
+//! it but the disk, and the folders on the way to the disk, which stay with it ([`in_pieces`]). Of
+//! one the question did not name, mounted since, nothing is known to the user: the folder it is in
+//! is left alone. The wastebasket took such a folder whole, disk and all, and emptying it would
+//! have deleted what was on the server.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+use gio::prelude::CancellableExt;
 
 use crate::gfile::{self, Thing};
 use crate::progress_dialog::{MultiFileProgressReporter, Steps};
@@ -24,6 +33,8 @@ use tr::tr;
 pub struct Item {
     pub path: PathBuf,
     pub asked: Asked,
+    /// The disks mounted inside it that the question said would stay ([`crate::mounts::inside`]).
+    pub leaving: Vec<PathBuf>,
 }
 
 /// What the question about a deletion was about. By its path alone, a folder that had come to stand
@@ -40,6 +51,11 @@ pub enum Asked {
 }
 
 impl Item {
+    /// With no disk mounted inside it.
+    pub fn whole(path: PathBuf, asked: Asked) -> Self {
+        Item { path, asked, leaving: Vec::new() }
+    }
+
     /// What there is at `path` now, or why it stays: something else than was asked about.
     fn look(
         &self,
@@ -78,7 +94,78 @@ pub fn look_as_asked(shown: &[(PathBuf, bool)], cancellable: &gio::Cancellable) 
 pub fn asked_about(paths: &[PathBuf]) -> Vec<Item> {
     let shown: Vec<_> = paths.iter().map(|path| (path.clone(), path.is_dir())).collect();
     let asked = look_as_asked(&shown, &gfile::never());
-    shown.into_iter().zip(asked).map(|((path, _), asked)| Item { path, asked }).collect()
+    shown.into_iter().zip(asked).map(|((path, _), asked)| Item::whole(path, asked)).collect()
+}
+
+/// What goes in one: an item as it was asked about, or something in it, where the item itself stays
+/// around a disk.
+struct Piece {
+    item: Item,
+    /// Which of the items it is of.
+    of: usize,
+}
+
+/// The `items` in the pieces they go in: each as it is, but for one with a disk inside that stays
+/// ([`Item::leaving`]), which goes by what is in it. What cannot go at all is a failure in
+/// `outcome`; `None`, once it is called off.
+fn in_pieces(
+    items: &[Item],
+    outcome: &mut Deleted,
+    cancellable: &gio::Cancellable,
+) -> Option<Vec<Piece>> {
+    let mut pieces = Vec::with_capacity(items.len());
+    let mounted = crate::mounts::inside(items.iter().map(|item| item.path.as_path()));
+    for (of, (item, disks)) in items.iter().zip(mounted).enumerate() {
+        let found = match disks.iter().find(|disk| !item.leaving.contains(disk)) {
+            Some(disk) => Err(within::another_disk_at(disk)),
+            None if disks.is_empty() => Ok(vec![item.clone()]),
+            None => around_disks(item, &disks, cancellable),
+        };
+        match found {
+            Ok(found) => {
+                outcome.asked += found.len();
+                pieces.extend(found.into_iter().map(|item| Piece { item, of }));
+            }
+            Err(_) if cancellable.is_cancelled() => {
+                outcome.cancelled = true;
+                return None;
+            }
+            Err(error) => {
+                outcome.asked += 1;
+                outcome.failures.push((item.path.clone(), error.to_string()));
+            }
+        }
+    }
+    Some(pieces)
+}
+
+/// Everything in the folder `item` but the `disks` mounted in it and the folders on the way to them.
+fn around_disks(
+    item: &Item,
+    disks: &[PathBuf],
+    cancellable: &gio::Cancellable,
+) -> std::io::Result<Vec<Item>> {
+    item.look(&mut gfile::Picked::new([item.path.as_path()]), cancellable)?;
+    let mut pieces = Vec::new();
+    let mut folders = vec![item.path.clone()];
+    while let Some(folder) = folders.pop() {
+        for child in gfile::list_children(&folder, cancellable)?.entries {
+            let path = folder.join(&child.name);
+            if disks.contains(&path) {
+                continue;
+            }
+            if disks.iter().any(|disk| disk.starts_with(&path)) {
+                folders.push(path);
+                continue;
+            }
+            let there = child.info.map_or_else(|| gfile::query(&path, false, cancellable), Ok)?;
+            pieces.push(Item::whole(path, Asked::About(there.thing())));
+        }
+    }
+    if pieces.is_empty() {
+        return Err(std::io::Error::other(tr!("There is nothing in it but the disk")));
+    }
+    Ok(pieces)
 }
 
 /// One step of a permanent deletion.
@@ -89,9 +176,12 @@ enum Step {
     Item(crate::trash::Item),
 }
 
-/// How a deletion went.
+/// How a deletion went. Of an item around a disk that stays, what is in it is what was to go
+/// ([`in_pieces`]).
 #[derive(Debug, Default)]
 pub struct Deleted {
+    /// How many things were to go, but for those `refused`.
+    pub asked: usize,
     /// The items asked for that are gone, with everything that was under them.
     pub gone: Vec<PathBuf>,
     /// The items there is no wastebasket for: there still, and to be asked about. None from a
@@ -121,15 +211,22 @@ pub struct Deleted {
 ///
 /// What is not the thing the user was asked about stays, and is named: here and in [`delete`].
 pub fn to_wastebasket(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
-    let mut outcome = Deleted { total: items.len() as u64, ..Deleted::default() };
-    let mut steps = Steps::new(progress, items.len());
-    let mut picked = gfile::Picked::new(items.iter().map(|item| item.path.as_path()));
-    for item in items {
+    let cancellable = &progress.cancellable;
+    let mut outcome = Deleted::default();
+    let Some(pieces) = in_pieces(items, &mut outcome, cancellable) else { return outcome };
+    outcome.total = pieces.len() as u64;
+    let mut steps = Steps::new(progress, pieces.len());
+    let mut picked = gfile::Picked::new(pieces.iter().map(|piece| piece.item.path.as_path()));
+    let mut refused = HashSet::new();
+    for Piece { item, of } in &pieces {
+        if refused.contains(of) {
+            outcome.asked -= 1;
+            continue;
+        }
         if !steps.go_on() {
             outcome.cancelled = true;
             break;
         }
-        let cancellable = &progress.cancellable;
         let trashed =
             item.look(&mut picked, cancellable).and_then(|_| gfile::trash(&item.path, cancellable));
         let item = &item.path;
@@ -145,7 +242,9 @@ pub fn to_wastebasket(items: &[Item], progress: &MultiFileProgressReporter) -> D
                 break;
             }
             Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
-                outcome.refused.push(item.clone());
+                refused.insert(*of);
+                outcome.asked -= 1;
+                outcome.refused.push(items[*of].path.clone());
             }
             Err(error) => {
                 tracing::error!(path = %item.display(), %error, "Not moved to the wastebasket");
@@ -177,19 +276,22 @@ pub fn to_wastebasket(items: &[Item], progress: &MultiFileProgressReporter) -> D
 /// that only what nobody has written to since goes.
 pub fn delete(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
     let mut outcome = Deleted::default();
-    // Each step with the item it is part of, by position.
+    let Some(pieces) = in_pieces(items, &mut outcome, &progress.cancellable) else {
+        return outcome;
+    };
+    // Each step with the piece it is part of, by position.
     let mut plan: Vec<(usize, Step)> = Vec::new();
     let mut ended: HashSet<usize> = HashSet::new();
     // What the wastebasket holds, asked of gvfsd-trash once, if anything is from there.
-    let in_wastebasket = items
+    let in_wastebasket = pieces
         .iter()
-        .any(|item| crate::trash::is_item(&item.path))
+        .any(|piece| crate::trash::is_item(&piece.item.path))
         .then(|| crate::trash::Contents::read(&progress.cancellable));
 
-    let mut picked = gfile::Picked::new(items.iter().map(|item| item.path.as_path()));
+    let mut picked = gfile::Picked::new(pieces.iter().map(|piece| piece.item.path.as_path()));
     // The folders the items are in, as they were when the walk began.
     let mut around = Around::default();
-    for (index, item) in items.iter().enumerate() {
+    for (index, Piece { item, of }) in pieces.iter().enumerate() {
         let path = &item.path;
         if let Some(listed) = &in_wastebasket
             && crate::trash::is_item(path)
@@ -209,8 +311,9 @@ pub fn delete(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
             }
             continue;
         }
-        let walked =
-            around.of(path, &progress.cancellable).and_then(|_| walk(item, &mut picked, progress));
+        let walked = around
+            .of(&items[*of].path, &progress.cancellable)
+            .and_then(|_| walk(item, &mut picked, progress));
         match walked {
             Ok(entries) => plan
                 .extend(entries.into_iter().map(|(entry, seen)| (index, Step::Entry(entry, seen)))),
@@ -239,7 +342,7 @@ pub fn delete(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
             outcome.cancelled = true;
             break;
         }
-        let Item { path: item, asked } = &items[*index];
+        let Piece { item: Item { path: item, asked, .. }, of } = &pieces[*index];
         let (entry, deleted) = match step {
             Step::Entry(entry, seen) => {
                 let (seen, as_it_was) = (*seen, matches!(asked, Asked::Copy(_)));
@@ -247,11 +350,19 @@ pub fn delete(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
                     if as_it_was { now.is_unchanged(&seen) } else { now.is(&seen) }
                 };
                 let deleted = around
-                    .of(item, &progress.cancellable)
+                    .of(&items[*of].path, &progress.cancellable)
                     .and_then(|around| around.delete(entry, is_it, &progress.cancellable));
                 (entry, deleted)
             }
-            Step::Item(found) => (&found.path, crate::trash::delete(found, &progress.cancellable)),
+            Step::Item(found) => {
+                // gvfs would go into it, as it does into every folder there.
+                let disk = crate::mounts::inside([item.as_path()]).concat().pop();
+                let deleted = match disk {
+                    Some(disk) => Err(within::another_disk_at(&disk)),
+                    None => crate::trash::delete(found, &progress.cancellable),
+                };
+                (&found.path, deleted)
+            }
         };
         match deleted {
             Ok(()) => {
@@ -276,8 +387,8 @@ pub fn delete(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
             }
         }
     }
-    let in_part = items.iter().enumerate().filter(|(index, _)| touched.contains(index));
-    outcome.in_part = in_part.map(|(_, item)| item.path.clone()).collect();
+    let in_part = pieces.iter().enumerate().filter(|(index, _)| touched.contains(index));
+    outcome.in_part = in_part.map(|(_, piece)| piece.item.path.clone()).collect();
     outcome
 }
 
@@ -365,6 +476,166 @@ mod tests {
         assert_eq!((deleted.done, deleted.total), (6, 6));
         assert_eq!(progress.file_count.load(std::sync::atomic::Ordering::Relaxed), 6);
         assert_eq!(progress.files_done.load(std::sync::atomic::Ordering::Relaxed), 6);
+    }
+
+    /// A folder `top` with a disk mounted at `top/way/server`, and what is in it: two files beside
+    /// the disk, one of them on the way to it, and a folder.
+    fn around_a_server(parent: &Path) -> (PathBuf, PathBuf) {
+        let top = parent.join("top");
+        let server = top.join("way/server");
+        for folder in [&server, &top.join("folder/below")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        for file in ["a.txt", "way/b.txt", "folder/below/c.txt", "way/server/kept.txt"] {
+            std::fs::write(top.join(file), b"x").unwrap();
+        }
+        (top, server)
+    }
+
+    /// What was mounted inside a folder was deleted with it: a server's files, all of them.
+    #[test]
+    fn a_disk_inside_stays_and_what_is_around_it_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (top, server) = around_a_server(dir.path());
+        let _disk = crate::mounts::pretended::disks_at(&[&server]);
+        let mut asked = asked_about(std::slice::from_ref(&top));
+
+        // Not named by the question: nothing of the folder goes.
+        for deletion in [delete, to_wastebasket] {
+            let ended = deletion(&asked, &MultiFileProgressReporter::new());
+            assert_eq!((ended.gone.len(), ended.asked, ended.done), (0, 1, 0), "{ended:?}");
+            assert!(ended.failures[0].1.contains("server"), "{ended:?}");
+            assert!(top.join("a.txt").exists());
+        }
+
+        asked[0].leaving = vec![server.clone()];
+        let mut ended = delete(&asked, &MultiFileProgressReporter::new());
+        ended.gone.sort();
+        assert_eq!(ended.gone, ["a.txt", "folder", "way/b.txt"].map(|gone| top.join(gone)));
+        assert_eq!((ended.asked, ended.done, ended.total), (3, 5, 5), "{ended:?}");
+        assert!(ended.failures.is_empty() && ended.in_part.is_empty(), "{ended:?}");
+        assert_eq!(std::fs::read(server.join("kept.txt")).unwrap(), b"x");
+        assert_eq!(std::fs::read_dir(&top).unwrap().count(), 1);
+
+        // And with nothing around it any more, that is said.
+        let ended = delete(&asked, &MultiFileProgressReporter::new());
+        assert_eq!((ended.gone.len(), ended.failures.len()), (0, 1), "{ended:?}");
+        assert!(server.join("kept.txt").exists());
+    }
+
+    /// Where there is no wastebasket, the question that follows is about the folder again, and not
+    /// about what is in it.
+    #[test]
+    fn a_folder_around_a_disk_is_refused_as_one() {
+        let Ok(dir) = tempfile::tempdir_in("/dev/shm") else { return };
+        let (top, server) = around_a_server(dir.path());
+        let lone = dir.path().join("lone.txt");
+        std::fs::write(&lone, b"x").unwrap();
+        let _disk = crate::mounts::pretended::disks_at(&[&server]);
+        let mut asked = asked_about(&[top.clone(), lone.clone()]);
+        asked[0].leaving = vec![server];
+
+        let ended = to_wastebasket(&asked, &MultiFileProgressReporter::new());
+
+        assert_eq!(ended.refused, [top.clone(), lone]);
+        assert_eq!((ended.asked, ended.gone.len(), ended.failures.len()), (0, 0, 0), "{ended:?}");
+        assert!(top.join("a.txt").exists());
+    }
+
+    #[test]
+    fn a_disk_inside_is_not_taken_into_the_wastebasket() {
+        let home = tempfile::tempdir().unwrap();
+        with_a_home_of_its_own("into_the_wastebasket_around_a_disk", home.path());
+    }
+
+    /// Nor is a folder in the wastebasket with a disk in it deleted from there: gvfs would go into
+    /// the disk.
+    #[test]
+    #[ignore = "run by the test above, with a home of its own"]
+    fn into_the_wastebasket_around_a_disk() {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let (top, server) = around_a_server(&home);
+        let disk = crate::mounts::pretended::disks_at(&[&server]);
+        let mut asked = asked_about(std::slice::from_ref(&top));
+        asked[0].leaving = vec![server.clone()];
+
+        let ended = to_wastebasket(&asked, &MultiFileProgressReporter::new());
+
+        assert_eq!((ended.gone.len(), ended.asked, ended.done), (3, 3, 3), "{ended:?}");
+        assert!(ended.failures.is_empty() && server.join("kept.txt").exists(), "{ended:?}");
+        assert_eq!(std::fs::read_dir(&top).unwrap().count(), 1);
+        let files = home.join(".local/share/Trash/files");
+        assert_eq!(std::fs::read_dir(&files).unwrap().count(), 3);
+
+        drop(disk);
+        let (top, server) = around_a_server(&files);
+        let _disk = crate::mounts::pretended::disks_at(&[&server]);
+        assert!(crate::trash::is_item(&top));
+        let item = asked_about(std::slice::from_ref(&top));
+        let ended = delete(&item, &MultiFileProgressReporter::new());
+        assert_eq!((ended.gone.len(), ended.failures.len()), (0, 1), "{ended:?}");
+        assert!(ended.failures[0].1.contains("server"), "{ended:?}");
+        assert!(server.join("kept.txt").exists() && top.join("a.txt").exists());
+    }
+
+    /// The same with disks that are mounted: what the kernel says of them, and no pretence. It
+    /// mounts them itself, in a namespace of its own that nothing outside sees:
+    ///
+    /// ```text
+    /// unshare --user --map-root-user --mount cargo test real_disks_probe -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs a namespace where it may mount"]
+    fn real_disks_probe() {
+        let run = |command: &[&str], at: &Path| {
+            let done = std::process::Command::new(command[0]).args(&command[1..]).arg(at).status();
+            assert!(done.unwrap().success(), "{command:?} {}", at.display());
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("kept.txt"), b"x").unwrap();
+        let bind = ["mount", "--bind", elsewhere.to_str().unwrap()];
+        // A disk of its own, and a folder of the same disk mounted a second time.
+        for mount in [["mount", "-t", "tmpfs", "none"].as_slice(), bind.as_slice()] {
+            let (top, server) = around_a_server(dir.path());
+            let asked = asked_about(std::slice::from_ref(&top));
+            run(mount, &server);
+            std::fs::write(server.join("kept.txt"), b"mine").unwrap();
+            let kept = || std::fs::read(server.join("kept.txt")).unwrap() == b"mine";
+            assert_eq!(crate::mounts::inside([top.as_path()]), [[server.clone()]]);
+
+            // Mounted since the question.
+            for deletion in [delete, to_wastebasket] {
+                let ended = deletion(&asked, &MultiFileProgressReporter::new());
+                assert!(ended.gone.is_empty() && ended.failures.len() == 1, "{ended:?}");
+            }
+            assert!(within::delete_tree(&top, &gfile::never(), || ()).is_err());
+            assert!(kept() && top.join("a.txt").exists());
+
+            // Mounted since the table was read: the kernel's own word stops it at the disk.
+            let blind = crate::mounts::pretended::disks_at(&[]);
+            let ended = delete(&asked, &MultiFileProgressReporter::new());
+            assert!(ended.gone.is_empty() && ended.failures[0].1.contains("server"), "{ended:?}");
+            assert!(kept());
+            drop(blind);
+
+            // A folder moves within its disk with what is mounted in it.
+            let moved = dir.path().join("moved");
+            std::fs::rename(&top, &moved).unwrap();
+            assert!(moved.join("way/server/kept.txt").exists());
+            std::fs::rename(&moved, &top).unwrap();
+
+            std::fs::create_dir_all(top.join("folder")).unwrap();
+            let mut asked = asked_about(std::slice::from_ref(&top));
+            asked[0].leaving = vec![server.clone()];
+            let ended = delete(&asked, &MultiFileProgressReporter::new());
+            assert!(!ended.gone.is_empty() && ended.failures.is_empty(), "{ended:?}");
+            assert!(kept(), "what is on the disk was deleted");
+            assert_eq!(std::fs::read_dir(&top).unwrap().count(), 1);
+            run(&["umount"], &server);
+            std::fs::remove_dir_all(&top).unwrap();
+        }
     }
 
     #[test]
@@ -455,7 +726,7 @@ mod tests {
         for (path, as_folder) in [(tree.clone(), false), (file, true), (tree.join("gone"), false)] {
             let asked = look_as_asked(&[(path.clone(), as_folder)], &gfile::never()).remove(0);
             assert!(matches!(asked, Asked::Unseen(_)), "{}", path.display());
-            let ended = delete(&[Item { path, asked }], &MultiFileProgressReporter::new());
+            let ended = delete(&[Item::whole(path, asked)], &MultiFileProgressReporter::new());
             assert!(ended.gone.is_empty() && ended.failures.len() == 1, "{ended:?}");
         }
         assert!(tree.join("a.txt").exists());
@@ -468,7 +739,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tree = tree(dir.path());
         let print = crate::fingerprint::of(&tree, &gfile::never()).unwrap().value;
-        let copy = [Item { path: tree.clone(), asked: Asked::Copy(print) }];
+        let copy = [Item::whole(tree.clone(), Asked::Copy(print))];
         std::fs::write(tree.join("inner/mine.txt"), b"mine").unwrap();
 
         let ended = delete(&copy, &MultiFileProgressReporter::new());
@@ -556,7 +827,7 @@ mod tests {
         fill();
         let print = crate::fingerprint::of(&saved, &gfile::never()).unwrap().value;
         let place = last(&saved);
-        let copy = Item { path: saved.clone(), asked: Asked::Copy(print) };
+        let copy = Item::whole(saved.clone(), Asked::Copy(print));
         let deleted = while_it_goes(copy, &|| std::fs::write(&place, b"work").unwrap());
         in_part(deleted, &saved);
         assert_eq!(std::fs::read(&place).unwrap(), b"work");

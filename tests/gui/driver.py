@@ -446,6 +446,7 @@ class App:
         apps=None,
         copy_limit=None,
         entry_pace=None,
+        disk=None,
         recent=(),
         file_manager=None,
         bookmarks=(),
@@ -496,6 +497,10 @@ class App:
         (``GRUSTYFM_TEST_ENTRIES_PER_SECOND``, which nothing but the tests sets): for a test
         whose deletion has to be still going when it is paused. On this machine a thousand
         files go in a few hundredths of a second.
+
+        disk is a folder in the home that the application takes for another disk mounted there
+        (``GRUSTYFM_TEST_DISK``, which nothing but the tests sets): to mount one takes a right
+        the tests have not.
 
         recent is names in the home, or whole paths, the last opened first, put on GTK's list of recent
         files (``recently-used.xbel`` in the home's data folder) as opened a minute apart.
@@ -586,6 +591,9 @@ class App:
         env.pop("GRUSTYFM_TEST_ENTRIES_PER_SECOND", None)
         if entry_pace:
             env["GRUSTYFM_TEST_ENTRIES_PER_SECOND"] = str(entry_pace)
+        env.pop("GRUSTYFM_TEST_DISK", None)
+        if disk:
+            env["GRUSTYFM_TEST_DISK"] = os.path.join(os.path.realpath(self.home), disk)
         if recent:
             self._plant_recent(env["XDG_DATA_HOME"], recent)
         self._config_home = env["XDG_CONFIG_HOME"]

@@ -1496,12 +1496,22 @@ impl<'a> Displaced<'a> {
     /// under its aside name, and nothing put it back. So a folder gone from its place and
     /// found under the aside name is put back. With the folder still in its place nothing is
     /// touched, whatever the aside name holds.
+    ///
+    /// A folder with another disk mounted in it is not replaced: the disk would go aside with it,
+    /// and the old folder is deleted in the end.
     fn take_with(
         target: &Path,
         folder: bool,
         cleanup: &'a Cleanup,
         rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
     ) -> FmResult<Option<Self>> {
+        let replacing = || match folder {
+            true => tr!("Replacing the folder {}", format_path_for_display(target)),
+            false => tr!("Replacing the file {}", format_path_for_display(target)),
+        };
+        if folder && let Some(disk) = crate::mounts::inside([target]).concat().first() {
+            return Err(FmError::io(within::another_disk_at(disk), replacing()));
+        }
         let aside = gfile::temp_path_beside(target);
         let displaced =
             |aside| Self { aside: Some(aside), original: target.to_path_buf(), folder, cleanup };
@@ -1527,14 +1537,7 @@ impl<'a> Displaced<'a> {
             warn!(path = %target.display(), "What was to be replaced is gone already");
             return Ok(None);
         }
-        Err(FmError::io(
-            error,
-            if folder {
-                tr!("Replacing the folder {}", format_path_for_display(target))
-            } else {
-                tr!("Replacing the file {}", format_path_for_display(target))
-            },
-        ))
+        Err(FmError::io(error, replacing()))
     }
 
     /// The copy succeeded: the old directory is no longer needed. One that cannot be
@@ -1964,6 +1967,7 @@ pub fn copy_async<C>(
             &target_dir,
             rename.as_deref(),
             symlink_mode,
+            &[],
             crate::copy_plan::Unreadable::Asked(&reporter, &answers.places),
             &reporter.cancellable,
         ) {
@@ -3893,6 +3897,25 @@ pub(crate) mod tests {
         assert_eq!(left_aside.len(), 1, "{left_aside:?}");
         let said = left_aside.into_messages();
         assert!(said[0].contains(&aside), "{}", said[0]);
+    }
+
+    /// With another disk mounted in it a folder is not replaced: it would be deleted in the end,
+    /// and what is on the disk with it.
+    #[test]
+    fn a_folder_with_a_disk_inside_is_not_moved_aside() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let victim = make_temp_dir(tmp.path(), "victim");
+        let disk = make_temp_dir(&victim, "disk");
+        make_temp_file(&disk, "kept.txt", b"x");
+        let _disk = crate::mounts::pretended::disks_at(&[&disk]);
+
+        let cleanup = Cleanup::default();
+        let error = Displaced::take(&victim, &cleanup).err().unwrap().to_string();
+        assert!(error.contains("disk"), "{error}");
+        assert_eq!((entries(tmp.path()), cleanup.len()), (vec!["victim".to_owned()], 0));
+
+        assert!(within::delete_tree(&victim, &gfile::never(), || ()).is_err());
+        assert!(disk.join("kept.txt").exists());
     }
 
     /// An old folder that cannot be deleted once the copy is done stays beside the new one,

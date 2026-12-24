@@ -48,6 +48,9 @@ pub struct Looked {
     /// transferred — as in `project/project` going a level up. It cannot be replaced: what is
     /// to take its place would be moved aside with it.
     pub holds_a_source: bool,
+    /// For a move: what is mounted at the source itself, or else inside it
+    /// ([`crate::mounts::inside`]). A move that copies leaves that where it is.
+    pub mounted: Vec<PathBuf>,
 }
 
 impl Looked {
@@ -102,7 +105,11 @@ pub fn look(
         items.iter().filter_map(|(source, _)| source.parent()).collect();
     let mut picked = gfile::Picked::new(items.iter().map(|(source, _)| source.as_path()));
     let mut looked = Vec::with_capacity(items.len());
-    for (source, arrival) in items {
+    let mounted = match moving {
+        true => crate::mounts::inside(items.iter().map(|(source, _)| source.as_path())),
+        false => vec![Vec::new(); items.len()],
+    };
+    for ((source, arrival), mounted) in items.iter().zip(mounted) {
         stop_if_cancelled(cancellable)?;
         let (source_info, titles) = match picked.query_titled(source, cancellable) {
             Ok((info, titles)) => (Some(info), titles),
@@ -159,6 +166,7 @@ pub fn look(
             there,
             same_filesystem,
             holds_a_source,
+            mounted,
         });
     }
     Ok(Look::Items(looked))
@@ -338,5 +346,25 @@ mod tests {
             look(&items(&[tmp.path().join("a.txt")], tmp.path()), false, false, &cancellable)
                 .unwrap_err();
         assert!(gfile::is_cancelled(&error));
+    }
+
+    /// A move is told of the disks inside what it moves, and of an item that is one; a copy takes
+    /// them along and does not ask.
+    #[test]
+    fn a_move_knows_what_is_mounted_inside() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let disk = tmp.path().join("folder/disk");
+        std::fs::create_dir_all(&disk).unwrap();
+        std::fs::create_dir(tmp.path().join("to")).unwrap();
+        let _disk = crate::mounts::pretended::disks_at(&[&disk]);
+        let sources = [tmp.path().join("folder"), disk.clone(), tmp.path().join("to")];
+        let items = items(&sources, &tmp.path().join("to"));
+
+        let mounted = |moving| {
+            let looked = looked(&items, moving);
+            looked.into_iter().map(|item| item.mounted).collect::<Vec<_>>()
+        };
+        assert_eq!(mounted(true), [vec![disk.clone()], vec![disk], vec![]]);
+        assert!(mounted(false).concat().is_empty());
     }
 }

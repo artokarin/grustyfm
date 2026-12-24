@@ -235,7 +235,7 @@ pub fn build_copy_plan(
 ) -> FmResult<CopyPlan> {
     let nobody = MultiFileProgressReporter::detached();
     let unreadable = Unreadable::Asked(&nobody, &HashMap::new());
-    build_copy_plan_named(sources, target_dir, None, symlink_mode, unreadable, cancellable)
+    build_copy_plan_named(sources, target_dir, None, symlink_mode, &[], unreadable, cancellable)
 }
 
 /// Works out what copying `sources` into `target_dir` involves; the copy of a single
@@ -251,12 +251,14 @@ pub fn build_copy_plan(
 /// Through GIO ([`gfile`]), so a tree on a server or a phone is walked by its backend
 /// rather than `lstat` by `lstat` over FUSE; and by its listings, a round trip a folder, not
 /// a question about each file in it. `cancellable` lets a long walk be stopped, and `unreadable`
-/// says what is done about what cannot be read.
+/// says what is done about what cannot be read. The folders in `leaving` are not in the plan, nor
+/// looked into: the disks mounted inside what is moved, which stay where they are.
 pub fn build_copy_plan_named(
     sources: &[PathBuf],
     target_dir: &Path,
     rename: Option<&OsStr>,
     symlink_mode: SymlinkMode,
+    leaving: &[PathBuf],
     unreadable: Unreadable,
     cancellable: &gio::Cancellable,
 ) -> FmResult<CopyPlan> {
@@ -269,6 +271,7 @@ pub fn build_copy_plan_named(
         let mut walk = Walk {
             top: source,
             symlink_mode,
+            leaving,
             unreadable,
             replacing: None,
             cancellable,
@@ -385,6 +388,7 @@ struct Pending {
 struct Walk<'a> {
     top: &'a Path,
     symlink_mode: SymlinkMode,
+    leaving: &'a [PathBuf],
     unreadable: Unreadable<'a>,
     /// The item is to replace a folder: what it is called, and its place.
     replacing: Option<(String, PathBuf)>,
@@ -441,6 +445,9 @@ impl Walk<'_> {
     /// Adds one entry to the plan; a folder's contents go onto `stack`, the first on top.
     fn add_entry(&mut self, entry: Pending, stack: &mut Vec<Pending>) -> FmResult<()> {
         let Pending { source, target, display_name, title, info } = entry;
+        if self.leaving.contains(&source) {
+            return Ok(());
+        }
         let looking = || tr!("Metadata of {}", format_path_for_display(&source));
         let info = match info
             .map_or_else(|| gfile::query(&source, false, self.cancellable).read_ctx(looking), Ok)
@@ -628,6 +635,7 @@ mod tests {
                     &target,
                     None,
                     SymlinkMode::FollowFiles,
+                    &[],
                     Unreadable::Asked(&reporter, answers),
                     &crate::gfile::never(),
                 )
@@ -677,6 +685,7 @@ mod tests {
                 &target,
                 None,
                 SymlinkMode::Preserve,
+                &[],
                 Unreadable::LeftOut,
                 &crate::gfile::never(),
             )
@@ -700,6 +709,7 @@ mod tests {
                     tmp.path(),
                     None,
                     SymlinkMode::Preserve,
+                    &[],
                     Unreadable::Asked(&reporter, &HashMap::new()),
                     &reporter.cancellable,
                 )
@@ -785,6 +795,7 @@ mod tests {
             &dst,
             Some(OsStr::new("b.txt")),
             SymlinkMode::Preserve,
+            &[],
             Unreadable::LeftOut,
             &crate::gfile::never(),
         )
@@ -807,6 +818,7 @@ mod tests {
             &dst,
             Some(OsStr::new("copy")),
             SymlinkMode::Preserve,
+            &[],
             Unreadable::LeftOut,
             &crate::gfile::never(),
         )
@@ -829,6 +841,7 @@ mod tests {
             &dst,
             Some(OsStr::new("c.txt")),
             SymlinkMode::Preserve,
+            &[],
             Unreadable::LeftOut,
             &crate::gfile::never(),
         )

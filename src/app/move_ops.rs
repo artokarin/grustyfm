@@ -4,10 +4,11 @@ use crate::copy_manager::{Cleanup, Places, Standing, WriteMode};
 use crate::copy_plan::{CopyItem, CopyPlan, SymlinkMode};
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
+use adw::prelude::*;
 use gtk::ApplicationWindow;
 use gtk::glib;
 use gtk::glib::subclass::prelude::*;
-use gtk::prelude::*;
+use libadwaita as adw;
 use std::path::{Path, PathBuf};
 use tr::tr;
 use tracing::{debug, error, info, warn};
@@ -226,6 +227,7 @@ fn remove_moved_items(
     plan: &CopyPlan,
     source: &Path,
     undated: &std::collections::HashSet<PathBuf>,
+    leaving: &[PathBuf],
     cleanup: &Cleanup,
 ) -> SourceRemoval {
     use crate::gfile;
@@ -292,7 +294,7 @@ fn remove_moved_items(
         Err(error) => SourceRemoval::Failed(first_error.unwrap_or(error)),
         Ok(_) => match first_error {
             Some(error) => SourceRemoval::Failed(error),
-            None => SourceRemoval::Left(files_under(source, cleanup)),
+            None => SourceRemoval::Left(files_under(source, leaving, cleanup)),
         },
     }
 }
@@ -311,8 +313,9 @@ fn as_planned(item: &CopyItem) -> impl FnOnce(&Info) -> bool + Send + 'static {
     }
 }
 
-/// How many files and links are at `path` and under it. Blocking.
-fn files_under(path: &Path, cleanup: &Cleanup) -> usize {
+/// How many files and links are at `path` and under it, the disks in `leaving` not looked into.
+/// Blocking.
+fn files_under(path: &Path, leaving: &[PathBuf], cleanup: &Cleanup) -> usize {
     use crate::gfile;
     let until = cleanup.until(path);
     // A loop over a stack of its own: a call for each folder overflowed the thread's stack
@@ -320,6 +323,9 @@ fn files_under(path: &Path, cleanup: &Cleanup) -> usize {
     let mut count = 0;
     let mut stack = vec![(path.to_path_buf(), None)];
     while let Some((entry, info)) = stack.pop() {
+        if leaving.contains(&entry) {
+            continue;
+        }
         // What its folder's listing said it is, or else what it says itself.
         match info.map_or_else(|| gfile::query(&entry, false, until), Ok) {
             Ok(info) if info.kind == Kind::Dir => {
@@ -395,6 +401,9 @@ struct Planned {
     /// What was answered about what stood at `target`. `None`: nothing did, so nobody answered
     /// about anything there, and it goes only where nothing is still ([`Places`]).
     standing: Option<Standing>,
+    /// The disks mounted inside it, where it goes by copying: they stay, as the user was told.
+    /// Moved within its own disk, a folder takes them along.
+    leaving: Vec<PathBuf>,
 }
 
 impl Planned {
@@ -441,8 +450,15 @@ struct Decisions {
 }
 
 impl Decisions {
-    /// Takes `planned` into the move, and its place with it.
-    fn plan(&mut self, planned: Planned) {
+    /// Takes the item `looked` at into the move, and its place with it, by the answer about what
+    /// is `standing` there.
+    fn plan(&mut self, looked: &Looked, target: PathBuf, standing: Option<Standing>) {
+        let (source, arrival) = (looked.source.clone(), looked.arrival.clone());
+        let mut planned = Planned { source, target, arrival, standing, leaving: Vec::new() };
+        let situation = MoveSituation::of(looked, planned.existing_dir());
+        if matches!(choose_move_mechanism(situation), MoveMechanism::CopyThenDelete { .. }) {
+            planned.leaving = looked.mounted.clone();
+        }
         self.claimed.insert(planned.target.clone());
         self.planned.push(planned);
     }
@@ -681,13 +697,21 @@ impl AppWindow {
     fn ask_about_moves(mut asking: Asking, mut index: usize) {
         while index < asking.items.len() {
             let item = asking.items[index].clone();
-            let (source, arrival) = (item.source.clone(), item.arrival.clone());
+            let source = item.source.clone();
             index += 1;
             if item.source_info.is_none() {
                 asking.decisions.messages.push(tr!(
                     "The file or directory does not exist:\n{}",
                     crate::utils::format_path_for_display(&source)
                 ));
+                continue;
+            }
+            if item.mounted.contains(&source) {
+                asking.decisions.messages.push(tr!(
+                    "\"{}\" was not moved: a disk or a server is connected there. What is on it can be copied with F5.",
+                    crate::utils::format_path_for_display(&source)
+                ));
+                asking.decisions.refused += 1;
                 continue;
             }
             // No name only for the root and for paths ending in ".."; there is nowhere to
@@ -702,7 +726,7 @@ impl AppWindow {
                 continue;
             }
             let Some(there) = item.there.clone() else {
-                asking.decisions.plan(Planned { source, target, arrival, standing: None });
+                asking.decisions.plan(&item, target, None);
                 continue;
             };
 
@@ -722,32 +746,25 @@ impl AppWindow {
             if asking.replace_all.covers(folder) && !item.holds_a_source {
                 // "Replace all" carries the replacing answer to every item of its kind it
                 // sweeps up, the way ConflictResolution::accept_replacing does for a copy.
-                let standing = Some(Standing::Replace(there));
-                asking.decisions.plan(Planned { source, target, arrival, standing });
+                asking.decisions.plan(&item, target, Some(Standing::Replace(there)));
                 continue;
             }
 
             // The "Replace all" button appears only when more items are still to come
             let has_more = index < asking.items.len();
             let window = asking.window.clone();
-            let asked_target = target.clone();
+            let (asked, asked_target) = (item.clone(), target.clone());
             Self::show_replace_dialog(
                 &window,
-                &item,
+                &asked,
                 &asked_target,
                 ConflictOperation::Move,
                 has_more,
                 move |decision| {
                     // An Fn callback, so the state is cloned on every call
                     let mut asking = asking.clone();
-                    let mut plan = |standing| {
-                        asking.decisions.plan(Planned {
-                            source: source.clone(),
-                            target: target.clone(),
-                            arrival: arrival.clone(),
-                            standing: Some(standing),
-                        });
-                    };
+                    let mut plan =
+                        |standing| asking.decisions.plan(&item, target.clone(), Some(standing));
                     match decision {
                         ReplaceDecision::Replace => plan(Standing::Replace(there.clone())),
                         ReplaceDecision::ReplaceAll => {
@@ -762,6 +779,7 @@ impl AppWindow {
                             asking.decisions.merges.push(super::merge_question::Pour {
                                 source: source.clone(),
                                 target: target.clone(),
+                                leaving: item.mounted.clone(),
                             });
                         }
                         ReplaceDecision::Skip => {}
@@ -786,7 +804,38 @@ impl AppWindow {
                 &asking.decisions.messages.join("\n\n"),
             );
         }
-        (asking.then)(asking.decisions.clone());
+        Self::ask_about_disks(asking);
+    }
+
+    /// Asks whether to move what goes by copying without the disks mounted inside it, if there are
+    /// any: a disk stays where it is, and so do the folders it is in. It used to be copied with the
+    /// rest, and everything on it deleted after.
+    fn ask_about_disks(asking: Asking) {
+        let Asking { window, mut decisions, then, .. } = asking;
+        let planned = &decisions.planned;
+        let disks: Vec<PathBuf> = planned.iter().flat_map(|item| item.leaving.clone()).collect();
+        let Some(said) = super::helpers::disks_that_stay(&disks, planned.len() == 1) else {
+            return then(decisions);
+        };
+        let heading = match planned.as_slice() {
+            [one] => {
+                let name = one.source.file_name().unwrap_or_default().to_string_lossy();
+                tr!("Move the folder \"{}\"?", name)
+            }
+            many => tr!("Move {n} item?" | "Move {n} items?" % many.len()),
+        };
+        let go_on = match disks.as_slice() {
+            [_] => tr!("Move everything but the disk"),
+            _ => tr!("Move everything but the disks"),
+        };
+        let dialog = crate::ui::question(&heading, &said);
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("move", &go_on)]);
+        dialog.set_default_response(Some("move"));
+        dialog.set_close_response("cancel");
+        dialog.choose(Some(&window), gio::Cancellable::NONE, move |answer| {
+            decisions.cancelled = answer != "move";
+            then(decisions);
+        });
     }
 
     /// Queues the move the questions came to; with nothing to move, says so at once.
@@ -864,6 +913,18 @@ impl AppWindow {
         // F5's does — the target may end in a Drive id, which a native move keeps and a copy
         // would turn into the title.
         let plan_of = |item: &Planned| {
+            // Of a disk mounted since the questions nobody has said that it stays.
+            let mounted = crate::mounts::inside([item.source.as_path()]).concat();
+            if let Some(disk) = mounted.iter().find(|disk| !item.leaving.contains(disk)) {
+                return Err(crate::errors::FmError::io(
+                    crate::within::another_disk_at(disk),
+                    tr!(
+                        "Moving {} to {}",
+                        crate::utils::format_path_for_display(&item.source),
+                        crate::utils::format_path_for_display(&item.target)
+                    ),
+                ));
+            }
             let folder = item.arrival.folder.as_path();
             let answers = item
                 .standing
@@ -876,6 +937,7 @@ impl AppWindow {
                 item.arrival.rename.as_deref(),
                 // A link moved is a link: skipped, it would go with its source.
                 SymlinkMode::Preserve,
+                &item.leaving,
                 crate::copy_plan::Unreadable::Asked(progress, &answers),
                 cancellable,
             )?;
@@ -1121,7 +1183,13 @@ impl AppWindow {
             // reach it by — stays, and is said.
             Ok(()) => {
                 run.skipped.extend(plan.left_out_messages());
-                match remove_moved_items(&plan, source, &places.undated, &run.cleanup) {
+                match remove_moved_items(
+                    &plan,
+                    source,
+                    &places.undated,
+                    &item.leaving,
+                    &run.cleanup,
+                ) {
                     SourceRemoval::Removed => {
                         info!(source = %source.display(), target = %item.target.display(), "Moved by copying");
                         MoveOutcome::Moved
@@ -1377,7 +1445,7 @@ mod tests {
         use crate::utils::deep;
         let tmp = tempfile::TempDir::new().unwrap();
         let top = deep::tree(tmp.path());
-        assert_eq!(deep::on_a_small_stack(move || files_under(&top, &Cleanup::default())), 1);
+        assert_eq!(deep::on_a_small_stack(move || files_under(&top, &[], &Cleanup::default())), 1);
     }
 
     #[test]
@@ -1389,7 +1457,7 @@ mod tests {
             for n in 0..files {
                 std::fs::write(folder.join(n.to_string()), b"").unwrap();
             }
-            crate::gfile::asked::by(|| files_under(&folder, &Cleanup::default()))
+            crate::gfile::asked::by(|| files_under(&folder, &[], &Cleanup::default()))
         };
         assert_eq!((count(5), count(50)), ((2, 5), (2, 50)));
     }
@@ -1675,6 +1743,7 @@ mod tests {
             target: dest.join(source.file_name().unwrap()),
             arrival: Arrival::into(dest),
             standing,
+            leaving: Vec::new(),
         }
     }
 
@@ -2173,7 +2242,13 @@ mod tests {
 
     /// [`remove_moved_items`] after a copy that wrote over nothing.
     fn removed(plan: &CopyPlan, source: &Path) -> SourceRemoval {
-        remove_moved_items(plan, source, &std::collections::HashSet::new(), &Cleanup::default())
+        remove_moved_items(
+            plan,
+            source,
+            &std::collections::HashSet::new(),
+            &[],
+            &Cleanup::default(),
+        )
     }
 
     fn plan_of(source: &Path) -> CopyPlan {
@@ -2214,14 +2289,14 @@ mod tests {
             ..crate::progress_dialog::MultiFileProgressReporter::detached()
         };
         let nobody = std::collections::HashSet::new();
-        let removal = remove_moved_items(&plan, &source, &nobody, &Cleanup::of(&reporter));
+        let removal = remove_moved_items(&plan, &source, &nobody, &[], &Cleanup::of(&reporter));
         assert!(
             matches!(&removal, SourceRemoval::Failed(error) if crate::gfile::is_cancelled(error)),
             "{removal:?}"
         );
         assert_eq!(std::fs::read_to_string(source.join("a.txt")).unwrap(), "a");
 
-        let removal = remove_moved_items(&plan, &source, &nobody, &Cleanup::default());
+        let removal = remove_moved_items(&plan, &source, &nobody, &[], &Cleanup::default());
         assert!(matches!(removal, SourceRemoval::Removed), "{removal:?}");
         assert!(!source.exists());
     }
@@ -2344,7 +2419,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let (source, copy, plan, places) = copied_over(tmp.path());
 
-        let removal = remove_moved_items(&plan, &source, &places.undated, &Cleanup::default());
+        let removal = remove_moved_items(&plan, &source, &places.undated, &[], &Cleanup::default());
 
         assert!(matches!(removal, SourceRemoval::Removed));
         assert_eq!(copy.metadata().unwrap().modified().unwrap(), in_2020());
@@ -2361,7 +2436,7 @@ mod tests {
         let written = copy.metadata().unwrap().modified().unwrap();
         assert_ne!(written, in_2020());
 
-        let removal = remove_moved_items(&plan, &source, &places.undated, &Cleanup::default());
+        let removal = remove_moved_items(&plan, &source, &places.undated, &[], &Cleanup::default());
 
         assert!(matches!(removal, SourceRemoval::Left(1)));
         assert_eq!(std::fs::read(&source).unwrap(), b"data");
@@ -2412,5 +2487,62 @@ mod tests {
             matches!(outcome, SourceRemoval::Failed(_)),
             "emptying the directory is not removing it: {outcome:?}"
         );
+    }
+
+    /// Moved by copying, everything but the disk mounted inside goes, and what is on the disk stays;
+    /// of a disk nobody was asked about, nothing goes at all. It used to be copied with the rest,
+    /// and deleted.
+    #[test]
+    fn a_move_by_copying_leaves_the_disk_inside_where_it_is() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, dest) = (tmp.path().join("from/tree"), tmp.path().join("to"));
+        let server = source.join("way/server");
+        for folder in [&server, &source.join("empty"), &dest.join("tree")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        for file in ["a.txt", "way/b.txt", "way/server/kept.txt"] {
+            std::fs::write(source.join(file), "data").unwrap();
+        }
+        let _disk = crate::mounts::pretended::disks_at(&[&server]);
+        // Poured into the folder there, which takes a copy within one disk too.
+        let mut item = planned(&source, &dest, Some(Standing::Merge));
+
+        let run = move_planned(std::slice::from_ref(&item));
+        assert_eq!((run.tally.moved, run.tally.failed), (0, 1));
+        assert!(run.tally.first_error.unwrap().contains("server"));
+        assert!(source.join("a.txt").exists() && !dest.join("tree/a.txt").exists());
+
+        item.leaving = vec![server.clone()];
+        let run = move_planned(&[item]);
+        assert_eq!((run.tally.moved, run.tally.in_part, run.tally.failed), (1, 1, 0));
+        assert!(run.left.is_empty(), "the disk stays as the user was told: {:?}", run.left);
+        assert_eq!(std::fs::read(server.join("kept.txt")).unwrap(), b"data");
+        assert!(!source.join("a.txt").exists() && !source.join("way/b.txt").exists());
+        assert!(!source.join("empty").exists());
+        assert!(dest.join("tree/way/b.txt").exists() && dest.join("tree/empty").exists());
+        assert!(!dest.join("tree/way/server").exists());
+    }
+
+    /// Only where it goes by copying: within its own disk a folder takes along what is mounted in
+    /// it.
+    #[test]
+    fn a_disk_inside_is_asked_about_where_the_move_copies() {
+        let disk = PathBuf::from("/from/tree/disk");
+        let looked = |same_filesystem| Looked {
+            source: "/from/tree".into(),
+            arrival: Arrival::into(Path::new("/to")),
+            source_info: None,
+            target: Some("/to/tree".into()),
+            there: None,
+            same_filesystem,
+            holds_a_source: false,
+            mounted: vec![disk.clone()],
+        };
+        let mut decisions = Decisions::default();
+        for same_filesystem in [true, false] {
+            decisions.plan(&looked(same_filesystem), "/to/tree".into(), None);
+        }
+        let left: Vec<_> = decisions.planned.into_iter().map(|item| item.leaving).collect();
+        assert_eq!(left, [vec![], vec![disk]]);
     }
 }

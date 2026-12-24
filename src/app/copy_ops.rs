@@ -369,6 +369,7 @@ impl ConflictResolution {
                 self.merges.push(super::merge_question::Pour {
                     source: path.clone(),
                     target: target.clone(),
+                    leaving: Vec::new(),
                 });
                 self.take(path, target, Some(Standing::Merge));
             }
@@ -1108,6 +1109,7 @@ mod tests {
             vec![super::super::merge_question::Pour {
                 source: path("/somewhere/dir"),
                 target: dest("dir"),
+                leaving: Vec::new(),
             }]
         );
     }

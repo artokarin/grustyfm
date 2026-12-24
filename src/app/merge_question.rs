@@ -32,6 +32,8 @@ use super::AppWindow;
 pub(crate) struct Pour {
     pub source: PathBuf,
     pub target: PathBuf,
+    /// The disks mounted inside the source, which a move leaves where they are.
+    pub leaving: Vec<PathBuf>,
 }
 
 /// A file already there, as the question lists it: its path below the folder merged into —
@@ -109,6 +111,7 @@ fn look_all(
             folder,
             Some(name),
             symlink_mode,
+            &pour.leaving,
             crate::copy_plan::Unreadable::LeftOut,
             cancellable,
         )?;

@@ -4,7 +4,8 @@
 //!
 //! A search asks it: it does not go into a far one unless it starts there — a `stat` on a
 //! mount whose server has gone waits for it. And every file operation does ([`is_far`]): a call
-//! to a far place is one that may never be answered ([`crate::aside`]).
+//! to a far place is one that may never be answered ([`crate::aside`]). And a deletion asks what is
+//! mounted inside a folder it is to delete ([`inside`]): what is on another disk is not deleted.
 //!
 //! The table is bytes, as paths are: read as text, one mount point not in UTF-8 — a stick
 //! named in another encoding — made the whole of it unreadable, and a search went into
@@ -71,18 +72,28 @@ const KEPT: Duration = Duration::from_secs(2);
 /// The table as it was read last.
 struct Known {
     read: Instant,
-    /// The far away mount points: see [`standing_far`].
+    /// The far away mount points: see [`standing`].
     far: Vec<PathBuf>,
+    /// Every mount point.
+    points: Vec<PathBuf>,
 }
 
-/// The far away mount points in `mounts` that are there to be entered: of several mounts at one
-/// place, the last is — autofs stays under what it has mounted.
-fn standing_far(mounts: &[u8]) -> Vec<PathBuf> {
-    let last: HashMap<PathBuf, bool> = points(mounts).collect();
-    last.into_iter().filter(|(_, far)| *far).map(|(point, _)| point).collect()
+impl Known {
+    fn of(mounts: &[u8]) -> Self {
+        let last = standing(mounts);
+        let far = last.iter().filter(|(_, far)| **far).map(|(point, _)| point.clone()).collect();
+        Self { read: Instant::now(), far, points: last.into_keys().collect() }
+    }
 }
 
-fn known() -> Arc<Known> {
+/// The mount points in `mounts` that are there to be entered, each with whether it is far away: of
+/// several mounts at one place, the last is — autofs stays under what it has mounted.
+fn standing(mounts: &[u8]) -> HashMap<PathBuf, bool> {
+    points(mounts).collect()
+}
+
+/// The table, read now or no longer ago than `kept`.
+fn known_for(kept: Duration) -> Arc<Known> {
     #[cfg(test)]
     if let Some(known) = pretended::table() {
         return known;
@@ -90,12 +101,21 @@ fn known() -> Arc<Known> {
     static KNOWN: Mutex<Option<Arc<Known>>> = Mutex::new(None);
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     match &*known {
-        Some(known) if known.read.elapsed() < KEPT => known.clone(),
+        Some(known) if known.read.elapsed() < kept => known.clone(),
         _ => {
-            let far = standing_far(&table());
-            known.insert(Arc::new(Known { read: Instant::now(), far })).clone()
+            let mut now = Known::of(&table());
+            now.points.extend(crate::utils::test_hook(TEST_DISK_VARIABLE).map(PathBuf::from));
+            known.insert(Arc::new(now)).clone()
         }
     }
+}
+
+/// The environment variable that names a folder taken for a disk mounted there — for the GUI tests,
+/// and nothing else sets it: to mount one takes a right they have not.
+const TEST_DISK_VARIABLE: &str = "GRUSTYFM_TEST_DISK";
+
+fn known() -> Arc<Known> {
+    known_for(KEPT)
 }
 
 /// The folders asked about last on this thread, each with where it really is, by the table
@@ -220,6 +240,44 @@ pub fn far_in(folder: &Path) -> Vec<OsString> {
     }
 }
 
+/// What is mounted in each of the things at `paths`, by the table there is now: the thing itself,
+/// if something is mounted at it, and else every place inside it where something is — but for
+/// those inside one another, which come with the outer. Each as a path that begins as the one
+/// asked about does, an administrator's included. A link is itself, wherever it leads.
+///
+/// Asks as little as [`is_far`], and so the main thread may ask.
+pub fn inside<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<Vec<PathBuf>> {
+    let known = known_for(Duration::ZERO);
+    // The folder the things are in, which is one as a rule, and the mount points under it.
+    let mut under: HashMap<&Path, (PathBuf, Vec<&PathBuf>)> = HashMap::new();
+    let mut inside_one = |path: &'a Path| {
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return vec![path.to_path_buf()];
+        };
+        let (place, points) = under.entry(folder).or_insert_with(|| {
+            let local = crate::admin::local_of(folder).unwrap_or_else(|| folder.to_path_buf());
+            let place = match FOLDERS.with_borrow_mut(|asked| asked.lead(&local, &known)) {
+                Led::Here(place) => place,
+                // What is mounted in there again has its place in the table by the server's own.
+                Led::Far(_) => local,
+            };
+            let points = known.points.iter().filter(|point| point.starts_with(&place)).collect();
+            (place, points)
+        });
+        let place = place.join(name);
+        let below = points.iter().filter_map(|point| point.strip_prefix(&place).ok());
+        let mut found: Vec<PathBuf> = below
+            // `join` of nothing would leave a slash at the end.
+            .map(|below| path.components().chain(below.components()).collect())
+            .collect();
+        // A folder comes right before what is in it.
+        found.sort();
+        found.dedup_by(|inner, outer| inner.starts_with(outer));
+        found
+    };
+    paths.into_iter().map(&mut inside_one).collect()
+}
+
 /// A folder of this machine's taken for a far away place mounted there, so that a test needs no
 /// server for what is done about one.
 #[cfg(test)]
@@ -233,7 +291,14 @@ pub mod pretended {
     /// `folder` is a far away mount point for this thread, until what this gives is dropped.
     pub fn mounted_at(folder: &Path) -> Pretended {
         let far = vec![folder.canonicalize().unwrap()];
-        TABLE.set(Some(Arc::new(Known { read: Instant::now(), far })));
+        TABLE.set(Some(Arc::new(Known { read: Instant::now(), points: far.clone(), far })));
+        Pretended
+    }
+
+    /// Another disk of this machine's is mounted at each of `folders`, as [`mounted_at`] has it.
+    pub fn disks_at(folders: &[&Path]) -> Pretended {
+        let points = folders.iter().map(|folder| folder.canonicalize().unwrap()).collect();
+        TABLE.set(Some(Arc::new(Known { read: Instant::now(), far: Vec::new(), points })));
         Pretended
     }
 
@@ -437,7 +502,8 @@ mod tests {
         std::fs::create_dir_all(top.join("elsewhere/in")).unwrap();
         std::os::unix::fs::symlink("../../elsewhere/in", top.join("a/b/link")).unwrap();
         std::os::unix::fs::symlink("../server/deep", top.join("a/far")).unwrap();
-        let known = Arc::new(Known { read: Instant::now(), far: vec![top.join("server")] });
+        let far = vec![top.join("server")];
+        let known = Arc::new(Known { read: Instant::now(), points: far.clone(), far });
         let ways = ["a", "a/b", "a/b/c", "a/b/link", "a/b/link/..", "a/far", "a/far/x", "server"];
         for first in ways {
             for second in ways {
@@ -457,8 +523,41 @@ mod tests {
     #[test]
     fn of_two_mounts_at_one_place_the_last_is_the_one_there() {
         let mounts = b"systemd-1 /boot/efi autofs rw 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n";
-        assert_eq!(standing_far(mounts), Vec::<PathBuf>::new());
-        assert_eq!(standing_far(&mounts[..34]), [PathBuf::from("/boot/efi")]);
+        let far = |mounts| Known::of(mounts).far;
+        assert_eq!(far(mounts), Vec::<PathBuf>::new());
+        assert_eq!(far(&mounts[..34]), [PathBuf::from("/boot/efi")]);
+    }
+
+    /// What is mounted in a thing is known by the way there, through links on the way to it; and
+    /// what a link in it leads to is not in it.
+    #[test]
+    fn what_is_mounted_inside_a_thing_is_known() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let top = tmp.path();
+        for folder in ["home/a/b/server/in", "home/a/b/server-2", "home/a/disk", "home/ab"] {
+            std::fs::create_dir_all(top.join(folder)).unwrap();
+        }
+        std::os::unix::fs::symlink("home", top.join("way")).unwrap();
+        std::os::unix::fs::symlink("a/disk", top.join("home/link")).unwrap();
+        let disks = ["home/a/b/server", "home/a/b/server/in", "home/a/disk"];
+        let disks = disks.map(|disk| top.join(disk));
+        let _disks = pretended::disks_at(&disks.each_ref().map(PathBuf::as_path));
+        let found = |path: &str| {
+            let found = inside([top.join(path).as_path()]).remove(0);
+            let below = found.iter().map(|point| point.strip_prefix(top).unwrap());
+            below.map(|point| point.to_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(found("home/a"), ["home/a/b/server", "home/a/disk"]);
+        assert_eq!(found("way/a"), ["way/a/b/server", "way/a/disk"]);
+        assert_eq!(found("home/a/b"), ["home/a/b/server"]);
+        assert_eq!(found("home/a/disk"), ["home/a/disk"]);
+        assert_eq!(found("home/a/b/server/in"), ["home/a/b/server/in"]);
+        for free in ["home/ab", "home/link", "way", "home/a/b/server-2", "home/a/disk/x"] {
+            assert!(found(free).is_empty(), "{free}");
+        }
+
+        let admin = crate::admin::path_of(&top.join("way/a/b")).unwrap();
+        assert_eq!(inside([admin.as_path()]), [[admin.join("server")]]);
     }
 
     #[test]

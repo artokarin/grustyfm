@@ -4924,6 +4924,101 @@ def test_what_f8_could_not_take_is_said_and_then_done_with():
             os.chmod(app.path("held"), 0o755)
 
 
+AROUND_A_DISK = dict(
+    files=["project/notes.txt", "project/mnt/readme.txt", "project/mnt/server/kept.txt", "zeta.txt"],
+    dirs=["project/mnt/server"], disk="project/mnt/server",
+)
+
+
+@NEEDS_KEYBOARD
+def test_a_disk_inside_a_folder_stays_when_the_folder_is_deleted():
+    """What was mounted inside a folder went with it: a server's files, all of them. The question
+    says that the disk stays, and it does, with the folders it is in; what was around it goes to
+    the wastebasket, and comes back."""
+    with App(**AROUND_A_DISK) as app:
+        app.focus_row("project")
+        app.press("F8")
+        dialog = app.wait_for_dialog('Delete the folder "project"?')
+        assert app.find("label", "The files will be moved to the wastebasket.\n\n"
+                        'The disk "server" is connected inside. It will stay, with everything on it.',
+                        root=dialog)
+        app.click("Delete everything but the disk", root=dialog)
+        assert app.find("label", "2 items moved to the wastebasket")
+        assert app.exists("project/mnt/server/kept.txt"), "what is on the disk was deleted"
+        assert not app.exists("project/notes.txt") and not app.exists("project/mnt/readme.txt")
+        assert sorted(_trashed(app)) == ["notes.txt", "readme.txt"]
+
+        app.press("z", mods=["ctrl"])
+        _wait_until(lambda: app.exists("project/notes.txt") and app.exists("project/mnt/readme.txt"),
+                    "what was around the disk was not put back")
+
+
+@NEEDS_KEYBOARD
+def test_a_disk_is_not_deleted_but_disconnected():
+    with App(**AROUND_A_DISK) as app:
+        app.go_to(app.path("project/mnt"))
+        app.wait_for_file_in_panel("server")
+        app.focus_row("server")
+        app.press("F8", mods=["shift"])
+        assert app.find("label", '"server" was not deleted: a disk or a server is connected there. '
+                        "Disconnect it first")
+        assert app.exists("project/mnt/server/kept.txt")
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_a_disk_inside_a_folder_stays_when_the_folder_goes_to_another_disk():
+    """F6 onto another disk copies, and then deletes: what was on a disk mounted inside the folder
+    was deleted with the rest."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        with App(settings={"move-at-once": "true"}, **AROUND_A_DISK) as app:
+            app.press("Tab")
+            app.go_to(shm)
+            app.press("Tab")
+            app.focus_row("project")
+            app.press("F6")
+            dialog = app.wait_for_dialog('Move the folder "project"?')
+            assert app.find("label", 'The disk "server" is connected inside. It will stay, with '
+                            "everything on it.", root=dialog)
+            app.click("Cancel", root=dialog)
+            app.wait_for_dialog_closed('Move the folder "project"?')
+            assert app.exists("project/notes.txt") and os.listdir(shm) == []
+
+            app.focus_row("project")
+            app.press("F6")
+            dialog = app.wait_for_dialog('Move the folder "project"?')
+            app.click("Move everything but the disk", root=dialog)
+            assert app.find("label", "1 item moved")
+            assert app.exists("project/mnt/server/kept.txt"), "what is on the disk was deleted"
+            assert not app.exists("project/notes.txt") and not app.exists("project/mnt/readme.txt")
+            assert os.path.exists(os.path.join(shm, "project/mnt/readme.txt"))
+            assert not os.path.exists(os.path.join(shm, "project/mnt/server"))
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.parametrize("permanently", [False, True])
+def test_what_came_in_the_place_of_what_the_question_is_about_stays(app, permanently):
+    """A question may stand open over somebody's lunch: a folder that had come in the place of the
+    file it was about went whole for that file."""
+    app.focus_row("alpha.txt")
+    app.press("F8", mods=["shift"] if permanently else [])
+    dialog = app.wait_for_dialog('Delete the file "alpha.txt"' + (" permanently?" if permanently else "?"))
+    # The disk's clock goes by ticks, and the look at the file began with the question.
+    time.sleep(0.5)
+    os.remove(app.path("alpha.txt"))
+    os.makedirs(app.path("alpha.txt/work"))
+    app.click("Delete permanently" if permanently else "Delete", root=dialog)
+
+    error = app.wait_for_dialog("Deletion error")
+    assert app.find("label", f"Could not delete:\n  {app.path('alpha.txt')} — Something else is in its place "
+                    "now, and it was not touched", root=error)
+    assert os.path.isdir(app.path("alpha.txt/work")), "what had come in its place was deleted"
+    assert _trashed(app) == []
+
+
 @NEEDS_KEYBOARD
 def test_shift_f8_deletes_past_the_wastebasket(app):
     app.focus_row("alpha.txt")

@@ -321,7 +321,7 @@ impl Within {
 /// Deletes `path` and everything under it, `remove_dir_all` style, in the order
 /// [`gfile::contents_first`] gives — the whole tree read before anything goes, so that one that
 /// cannot be read is left whole. What was not there then stays, and the folders it is in. `heard`
-/// is told of every answer on the way.
+/// is told of every answer on the way. With another disk mounted in it, nothing of it goes.
 pub fn delete_tree(
     path: &Path,
     cancellable: &gio::Cancellable,
@@ -331,6 +331,9 @@ pub fn delete_tree(
         heard();
         true
     };
+    if let Some(disk) = crate::mounts::inside([path]).concat().first() {
+        return Err(another_disk_at(disk));
+    }
     let mut around = Within::around(path, cancellable)?.by_listings();
     for (entry, seen) in gfile::contents_first(path, None, cancellable, go_on)? {
         around.delete(&entry, is(seen), cancellable)?;
@@ -597,7 +600,8 @@ pub fn is_another(error: &io::Error) -> bool {
     error.get_ref().is_some_and(|inner| inner.is::<Another>())
 }
 
-fn another_disk_at(folder: &Path) -> io::Error {
+/// What there is to say of a place inside a folder, once another disk or a server is mounted there.
+pub fn another_disk_at(folder: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::CrossesDevices,
         tr!(
