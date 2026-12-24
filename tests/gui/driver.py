@@ -339,6 +339,17 @@ class Timeout(AssertionError):
     """The expected UI state did not arrive in the time allowed."""
 
 
+def _wait_for_the_keyboard(window, timeout=1.0):
+    """Waits until the window manager has given `window` the keyboard, for a moment only: it
+    may be about to close, or stay behind another."""
+    for _ in _deadline(timeout):
+        try:
+            if window.get_state_set().contains(Atspi.StateType.ACTIVE):
+                return
+        except GLib.Error:
+            return
+
+
 def _read_whole(read):
     """Has `read`, a look at several nodes, begun again when one of them goes meanwhile: a
     list built anew, a window closed. What it had read by then was of a tree that is no more.
@@ -971,11 +982,18 @@ class App:
         return self.find_all("progress bar") if version >= (4, 22) else None
 
     def wait_for_dialog(self, title, timeout=ACTION_TIMEOUT):
-        """Waits for the window with the given title and returns it."""
+        """Waits for the window with the given title and returns it, once it has the keyboard.
+
+        AT-SPI shows a window up to a tenth of a second before the window manager gives it
+        the keyboard, and a key pressed in between goes to the window behind it, or nowhere.
+        A window that is never given it — one that opened behind another — is returned
+        all the same, a moment later.
+        """
         for _ in _deadline(timeout):
             for i in range(self._accessible.get_child_count()):
                 win = self._accessible.get_child_at_index(i)
                 if win is not None and win.get_name() == title:
+                    _wait_for_the_keyboard(win)
                     return win
         raise Timeout(f"dialog {title!r} never appeared; open: {self.window_titles()}")
 

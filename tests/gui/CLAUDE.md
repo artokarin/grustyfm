@@ -124,6 +124,10 @@ says what each of its parts is for. Measured, not assumed:
   key sent to an application waits until the shell has given one of its windows the
   keyboard (`WaylandDisplay._ensure_focus`): it turns up on AT-SPI before its window is
   mapped, and should the focus not come, the timeout names the window that has it.
+- **A window is on AT-SPI before it has the keyboard**, by 2 to 83 ms (measured, at 45% of
+  a core). A key pressed at once was lost: Escape at a question that had just come up left
+  it open, 12 times of 16. `wait_for_dialog` therefore waits for `ACTIVE` too, for a second
+  at most — a window that opens behind another never has it.
 - **The shell keeps keys of its own.** Alt+F7 is GNOME's to move a window from the
   keyboard: it never reached the application, and the move it began took the keys after
   it as well. The wrapper frees it (`begin-move`); nothing else the tests press is bound.
