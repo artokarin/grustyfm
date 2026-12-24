@@ -86,6 +86,7 @@ impl AppWindow {
             let mut steps = Steps::new(progress, sources.len());
             let mut made = Vec::new();
             let mut failures = Vec::new();
+            let folders = links::Folders::default();
             for source in &sources {
                 if !steps.go_on() {
                     return (made, failures, true);
@@ -98,7 +99,7 @@ impl AppWindow {
                     continue;
                 };
                 let link = arrival.folder.join(&name);
-                match links::make(kind, source, &link, relative, cancellable) {
+                match links::make(kind, source, &link, relative, &folders, cancellable) {
                     Ok(()) => {
                         steps.done();
                         made.push((source.clone(), link));

@@ -795,7 +795,9 @@ fn judge(
         Purpose::Link(kind) => Verdict::Here {
             link_text: match (kind, sources, &judged) {
                 (LinkKind::Symbolic, [source], Ok(_)) => {
-                    Some(links::link_text(&folder, &source.path, relative, cancellable))
+                    let folders = links::Folders::default();
+                    // What could not be found out, making the link says.
+                    links::link_text(&folder, &source.path, relative, &folders, cancellable).ok()
                 }
                 _ => None,
             },

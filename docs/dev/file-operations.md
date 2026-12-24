@@ -761,8 +761,12 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   folders (`canonicalize`, the nearest one there for a folder still to be made), since
   through a folder that is a link `..` leads up from where it points. The target itself is
   not resolved: a link to a link leads to that link, as `ln -s` makes it. On a mount the
-  path is always the way, counted between the mount's paths — a path of ours means nothing
-  to the server — and the switch is greyed with a word on why; an administrator's place is
+  path is always the way — a path of ours means nothing to the server — and the switch is
+  greyed with a word on why. The real folders are found there by asking GIO about each part of
+  the path (`real_on_mount`): `realpath` sees no link through gvfs's FUSE, which shows a link to
+  a folder as a folder, and what a link holds is a path from the server's own `/`. Counted by
+  the mount's paths alone, a link made in a site's `current` led nowhere. A link on the way
+  that leads who knows where refuses the new one, with its name; an administrator's place is
   written as the path it stands for. For one symbolic link the line under the path says
   what it will hold ("Path in the link: ../docs/a.txt") and follows the switch. The links
   are made as an operation, journalled as `symlink` or `hard-link`, take the marks off what

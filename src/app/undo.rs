@@ -743,8 +743,12 @@ fn remove_symlink(item: &Item, cancellable: &gio::Cancellable) -> Result<(), Str
         return Err(tr!("\"{}\" is not a link any more", name));
     }
     let folder = link.parent().unwrap_or(Path::new("/"));
-    let made =
-        [false, true].map(|relative| links::link_text(folder, target, relative, cancellable));
+    let folders = links::Folders::default();
+    let made = [false, true]
+        .into_iter()
+        .map(|relative| links::link_text(folder, target, relative, &folders, cancellable))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
     if !info.symlink_target.is_some_and(|holds| made.contains(&holds)) {
         return Err(tr!(
             "The link \"{}\" is kept: it leads elsewhere than the one that was made",
@@ -847,7 +851,15 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let link = folder.join("a.txt");
 
-        links::make(links::LinkKind::Symbolic, &target, &link, true, &gfile::never()).unwrap();
+        links::make(
+            links::LinkKind::Symbolic,
+            &target,
+            &link,
+            true,
+            &links::Folders::default(),
+            &gfile::never(),
+        )
+        .unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("../a.txt"));
         assert_eq!(remove_symlink(&made(&target, &link), &gfile::never()), Ok(()));
 

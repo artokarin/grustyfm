@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 10:34+0300\n"
+"POT-Creation-Date: 2026-12-24 12:47+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -727,8 +727,8 @@ msgstr "Не удалось открыть файл"
 msgid "Opening the terminal..."
 msgstr "Открываю терминал..."
 
-#: src/app/context_menu.rs:641 src/file_panel/directory.rs:230
-#: src/file_panel/directory.rs:347
+#: src/app/context_menu.rs:641 src/file_panel/directory.rs:396
+#: src/file_panel/directory.rs:521
 msgid "Could not open the folder: {}"
 msgstr "Не удалось открыть папку: {}"
 
@@ -934,7 +934,7 @@ msgid "Cancel"
 msgstr "Отмена"
 
 #: src/app/create_rename.rs:170 src/app/create_rename.rs:272
-#: src/app/create_rename.rs:366 src/links.rs:110
+#: src/app/create_rename.rs:366 src/links.rs:114
 msgid "\"{}\" is already in this folder"
 msgstr "В этой папке уже есть \"{}\""
 
@@ -1433,15 +1433,15 @@ msgstr[0] "Создание {n} ссылки"
 msgstr[1] "Создание {n} ссылок"
 msgstr[2] "Создание {n} ссылок"
 
-#: src/app/link_ops.rs:110
+#: src/app/link_ops.rs:111
 msgid "Could not make the link \"{}\": {}"
 msgstr "Не удалось создать ссылку \"{}\": {}"
 
-#: src/app/link_ops.rs:160
+#: src/app/link_ops.rs:161
 msgid "Making the links stopped: {} of {} made"
 msgstr "Создание ссылок остановлено: создано {} из {}"
 
-#: src/app/link_ops.rs:166
+#: src/app/link_ops.rs:167
 msgid "Links not made"
 msgstr "Ссылки не созданы"
 
@@ -1657,29 +1657,29 @@ msgstr[2] ""
 msgid "Could not show the properties: {}"
 msgstr "Не удалось показать свойства: {}"
 
-#: src/app/operations_view.rs:299
+#: src/app/operations_view.rs:324
 msgid "File operations are still going on"
 msgstr "Операции с файлами ещё идут"
 
-#: src/app/operations_view.rs:300
+#: src/app/operations_view.rs:325
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr "Если закрыть окно, они прервутся, а недописанные файлы будут удалены."
 
-#: src/app/operations_view.rs:302
+#: src/app/operations_view.rs:327
 msgid "Do Not Close"
 msgstr "Не закрывать"
 
-#: src/app/operations_view.rs:302
+#: src/app/operations_view.rs:327
 msgid "Stop and Close"
 msgstr "Прервать и закрыть"
 
-#: src/app/operations_view.rs:378
+#: src/app/operations_view.rs:405
 msgid "Not everything has stopped yet"
 msgstr "Остановилось ещё не всё"
 
-#: src/app/operations_view.rs:380
+#: src/app/operations_view.rs:407
 msgid ""
 "{n} operation has not stopped yet: it is waiting for the disk or the server. "
 "If the window is closed now, what it was writing may stay half-written, and "
@@ -1701,59 +1701,59 @@ msgstr[2] ""
 "окно сейчас, то, что они записывали, может остаться недописанным, а папка, "
 "которую они заменяли, — под временным именем."
 
-#: src/app/operations_view.rs:385
+#: src/app/operations_view.rs:412
 msgid "Close Anyway"
 msgstr "Закрыть всё равно"
 
-#: src/app/operations_view.rs:385
+#: src/app/operations_view.rs:412
 msgid "Wait"
 msgstr "Подождать"
 
-#: src/app/operations_view.rs:407 src/app/operations_view.rs:480
+#: src/app/operations_view.rs:434 src/app/operations_view.rs:507
 msgid "Details"
 msgstr "Подробнее"
 
-#: src/app/operations_view.rs:493 src/app/operations_view.rs:609
+#: src/app/operations_view.rs:520 src/app/operations_view.rs:636
 #: src/progress_dialog.rs:315 src/progress_dialog.rs:429
 msgid "Pause"
 msgstr "Пауза"
 
-#: src/app/operations_view.rs:501 src/progress_dialog.rs:423
+#: src/app/operations_view.rs:528 src/progress_dialog.rs:423
 msgid "Start now"
 msgstr "Начать сейчас"
 
-#: src/app/operations_view.rs:509
+#: src/app/operations_view.rs:536
 msgid "Cancel the operation"
 msgstr "Отменить"
 
-#: src/app/operations_view.rs:517
+#: src/app/operations_view.rs:544
 msgid "Remove from the list"
 msgstr "Убрать из списка"
 
-#: src/app/operations_view.rs:571 src/app/operations_view.rs:612
+#: src/app/operations_view.rs:598 src/app/operations_view.rs:639
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app/operations_view.rs:609 src/progress_dialog.rs:429
+#: src/app/operations_view.rs:636 src/progress_dialog.rs:429
 msgid "Resume"
 msgstr "Продолжить"
 
-#: src/app/operations_view.rs:696
+#: src/app/operations_view.rs:723
 msgid "{}% done"
 msgstr "Готово на {}%"
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:697 src/operations.rs:405 src/operations.rs:424
+#: src/app/operations_view.rs:724 src/operations.rs:405 src/operations.rs:424
 #: src/progress_dialog.rs:272 src/progress_dialog.rs:434
 msgid "Preparing..."
 msgstr "Подготовка..."
 
-#: src/app/operations_view.rs:699
+#: src/app/operations_view.rs:726
 msgid "All operations are done"
 msgstr "Все операции завершены"
 
-#: src/app/operations_view.rs:700
+#: src/app/operations_view.rs:727
 msgid "An operation failed"
 msgstr "Операция не удалась"
 
@@ -1851,7 +1851,7 @@ msgstr "Нужны права администратора, а бэкенд admi
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:458 src/app/undo.rs:104 src/file_panel/address.rs:451
+#: src/app/permissions.rs:458 src/app/undo.rs:104 src/file_panel/address.rs:453
 #: src/remote.rs:607
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
@@ -2267,7 +2267,7 @@ msgstr "Заменить папку нельзя: то, что копирует�
 msgid "The folder cannot be replaced: what is being moved is inside it."
 msgstr "Заменить папку нельзя: то, что перемещается, лежит внутри неё."
 
-#: src/app/replace_dialog.rs:200 src/app/skip_question.rs:157
+#: src/app/replace_dialog.rs:200 src/app/skip_question.rs:151
 #: src/app/transfer_dialog.rs:438
 msgid "Skip"
 msgstr "Пропустить"
@@ -2624,20 +2624,20 @@ msgid "Sort the panel, newest and largest first; again to turn the order round"
 msgstr ""
 "Сортировать панель, новые и крупные сверху; повторно — в обратном порядке"
 
-#: src/app/skip_question.rs:120
+#: src/app/skip_question.rs:114
 msgid "The folder \"{}\" could not be read"
 msgstr "Не удалось прочитать папку \"{}\""
 
-#: src/app/skip_question.rs:122
+#: src/app/skip_question.rs:116
 msgid "\"{}\" could not be read"
 msgstr "Не удалось прочитать \"{}\""
 
-#: src/app/skip_question.rs:129
+#: src/app/skip_question.rs:123
 msgctxt "what could not be read, and why"
 msgid "{}: {}"
 msgstr "{}: {}"
 
-#: src/app/skip_question.rs:135
+#: src/app/skip_question.rs:129
 msgid ""
 "It is in the folder \"{}\", which was to replace the one in the target "
 "folder. If it is skipped, that folder is not moved, and the one in the "
@@ -2647,7 +2647,7 @@ msgstr ""
 "Если пропустить, папка не переместится, а в папке назначения останется "
 "прежняя."
 
-#: src/app/skip_question.rs:139
+#: src/app/skip_question.rs:133
 msgid ""
 "It is in the folder \"{}\", which was to replace the one in the target "
 "folder. If it is skipped, that folder is not copied, and the one in the "
@@ -2657,7 +2657,7 @@ msgstr ""
 "Если пропустить, папка не скопируется, а в папке назначения останется "
 "прежняя."
 
-#: src/app/skip_question.rs:143
+#: src/app/skip_question.rs:137
 msgid ""
 "If it is skipped, it stays where it is and the rest is moved. What was "
 "skipped is listed at the end."
@@ -2665,22 +2665,22 @@ msgstr ""
 "Если пропустить, это останется на месте, а остальное переместится. В конце "
 "будет список пропущенного."
 
-#: src/app/skip_question.rs:146
+#: src/app/skip_question.rs:140
 msgid ""
 "If it is skipped, the rest is copied. What was skipped is listed at the end."
 msgstr ""
 "Если пропустить, остальное скопируется. В конце будет список пропущенного."
 
-#: src/app/skip_question.rs:155
+#: src/app/skip_question.rs:149
 msgctxt "stops a copy or a move"
 msgid "Stop"
 msgstr "Остановить"
 
-#: src/app/skip_question.rs:156
+#: src/app/skip_question.rs:150
 msgid "Skip All"
 msgstr "Пропускать все"
 
-#: src/app/skip_question.rs:199
+#: src/app/skip_question.rs:193
 msgid ""
 "The folder \"{}\" was not replaced: something in the one that was to take "
 "its place could not be read."
@@ -2688,14 +2688,14 @@ msgstr ""
 "Папка \"{}\" не заменена: в той, что должна была встать на её место, не всё "
 "удалось прочитать."
 
-#: src/app/skip_question.rs:206
+#: src/app/skip_question.rs:200
 msgid "{n} item was skipped: it could not be read."
 msgid_plural "{n} items were skipped: they could not be read."
 msgstr[0] "Пропущен {n} элемент: его не удалось прочитать."
 msgstr[1] "Пропущены {n} элемента: их не удалось прочитать."
 msgstr[2] "Пропущено {n} элементов: их не удалось прочитать."
 
-#: src/app/skip_question.rs:209
+#: src/app/skip_question.rs:203
 msgid "{n} item was skipped and stays where it was: it could not be read."
 msgid_plural ""
 "{n} items were skipped and stay where they were: they could not be read."
@@ -2705,15 +2705,15 @@ msgstr[1] ""
 msgstr[2] ""
 "Пропущено и осталось на месте {n} элементов: их не удалось прочитать."
 
-#: src/app/skip_question.rs:215
+#: src/app/skip_question.rs:209
 msgid "Not everything was copied"
 msgstr "Не всё скопировано"
 
-#: src/app/skip_question.rs:216
+#: src/app/skip_question.rs:210
 msgid "Not everything was moved"
 msgstr "Не всё перемещено"
 
-#: src/app/skip_question.rs:219 src/ui.rs:120
+#: src/app/skip_question.rs:213 src/ui.rs:129
 msgid "OK"
 msgstr "ОК"
 
@@ -2892,14 +2892,14 @@ msgstr "Не удалось создать папку: {}"
 msgid "The destination could not be checked"
 msgstr "Не удалось проверить, куда"
 
-#: src/app/transfer_dialog.rs:822
+#: src/app/transfer_dialog.rs:824
 msgid ""
 "Not needed here: this location is written to directly, without the cache"
 msgstr "Здесь не нужно: в это место запись и так идёт напрямую, без кэша"
 
 #. Within one disk a move renames, and writes nothing. Merging a folder into
 #. one already there copies even so, and then through the cache.
-#: src/app/transfer_dialog.rs:826
+#: src/app/transfer_dialog.rs:828
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr "Здесь не нужно: на одном диске файлы только переименовываются"
 
@@ -3075,7 +3075,7 @@ msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
 #: src/app/undo.rs:675 src/app/undo.rs:711 src/app/undo.rs:738
-#: src/app/undo.rs:761 src/app/undo.rs:777
+#: src/app/undo.rs:765 src/app/undo.rs:781
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
@@ -3102,11 +3102,11 @@ msgstr[2] "Удалено {n} ссылок"
 msgid "\"{}\" is not a link any more"
 msgstr "\"{}\" — уже не ссылка"
 
-#: src/app/undo.rs:750
+#: src/app/undo.rs:754
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr "Ссылка \"{}\" оставлена: она ведёт не туда, куда вела созданная"
 
-#: src/app/undo.rs:767
+#: src/app/undo.rs:771
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
@@ -3114,7 +3114,7 @@ msgstr ""
 "Ссылка \"{}\" оставлена: исходный файл удалён или заменён, и данные могут "
 "остаться только в ней"
 
-#: src/app/undo.rs:800
+#: src/app/undo.rs:804
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
 
@@ -3130,7 +3130,7 @@ msgstr "Восстановлено не всё"
 msgid "Looking through the wastebasket..."
 msgstr "Смотрю, что лежит в корзине..."
 
-#: src/app/wastebasket.rs:192 src/file_panel/directory.rs:178
+#: src/app/wastebasket.rs:192 src/file_panel/directory.rs:335
 msgid "The wastebasket cannot be read: {}"
 msgstr "Не удалось прочитать корзину: {}"
 
@@ -3431,9 +3431,9 @@ msgstr "нет прав на чтение"
 msgid "it is not there any more"
 msgstr "этого там уже нет"
 
-#: src/file_panel/address.rs:73 src/file_panel/address.rs:482
-#: src/file_panel/address.rs:504 src/file_panel/address.rs:539
-#: src/file_panel/search.rs:1152
+#: src/file_panel/address.rs:73 src/file_panel/address.rs:484
+#: src/file_panel/address.rs:506 src/file_panel/address.rs:541
+#: src/file_panel/search.rs:1172
 msgid "Not found: {}"
 msgstr "Не найдено: {}"
 
@@ -3567,7 +3567,7 @@ msgstr "Адрес сервера:"
 msgid "Connect"
 msgstr "Подключиться"
 
-#: src/file_panel/directory.rs:224 src/file_panel/directory.rs:396
+#: src/file_panel/directory.rs:390 src/file_panel/directory.rs:570
 msgid "Could not read the whole folder: {}"
 msgstr "Не удалось прочитать папку целиком: {}"
 
@@ -3718,51 +3718,51 @@ msgctxt "a row of the file list, said by a screen reader"
 msgid "marked"
 msgstr "помечен"
 
-#: src/file_panel/search.rs:479
+#: src/file_panel/search.rs:499
 msgid "Recent files"
 msgstr "Недавние файлы"
 
-#: src/file_panel/search.rs:479
+#: src/file_panel/search.rs:499
 msgid "Search: {}"
 msgstr "Поиск: {}"
 
-#: src/file_panel/search.rs:634
+#: src/file_panel/search.rs:654
 msgid "Found: {}"
 msgstr "Найдено: {}"
 
-#: src/file_panel/search.rs:636
+#: src/file_panel/search.rs:656
 msgid "searching in {}…"
 msgstr "ищу в {}…"
 
-#: src/file_panel/search.rs:636
+#: src/file_panel/search.rs:656
 msgid "searching…"
 msgstr "ищу…"
 
-#: src/file_panel/search.rs:638
+#: src/file_panel/search.rs:658
 msgid "stopped"
 msgstr "остановлен"
 
-#: src/file_panel/search.rs:642
+#: src/file_panel/search.rs:662
 msgid "{n} folder could not be read"
 msgid_plural "{n} folders could not be read"
 msgstr[0] "{n} папку не удалось прочитать"
 msgstr[1] "{n} папки не удалось прочитать"
 msgstr[2] "{n} папок не удалось прочитать"
 
-#: src/file_panel/search.rs:930
+#: src/file_panel/search.rs:950
 msgid "Recent files: {}"
 msgstr "Недавние файлы: {}"
 
 #. Where it began, the path being no longer in sight.
-#: src/file_panel/search.rs:935
+#: src/file_panel/search.rs:955
 msgid "{} in {}"
 msgstr "{} в {}"
 
-#: src/file_panel/search.rs:1135
+#: src/file_panel/search.rs:1155
 msgid "Connect to \"{}\" first"
 msgstr "Сначала подключитесь к «{}»"
 
-#: src/file_panel/search.rs:1151
+#: src/file_panel/search.rs:1171
 msgid "Not a folder: {}"
 msgstr "Не папка: {}"
 
@@ -3838,11 +3838,11 @@ msgstr[0] "В корзине {n} элемент"
 msgstr[1] "В корзине {n} элемента"
 msgstr[2] "В корзине {n} элементов"
 
-#: src/file_panel/watch.rs:235
+#: src/file_panel/watch.rs:283
 msgid "The folder \"{}\" is no longer there"
 msgstr "Папки \"{}\" больше нет"
 
-#: src/gfile.rs:1366
+#: src/gfile.rs:1397
 msgid "\"{}\" could not be renamed, and is called \"{}\" now: {}"
 msgstr "Переименовать \"{}\" не удалось, и сейчас имя другое, \"{}\": {}"
 
@@ -3866,11 +3866,11 @@ msgstr "Это не отменить: перемещение слилось с �
 msgid "Nothing of it was done, so there is nothing to undo"
 msgstr "Ничего из этого не было сделано, отменять нечего"
 
-#: src/links.rs:96
+#: src/links.rs:100
 msgid "A link cannot be made in an archive, and cannot lead into one"
 msgstr "В архиве ссылку создать нельзя, и в архив ссылка вести не может"
 
-#: src/links.rs:99
+#: src/links.rs:103
 msgid ""
 "A hard link can only be made on this computer's own disks: not on a server "
 "and not as the administrator"
@@ -3878,15 +3878,15 @@ msgstr ""
 "Жёсткую ссылку можно создать только на дисках этого компьютера: не на "
 "сервере и не от имени администратора"
 
-#: src/links.rs:102
+#: src/links.rs:106
 msgid "A hard link can only be made on the same disk as the file"
 msgstr "Жёсткую ссылку можно создать только на том же диске, где лежит файл"
 
-#: src/links.rs:105
+#: src/links.rs:109
 msgid "A link on a server can only lead to a file on the same server"
 msgstr "Ссылка на сервере может вести только на файл на том же сервере"
 
-#: src/links.rs:108
+#: src/links.rs:112
 msgid ""
 "A link on this computer cannot lead to a server: it would work only while "
 "the server is connected"
@@ -3894,14 +3894,18 @@ msgstr ""
 "Ссылка на этом компьютере не может вести на сервер: она работала бы, только "
 "пока сервер подключён"
 
-#: src/links.rs:111
+#: src/links.rs:115
 msgid "{n} of these names is already in this folder"
 msgid_plural "{n} of these names are already in this folder"
 msgstr[0] "В этой папке уже есть {n} из этих имён"
 msgstr[1] "В этой папке уже есть {n} из этих имён"
 msgstr[2] "В этой папке уже есть {n} из этих имён"
 
-#: src/main.rs:71
+#: src/links.rs:384
+msgid "it is not known where the link \"{}\" on the server leads"
+msgstr "неизвестно, куда ведёт ссылка \"{}\" на сервере"
+
+#: src/main.rs:72
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
