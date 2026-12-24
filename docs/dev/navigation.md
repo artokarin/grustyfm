@@ -88,9 +88,11 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
 
   **The history of visited folders** ([places.rs](../../src/places.rs)) is what the rows and the
   written-out folder come from, and what the history window lists. A place is remembered
-  by `location` — what `interpret` takes back: a local path, a share's real URI (on Drive
+  by `location` — what leads back to it: a local path, a share's real URI (on Drive
   made of ids), a folder inside an archive as the entry shows it — and by `title`, the
-  entry's text for it, which is what is searched. A visit is a navigation whose read
+  entry's text for it, which is what is searched. A path among the locations is gone to as it
+  stands (`location::remembered`), not read as a typed line, which takes a space at a name's
+  end for a slip and a backslash for an escape. A visit is a navigation whose read
   *succeeded*: recorded in the read's completion when it had somewhere to revert to, so a
   path that would not open, a refresh and the first read at startup are not visits. Ranked
   by Firefox's frecency — the last ten visits weighted by age (100 within four days, down

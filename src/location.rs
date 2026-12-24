@@ -125,6 +125,17 @@ pub fn interpret(text: &str, cx: &Context) -> Option<Target> {
     Some(Target::Local(walk(base, &path, cx.gvfs_root)))
 }
 
+/// Reads the location of a place in the history, which is no typed line: a path is that path to
+/// the last space of its name, with nothing in it to be undone ([`interpret`] took the space for
+/// a slip and a backslash for an escape, and the panel went to another folder, or to none). What
+/// is no path is an address, and read as one.
+pub fn remembered(location: &str, cx: &Context) -> Option<Target> {
+    if location.starts_with('/') {
+        return Some(Target::Local(PathBuf::from(location)));
+    }
+    interpret(location, cx)
+}
+
 /// Whether a line typed into the path entry asks for the recent files, which are a list
 /// and no place: `recent:///`, as GNOME writes it.
 pub fn is_recent(text: &str) -> bool {
@@ -280,6 +291,14 @@ mod tests {
 
     /// Reads `text` in `current`, with nothing known but what is given.
     fn read_in(current: &Path, known: &[(String, PathBuf)], text: &str) -> Option<Target> {
+        in_context(current, known, |cx| interpret(text, cx))
+    }
+
+    fn in_context<T>(
+        current: &Path,
+        known: &[(String, PathBuf)],
+        read: impl FnOnce(&Context) -> T,
+    ) -> T {
         let schemes = schemes();
         let cx = Context {
             current,
@@ -289,7 +308,7 @@ mod tests {
             known,
             trash: Path::new(TRASH),
         };
-        interpret(text, &cx)
+        read(&cx)
     }
 
     /// Reads `text` in `/home/u/docs`, knowing what the panel would know there: the folder
@@ -384,6 +403,21 @@ mod tests {
         assert_eq!(read("/home/u "), local("/home/u"));
         assert_eq!(read("/home/u/Videos "), local("/home/u/Videos"));
         assert_eq!(read("'/home/u/Videos '"), local("/home/u/Videos "));
+    }
+
+    /// What the history keeps of a folder leads back to it, whatever it is called; an address
+    /// is mounted as a typed one is.
+    #[test]
+    fn a_remembered_place_is_the_one_that_was_visited() {
+        let read =
+            |location: &str| in_context(Path::new("/home/u"), &[], |cx| remembered(location, cx));
+        for name in ["Photos ", " Photos", "a\\b", "'Photos'", "\"it\"", "~", "host:x", "My Files"]
+        {
+            let path = Path::new("/home/u").join(name);
+            let (location, _) = crate::places::remembered_as(&path).unwrap();
+            assert_eq!(read(&location), Some(Target::Local(path)), "{name:?}");
+        }
+        assert_eq!(read("sftp://example-server/srv"), exactly("sftp://example-server/srv"));
     }
 
     // === addresses ===
