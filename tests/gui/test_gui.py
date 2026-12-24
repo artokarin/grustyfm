@@ -17,6 +17,7 @@ import io
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import time
@@ -5905,7 +5906,10 @@ def test_a_hard_link_is_the_same_file_and_ctrl_z_takes_it_away(app):
     app.click("Create", root=dialog)
     app.wait_for_dialog_closed(HARD_LINK_TITLE)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "no link was made")
-    assert os.stat(app.path("subdir", "gamma.log")).st_ino == os.stat(app.path("gamma.log")).st_ino
+    # The entries themselves: a symbolic link in its place would lead to the same file.
+    made, first = (os.lstat(app.path(*at)) for at in (("subdir", "gamma.log"), ("gamma.log",)))
+    assert stat.S_ISREG(made.st_mode)
+    assert (made.st_dev, made.st_ino, made.st_nlink) == (first.st_dev, first.st_ino, 2)
 
     _undo(app)
     _wait_until(lambda: not app.lexists("subdir", "gamma.log"), "Ctrl+Z left the link")

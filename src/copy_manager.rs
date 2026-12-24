@@ -4264,7 +4264,9 @@ pub(crate) mod tests {
         let Ok(base) = std::env::var("GRUSTYFM_CASEFOLD_DIR") else {
             panic!("set GRUSTYFM_CASEFOLD_DIR to a folder that does not tell the case of letters");
         };
-        let base = &make_temp_dir(Path::new(&base), "copies");
+        // A folder of its own, whatever there is in the one given.
+        let own = tempfile::Builder::new().prefix("copies-").tempdir_in(base).unwrap();
+        let base = own.path();
         make_temp_file(base, "probe", b"");
         assert!(
             gfile::exists(&base.join("PROBE"), &gfile::never()),
@@ -4481,8 +4483,10 @@ pub(crate) mod tests {
         use std::time::{Duration, Instant};
 
         let setting = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
-        let far = PathBuf::from(setting("GRUSTYFM_FAR_DIR"));
-        let back = PathBuf::from(setting("GRUSTYFM_FAR_BACK"));
+        // In a folder of its own, which must not be there yet.
+        let [far, back] = ["GRUSTYFM_FAR_DIR", "GRUSTYFM_FAR_BACK"]
+            .map(|name| PathBuf::from(setting(name)).join("grustyfm-probe"));
+        std::fs::create_dir(&back).unwrap();
         let pids: Vec<i32> = setting("GRUSTYFM_FAR_PIDS")
             .split(',')
             .map(|pid| pid.trim().parse().unwrap())
@@ -4632,9 +4636,10 @@ pub(crate) mod tests {
         let Ok(base) = std::env::var("GRUSTYFM_GVFS_DIR") else {
             panic!("set GRUSTYFM_GVFS_DIR to a writable folder on a gvfs mount");
         };
+        // Made by the probe or not used at all: it is deleted at the end, with all there is in it.
         let remote = Path::new(&base).join("grustyfm-probe");
-        assert!(!gfile::exists(&remote, &gfile::never()), "{} already exists", remote.display());
-        crate::gfile::make_dir_all(&remote, &gfile::never()).unwrap();
+        assert!(gfile::absent(&remote, &gfile::never()), "{} may be there", remote.display());
+        crate::gfile::make_dir(&remote, &gfile::never()).unwrap();
 
         let local = tempfile::TempDir::new().unwrap();
         let source = local.path().join("probe.bin");

@@ -700,10 +700,10 @@ mod tests {
                 .unwrap();
         let link = named.arrival().folder.join(named.arrival().rename.unwrap());
         make(LinkKind::Hard, &source, &link, false, &Folders::default(), &gfile::never()).unwrap();
-        assert_eq!(
-            std::fs::metadata(&link).unwrap().ino(),
-            std::fs::metadata(&source).unwrap().ino()
-        );
+        // The entries themselves: a symbolic link in its place would lead to the same file.
+        let [made, first] = [&link, &source].map(|path| std::fs::symlink_metadata(path).unwrap());
+        assert!(made.is_file());
+        assert_eq!((made.dev(), made.ino(), made.nlink()), (first.dev(), first.ino(), 2));
 
         // Beside itself under its own name is no link at all.
         assert_eq!(

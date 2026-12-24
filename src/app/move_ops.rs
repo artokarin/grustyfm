@@ -2124,11 +2124,12 @@ mod tests {
         };
         let elsewhere = tempfile::TempDir::new().unwrap();
         let beside = Path::new(&base).parent().unwrap().join("beside");
+        std::fs::create_dir(&beside).unwrap();
         for (from, native) in [(beside.as_path(), true), (elsewhere.path(), false)] {
             let dest = Path::new(&base).join(if native { "native" } else { "copied" });
             std::fs::create_dir(&dest).unwrap();
-            std::fs::create_dir_all(from.join("Net")).unwrap();
-            std::fs::create_dir_all(from.join("net")).unwrap();
+            std::fs::create_dir(from.join("Net")).unwrap();
+            std::fs::create_dir(from.join("net")).unwrap();
             for name in ["IMG_1.jpg", "img_1.JPG", "Net/one.txt", "net/two.txt"] {
                 std::fs::write(from.join(name), name).unwrap();
             }
