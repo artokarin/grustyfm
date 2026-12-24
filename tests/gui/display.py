@@ -187,8 +187,8 @@ class X11Display:
         the path entry's completion list up, the close went to the list and nothing
         closed. No window manager sends WM_DELETE_WINDOW to a window it does not manage.
 
-        With `title` given, only the window whose _NET_WM_NAME matches is returned, which
-        is how a dialog is told from the main window behind it. That property is a
+        With no `title` it is the main window: one that is over no other. With `title` given,
+        only the window whose _NET_WM_NAME matches is returned. That property is a
         UTF8_STRING, so it is decoded rather than compared as bytes — every dialog title
         in this suite is Russian.
         """
@@ -218,7 +218,10 @@ class X11Display:
                             and wm_delete in list(protos.value)
                         ):
                             if title is None:
-                                return d, win, wm_protocols, wm_delete
+                                # A dialog stands over the main window, and is found first.
+                                if win.get_wm_transient_for() is None:
+                                    return d, win, wm_protocols, wm_delete
+                                continue
                             named = win.get_full_property(name_atom, X.AnyPropertyType)
                             if named is not None:
                                 value = named.value

@@ -4911,27 +4911,35 @@ def test_where_the_wastebasket_refuses_f8_offers_to_delete_permanently():
 @pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
 def test_a_window_closed_right_after_f8_waits_for_the_answer_about_no_wastebasket():
     """The window closes by itself once a deletion begun a moment ago is over — and closed
-    together with the question that deletion ended in: the file stayed, and nobody said so."""
+    together with the question that deletion ended in: the files stayed, and nobody said so."""
     shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
     try:
-        with open(os.path.join(shm, "a.txt"), "w") as fh:
-            fh.write("a")
-        # A third of a second for the file: closing has to be asked for while it is going.
+        for name in ("a.txt", "b.txt"):
+            with open(os.path.join(shm, name), "w") as fh:
+                fh.write(name)
+        # A third of a second between the two: closing has to be asked for meanwhile.
         with App(entry_pace=3) as app:
             app.go_to(shm)
             app.wait_for_file_in_panel("a.txt")
-            app.focus_row("a.txt")
+            app.press("a", mods=["ctrl"])
             app.press("F8")
-            app.click("Удалить", root=app.app_root())
-            app.request_close()
+            app.click("Удалить", root=app.wait_for_dialog("Удалить 2 элемента?"))
+            # Asked for all the way from one question to the other: under a question it is
+            # nothing to the window.
+            asked_next = "Удалить безвозвратно 2 элемента?"
+            end = time.monotonic() + 10
+            while asked_next not in app.window_titles():
+                assert time.monotonic() < end, "nothing was asked"
+                app.request_close()
+                time.sleep(0.02)
 
-            dialog = app.wait_for_dialog('Удалить файл "a.txt" безвозвратно?')
+            dialog = app.wait_for_dialog(asked_next)
             time.sleep(0.5)
             assert app.proc.poll() is None, "the window closed over the question"
             app.click("Удалить безвозвратно", root=dialog)
             code, _ = app.wait_for_exit()
             assert code == 0
-            assert not os.path.exists(os.path.join(shm, "a.txt")), "closed before it was deleted"
+            assert os.listdir(shm) == [], "closed before they were deleted"
     finally:
         shutil.rmtree(shm, ignore_errors=True)
 
@@ -7948,6 +7956,30 @@ def test_a_share_that_stopped_answering_does_not_freeze_the_window(tmp_path):
         app.press("F9")
         _wait_until(ran_in.exists, "the terminal never ran")
         assert ran_in.read_text().strip().endswith("/subdir")
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_folder_that_will_not_open_leads_back_past_one_not_read_yet():
+    """The panel stands in a folder before it has read it. From one a silent server still owes,
+    a second folder is opened, in the rows that are still the first one's, and will not open: the
+    panel went back to the server, its address over the files of the home."""
+    with App(
+        files=["alpha.txt"],
+        dirs=["locked"],
+        modes={"locked": 0o000},
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        _open_the_share(app)
+        app.go_to(app.home)
+        app.wait_for_file_in_panel("alpha.txt")
+        with _share_silent():
+            app.press("Left", mods=["alt"])
+            _wait_until(lambda: app.panel_path(0).startswith("localtest://"), "Alt+Left did nothing")
+            app.focus_row("locked")
+            app.press("Return")
+            _wait_for_path(app, app.home)
+            assert "alpha.txt" in app.panel_files(0)
 
 
 @NEEDS_GVFS
