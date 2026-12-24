@@ -639,7 +639,7 @@ impl Dialog {
         self.go.set_sensitive(false);
         let (target, folder_meant) = self.target();
         match target {
-            None => self.refused(&Refusal::Empty.message()),
+            None => self.stopped(Stopped::Refused(Refusal::Empty)),
             Some(Target::Local(path)) => self.go_to(path, folder_meant),
             Some(Target::Remote { uri, .. }) => {
                 let window = self.window.upgrade();
@@ -652,8 +652,9 @@ impl Dialog {
                         let Some(dialog) = dialog.upgrade() else { return };
                         match result {
                             Ok(path) => dialog.go_to(path, folder_meant),
-                            // Nothing to say when the user closed the password prompt.
-                            Err(error) => dialog.refused(&error.message().unwrap_or_default()),
+                            Err(error) => {
+                                dialog.stopped(Stopped::Failed(error.message().unwrap_or_default()))
+                            }
                         }
                     },
                 );
@@ -668,12 +669,13 @@ impl Dialog {
         let dialog = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let asked = cancellable.clone();
-            let prepared = gio::spawn_blocking(move || -> Result<Arrival, String> {
+            let prepared = gio::spawn_blocking(move || -> Result<Arrival, Stopped> {
                 let destination = decide(purpose, &path, folder_meant, &sources, &asked)
-                    .map_err(|refusal| refusal.message())?;
+                    .map_err(Stopped::Refused)?;
                 if let Some(folder) = destination.to_make() {
-                    crate::gfile::make_dir_all(folder, &asked)
-                        .map_err(|error| tr!("Could not make the folder: {}", error))?;
+                    crate::gfile::make_dir_all(folder, &asked).map_err(|error| {
+                        Stopped::Failed(tr!("Could not make the folder: {}", error))
+                    })?;
                 }
                 Ok(destination.arrival())
             })
@@ -685,23 +687,27 @@ impl Dialog {
             }
             match prepared {
                 Ok(Ok(arrival)) => dialog.start(arrival),
-                Ok(Err(message)) => dialog.refused(&message),
+                Ok(Err(why)) => dialog.stopped(why),
                 Err(_) => {
                     tracing::error!("Checking the destination panicked");
-                    dialog.refused(&tr!("The destination could not be checked"));
+                    dialog.stopped(Stopped::Failed(tr!("The destination could not be checked")));
                 }
             }
         });
     }
 
-    /// The button could not go ahead: says why, and lets the path be edited again. With
-    /// nothing to say — a password prompt closed — the button can be pressed again too.
-    fn refused(&self, message: &str) {
+    /// The button could not go ahead: says why, and lets the path be edited again — and the
+    /// button be pressed again, unless it is the path that is refused.
+    fn stopped(&self, why: Stopped) {
         self.going.set(false);
-        if message.is_empty() {
-            self.go.set_sensitive(true);
-        } else {
-            self.say(Some(message), true);
+        self.go.set_sensitive(why.may_be_tried_again());
+        let message = match why {
+            Stopped::Refused(refusal) => refusal.message(),
+            Stopped::Failed(message) => message,
+        };
+        // Nothing to say when the user closed the password prompt.
+        if !message.is_empty() {
+            self.say(Some(&message), true);
         }
     }
 
@@ -747,6 +753,22 @@ impl Dialog {
             Some(Start::Link(start)) => start(relative, arrival),
             None => {}
         }
+    }
+}
+
+/// Why the button did not go ahead.
+#[derive(Debug)]
+enum Stopped {
+    /// The path will not do, and pressing again changes nothing: another has to be typed.
+    Refused(Refusal),
+    /// The path may well do: the server did not answer, the folder could not be made. Only the
+    /// text could be edited after it, and the button stayed grey with the network back.
+    Failed(String),
+}
+
+impl Stopped {
+    fn may_be_tried_again(&self) -> bool {
+        matches!(self, Stopped::Failed(_))
     }
 }
 

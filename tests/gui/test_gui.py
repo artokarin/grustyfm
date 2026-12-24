@@ -1586,6 +1586,29 @@ def test_copy_into_same_folder_waits_for_another_name(app):
 
 
 @NEEDS_KEYBOARD
+def test_a_copy_that_could_not_begin_can_be_tried_again():
+    """The folder could not be made — or the server not reached: the button stayed grey after
+    it, and only a change of the path brought it back, whatever had been put right meanwhile."""
+    with App(files=["gamma.log"], dirs=["locked"], modes={"locked": 0o555}) as app:
+        app.focus_row("gamma.log")
+        app.press("F5")
+        dialog = app.wait_for_dialog("Копировать файлы")
+        app.type_into(_destination_field(app, dialog), app.path("locked", "new") + "/")
+        button = app.find("push button", "Копировать", root=dialog)
+        _wait_until(lambda: _sensitive(button), "the folder still to be made was refused")
+        app.click("Копировать", root=dialog)
+        _wait_until(lambda: any(
+            (label.get_name() or "").startswith("Не удалось создать папку")
+            for label in app.find_all("label", root=dialog)
+        ), "nothing said that the folder was not made")
+
+        os.chmod(app.path("locked"), 0o755)
+        _wait_until(lambda: _sensitive(button), "the button stayed grey")
+        app.click("Копировать", root=dialog)
+        _wait_until(lambda: app.exists("locked", "new", "gamma.log"), "no copy the second time")
+
+
+@NEEDS_KEYBOARD
 def test_shift_f5_into_the_same_folder_is_refused_with_a_toast(app):
     """Without the dialog there is no path to put right: the old toast says why."""
     app.focus_row("gamma.log")
