@@ -14,7 +14,13 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
   the object itself owns. The state several handlers of one dialog share is an `Rc`
   (`Dialog` in [transfer_dialog.rs](../../src/app/transfer_dialog.rs)): one of them holds it,
-  the others weakly, and it dies with the dialog.
+  the others weakly, and it dies with the dialog — the handler of the dialog's answer, not of
+  a field the state holds itself.
+- **The application's actions (`app.…`) are installed once, at its startup**
+  (`AppWindow::install_actions`), and look for the window as they are activated, the one last
+  used (`AppWindow::last_used`). Each window used to install its own over the last one's: with
+  the second window closed, "Preferences", "History", "About" and a toast's "Undo" did nothing
+  in the first. What is one window's own is a `win.` action.
 - **What asks is libadwaita's `AlertDialog`, and what shows is a window of its own.** Asking
   are the errors (`ui::error_dialog`), the confirmations, the conflict, and those with
   something to fill in: F2, F7, Num+, F5, F6, the links' and the connection to a server, their

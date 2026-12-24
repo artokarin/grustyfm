@@ -4465,6 +4465,31 @@ def test_another_window_keeps_what_ctrl_z_undoes(app):
     _wait_until(lambda: not app.exists("made"), "Ctrl+Z found nothing to undo in the other window")
 
 
+@NEEDS_KEYBOARD
+@NEEDS_TEST_TRASH
+def test_the_menu_works_in_the_window_left_when_another_has_closed(app):
+    """The menu's actions were the last window's to open: once that one was closed, in the other
+    the preferences, the history, "About" and a toast's "Undo" did nothing."""
+    app.open_another_window()
+    windows = app.app_root().get_child_count()
+    newest = app.app_root().get_child_at_index(windows - 1)
+    app.click("Close", root=newest)
+    _wait_until(lambda: app.app_root().get_child_count() < windows, "the window never closed")
+
+    for action, title in [("preferences", "Preferences"), ("history", "History")]:
+        app.activate_action(action)
+        app.wait_for_dialog(title)
+        app.press("Escape")
+        app.wait_for_dialog_closed(title)
+
+    app.focus_row("alpha.txt")
+    app.press("F8")
+    app.click("Delete", root=app.app_root())
+    _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
+    app.click("Undo", depth=POPOVER_DEPTH)
+    _wait_until(lambda: app.exists("alpha.txt"), "the toast's button put nothing back")
+
+
 # --- what other programs hand over -------------------------------------------------
 
 

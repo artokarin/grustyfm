@@ -196,7 +196,6 @@ impl AppWindow {
 
         // The histories and the journal are in already: read at the application's startup,
         // once for the process (main.rs), before the panels of any window go anywhere.
-        window.install_actions(app, settings);
         window.install_context_actions(settings);
         window.install_operations_view();
         window.restore_size(settings);
@@ -480,87 +479,65 @@ impl AppWindow {
         }
     }
 
-    /// The menu actions. They live at the application level, so they are installed
-    /// outside `constructed` — neither `Application` nor the settings exist in there.
-    fn install_actions(&self, app: &Application, settings: &gio::Settings) {
-        let about = gio::ActionEntry::builder("about")
-            .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_app: &Application, _, _| {
-                    Self::show_about_dialog(window.upcast_ref::<ApplicationWindow>());
-                }
-            ))
-            .build();
+    /// The main window last used, if there is one: what is handed over goes to it, and what the
+    /// application's actions do is done in it.
+    pub fn last_used(app: &Application) -> Option<Self> {
+        app.windows().into_iter().find_map(|window| window.downcast().ok())
+    }
 
+    /// The application's actions, once for the process: the menu's, a toast's "Undo", a
+    /// notification's. Each asks for the window as it is activated. Installed by every window
+    /// for itself, as they were, they were the last one's: close it, and in the window that was
+    /// left "Preferences", "History", "About" and "Undo" did nothing.
+    pub fn install_actions(app: &Application, settings: &gio::Settings) {
+        let entry = |name: &str, act: fn(&Self)| {
+            gio::ActionEntry::builder(name)
+                .activate(move |app: &Application, _, _| {
+                    if let Some(window) = Self::last_used(app) {
+                        act(&window);
+                    }
+                })
+                .build()
+        };
         let preferences = gio::ActionEntry::builder("preferences")
             .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
                 #[strong]
                 settings,
-                move |_app: &Application, _, _| {
-                    Self::show_preferences_dialog(
-                        window.upcast_ref::<ApplicationWindow>(),
-                        &settings,
-                    );
+                move |app: &Application, _, _| {
+                    if let Some(window) = Self::last_used(app) {
+                        Self::show_preferences_dialog(window.upcast_ref(), &settings);
+                    }
                 }
-            ))
-            .build();
-
-        // A notification's own: the window, with the operations' list open. Plain
-        // activation would build a second window.
-        let show_operations = gio::ActionEntry::builder("show-operations")
-            .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_app: &Application, _, _| {
-                    window.present();
-                    window.show_operations();
-                }
-            ))
-            .build();
-
-        let history = gio::ActionEntry::builder("history")
-            .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_app: &Application, _, _| window.show_history_window()
-            ))
-            .build();
-
-        // Ctrl+Z is not an accelerator: those run before the focused widget does, and
-        // would take Ctrl+Z from the path entry, where it takes back the typing. The window's
-        // key controller has it instead, and the menu only shows it (`accel` in the markup).
-        let undo = gio::ActionEntry::builder("undo")
-            .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_app: &Application, _, _| window.undo_latest()
             ))
             .build();
         let undo_operation = gio::ActionEntry::builder("undo-operation")
             .parameter_type(Some(&u64::static_variant_type()))
-            .activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_app: &Application, _, id: Option<&glib::Variant>| {
-                    if let Some(id) = id.and_then(|id| id.get::<u64>()) {
-                        window.undo_operation(id);
-                    }
+            .activate(|app: &Application, _, id: Option<&glib::Variant>| {
+                let id = id.and_then(|id| id.get::<u64>());
+                if let (Some(window), Some(id)) = (Self::last_used(app), id) {
+                    window.undo_operation(id);
                 }
-            ))
+            })
             .build();
 
         // "Keyboard Shortcuts" is not here: it is a window action, win.show-help-overlay,
         // installed with the window it opens (see shortcuts.rs).
         app.add_action_entries([
-            about,
             preferences,
-            history,
-            undo,
             undo_operation,
-            show_operations,
+            entry("about", |window| Self::show_about_dialog(window.upcast_ref())),
+            entry("history", Self::show_history_window),
+            // Ctrl+Z is not an accelerator: those run before the focused widget does, and
+            // would take Ctrl+Z from the path entry, where it takes back the typing. The
+            // window's key controller has it instead, and the menu only shows it (`accel` in
+            // the markup).
+            entry("undo", Self::undo_latest),
+            // A notification's own: the window, with the operations' list open. Plain
+            // activation would build a second window.
+            entry("show-operations", |window| {
+                window.present();
+                window.show_operations();
+            }),
         ]);
 
         // "Undo" is offered while this session has something to undo.
