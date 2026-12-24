@@ -23,7 +23,7 @@ env:
   CARGO_TERM_COLOR: always
   # What every job that builds needs, and what the GUI tests need besides: a display, a
   # window manager, a bus, AT-SPI and Python's bindings to it, gvfs with the archive,
-  # localtest and FUSE parts, and GLib's and GTK's Russian, which the tests read sizes in.
+  # localtest and FUSE parts, and the sources `localedef` builds a locale from.
   BUILD_DEPS: >-
     libgtk-4-dev libcairo2-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libpango1.0-dev
     libgraphene-1.0-dev libadwaita-1-dev blueprint-compiler gettext
@@ -110,6 +110,11 @@ jobs:
     - uses: actions/checkout@v7
     - name: Install deps
       run: sudo apt-get update && sudo apt-get install -y ${{ env.BUILD_DEPS }} ${{ env.GUI_DEPS }}
+    # For the external previewer's test, which is skipped without it. 24.04's Sushi does not
+    # start on Xvfb's display (tests/gui/CLAUDE.md, "two runs, not one").
+    - name: Install GNOME Sushi
+      if: matrix.os == 'ubuntu-26.04'
+      run: sudo apt-get install -y --no-install-recommends gnome-sushi
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: "1.94"
@@ -126,11 +131,12 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     # The shell without what it recommends: gdm3 among it would start a greeter here.
+    # GNOME Sushi is for the external previewer's test, which is skipped without it.
     - name: Install deps
       run: |
         sudo apt-get update
         sudo apt-get install -y ${{ env.BUILD_DEPS }} ${{ env.GUI_DEPS }}
-        sudo apt-get install -y --no-install-recommends gnome-shell mutter pipewire wireplumber
+        sudo apt-get install -y --no-install-recommends gnome-shell mutter pipewire wireplumber gnome-sushi
     # The shell asks logind for its user; a job runs in no login session, and a lingering
     # user is one logind knows all the same.
     - name: Let logind know the user
