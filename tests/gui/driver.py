@@ -1076,15 +1076,20 @@ class App:
                 return
         raise Timeout(f"the operations were still going after {timeout} s")
 
+    @staticmethod
+    def _open_menu_of(button):
+        """Opens the menu of a menu button, unless it is open: pressed again, it would close, and
+        its items be read on their way out. Open, the button is PRESSED and never CHECKED, on
+        GTK 4.14 and 4.22 alike (measured; its parent, the menu button, is EXPANDED)."""
+        if not button.get_state_set().contains(Atspi.StateType.PRESSED):
+            button.do_action(0)
+
     def open_operations(self):
         """Opens the operations' list and hands back the names of its buttons — each is
         the action and the operation it acts on: "Пауза: Копирование "a.txt""."""
-        # Open already, the button is PRESSED (measured; its parent, the menu button, is
-        # EXPANDED) — and pressed again, it would close the list. Its rows are no sign: read
-        # while they were being built again, the open list held none, and was closed so.
-        button = self.find("toggle button", self.OPERATIONS)
-        if not button.get_state_set().contains(Atspi.StateType.PRESSED):
-            button.do_action(0)
+        # Its rows are no sign of its being open: read while they were being built again, the
+        # open list held none, and was closed so.
+        self._open_menu_of(self.find("toggle button", self.OPERATIONS))
         for _ in _deadline(ACTION_TIMEOUT):
             names = self.operation_buttons()
             if names:
@@ -1815,8 +1820,7 @@ class App:
         ]
         if len(buttons) <= side:
             raise AssertionError(f"panel {side} has no bookmarks button")
-        if not buttons[side].get_state_set().contains(Atspi.StateType.CHECKED):
-            buttons[side].do_action(0)
+        self._open_menu_of(buttons[side])
         item = self.find(
             "push button", expect, root=self.app_root(), timeout=ACTION_TIMEOUT,
             depth=POPOVER_DEPTH,
@@ -1864,10 +1868,7 @@ class App:
         if len(buttons) <= side:
             raise AssertionError(f"panel {side} has no network button")
 
-        # The button toggles, so opening an already-open menu would close it — and the
-        # rows would then be read from a popover on its way out.
-        if not buttons[side].get_state_set().contains(Atspi.StateType.CHECKED):
-            buttons[side].do_action(0)
+        self._open_menu_of(buttons[side])
         for _ in _deadline(ACTION_TIMEOUT):
             items = self.network_menu_items()
             if items:

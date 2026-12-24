@@ -7409,7 +7409,8 @@ ADMIN_EDIT = "Изменить как администратор"
 
 
 def _has_state(node, state):
-    """Whether an AT-SPI node reports `state` — `"CHECKED"`, `"SENSITIVE"`."""
+    """Whether an AT-SPI node reports `state` — `"SENSITIVE"`; `"CHECKED"` of a check box or a
+    switch, `"PRESSED"` of a toggle button that is down, which is never CHECKED."""
     import gi
 
     gi.require_version("Atspi", "2.0")
@@ -7424,7 +7425,7 @@ def test_each_panel_has_a_lock_for_this_computers_folders():
         buttons = app.admin_buttons()
         assert len(buttons) == 2
         for button in buttons:
-            assert not _has_state(button, "CHECKED"), "the panel is the user's"
+            assert not _has_state(button, "PRESSED"), "the panel is the user's"
             assert _has_state(button, "SENSITIVE")
 
 

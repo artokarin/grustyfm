@@ -378,9 +378,11 @@ share that is already mounted there) does.
   next to it is one too, and so are the volumes dropdown's own button and the lock — four
   per panel — so they are told apart by name (their tooltip, or a name pinned in the
   markup) and never by index. Being a *toggle*, an
-  already-open menu closes if the button is activated again: `open_network_menu` checks
-  `CHECKED` first. A plain `GtkToggleButton` that is down reports `PRESSED` instead, never
-  `CHECKED` — the mark colour's buttons in the preferences (measured).
+  already-open menu closes if the button is activated again, so `_open_menu_of` looks first.
+  **A toggle button that is down is `PRESSED`, never `CHECKED`**, a menu button's and a plain
+  `GtkToggleButton` alike, on GTK 4.14 and 4.22 (measured). Two of the menus were looked at for
+  `CHECKED`: opening an open one closed it, and the test passed only if it pressed an item
+  before the menu was gone.
 - **The path entry is driven through Ctrl+L, not through AT-SPI** (`App.go_to`). Over
   AT-SPI alone it cannot be — measured all three ways: its `activate` action reports
   success and emits nothing, `Atspi.Component.grab_focus` raises `atspi_error`, and its
