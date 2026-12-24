@@ -211,6 +211,7 @@ impl AppWindow {
                 Event::Changed => view.rebuild(),
                 Event::Tick => view.refresh(),
             }
+            super::skip_question::keep_up();
             true
         });
     }
@@ -218,7 +219,8 @@ impl AppWindow {
     /// Opens the list: a failure's toast and a notification lead here.
     pub(crate) fn show_operations(&self) {
         let button = self.imp().operations_button.get();
-        if operations::all().is_empty() {
+        // Nor under the question one of them waits with, which is over the window.
+        if operations::all().is_empty() || super::skip_question::is_up() {
             return;
         }
         button.set_visible(true);
@@ -229,15 +231,21 @@ impl AppWindow {
     /// still there, else another of the application's — `activate` may have built a second,
     /// and the first closed meanwhile. `None` when there is none.
     pub(crate) fn reporting_window(began_in: &gtk::ApplicationWindow) -> Option<AppWindow> {
-        let alive = |window: &AppWindow| !window.imp().disposed.get();
-        began_in.downcast_ref::<AppWindow>().filter(|window| alive(window)).cloned().or_else(|| {
-            gio::Application::default()
-                .and_downcast::<gtk::Application>()?
-                .windows()
-                .into_iter()
-                .filter_map(|window| window.downcast::<AppWindow>().ok())
-                .find(alive)
-        })
+        began_in
+            .downcast_ref::<AppWindow>()
+            .filter(|window| !window.imp().disposed.get())
+            .cloned()
+            .or_else(Self::any_window)
+    }
+
+    /// The window of the application's used last. `None` when there is none.
+    pub(crate) fn any_window() -> Option<AppWindow> {
+        gio::Application::default()
+            .and_downcast::<gtk::Application>()?
+            .windows()
+            .into_iter()
+            .filter_map(|window| window.downcast::<AppWindow>().ok())
+            .find(|window| !window.imp().disposed.get())
     }
 
     /// The last window closing while operations are unfinished asks first: closed, it

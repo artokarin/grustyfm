@@ -721,6 +721,148 @@ def test_what_a_cancelled_move_has_copied_is_said_and_undone():
         shutil.rmtree(shm, ignore_errors=True)
 
 
+# What cannot be read, asked about by the operation as it comes to it.
+
+CLOSED = {"files": ["tree/a.txt", "tree/closed.txt", "tree/z.txt", "zz.txt"], "dirs": ["to"],
+          "modes": {"tree/closed.txt": 0o000}}
+CLOSED_QUESTION = 'Не удалось прочитать "closed.txt"'
+
+
+def _bound_for_to(app, *names):
+    """The right panel in "to", and `names` marked in the left one."""
+    app.press("Tab")
+    app.enter("to")
+    app.press("Tab")
+    for name in names:
+        app.focus_row(name)
+        app.mark_current_row()
+
+
+def _texts(app, window):
+    """Everything a dialog says, the rows of a list in it included."""
+    return [label.get_name() for label in app.find_all("label", root=window, depth=POPOVER_DEPTH)]
+
+
+@NEEDS_KEYBOARD
+def test_a_file_that_cannot_be_read_is_skipped_and_listed_at_the_end():
+    """F5 used to stop at it, and what came after it was not copied."""
+    with App(**CLOSED) as app:
+        _bound_for_to(app, "tree", "zz.txt")
+        app.press("F5")
+        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        question = app.wait_for_dialog(CLOSED_QUESTION)
+        said = "\n".join(_texts(app, question))
+        assert f"{app.path('tree', 'closed.txt')}: нет прав на чтение" in said, said
+        app.click("Пропустить", root=question)
+
+        listed = app.wait_for_dialog("Не всё скопировано")
+        said = _texts(app, listed)
+        assert "Пропущен 1 элемент: его не удалось прочитать." in said, said
+        assert {"tree/closed.txt", "нет прав на чтение"} <= set(said), said
+        app.press("Escape")
+        app.wait_for_dialog_closed("Не всё скопировано")
+        assert sorted(os.listdir(app.path("to", "tree"))) == ["a.txt", "z.txt"]
+        assert app.exists("to", "zz.txt")
+        # What came whole comes off the marks, and the folder does not.
+        _wait_until(lambda: app.marked_rows() == ["tree"], f"marked: {app.marked_rows()}")
+
+
+@NEEDS_KEYBOARD
+def test_escape_at_what_cannot_be_read_stops_the_copy():
+    """No consent to go on without it: the copy ends there, and what it made stays."""
+    with App(**CLOSED) as app:
+        _bound_for_to(app, "tree", "zz.txt")
+        app.press("F5")
+        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.wait_for_dialog(CLOSED_QUESTION)
+        app.press("Escape")
+        app.wait_for_dialog_closed(CLOSED_QUESTION)
+        app.wait_for_operations_done()
+        assert os.listdir(app.path("to", "tree")) == ["a.txt"]
+        assert not app.exists("to", "zz.txt")
+        assert app.window_titles() == [""], app.window_titles()
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_what_a_move_cannot_read_stays_where_it_was():
+    """All of them skipped by one answer, and none of them gone."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        os.mkdir(os.path.join(shm, "photos"))
+        for name in ["a.jpg", "b.jpg", "c.jpg"]:
+            with open(os.path.join(shm, "photos", name), "w", encoding="utf-8") as fh:
+                fh.write(name)
+        for name in ["a.jpg", "c.jpg"]:
+            os.chmod(os.path.join(shm, "photos", name), 0o000)
+        with App() as app:
+            app.go_to(shm)
+            app.wait_for_file_in_panel("photos")
+            app.focus_row("photos")
+            app.press("F6")
+            dialog = app.wait_for_dialog("Переместить файлы")
+            app.type_into(_destination_field(app, dialog), app.home)
+            app.click("Переместить", root=dialog)
+            question = app.wait_for_dialog('Не удалось прочитать "a.jpg"')
+            app.click("Пропускать все", root=question)
+            listed = app.wait_for_dialog("Не всё перемещено")
+            said = _texts(app, listed)
+            assert "Пропущены и остались на месте 2 элемента: их не удалось прочитать." in said, said
+            assert {"photos/a.jpg", "photos/c.jpg"} <= set(said), said
+            assert sorted(os.listdir(os.path.join(shm, "photos"))) == ["a.jpg", "c.jpg"]
+            assert os.listdir(app.path("photos")) == ["b.jpg"]
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
+@NEEDS_KEYBOARD
+def test_the_question_waits_for_another_dialog_to_close():
+    """It comes unbidden: over a name being typed, the keys meant for that would answer it."""
+    size = 8 * 1024 ** 2
+    with App(**CLOSED, copy_limit=1) as app:
+        # Eight seconds of copying before the file that cannot be read.
+        with open(app.path("tree", "a.txt"), "wb") as handle:
+            handle.truncate(size)
+        _bound_for_to(app, "tree")
+        app.press("F5")
+        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.wait_for_dialog_closed("Копировать файлы")
+        _wait_until(lambda: app.focused_row() is not None, "the list has no keyboard")
+        app.press("F7")
+        dialog = app.wait_for_dialog("Создать новую папку")
+        _wait_until(lambda: app.exists("to", "tree", "a.txt")
+                    and os.path.getsize(app.path("to", "tree", "a.txt")) == size,
+                    "the first file was not copied", timeout=20)
+        time.sleep(1)
+        assert CLOSED_QUESTION not in app.window_titles(), "it came over the dialog"
+        assert not app.exists("to", "tree", "closed.txt")
+        app.type_into(app.find("text", root=dialog), "made meanwhile")
+        app.press("Return")
+        _wait_until(lambda: app.exists("made meanwhile"), "F7 made nothing")
+        app.click("Пропустить", root=app.wait_for_dialog(CLOSED_QUESTION))
+        app.wait_for_dialog("Не всё скопировано")
+        assert app.exists("to", "tree", "z.txt")
+
+
+@NEEDS_KEYBOARD
+def test_the_question_comes_over_the_operations_own_window():
+    """That window is modal: under it the question could not be answered."""
+    with App(**CLOSED, settings=IN_FRONT, copy_limit=1) as app:
+        with open(app.path("tree", "a.txt"), "wb") as handle:
+            handle.truncate(3 * 1024 ** 2)
+        _bound_for_to(app, "tree")
+        app.press("F5")
+        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        window = app.wait_for_dialog('Копирование "tree"')
+        app.wait_for_dialog(CLOSED_QUESTION)
+        app.find("label", "Ожидание вашего ответа", root=window)
+        app.press("Return")
+        app.wait_for_dialog_closed(CLOSED_QUESTION)
+        app.wait_for_dialog_closed('Копирование "tree"')
+        app.wait_for_dialog("Не всё скопировано")
+        assert app.exists("to", "tree", "z.txt")
+
+
 def _wait_for_copy_to_close_itself_as(app, name, timeout=30):
     """Like _wait_for_copy_to_close_itself, for a file other than gamma.log."""
     end = time.monotonic() + timeout

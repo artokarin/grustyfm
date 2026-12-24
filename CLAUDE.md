@@ -34,6 +34,7 @@ src/
     opening.rs       — what other programs hand over (`grustyfm <path>`): to the panels there are
     window_state.rs  — the window's size and the divider between the panels, kept between runs
     mark_group.rs    — Num+, Num−, Num*: a group marked by its names, the dialog that counts it
+    skip_question.rs — the question about what a copy cannot read, and the list at the end
     operations_view.rs — the header bar's button of the operations, their list, the close question
     delete_ops.rs    — deleting: into the wastebasket or past it, and the question before
     shortcuts.rs     — the keyboard-shortcuts window (GTK's, built when asked for)
@@ -104,6 +105,7 @@ src/
   transfer_look.rs   — what the questions before a copy or a move go by: one look, off the main thread
   merge.rs           — what a merge finds already in the folder it pours into, and does with it
   copy_manager.rs    — carrying a copy plan out, with progress
+  unreadable.rs      — what a copy cannot read: its thread asks whether to go on without it, and waits
   deletion.rs        — deleting: into the wastebasket by the item, past it one walk and each entry
   within.rs          — the way down a tree already walked, by open folders: a link put in a
                        folder's place meanwhile leads a deletion or a change of permissions nowhere

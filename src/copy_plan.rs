@@ -12,12 +12,16 @@
 //! copied": the progress dialog lists it, the executor follows it, and the checksum
 //! pass verifies exactly the files it names.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use tr::tr;
 
+use crate::copy_manager::Standing;
 use crate::errors::{FmError, FmResult, IoContext};
 use crate::gfile::{self, Kind, Modified, Picked};
+use crate::progress_dialog::MultiFileProgressReporter;
+use crate::unreadable::Unread;
 
 /// How symbolic links are treated while copying.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -29,6 +33,18 @@ pub enum SymlinkMode {
     Skip,
     /// Files: copy the content behind the link. Directories: skip.
     FollowFiles,
+}
+
+/// What the walk does about what it cannot read: a folder that may not be listed, a file that may
+/// not be looked at, a link that leads nowhere where what is behind it is to be copied.
+#[derive(Clone, Copy)]
+pub enum Unreadable<'a> {
+    /// Leaves it out and says nothing: a look before the operation, which will ask.
+    LeftOut,
+    /// Asks whether to go on without it ([`crate::unreadable`]). By the answers about the places
+    /// at the top it is known which of the folders are to replace others: one of those with
+    /// something left out of it does not go at all.
+    Asked(&'a MultiFileProgressReporter, &'a HashMap<PathBuf, Standing>),
 }
 
 /// One thing the operation will create at the destination.
@@ -93,9 +109,24 @@ pub struct CopyPlan {
     /// `..` — by the folder's display name and that name: never walked into, and said as
     /// [`Self::skipped`] is. See [`gfile::can_be_a_name`].
     pub misnamed: Vec<String>,
+    /// What could not be read, and the user had the operation go on without.
+    pub unread: Vec<Unread>,
+    /// The folders that were to replace others and do not, by their places: something in them
+    /// could not be read. Nothing of them is in the plan.
+    pub not_replaced: Vec<PathBuf>,
 }
 
 impl CopyPlan {
+    /// Adds what `part`, the plan of one more item at the top, holds.
+    fn append(&mut self, mut part: CopyPlan) {
+        self.items.append(&mut part.items);
+        self.total_bytes += part.total_bytes;
+        self.skipped.append(&mut part.skipped);
+        self.misnamed.append(&mut part.misnamed);
+        self.unread.append(&mut part.unread);
+        self.not_replaced.append(&mut part.not_replaced);
+    }
+
     /// What to tell the user about what the plan leaves out — [`Self::skipped`] and
     /// [`Self::misnamed`], a sentence for each that holds anything.
     pub fn left_out_messages(&self) -> Vec<String> {
@@ -192,7 +223,8 @@ impl CopyPlan {
     }
 }
 
-/// The plan with every copy named after its source: what the tests mostly want.
+/// The plan with every copy named after its source, and nobody to ask about what cannot be read:
+/// what the tests mostly want.
 #[cfg(test)]
 pub fn build_copy_plan(
     sources: &[PathBuf],
@@ -200,7 +232,9 @@ pub fn build_copy_plan(
     symlink_mode: SymlinkMode,
     cancellable: &gio::Cancellable,
 ) -> FmResult<CopyPlan> {
-    build_copy_plan_named(sources, target_dir, None, symlink_mode, cancellable)
+    let nobody = MultiFileProgressReporter::detached();
+    let unreadable = Unreadable::Asked(&nobody, &HashMap::new());
+    build_copy_plan_named(sources, target_dir, None, symlink_mode, unreadable, cancellable)
 }
 
 /// Works out what copying `sources` into `target_dir` involves; the copy of a single
@@ -215,12 +249,14 @@ pub fn build_copy_plan(
 ///
 /// Through GIO ([`gfile`]), so a tree on a server or a phone is walked by its backend
 /// rather than `lstat` by `lstat` over FUSE; and by its listings, a round trip a folder, not
-/// a question about each file in it. `cancellable` lets a long walk be stopped.
+/// a question about each file in it. `cancellable` lets a long walk be stopped, and `unreadable`
+/// says what is done about what cannot be read.
 pub fn build_copy_plan_named(
     sources: &[PathBuf],
     target_dir: &Path,
     rename: Option<&OsStr>,
     symlink_mode: SymlinkMode,
+    unreadable: Unreadable,
     cancellable: &gio::Cancellable,
 ) -> FmResult<CopyPlan> {
     let mut plan = CopyPlan::default();
@@ -229,22 +265,44 @@ pub fn build_copy_plan_named(
 
     for source in sources {
         let file_name = source.file_name().ok_or_else(|| FmError::NoFileName(source.clone()))?;
-        let (info, titles) = picked
+        let mut walk = Walk {
+            top: source,
+            symlink_mode,
+            unreadable,
+            replacing: None,
+            cancellable,
+            plan: CopyPlan::default(),
+        };
+        let looked = picked
             .query_titled(source, cancellable)
-            .io_ctx(|| tr!("Metadata of {}", source.display()))?;
+            .read_ctx(|| tr!("Metadata of {}", source.display()));
+        let (info, titles) = match looked {
+            Ok(looked) => looked,
+            Err(error) => {
+                walk.go_on_without(source, &file_name.to_string_lossy(), false, error)?;
+                plan.append(walk.plan);
+                continue;
+            }
+        };
         let name = match rename {
             Some(name) => name.to_os_string(),
             None => name_for_copy(file_name, &titles),
         };
-        let target = target_dir.join(&name);
-        let entry = Pending {
+        let title = title_shown(&name, &titles);
+        if let Unreadable::Asked(_, answers) = unreadable
+            && let Some(Standing::Replace(there)) = answers.get(source)
+            && there.kind == Kind::Dir
+        {
+            walk.replacing = Some((title.clone(), target_dir.join(&name)));
+        }
+        walk.add(Pending {
             source: source.clone(),
-            target,
+            target: target_dir.join(&name),
             display_name: name.to_string_lossy().into_owned(),
-            title: title_shown(&name, &titles),
+            title,
             info: Some(info),
-        };
-        add_to_plan(entry, symlink_mode, cancellable, &mut plan)?;
+        })?;
+        plan.append(walk.plan);
     }
 
     Ok(plan)
@@ -322,135 +380,191 @@ struct Pending {
     info: Option<gfile::Info>,
 }
 
-/// Adds one entry, and everything below it, to the plan: each folder before what is in it,
-/// and what is in it by name.
-///
-/// A loop over a stack of its own, not a call for each folder: a tree some thousands of
-/// folders deep overflowed the thread's stack, which aborts the whole application.
-fn add_to_plan(
-    entry: Pending,
+/// The walk of one item at the top.
+struct Walk<'a> {
+    top: &'a Path,
     symlink_mode: SymlinkMode,
-    cancellable: &gio::Cancellable,
-    plan: &mut CopyPlan,
-) -> FmResult<()> {
-    let mut stack = vec![entry];
-    while let Some(entry) = stack.pop() {
-        add_entry(entry, symlink_mode, cancellable, plan, &mut stack)?;
-    }
-    Ok(())
+    unreadable: Unreadable<'a>,
+    /// The item is to replace a folder: what it is called, and its place.
+    replacing: Option<(String, PathBuf)>,
+    cancellable: &'a gio::Cancellable,
+    plan: CopyPlan,
 }
 
-/// Adds one entry to the plan; a folder's contents go onto `stack`, the first on top.
-fn add_entry(
-    entry: Pending,
-    symlink_mode: SymlinkMode,
-    cancellable: &gio::Cancellable,
-    plan: &mut CopyPlan,
-    stack: &mut Vec<Pending>,
-) -> FmResult<()> {
-    let Pending { source, target, display_name, title, info } = entry;
-    let info = match info {
-        Some(info) => info,
-        None => gfile::query(&source, false, cancellable)
-            .io_ctx(|| tr!("Metadata of {}", source.display()))?,
-    };
-
-    if info.kind == Kind::Symlink {
-        match symlink_mode {
-            SymlinkMode::Preserve => {
-                let link_target = info.symlink_target.ok_or_else(|| {
-                    FmError::io(
-                        std::io::Error::other("no target"),
-                        tr!("Reading the symbolic link {}", source.display()),
-                    )
-                })?;
-                plan.items.push(CopyItem::Symlink {
-                    source,
-                    target,
-                    link_target,
-                    modified: info.modified,
-                });
+impl Walk<'_> {
+    /// Adds one entry, and everything below it, to the plan: each folder before what is in it,
+    /// and what is in it by name.
+    ///
+    /// A loop over a stack of its own, not a call for each folder: a tree some thousands of
+    /// folders deep overflowed the thread's stack, which aborts the whole application.
+    fn add(&mut self, entry: Pending) -> FmResult<()> {
+        let mut stack = vec![entry];
+        while let Some(entry) = stack.pop() {
+            self.add_entry(entry, &mut stack)?;
+            // What replaces a folder does so whole ([`crate::unreadable`]). The item itself, not
+            // read at all, is no more than that.
+            if let Some((_, place)) = &self.replacing
+                && let Some(unread) = self.plan.unread.pop()
+            {
+                let not_replaced =
+                    if unread.source == self.top { Vec::new() } else { vec![place.clone()] };
+                self.plan = CopyPlan { unread: vec![unread], not_replaced, ..CopyPlan::default() };
                 return Ok(());
             }
-            SymlinkMode::Skip => return Ok(()),
-            SymlinkMode::FollowFiles => {
-                // A link to a file: copy what it points at, so the size is read through
-                // the link. Followed and still a link means it leads nowhere — or round
-                // in a circle — and there is nothing to copy; that is an error, as
-                // reading through it always was.
-                let behind = gfile::query(&source, true, cancellable)
-                    .io_ctx(|| tr!("Metadata of {}", source.display()))?;
-                match behind.kind {
-                    // A link to a directory is skipped; that is what guards against cycles.
-                    Kind::Dir => return Ok(()),
-                    Kind::Symlink => {
-                        return Err(FmError::io(
-                            std::io::Error::from(std::io::ErrorKind::NotFound),
-                            tr!("Metadata of {}", source.display()),
-                        ));
-                    }
-                    Kind::Other => {
-                        plan.skipped.push(skipped_label(&display_name, &title));
-                        return Ok(());
-                    }
-                    Kind::File => {}
+        }
+        Ok(())
+    }
+
+    /// Goes on without what could not be read, or not: [`Unreadable`].
+    fn go_on_without(
+        &mut self,
+        source: &Path,
+        name: &str,
+        folder: bool,
+        error: FmError,
+    ) -> FmResult<()> {
+        let unread = match self.unreadable {
+            Unreadable::LeftOut if error.is_unreadable() => return Ok(()),
+            Unreadable::LeftOut => return Err(error),
+            Unreadable::Asked(reporter, _) => {
+                let replacing = self.replacing.as_ref().map(|(name, _)| name.as_str());
+                // The item itself is in no folder that replaces another.
+                let replacing = replacing.filter(|_| source != self.top);
+                reporter.go_on_without(source, name, folder, replacing, error)?
+            }
+        };
+        self.plan.unread.push(unread);
+        Ok(())
+    }
+
+    /// Adds one entry to the plan; a folder's contents go onto `stack`, the first on top.
+    fn add_entry(&mut self, entry: Pending, stack: &mut Vec<Pending>) -> FmResult<()> {
+        let Pending { source, target, display_name, title, info } = entry;
+        let looking = || tr!("Metadata of {}", source.display());
+        let info = match info
+            .map_or_else(|| gfile::query(&source, false, self.cancellable).read_ctx(looking), Ok)
+        {
+            Ok(info) => info,
+            Err(error) => {
+                let name = skipped_label(&display_name, &title);
+                return self.go_on_without(&source, &name, false, error);
+            }
+        };
+
+        if info.kind == Kind::Symlink {
+            match self.symlink_mode {
+                SymlinkMode::Preserve => {
+                    let Some(link_target) = info.symlink_target else {
+                        let error = FmError::unreadable(
+                            std::io::Error::other("no target"),
+                            tr!("Reading the symbolic link {}", source.display()),
+                        );
+                        let name = skipped_label(&display_name, &title);
+                        return self.go_on_without(&source, &name, false, error);
+                    };
+                    self.plan.items.push(CopyItem::Symlink {
+                        source,
+                        target,
+                        link_target,
+                        modified: info.modified,
+                    });
+                    return Ok(());
                 }
-                plan.total_bytes += behind.size;
-                plan.items.push(CopyItem::File {
-                    source,
-                    target,
-                    display_name,
-                    size: behind.size,
-                    modified: behind.modified,
-                });
-                return Ok(());
+                SymlinkMode::Skip => return Ok(()),
+                SymlinkMode::FollowFiles => {
+                    // A link to a file: copy what it points at, so the size is read through
+                    // the link. Followed and still a link means it leads nowhere — or round
+                    // in a circle — and there is nothing to copy.
+                    let behind = gfile::query(&source, true, self.cancellable)
+                        .and_then(|behind| match behind.kind {
+                            Kind::Symlink => {
+                                Err(std::io::Error::other(tr!("the link leads nowhere")))
+                            }
+                            _ => Ok(behind),
+                        })
+                        .read_ctx(looking);
+                    let behind = match behind {
+                        Ok(behind) => behind,
+                        Err(error) => {
+                            let name = skipped_label(&display_name, &title);
+                            return self.go_on_without(&source, &name, false, error);
+                        }
+                    };
+                    match behind.kind {
+                        // A link to a directory is skipped; that is what guards against cycles.
+                        Kind::Dir | Kind::Symlink => return Ok(()),
+                        Kind::Other => {
+                            self.plan.skipped.push(skipped_label(&display_name, &title));
+                            return Ok(());
+                        }
+                        Kind::File => {}
+                    }
+                    self.plan.total_bytes += behind.size;
+                    self.plan.items.push(CopyItem::File {
+                        source,
+                        target,
+                        display_name,
+                        size: behind.size,
+                        modified: behind.modified,
+                    });
+                    return Ok(());
+                }
             }
         }
-    }
 
-    if info.kind == Kind::Dir {
-        // Sorted, so a plan over one tree is always the same list: the progress dialog
-        // shows it, and the tests compare against it.
-        let children = gfile::list_children(&source, cancellable)
-            .io_ctx(|| tr!("Reading the directory {}", source.display()))?;
-        plan.misnamed.extend(
-            children
-                .passed_over
-                .iter()
-                .map(|name| format!("{display_name}/{}", name.to_string_lossy())),
-        );
-        // Reversed onto the stack, so that the first comes off it first.
-        for child in children.entries.into_iter().rev() {
-            let arrival = name_for_copy(&child.name, &child.titles);
-            stack.push(Pending {
-                source: source.join(&child.name),
-                target: target.join(&arrival),
-                display_name: format!("{display_name}/{}", arrival.to_string_lossy()),
-                title: title_shown(&arrival, &child.titles),
-                info: child.info,
-            });
+        if info.kind == Kind::Dir {
+            // Sorted, so a plan over one tree is always the same list: the progress dialog
+            // shows it, and the tests compare against it.
+            let children = gfile::list_children(&source, self.cancellable)
+                .read_ctx(|| tr!("Reading the directory {}", source.display()));
+            let children = match children {
+                Ok(children) => children,
+                // Not even what of it could be listed: a folder copied in part, with nothing in
+                // it to say so, would pass for the whole one.
+                Err(error) => {
+                    let name = skipped_label(&display_name, &title);
+                    return self.go_on_without(&source, &name, true, error);
+                }
+            };
+            self.plan.misnamed.extend(
+                children
+                    .passed_over
+                    .iter()
+                    .map(|name| format!("{display_name}/{}", name.to_string_lossy())),
+            );
+            // Reversed onto the stack, so that the first comes off it first.
+            for child in children.entries.into_iter().rev() {
+                let arrival = name_for_copy(&child.name, &child.titles);
+                stack.push(Pending {
+                    source: source.join(&child.name),
+                    target: target.join(&arrival),
+                    display_name: format!("{display_name}/{}", arrival.to_string_lossy()),
+                    title: title_shown(&arrival, &child.titles),
+                    info: child.info,
+                });
+            }
+            // Pushed before its contents, and pushed even when there are none: an empty
+            // directory is part of what the user asked to copy.
+            self.plan.items.push(CopyItem::Directory { source, target });
+            return Ok(());
         }
-        // Pushed before its contents, and pushed even when there are none: an empty
-        // directory is part of what the user asked to copy.
-        plan.items.push(CopyItem::Directory { source, target });
-        return Ok(());
+
+        if info.kind == Kind::Other {
+            self.plan.skipped.push(skipped_label(&display_name, &title));
+            return Ok(());
+        }
+
+        self.plan.total_bytes += info.size;
+        self.plan.items.push(CopyItem::File {
+            source,
+            target,
+            display_name,
+            size: info.size,
+            modified: info.modified,
+        });
+
+        Ok(())
     }
-
-    if info.kind == Kind::Other {
-        plan.skipped.push(skipped_label(&display_name, &title));
-        return Ok(());
-    }
-
-    plan.total_bytes += info.size;
-    plan.items.push(CopyItem::File {
-        source,
-        target,
-        display_name,
-        size: info.size,
-        modified: info.modified,
-    });
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -490,6 +604,108 @@ mod tests {
         });
         let error = plan.unwrap_err().to_string();
         assert!(error.contains(below.to_str().unwrap()), "{error}");
+    }
+
+    /// What cannot be read is left out by the answer, and the rest is planned: a folder with
+    /// everything in it, a link that leads nowhere.
+    #[test]
+    fn the_plan_goes_on_without_what_the_user_skips() {
+        use crate::unreadable::{Answer, tests::answering};
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, target) = (dir(tmp.path(), "source"), dir(tmp.path(), "target"));
+        for name in ["a", "broken", "z"] {
+            file(&dir(&source, name), "x.txt", b"12");
+        }
+        symlink("nowhere", source.join("link")).unwrap();
+        let gone = tmp.path().join("gone");
+        let reporter = MultiFileProgressReporter::new();
+        let build = |answers: &HashMap<PathBuf, Standing>| {
+            crate::gfile::broken::during(&source.join("broken"), 0, || {
+                build_copy_plan_named(
+                    &[gone.clone(), source.clone()],
+                    &target,
+                    None,
+                    SymlinkMode::FollowFiles,
+                    Unreadable::Asked(&reporter, answers),
+                    &crate::gfile::never(),
+                )
+                .unwrap()
+            })
+        };
+        let names = |unread: &[Unread]| {
+            unread.iter().map(|unread| (unread.name.clone(), unread.folder)).collect::<Vec<_>>()
+        };
+
+        let (asked, plan) = answering(&reporter, |_| Some(Answer::Skip), || build(&HashMap::new()));
+
+        assert_eq!(files_of(&plan), ["source/a/x.txt", "source/z/x.txt"]);
+        assert_eq!(dirs_of(&plan), ["source", "a", "z"]);
+        assert_eq!(plan.total_bytes, 4);
+        let expected = [("gone", false), ("source/broken", true), ("source/link", false)]
+            .map(|(name, folder)| (name.to_string(), folder));
+        assert_eq!(names(&plan.unread), expected);
+        assert!(plan.not_replaced.is_empty());
+        assert!(asked.iter().map(|asked| &asked.what).eq(&plan.unread));
+        assert!(asked.iter().all(|asked| asked.replacing.is_none()));
+
+        // The folder is to replace another: with something of it left out, none of it goes.
+        let there = gfile::query(&dir(&target, "source"), false, &crate::gfile::never()).unwrap();
+        let answers = HashMap::from([(source.clone(), Standing::Replace(there))]);
+        let (asked, plan) = answering(&reporter, |_| Some(Answer::Skip), || build(&answers));
+
+        assert!(plan.is_empty() && plan.total_bytes == 0, "{plan:?}");
+        assert_eq!(names(&plan.unread), expected[..2]);
+        assert_eq!(plan.not_replaced, [target.join("source")]);
+        let replacing: Vec<_> = asked.iter().map(|asked| asked.replacing.as_deref()).collect();
+        assert_eq!(replacing, [None, Some("source")]);
+    }
+
+    /// The look before a merge passes over it, and asks nothing: a folder that may not be listed
+    /// used to end the look, and with it the question about all the files already there.
+    #[test]
+    fn a_look_leaves_out_what_it_cannot_read() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, target) = (dir(tmp.path(), "source"), dir(tmp.path(), "target"));
+        for name in ["a", "broken"] {
+            file(&dir(&source, name), "x.txt", b"12");
+        }
+        let plan = crate::gfile::broken::during(&source.join("broken"), 0, || {
+            build_copy_plan_named(
+                std::slice::from_ref(&source),
+                &target,
+                None,
+                SymlinkMode::Preserve,
+                Unreadable::LeftOut,
+                &crate::gfile::never(),
+            )
+        });
+        let plan = plan.unwrap();
+        assert_eq!(files_of(&plan), ["source/a/x.txt"]);
+        assert!(plan.unread.is_empty());
+    }
+
+    /// "Stop" is no plan at all.
+    #[test]
+    fn a_walk_stopped_at_a_question_is_cancelled() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let reporter = MultiFileProgressReporter::new();
+        let (asked, plan) = crate::unreadable::tests::answering(
+            &reporter,
+            |_| None,
+            || {
+                build_copy_plan_named(
+                    &[tmp.path().join("gone")],
+                    tmp.path(),
+                    None,
+                    SymlinkMode::Preserve,
+                    Unreadable::Asked(&reporter, &HashMap::new()),
+                    &reporter.cancellable,
+                )
+            },
+        );
+        assert_eq!(asked.len(), 1);
+        assert!(plan.unwrap_err().is_cancelled());
     }
 
     /// Each file used to be asked about by itself, a round trip on a server.
@@ -568,6 +784,7 @@ mod tests {
             &dst,
             Some(OsStr::new("b.txt")),
             SymlinkMode::Preserve,
+            Unreadable::LeftOut,
             &crate::gfile::never(),
         )
         .unwrap();
@@ -589,6 +806,7 @@ mod tests {
             &dst,
             Some(OsStr::new("copy")),
             SymlinkMode::Preserve,
+            Unreadable::LeftOut,
             &crate::gfile::never(),
         )
         .unwrap();
@@ -610,6 +828,7 @@ mod tests {
             &dst,
             Some(OsStr::new("c.txt")),
             SymlinkMode::Preserve,
+            Unreadable::LeftOut,
             &crate::gfile::never(),
         )
         .unwrap();

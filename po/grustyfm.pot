@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 10:17+0300\n"
+"POT-Creation-Date: 2026-12-24 10:34+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -128,7 +128,7 @@ msgstr ""
 msgid "F5 Copy"
 msgstr ""
 
-#: src/app/app_window.blp:116 src/app/copy_ops.rs:460
+#: src/app/app_window.blp:116 src/app/copy_ops.rs:463
 msgid "Copy the file (F5)"
 msgstr ""
 
@@ -136,7 +136,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:507
+#: src/app/app_window.blp:124 src/app/move_ops.rs:518
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -267,7 +267,7 @@ msgid "Target:"
 msgstr ""
 
 #: src/app/checksum.rs:563 src/app/permissions.rs:711
-#: src/progress_dialog.rs:408
+#: src/progress_dialog.rs:415
 msgid "Close"
 msgstr ""
 
@@ -313,12 +313,12 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:620 src/progress_dialog.rs:474
+#: src/app/checksum_window.rs:620 src/progress_dialog.rs:486
 msgid "File {} of {}"
 msgstr ""
 
 #: src/app/checksum_window.rs:622 src/app/properties.rs:407
-#: src/operations.rs:423
+#: src/operations.rs:429
 msgid "{} of {}"
 msgstr ""
 
@@ -707,134 +707,130 @@ msgstr ""
 msgid "Other application…"
 msgstr ""
 
-#: src/app/copy_ops.rs:84
+#: src/app/copy_ops.rs:85
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or copy the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:88
+#: src/app/copy_ops.rs:89
 msgid ""
 "\"{}\" in the target folder is a file, and a folder cannot take its place. "
 "Remove the file first, or move the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:92
+#: src/app/copy_ops.rs:93
 msgid ""
 "\"{}\" in the target folder is a link, and a folder cannot take its place. "
 "Remove the link first, or copy the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:96
+#: src/app/copy_ops.rs:97
 msgid ""
 "\"{}\" in the target folder is a link, and a folder cannot take its place. "
 "Remove the link first, or move the folder under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:100
+#: src/app/copy_ops.rs:101
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or copy the file under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:104
+#: src/app/copy_ops.rs:105
 msgid ""
 "\"{}\" in the target folder is a folder, and a file cannot take its place. "
 "Remove the folder first, or move the file under another name."
 msgstr ""
 
-#: src/app/copy_ops.rs:190
+#: src/app/copy_ops.rs:193
 msgid ""
 "Several of the items are called \"{}\", and the target folder can hold only "
 "one of that name: the first of them is copied, the others are not. Rename "
 "them first, or copy them into another folder."
 msgstr ""
 
-#: src/app/copy_ops.rs:194
+#: src/app/copy_ops.rs:197
 msgid ""
 "Several of the items are called \"{}\", and the target folder can hold only "
 "one of that name: the first of them is moved, the others stay where they "
 "are. Rename them first, or move them into another folder."
 msgstr ""
 
-#: src/app/copy_ops.rs:207
+#: src/app/copy_ops.rs:210
 msgid ""
 "\"{}\" turned up in the target folder after the question about it, so it was "
 "left as it is and the copy was not made. Copy it again to say what to do "
 "with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:211
+#: src/app/copy_ops.rs:214
 msgid ""
 "\"{}\" turned up in the target folder after the question about it, so it was "
 "left as it is, and what was to be moved there stays where it was. Move it "
 "again to say what to do with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:215
+#: src/app/copy_ops.rs:218
 msgid ""
 "\"{}\" in the target folder changed after the question about it, so it was "
 "left as it is and the copy was not made. Copy it again to say what to do "
 "with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:219
+#: src/app/copy_ops.rs:222
 msgid ""
 "\"{}\" in the target folder changed after the question about it, so it was "
 "left as it is, and what was to be moved there stays where it was. Move it "
 "again to say what to do with it."
 msgstr ""
 
-#: src/app/copy_ops.rs:226
+#: src/app/copy_ops.rs:229
 msgid ""
 "\"{}\" was not copied. The disk it was to go to does not tell this name from "
 "\"{}\". Rename one of the two and copy it again."
 msgstr ""
 
-#: src/app/copy_ops.rs:231
+#: src/app/copy_ops.rs:234
 msgid ""
 "\"{}\" was not moved and stays where it was. The disk it was to go to does "
 "not tell this name from \"{}\". Rename one of the two and move it again."
 msgstr ""
 
-#: src/app/copy_ops.rs:260
+#: src/app/copy_ops.rs:263
 msgid "…and {n} more"
 msgid_plural "…and {n} more"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/copy_ops.rs:461
+#: src/app/copy_ops.rs:464
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:462
+#: src/app/copy_ops.rs:465
 msgid "Copy at once, without the dialog (F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:463
+#: src/app/copy_ops.rs:466
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:564 src/app/move_ops.rs:654
+#: src/app/copy_ops.rs:567 src/app/move_ops.rs:665
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
 msgstr ""
 
-#: src/app/copy_ops.rs:656
+#: src/app/copy_ops.rs:659
 msgid "Copy error"
 msgstr ""
 
-#: src/app/copy_ops.rs:787
+#: src/app/copy_ops.rs:790
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
 msgstr[0] ""
 msgstr[1] ""
-
-#: src/app/copy_ops.rs:795
-msgid "Not everything was copied"
-msgstr ""
 
 #: src/app/copy_ops.rs:869
 msgid "Copying failed: {}"
@@ -861,7 +857,7 @@ msgstr ""
 #: src/app/create_rename.rs:91 src/app/delete_ops.rs:149
 #: src/app/delete_ops.rs:234 src/app/helpers.rs:91
 #: src/app/history_window.rs:396 src/app/mark_group.rs:72
-#: src/app/merge_question.rs:141 src/app/permissions.rs:610
+#: src/app/merge_question.rs:142 src/app/permissions.rs:610
 #: src/app/replace_dialog.rs:199 src/app/search_dialog.rs:306
 #: src/app/transfer_dialog.rs:298 src/app/undo.rs:471
 #: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
@@ -1250,7 +1246,7 @@ msgstr ""
 msgid "Undone in part"
 msgstr ""
 
-#: src/app/history_window.rs:158 src/operations.rs:411
+#: src/app/history_window.rs:158 src/operations.rs:416
 msgid "Cancelled"
 msgstr ""
 
@@ -1406,87 +1402,87 @@ msgstr[1] ""
 msgid "Looking for files that are already there..."
 msgstr ""
 
-#: src/app/merge_question.rs:132
+#: src/app/merge_question.rs:133
 msgid "Some of these files are in \"{}\" already"
 msgstr ""
 
-#: src/app/merge_question.rs:133
+#: src/app/merge_question.rs:134
 msgid "Some of these files are in the target folders already"
 msgstr ""
 
-#: src/app/merge_question.rs:135
+#: src/app/merge_question.rs:136
 msgid "{n} file is there already. Keep it, or replace it?"
 msgid_plural "{n} files are there already. Keep them, or replace them?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/merge_question.rs:142
+#: src/app/merge_question.rs:143
 msgid "Keep"
 msgstr ""
 
-#: src/app/merge_question.rs:143
+#: src/app/merge_question.rs:144
 msgid "Replace older"
 msgstr ""
 
-#: src/app/merge_question.rs:144
+#: src/app/merge_question.rs:145
 msgid "Replace all"
 msgstr ""
 
-#: src/app/merge_question.rs:154
+#: src/app/merge_question.rs:155
 msgid "newer in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:155
+#: src/app/merge_question.rs:156
 msgid "older in the source"
 msgstr ""
 
-#: src/app/merge_question.rs:156
+#: src/app/merge_question.rs:157
 msgid "the same date"
 msgstr ""
 
-#: src/app/mod.rs:704
+#: src/app/mod.rs:705
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:721
+#: src/app/mod.rs:722
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:814
+#: src/app/mod.rs:815
 msgid "These are the recent files, not a folder"
 msgstr ""
 
-#: src/app/mod.rs:818
+#: src/app/mod.rs:819
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:508
+#: src/app/move_ops.rs:519
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:509
+#: src/app/move_ops.rs:520
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:510
+#: src/app/move_ops.rs:521
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:749 src/app/move_ops.rs:1169
+#: src/app/move_ops.rs:760 src/app/move_ops.rs:1191
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:787
+#: src/app/move_ops.rs:798
 msgid "Moving \"{}\""
 msgstr ""
 
-#: src/app/move_ops.rs:790
+#: src/app/move_ops.rs:801
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1164
+#: src/app/move_ops.rs:1186
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1495,48 +1491,44 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:1180
+#: src/app/move_ops.rs:1202
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1195
-msgid "Not everything was moved"
-msgstr ""
-
-#: src/app/move_ops.rs:1237
+#: src/app/move_ops.rs:1256
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:1239
+#: src/app/move_ops.rs:1258
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1265
+#: src/app/move_ops.rs:1284
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1271
+#: src/app/move_ops.rs:1290
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1274
+#: src/app/move_ops.rs:1293
 msgid "Moved {} of {}"
 msgstr ""
 
-#: src/app/move_ops.rs:1298
+#: src/app/move_ops.rs:1317
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 
-#: src/app/move_ops.rs:1302
+#: src/app/move_ops.rs:1321
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
@@ -1550,29 +1542,29 @@ msgstr[1] ""
 msgid "Could not show the properties: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:291
+#: src/app/operations_view.rs:299
 msgid "File operations are still going on"
 msgstr ""
 
-#: src/app/operations_view.rs:292
+#: src/app/operations_view.rs:300
 msgid ""
 "If the window is closed, they are stopped, and what is half written is "
 "removed."
 msgstr ""
 
-#: src/app/operations_view.rs:294
+#: src/app/operations_view.rs:302
 msgid "Do Not Close"
 msgstr ""
 
-#: src/app/operations_view.rs:294
+#: src/app/operations_view.rs:302
 msgid "Stop and Close"
 msgstr ""
 
-#: src/app/operations_view.rs:370
+#: src/app/operations_view.rs:378
 msgid "Not everything has stopped yet"
 msgstr ""
 
-#: src/app/operations_view.rs:372
+#: src/app/operations_view.rs:380
 msgid ""
 "{n} operation has not stopped yet: it is waiting for the disk or the server. "
 "If the window is closed now, what it was writing may stay half-written, and "
@@ -1584,59 +1576,59 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/operations_view.rs:377
+#: src/app/operations_view.rs:385
 msgid "Close Anyway"
 msgstr ""
 
-#: src/app/operations_view.rs:377
+#: src/app/operations_view.rs:385
 msgid "Wait"
 msgstr ""
 
-#: src/app/operations_view.rs:399 src/app/operations_view.rs:472
+#: src/app/operations_view.rs:407 src/app/operations_view.rs:480
 msgid "Details"
 msgstr ""
 
-#: src/app/operations_view.rs:485 src/app/operations_view.rs:601
-#: src/progress_dialog.rs:308 src/progress_dialog.rs:422
+#: src/app/operations_view.rs:493 src/app/operations_view.rs:609
+#: src/progress_dialog.rs:315 src/progress_dialog.rs:429
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:493 src/progress_dialog.rs:416
+#: src/app/operations_view.rs:501 src/progress_dialog.rs:423
 msgid "Start now"
 msgstr ""
 
-#: src/app/operations_view.rs:501
+#: src/app/operations_view.rs:509
 msgid "Cancel the operation"
 msgstr ""
 
-#: src/app/operations_view.rs:509
+#: src/app/operations_view.rs:517
 msgid "Remove from the list"
 msgstr ""
 
-#: src/app/operations_view.rs:563 src/app/operations_view.rs:604
+#: src/app/operations_view.rs:571 src/app/operations_view.rs:612
 msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:601 src/progress_dialog.rs:422
+#: src/app/operations_view.rs:609 src/progress_dialog.rs:429
 msgid "Resume"
 msgstr ""
 
-#: src/app/operations_view.rs:688
+#: src/app/operations_view.rs:696
 msgid "{}% done"
 msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
-#: src/app/operations_view.rs:689 src/operations.rs:400 src/operations.rs:418
-#: src/progress_dialog.rs:265 src/progress_dialog.rs:427
+#: src/app/operations_view.rs:697 src/operations.rs:405 src/operations.rs:424
+#: src/progress_dialog.rs:272 src/progress_dialog.rs:434
 msgid "Preparing..."
 msgstr ""
 
-#: src/app/operations_view.rs:691
+#: src/app/operations_view.rs:699
 msgid "All operations are done"
 msgstr ""
 
-#: src/app/operations_view.rs:692
+#: src/app/operations_view.rs:700
 msgid "An operation failed"
 msgstr ""
 
@@ -2124,7 +2116,8 @@ msgstr ""
 msgid "The folder cannot be replaced: what is being moved is inside it."
 msgstr ""
 
-#: src/app/replace_dialog.rs:200 src/app/transfer_dialog.rs:438
+#: src/app/replace_dialog.rs:200 src/app/skip_question.rs:157
+#: src/app/transfer_dialog.rs:438
 msgid "Skip"
 msgstr ""
 
@@ -2471,6 +2464,84 @@ msgstr ""
 
 #: src/app/shortcuts.rs:241
 msgid "Sort the panel, newest and largest first; again to turn the order round"
+msgstr ""
+
+#: src/app/skip_question.rs:120
+msgid "The folder \"{}\" could not be read"
+msgstr ""
+
+#: src/app/skip_question.rs:122
+msgid "\"{}\" could not be read"
+msgstr ""
+
+#: src/app/skip_question.rs:129
+msgctxt "what could not be read, and why"
+msgid "{}: {}"
+msgstr ""
+
+#: src/app/skip_question.rs:135
+msgid ""
+"It is in the folder \"{}\", which was to replace the one in the target "
+"folder. If it is skipped, that folder is not moved, and the one in the "
+"target folder stays as it is."
+msgstr ""
+
+#: src/app/skip_question.rs:139
+msgid ""
+"It is in the folder \"{}\", which was to replace the one in the target "
+"folder. If it is skipped, that folder is not copied, and the one in the "
+"target folder stays as it is."
+msgstr ""
+
+#: src/app/skip_question.rs:143
+msgid ""
+"If it is skipped, it stays where it is and the rest is moved. What was "
+"skipped is listed at the end."
+msgstr ""
+
+#: src/app/skip_question.rs:146
+msgid ""
+"If it is skipped, the rest is copied. What was skipped is listed at the end."
+msgstr ""
+
+#: src/app/skip_question.rs:155
+msgctxt "stops a copy or a move"
+msgid "Stop"
+msgstr ""
+
+#: src/app/skip_question.rs:156
+msgid "Skip All"
+msgstr ""
+
+#: src/app/skip_question.rs:199
+msgid ""
+"The folder \"{}\" was not replaced: something in the one that was to take "
+"its place could not be read."
+msgstr ""
+
+#: src/app/skip_question.rs:206
+msgid "{n} item was skipped: it could not be read."
+msgid_plural "{n} items were skipped: they could not be read."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/skip_question.rs:209
+msgid "{n} item was skipped and stays where it was: it could not be read."
+msgid_plural ""
+"{n} items were skipped and stay where they were: they could not be read."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/skip_question.rs:215
+msgid "Not everything was copied"
+msgstr ""
+
+#: src/app/skip_question.rs:216
+msgid "Not everything was moved"
+msgstr ""
+
+#: src/app/skip_question.rs:219 src/ui.rs:120
+msgid "OK"
 msgstr ""
 
 #: src/app/transfer_dialog.rs:194
@@ -2890,135 +2961,134 @@ msgstr ""
 msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
-#: src/copy_manager.rs:125
+#: src/copy_manager.rs:126
 msgid "the server or the disk does not answer"
 msgstr ""
 
 #. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:244 src/copy_manager.rs:283 src/copy_manager.rs:332
+#: src/copy_manager.rs:245 src/copy_manager.rs:284 src/copy_manager.rs:333
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:377 src/copy_manager.rs:617
+#: src/copy_manager.rs:378 src/copy_manager.rs:618
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:379 src/copy_manager.rs:602
+#: src/copy_manager.rs:380 src/copy_manager.rs:603
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:399
+#: src/copy_manager.rs:400
 msgid ""
 "The copy stopped while it was writing over \"{}\", and only a part of the "
 "new file is there now. The version before it is in the file's version "
 "history on the drive."
 msgstr ""
 
-#: src/copy_manager.rs:410
+#: src/copy_manager.rs:411
 msgid "The unfinished copy \"{}\" was not deleted: {}"
 msgstr ""
 
-#: src/copy_manager.rs:574 src/copy_manager.rs:871 src/copy_manager.rs:1272
-#: src/copy_manager.rs:1740 src/copy_plan.rs:234 src/copy_plan.rs:355
-#: src/copy_plan.rs:382 src/copy_plan.rs:389 src/merge.rs:192
+#: src/copy_manager.rs:575 src/copy_manager.rs:878 src/copy_manager.rs:1816
+#: src/copy_plan.rs:278 src/copy_plan.rs:443 src/merge.rs:192
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:576
+#: src/copy_manager.rs:577
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:592
+#: src/copy_manager.rs:593
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:1192 src/copy_manager.rs:1287
+#: src/copy_manager.rs:1241 src/copy_manager.rs:1363
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:1311
+#: src/copy_manager.rs:1387
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:1422
+#: src/copy_manager.rs:1498
 msgid ""
 "\"{}\" was being put aside when the server or the disk stopped answering. If "
 "it is not in its place, it is beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1440
+#: src/copy_manager.rs:1516
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:1442
+#: src/copy_manager.rs:1518
 msgid "Replacing the file {}"
 msgstr ""
 
-#: src/copy_manager.rs:1461
+#: src/copy_manager.rs:1537
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1468
+#: src/copy_manager.rs:1544
 msgid ""
 "The old file \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1510
+#: src/copy_manager.rs:1586
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1516
+#: src/copy_manager.rs:1592
 msgid ""
 "The file \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1539
+#: src/copy_manager.rs:1615
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1546
+#: src/copy_manager.rs:1622
 msgid ""
 "The file \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1560
+#: src/copy_manager.rs:1636
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1572
+#: src/copy_manager.rs:1648
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1690
+#: src/copy_manager.rs:1766
 msgid ""
 "\"{}\" was being moved when the server or the disk stopped answering. Look "
 "whether it is in its old place or in the new one: \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1731
+#: src/copy_manager.rs:1807
 msgid "Moving {} to {}"
 msgstr ""
 
-#: src/copy_plan.rs:105
+#: src/copy_plan.rs:136
 msgid ""
 "\"{}\" was not copied: it is an online document or a special file, with no "
 "contents to copy"
 msgstr ""
 
-#: src/copy_plan.rs:109
+#: src/copy_plan.rs:140
 msgid ""
 "{n} item was not copied: online documents and special files have no contents "
 "to copy"
@@ -3028,13 +3098,13 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:117
+#: src/copy_plan.rs:148
 msgid ""
 "\"{}\" was not copied: the archive or the server gave it a name no file can "
 "have"
 msgstr ""
 
-#: src/copy_plan.rs:121
+#: src/copy_plan.rs:152
 msgid ""
 "{n} item was not copied: the archive or the server gave it a name no file "
 "can have"
@@ -3044,11 +3114,15 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:364
+#: src/copy_plan.rs:460
 msgid "Reading the symbolic link {}"
 msgstr ""
 
-#: src/copy_plan.rs:415
+#: src/copy_plan.rs:481
+msgid "the link leads nowhere"
+msgstr ""
+
+#: src/copy_plan.rs:519
 msgid "Reading the directory {}"
 msgstr ""
 
@@ -3089,18 +3163,26 @@ msgid "It is already here, under this very name"
 msgstr ""
 
 #. The operation was cancelled by the user.
-#: src/errors.rs:15
+#: src/errors.rs:20
 msgid "The operation was cancelled by the user"
 msgstr ""
 
 #. The file name could not be taken from the path.
-#: src/errors.rs:19
+#: src/errors.rs:24
 msgid "Could not take a file name from the path: {}"
 msgstr ""
 
 #. Source and target are one and the same filesystem object.
-#: src/errors.rs:23
+#: src/errors.rs:28
 msgid "Source and target are the same file: {}"
+msgstr ""
+
+#: src/errors.rs:66
+msgid "no permission to read it"
+msgstr ""
+
+#: src/errors.rs:67
+msgid "it is not there any more"
 msgstr ""
 
 #: src/file_panel/address.rs:73 src/file_panel/address.rs:482
@@ -3464,7 +3546,7 @@ msgstr ""
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:399
+#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:406
 msgid "Error: {}"
 msgstr ""
 
@@ -3564,7 +3646,7 @@ msgid_plural "{n} of these names are already in this folder"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:70
+#: src/main.rs:71
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -3576,188 +3658,200 @@ msgstr ""
 msgid "No text editor is installed"
 msgstr ""
 
-#: src/operations.rs:402
+#: src/operations.rs:407
 msgid "Waiting: the disk is busy"
 msgstr ""
 
-#: src/operations.rs:412
+#: src/operations.rs:417
 msgid "Done"
 msgstr ""
 
-#: src/operations.rs:413
+#: src/operations.rs:418
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:414 src/progress_dialog.rs:444
+#: src/operations.rs:419 src/progress_dialog.rs:451
+msgid "Waiting for your answer"
+msgstr ""
+
+#: src/operations.rs:420 src/progress_dialog.rs:453
 msgid "Paused"
 msgstr ""
 
-#: src/operations.rs:427
+#: src/operations.rs:433
 msgid "{} of {} in the wastebasket"
 msgstr ""
 
-#: src/operations.rs:428
+#: src/operations.rs:434
 msgid "Deleted {} of {}"
 msgstr ""
 
-#: src/operations.rs:429
+#: src/operations.rs:435
 msgid "Restored {} of {}"
 msgstr ""
 
-#: src/operations.rs:430
+#: src/operations.rs:436
 msgid "Made {} of {}"
 msgstr ""
 
-#: src/operations.rs:431
+#: src/operations.rs:437
 msgid "Renaming..."
 msgstr ""
 
-#: src/operations.rs:449
+#: src/operations.rs:455
 msgid "Verifying checksums: {} of {}"
 msgstr ""
 
-#: src/operations.rs:597
+#: src/operations.rs:599
 msgid "Copying is done"
 msgstr ""
 
-#: src/operations.rs:600
+#: src/operations.rs:602
 msgid "Moving is done"
 msgstr ""
 
-#: src/operations.rs:603
+#: src/operations.rs:605
 msgid "Moving to the wastebasket is done"
 msgstr ""
 
-#: src/operations.rs:606
+#: src/operations.rs:608
 msgid "Deleting is done"
 msgstr ""
 
-#: src/operations.rs:609
+#: src/operations.rs:611
 msgid "Restoring is done"
 msgstr ""
 
-#: src/operations.rs:612
+#: src/operations.rs:614
 msgid "Making links is done"
 msgstr ""
 
-#: src/operations.rs:615
+#: src/operations.rs:617
 msgid "Renaming is done"
 msgstr ""
 
-#: src/operations.rs:617
+#: src/operations.rs:619
 msgid "Copying failed"
 msgstr ""
 
-#: src/operations.rs:618
+#: src/operations.rs:620
 msgid "Moving failed"
 msgstr ""
 
-#: src/operations.rs:620
+#: src/operations.rs:622
 msgid "Moving to the wastebasket failed"
 msgstr ""
 
-#: src/operations.rs:623
+#: src/operations.rs:625
 msgid "Deleting failed"
 msgstr ""
 
-#: src/operations.rs:626
+#: src/operations.rs:628
 msgid "Restoring failed"
 msgstr ""
 
-#: src/operations.rs:629
+#: src/operations.rs:631
 msgid "Making links failed"
 msgstr ""
 
-#: src/operations.rs:632
+#: src/operations.rs:634
 msgid "Renaming failed"
+msgstr ""
+
+#: src/operations.rs:643
+msgid "Moving waits for your answer"
+msgstr ""
+
+#: src/operations.rs:644
+msgid "Copying waits for your answer"
 msgstr ""
 
 #. One for every operation unfinished, whatever each is: a move held it as
 #. much as a copy, and was said to be copying.
-#: src/operations.rs:759
+#: src/operations.rs:791
 msgid "File operations are under way"
 msgstr ""
 
-#: src/progress_dialog.rs:114
+#: src/progress_dialog.rs:116
 msgid "Waiting for the source... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:115
+#: src/progress_dialog.rs:117
 msgid "Waiting for the disk... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:116
+#: src/progress_dialog.rs:118
 msgid "Writing cached data to the disk... {}"
 msgstr ""
 
-#: src/progress_dialog.rs:182
+#: src/progress_dialog.rs:184
 msgid "{}/s"
 msgstr ""
 
-#: src/progress_dialog.rs:192
+#: src/progress_dialog.rs:194
 msgid "About {} left"
 msgstr ""
 
-#: src/progress_dialog.rs:237
+#: src/progress_dialog.rs:244
 msgid "Copy in the Background"
 msgstr ""
 
-#: src/progress_dialog.rs:238
+#: src/progress_dialog.rs:245
 msgid "Move in the Background"
 msgstr ""
 
-#: src/progress_dialog.rs:281
+#: src/progress_dialog.rs:288
 msgid "Overall progress"
 msgstr ""
 
-#: src/progress_dialog.rs:304
+#: src/progress_dialog.rs:311
 msgid "Current file"
 msgstr ""
 
 #. A context of its own: this button interrupts an operation already under way, which
 #. many languages word differently from the "Cancel" that dismisses a dialog.
-#: src/progress_dialog.rs:312
+#: src/progress_dialog.rs:319
 msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:404
+#: src/progress_dialog.rs:411
 msgid "Cancelled. Not everything was moved."
 msgstr ""
 
-#: src/progress_dialog.rs:405
+#: src/progress_dialog.rs:412
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#: src/progress_dialog.rs:442
+#: src/progress_dialog.rs:449
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:493
+#: src/progress_dialog.rs:505
 msgid "Cancel the Copy"
 msgstr ""
 
-#: src/progress_dialog.rs:493
+#: src/progress_dialog.rs:505
 msgid "Cancel the copy?"
 msgstr ""
 
-#: src/progress_dialog.rs:494
+#: src/progress_dialog.rs:506
 msgid "Cancel the Move"
 msgstr ""
 
-#: src/progress_dialog.rs:494
+#: src/progress_dialog.rs:506
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:500
+#: src/progress_dialog.rs:512
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:503
+#: src/progress_dialog.rs:515
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:504
+#: src/progress_dialog.rs:516
 msgid "Go On in the Background"
 msgstr ""
 
@@ -3919,10 +4013,6 @@ msgstr ""
 msgid "\"{}\" could not be put back: {}"
 msgstr ""
 
-#: src/ui.rs:120
-msgid "OK"
-msgstr ""
-
 #: src/utils.rs:82
 msgid "The source and the target are the same folder"
 msgstr ""
@@ -3931,7 +4021,7 @@ msgstr ""
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/within.rs:352
+#: src/within.rs:353
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

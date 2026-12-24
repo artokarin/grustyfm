@@ -248,6 +248,13 @@ pub fn short_list(rows: Vec<ListRow>) -> gtk::ScrolledWindow {
     let scroller = gtk::ScrolledWindow::builder()
         .child(&view)
         .hscrollbar_policy(gtk::PolicyType::Never)
+        // With nothing to scroll there is no bar: hidden, it still has the list at least as
+        // tall as itself, and under a single row there was room for another.
+        .vscrollbar_policy(if count > ROWS_SHOWN {
+            gtk::PolicyType::Automatic
+        } else {
+            gtk::PolicyType::External
+        })
         .min_content_height(shown * (height + ROW_FRAME))
         .build();
     scroller.add_css_class("card");
@@ -271,7 +278,8 @@ fn list_row() -> gtk::Box {
         .hexpand(true)
         .build();
     row.append(&name);
-    let detail = gtk::Label::new(None);
+    // Cut short rather than let widen the dialog: an error's own words may be a long sentence.
+    let detail = gtk::Label::builder().ellipsize(gtk::pango::EllipsizeMode::End).build();
     detail.add_css_class("dim-label");
     row.append(&detail);
     row

@@ -36,6 +36,7 @@ use crate::file_entry::{self, Named};
 use crate::gfile::{Info, Kind};
 use crate::merge::{Clash, Mismatch};
 use crate::transfer_look::Looked;
+use crate::unreadable::Unread;
 
 use super::AppWindow;
 use super::replace_dialog::{ConflictOperation, ReplaceDecision};
@@ -161,11 +162,12 @@ pub(super) fn journal_items(
 }
 
 /// What a copy into `folder` that came to its end has dealt with: the items its plan took up,
-/// but for those it left something of out, as the window about them says — `mismatches`. Those
-/// stay marked, to be found again and seen to.
+/// but for those it left something of out, as the window about them says — `mismatches`, and what
+/// was `unread`. Those stay marked, to be found again and seen to.
 fn dealt_with(
     plan: &crate::copy_plan::CopyPlan,
     mismatches: &[Mismatch],
+    unread: &[Unread],
     folder: &Path,
 ) -> Vec<PathBuf> {
     let left_out: std::collections::HashSet<&std::ffi::OsStr> = mismatches
@@ -176,6 +178,7 @@ fn dealt_with(
         .iter()
         .filter(|item| item.target().parent() == Some(folder))
         .filter(|item| !item.target().file_name().is_some_and(|name| left_out.contains(name)))
+        .filter(|item| !unread.iter().any(|unread| unread.source.starts_with(item.source())))
         .map(|item| item.source().to_path_buf())
         .collect()
 }
@@ -240,12 +243,12 @@ const MISMATCHES_NAMED: usize = 10;
 
 /// The sentences for what was not copied or moved, its place at the destination being taken,
 /// named by their path below `folder` — the same for a folder meeting a file inside a merge as
-/// at the top.
+/// at the top. `None`, where there is nothing to say.
 pub(crate) fn mismatch_messages(
     mismatches: &[Mismatch],
     folder: &Path,
     operation: ConflictOperation,
-) -> String {
+) -> Option<String> {
     let mut lines: Vec<String> = mismatches
         .iter()
         .take(MISMATCHES_NAMED)
@@ -259,7 +262,7 @@ pub(crate) fn mismatch_messages(
     if rest > 0 {
         lines.push(tr!("…and {n} more" | "…and {n} more" % rest));
     }
-    lines.join("\n\n")
+    (!lines.is_empty()).then(|| lines.join("\n\n"))
 }
 
 /// Which kinds of conflict "Replace all" has been pressed for: those are replaced from then
@@ -789,17 +792,13 @@ impl AppWindow {
                                     % outcome.kept.len()
                             ));
                             }
-                            if !outcome.mismatches.is_empty() {
-                                Self::show_error_dialog(
-                                    window.upcast_ref::<ApplicationWindow>(),
-                                    &tr!("Not everything was copied"),
-                                    &mismatch_messages(
-                                        &outcome.mismatches,
-                                        &journal_target,
-                                        ConflictOperation::Copy,
-                                    ),
-                                );
-                            }
+                            let copying = ConflictOperation::Copy;
+                            window.say_what_was_left_out(
+                                copying,
+                                mismatch_messages(&outcome.mismatches, &journal_target, copying),
+                                &outcome.not_replaced,
+                                &outcome.unread,
+                            );
                         }
 
                         match outcome.result {
@@ -814,6 +813,7 @@ impl AppWindow {
                                     window.unmark(&dealt_with(
                                         &outcome.plan,
                                         &outcome.mismatches,
+                                        &outcome.unread,
                                         &journal_target,
                                     ));
                                     // The old folder a replacement could not delete, beside the new.
@@ -1244,10 +1244,17 @@ mod tests {
         let left = |at: &str| Mismatch { target: folder.join(at), clash: Clash::Arrived };
 
         let whole = |names: &[&str]| names.iter().map(|name| from.join(name)).collect::<Vec<_>>();
-        assert_eq!(dealt_with(&plan, &[], &folder), sources);
+        assert_eq!(dealt_with(&plan, &[], &[], &folder), sources);
         assert_eq!(
-            dealt_with(&plan, &[left("b.txt"), left("tree/deep/c.txt")], &folder),
+            dealt_with(&plan, &[left("b.txt"), left("tree/deep/c.txt")], &[], &folder),
             whole(&["a.txt", "whole"])
         );
+        let unread = Unread {
+            source: from.join("tree/deep/closed.txt"),
+            name: "tree/deep/closed.txt".into(),
+            folder: false,
+            reason: String::new(),
+        };
+        assert_eq!(dealt_with(&plan, &[], &[unread], &folder), whole(&["a.txt", "b.txt", "whole"]));
     }
 }

@@ -350,6 +350,29 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   is left there is the moment between the answer and the call; closing that takes the backend.
   It is faster too, 20 000 files on a tmpfs in 0.3 s for 8 s: `g_file_delete` has gvfs look for
   its metadata of every file, and here it is told once, of the whole tree.
+- **What cannot be read is asked about as it is met: skip it, skip whatever else cannot be
+  read, or stop** ([unreadable.rs](../../src/unreadable.rs)). One file nobody may read stopped a
+  copy of ten thousand at the hundredth. Only reading the source is asked about, and that is told
+  from the rest by the error's kind (`FmError::Unreadable`, made by `read_ctx`): a full disk, a
+  destination gone or closed to writing would stop the next file too, and end the operation as
+  before. The walk asks as well as the copy — a folder that may not be listed is left out whole,
+  since a part of it would pass for all of it.
+  - The operation's thread leaves the question among its counters (`Questions`) and waits as on a
+    pause; a cancellation ends the waiting, and "Stop" is one. An answer names the question it is
+    to. Where nobody listens — the engine under a unit test — the error is the operation's.
+  - What was skipped is out of the plan (`Places::left_out`), so a move leaves it in the source, the
+    checksum pass does not look for it, and its folder stays marked. The bar and the time left go by
+    the rest (`pass_over`). At the end a window lists it with the reasons. In a move an item that
+    was all of it is counted by itself: neither moved nor failed.
+  - **A folder with something skipped replaces nothing**: with the old one deleted, what was only in
+    the skipped file would be nowhere. Seen by the walk, nothing of it is copied; seen by the copy,
+    the old one is put back at once. The question says so beforehand.
+  - The question ([skip_question.rs](../../src/app/skip_question.rs)) comes up by itself, minutes
+    after F5: one at a time; never while another dialog is open, whose typing would answer it — the
+    list says "Waiting for your answer" meanwhile, and a notification does where no window is in
+    front; and over an operation's own window where one is up, for that is modal. For the same
+    reason such a window waits for the question to be answered (`present_in_front`).
+  - The look before a merge says nothing of what it cannot read (`Unreadable::LeftOut`).
 - **A merge asks once about what is there already**
   ([merge_question.rs](../../src/app/merge_question.rs), [merge.rs](../../src/merge.rs)). "Merge" used
   to overwrite every file of the same name inside the folder, in silence — an older copy of

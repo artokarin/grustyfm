@@ -79,7 +79,7 @@ impl AppWindow {
             move |found| match found {
                 Some(Ok(found)) if found.is_empty() => then(Some(Answer::default())),
                 Some(Ok(found)) => ask(&window, &folders, found, then),
-                // Not looked at to the end — a folder that cannot be read, say. The copy
+                // Not looked at to the end — a server that went away, say. The copy
                 // meets the same trouble and says so properly; what it finds there already
                 // is kept, which is what an answer that never came amounts to.
                 Some(Err(error)) => {
@@ -109,6 +109,7 @@ fn look_all(
             folder,
             Some(name),
             symlink_mode,
+            crate::copy_plan::Unreadable::LeftOut,
             cancellable,
         )?;
         let findings = crate::merge::look(&plan, std::slice::from_ref(&pour.target), cancellable)?;

@@ -25,6 +25,7 @@ pub(crate) mod properties;
 pub(crate) mod replace_dialog;
 pub(crate) mod search_dialog;
 pub(crate) mod shortcuts;
+pub(crate) mod skip_question;
 pub(crate) mod transfer_dialog;
 pub(crate) mod undo;
 pub(crate) mod wastebasket;

@@ -41,6 +41,7 @@ mod thread_pool;
 mod transfer_look;
 mod trash;
 mod ui;
+mod unreadable;
 mod utils;
 mod within;
 

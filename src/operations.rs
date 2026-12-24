@@ -315,6 +315,11 @@ impl Operation {
         self.progress.pause.is_paused()
     }
 
+    /// Whether it waits for an answer: whether to go on without what it could not read.
+    pub fn is_asking(&self) -> bool {
+        self.is_unfinished() && self.progress.questions.is_waiting()
+    }
+
     pub fn set_paused(&self, paused: bool) {
         self.progress.pause.set_paused(paused);
     }
@@ -411,6 +416,7 @@ impl Operation {
             State::Ended(OperationOutcome::Cancelled) => (tr!("Cancelled"), false),
             State::Ended(OperationOutcome::Completed) => (tr!("Done"), false),
             State::Running { .. } if self.progress.is_cancelled() => (tr!("Cancelling..."), false),
+            State::Running { .. } if self.is_asking() => (tr!("Waiting for your answer"), false),
             State::Running { .. } if self.is_paused() => (tr!("Paused"), false),
             State::Running { .. } if self.progress.is_in_checksum_phase() => {
                 (self.checksum_line(), false)
@@ -472,7 +478,7 @@ impl Operation {
         if self.metering_checksums.replace(checksums) != checksums {
             *meter = RateMeter::default();
         }
-        if self.is_paused() {
+        if self.is_paused() || self.is_asking() {
             // Begun afresh on resuming: samples spanning the pause would show a speed that
             // falls for three seconds after the copy is back at pace.
             *meter = RateMeter::default();
@@ -539,6 +545,8 @@ pub fn begin(
         registry.operations.push(operation.clone());
         operation
     });
+    // The windows look for its questions (`app/skip_question.rs`).
+    operation.progress.questions.listen();
 
     let weak = Rc::downgrade(&operation);
     let cancellable = operation.progress.cancellable.clone();
@@ -585,12 +593,6 @@ pub fn end(id: Id, outcome: OperationOutcome) {
 /// brings the window back with the list open (`app.show-operations`). A cancellation is
 /// the user's own doing, and says nothing.
 fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
-    let Some(application) = gio::Application::default().and_downcast::<gtk::Application>() else {
-        return;
-    };
-    if application.windows().iter().any(|window| window.is_active()) {
-        return;
-    }
     let (title, body) = match (operation.kind, outcome) {
         (_, OperationOutcome::Cancelled) => return,
         (Kind::Copy, OperationOutcome::Completed) => {
@@ -632,10 +634,40 @@ fn notify_if_unseen(operation: &Operation, outcome: &OperationOutcome) {
             (tr!("Renaming failed"), message.clone())
         }
     };
-    let notification = gio::Notification::new(&title);
-    notification.set_body(Some(&body));
+    notify(&format!("operation-{}", operation.id), &title, &body);
+}
+
+/// The same of an operation that waits for an answer: until it has one, nothing goes on.
+pub fn notify_of_question(operation: &Operation, about: &str) {
+    let title = match operation.kind {
+        Kind::Move => tr!("Moving waits for your answer"),
+        _ => tr!("Copying waits for your answer"),
+    };
+    notify(&question_notification(operation.id), &title, about);
+}
+
+/// Takes that back: it has been answered.
+pub fn withdraw_question(operation: Id) {
+    if let Some(application) = gio::Application::default() {
+        application.withdraw_notification(&question_notification(operation));
+    }
+}
+
+fn question_notification(operation: Id) -> String {
+    format!("operation-{operation}-question")
+}
+
+fn notify(id: &str, title: &str, body: &str) {
+    let Some(application) = gio::Application::default().and_downcast::<gtk::Application>() else {
+        return;
+    };
+    if application.windows().iter().any(|window| window.is_active()) {
+        return;
+    }
+    let notification = gio::Notification::new(title);
+    notification.set_body(Some(body));
     notification.set_default_action("app.show-operations");
-    application.send_notification(Some(&format!("operation-{}", operation.id)), &notification);
+    application.send_notification(Some(id), &notification);
 }
 
 /// Takes a failed operation off the list.

@@ -11,6 +11,11 @@ pub enum FmError {
     #[error("{context}: {source}")]
     Io { source: std::io::Error, context: String },
 
+    /// What is copied could not be read: whether to go on without it is asked
+    /// ([`crate::unreadable`]).
+    #[error("{context}: {source}")]
+    Unreadable { source: std::io::Error, context: String },
+
     /// The operation was cancelled by the user.
     #[error("{}", tr!("The operation was cancelled by the user"))]
     Cancelled,
@@ -41,6 +46,31 @@ impl FmError {
         Self::Io { source, context: context.into() }
     }
 
+    /// [`Self::io`] of reading what is copied.
+    pub fn unreadable(source: std::io::Error, context: impl Into<String>) -> Self {
+        match Self::io(source, context) {
+            Self::Io { source, context } => Self::Unreadable { source, context },
+            other => other,
+        }
+    }
+
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self, Self::Unreadable { .. })
+    }
+
+    /// Why, in a few words and without the path, for where that has been said.
+    pub fn reason(&self) -> String {
+        use std::io::ErrorKind;
+        match self {
+            Self::Io { source, .. } | Self::Unreadable { source, .. } => match source.kind() {
+                ErrorKind::PermissionDenied => tr!("no permission to read it"),
+                ErrorKind::NotFound => tr!("it is not there any more"),
+                _ => source.to_string(),
+            },
+            other => other.to_string(),
+        }
+    }
+
     /// Returns `true` when the error is a cancellation by the user.
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled)
@@ -56,12 +86,19 @@ impl FmError {
 /// Convenience trait for attaching context to an `io::Result`.
 pub trait IoContext<T> {
     fn io_ctx(self, context: impl FnOnce() -> String) -> FmResult<T>;
+
+    /// [`Self::io_ctx`] of reading what is copied: [`FmError::Unreadable`].
+    fn read_ctx(self, context: impl FnOnce() -> String) -> FmResult<T>;
 }
 
 impl<T> IoContext<T> for std::io::Result<T> {
     /// By [`FmError::io`]: a call that was cancelled comes out as [`FmError::Cancelled`].
     fn io_ctx(self, context: impl FnOnce() -> String) -> FmResult<T> {
         self.map_err(|error| FmError::io(error, context()))
+    }
+
+    fn read_ctx(self, context: impl FnOnce() -> String) -> FmResult<T> {
+        self.map_err(|error| FmError::unreadable(error, context()))
     }
 }
 
@@ -77,6 +114,17 @@ mod tests {
             FmError::Io { context, .. } => assert_eq!(context, "Opening /tmp/x"),
             _ => panic!("expected Io variant"),
         }
+    }
+
+    /// A copy stopped in the middle of a read is one that was stopped, and asks nothing.
+    #[test]
+    fn a_cancelled_read_is_a_cancellation() {
+        let cancelled = crate::gfile::let_go();
+        assert!(FmError::unreadable(cancelled, "ctx").is_cancelled());
+        let refused = FmError::unreadable(io::ErrorKind::PermissionDenied.into(), "Opening /x");
+        assert!(refused.is_unreadable() && !refused.is_already_there());
+        assert!(refused.to_string().starts_with("Opening /x: "));
+        assert!(!refused.reason().contains("/x"));
     }
 
     #[test]

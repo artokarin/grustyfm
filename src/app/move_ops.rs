@@ -22,6 +22,7 @@ use crate::gfile::{Info, Kind};
 use crate::journal::Journalled;
 use crate::merge::{Clash, Mismatch};
 use crate::transfer_look::Looked;
+use crate::unreadable::Unread;
 
 /// Whether F6 moves at once, and Shift+F6 asks through the dialog — or the other way.
 pub(crate) const MOVE_AT_ONCE_KEY: &str = "move-at-once";
@@ -64,6 +65,9 @@ enum MoveOutcome {
     /// Its place at the destination is taken by something the user did not answer about:
     /// that is left as it is, and nothing moved ([`Places`]).
     LeftOut(Mismatch),
+    /// It could not be read, or a folder it was to replace stays for that reason, and the user
+    /// had the move go on without it: what of it there is to say is in the run.
+    Skipped,
     /// The user stopped the operation. Unlike a failure, that is an answer about the whole
     /// of it, so the items after this one are not tried.
     Cancelled,
@@ -323,6 +327,8 @@ fn files_under(path: &Path, cleanup: &Cleanup) -> usize {
 struct MoveTally {
     moved: usize,
     failed: usize,
+    /// What the user had it go on without: no failure, nor anything moved.
+    skipped: usize,
     /// Where each moved thing was and where it went, and whether it poured into a folder
     /// that was there: what the journal keeps, and what undoing moves back — but what was
     /// merged.
@@ -338,7 +344,7 @@ struct MoveTally {
 
 impl MoveTally {
     fn total(&self) -> usize {
-        self.moved + self.failed
+        self.moved + self.failed + self.skipped
     }
 
     /// How it ended, for the journal.
@@ -468,6 +474,9 @@ struct MoveRun {
     left: Vec<(PathBuf, usize)>,
     /// What was not moved, its place at the destination being taken.
     mismatches: Vec<Mismatch>,
+    /// What could not be read, and the folders that for that reason replaced nothing.
+    unread: Vec<Unread>,
+    not_replaced: Vec<PathBuf>,
     /// What the copies left out — online documents, special files — said in a toast each.
     skipped: Vec<String>,
     /// What the move left for the user to see to: a folder beside its place under a hidden
@@ -487,6 +496,8 @@ impl MoveRun {
             left_behind: Vec::new(),
             left: Vec::new(),
             mismatches: Vec::new(),
+            unread: Vec::new(),
+            not_replaced: Vec::new(),
             skipped: Vec::new(),
             cleanup: Cleanup::of(progress),
             cancelled,
@@ -829,19 +840,20 @@ impl AppWindow {
         // would turn into the title.
         let plan_of = |item: &Planned| {
             let folder = item.arrival.folder.as_path();
+            let answers = item
+                .standing
+                .iter()
+                .map(|standing| (item.source.clone(), standing.clone()))
+                .collect();
             let plan = crate::copy_plan::build_copy_plan_named(
                 std::slice::from_ref(&item.source),
                 folder,
                 item.arrival.rename.as_deref(),
                 // A link moved is a link: skipped, it would go with its source.
                 SymlinkMode::Preserve,
+                crate::copy_plan::Unreadable::Asked(progress, &answers),
                 cancellable,
             )?;
-            let answers = item
-                .standing
-                .iter()
-                .map(|standing| (item.source.clone(), standing.clone()))
-                .collect();
             Places::settle(plan, folder, &answers, files, cancellable)
         };
 
@@ -1002,7 +1014,10 @@ impl AppWindow {
                     if any {
                         tally.items.push((item.source.clone(), item.target.clone(), merged));
                     }
-                    run.left.push((source, left));
+                    // None, where all that stayed is what could not be read, which is said.
+                    if left > 0 {
+                        run.left.push((source, left));
+                    }
                 }
                 MoveOutcome::Cancelled => {
                     run.cancelled = true;
@@ -1012,6 +1027,7 @@ impl AppWindow {
                     tally.failed += 1;
                     tally.first_error.get_or_insert(message);
                 }
+                MoveOutcome::Skipped => tally.skipped += 1,
                 MoveOutcome::LeftOut(mismatch) => {
                     let name = mismatch.target.file_name().unwrap_or_default().to_string_lossy();
                     tally.failed += 1;
@@ -1043,6 +1059,7 @@ impl AppWindow {
         run: &mut MoveRun,
     ) -> MoveOutcome {
         let mut plan = settled.plan;
+        let unread = run.unread.len();
         let result = crate::copy_manager::execute_copy_part(
             &plan,
             progress,
@@ -1057,6 +1074,10 @@ impl AppWindow {
         }
         run.mismatches.extend(settled.mismatches);
         run.mismatches.append(&mut places.left);
+        run.unread.append(&mut plan.unread);
+        run.unread.append(&mut places.unread);
+        run.not_replaced.append(&mut plan.not_replaced);
+        run.not_replaced.append(&mut places.not_replaced);
         // What was left out was not copied: its original stays.
         places.drop_left_out(&mut plan);
         match result {
@@ -1066,6 +1087,7 @@ impl AppWindow {
                 warn!(source = %source.display(), "Nothing to move: no contents");
                 MoveOutcome::Failed(plan.left_out_messages().join(" "))
             }
+            Ok(()) if plan.items.is_empty() && run.unread.len() > unread => MoveOutcome::Skipped,
             // What was copied goes from the source, and only that: what the copy left out
             // — a Google document has no copy anywhere else, an archive's `..` no name to
             // reach it by — stays, and is said.
@@ -1189,21 +1211,18 @@ impl AppWindow {
                 app_window.show_toast(message);
             }
         }
-        if !run.mismatches.is_empty() {
-            Self::show_error_dialog(
-                app_window,
-                &tr!("Not everything was moved"),
-                // Named below the folder moved into; below several, in full.
-                &super::copy_ops::mismatch_messages(
-                    &run.mismatches,
-                    match arrived.as_slice() {
-                        [one] => one,
-                        _ => Path::new(""),
-                    },
-                    ConflictOperation::Move,
-                ),
-            );
-        }
+        // Named below the folder moved into; below several, in full.
+        let below = match arrived.as_slice() {
+            [one] => one,
+            _ => Path::new(""),
+        };
+        let moving = ConflictOperation::Move;
+        app_window.say_what_was_left_out(
+            moving,
+            super::copy_ops::mismatch_messages(&run.mismatches, below, moving),
+            &run.not_replaced,
+            &run.unread,
+        );
     }
 
     /// The outcome of the whole operation: what moved, in one toast and in the journal, and
@@ -1261,7 +1280,7 @@ impl AppWindow {
         let id =
             crate::journal::record(Operation::new(Kind::Move, tally.began, items, asked, outcome));
 
-        let message = if tally.failed == 0 {
+        let message = if tally.moved == tally.total() {
             tr!("{n} item moved" | "{n} items moved" % tally.moved)
         } else if tally.moved == 0 {
             // Said with what there is of it at the destination (`report_parts`).
@@ -1635,6 +1654,63 @@ mod tests {
             WriteMode::Cached,
             &crate::merge::Answer::default(),
         )
+    }
+
+    /// What could not be read, and the user had the move go on without, stays in the source; an
+    /// item that was all of it was not moved, nor did it fail.
+    #[test]
+    fn what_cannot_be_read_stays_in_the_source() {
+        use crate::unreadable::{Answer, tests::answering};
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let from = tmp.path().join("from");
+        let dest = tmp.path().join("to");
+        // Poured into the folders there, which takes a copy within one disk too.
+        for folder in ["tree/sub", "shut"] {
+            std::fs::create_dir_all(from.join(folder)).unwrap();
+            std::fs::create_dir_all(dest.join(folder)).unwrap();
+        }
+        for file in ["tree/a.txt", "tree/sub/closed.txt", "tree/z.txt", "shut/x.txt"] {
+            std::fs::write(from.join(file), "data").unwrap();
+        }
+        let mode = |path: &str, mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(from.join(path), mode).unwrap();
+        };
+        mode("tree/sub/closed.txt", 0o000);
+        mode("shut", 0o000);
+        let pour = |name: &str| planned(&from.join(name), &dest, Some(Standing::Merge));
+        let items = [pour("shut"), pour("tree")];
+        let progress = crate::progress_dialog::MultiFileProgressReporter::new();
+
+        let (asked, run) = answering(
+            &progress,
+            |_| Some(Answer::Skip),
+            || {
+                let run = AppWindow::carry_out_moves(
+                    &items,
+                    MoveTally::default(),
+                    &progress,
+                    WriteMode::Cached,
+                    &crate::merge::Answer::default(),
+                );
+                (run.tally, run.left, run.unread, run.not_replaced, run.cancelled)
+            },
+        );
+        mode("shut", 0o755);
+
+        let (tally, left, unread, not_replaced, cancelled) = run;
+        assert!(!cancelled && not_replaced.is_empty());
+        assert_eq!((tally.moved, tally.failed, tally.skipped, tally.total()), (1, 0, 1, 2));
+        assert!(tally.first_error.is_none() && tally.parts.is_empty());
+        let names: Vec<&str> = unread.iter().map(|unread| unread.name.as_str()).collect();
+        assert_eq!(names, ["shut", "tree/sub/closed.txt"]);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(left, [(from.join("tree"), 1)]);
+        assert!(from.join("shut/x.txt").exists() && from.join("tree/sub/closed.txt").exists());
+        assert!(!from.join("tree/a.txt").exists() && !from.join("tree/z.txt").exists());
+        assert!(dest.join("tree/a.txt").exists() && dest.join("tree/z.txt").exists());
+        assert!(!dest.join("tree/sub/closed.txt").exists());
     }
 
     /// Two files of one name out of a search's results, both moved into one folder whose

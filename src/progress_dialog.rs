@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use tr::tr;
 
 use crate::copy_manager::Pace;
+use crate::errors::{FmError, FmResult};
 use crate::operations::{Kind, Operation, State};
+use crate::unreadable::{Asked, Question, Questions, Unread};
 
 /// How an operation ended.
 ///
@@ -197,17 +199,22 @@ pub(crate) fn format_time_left(rate: f64, remaining: u64) -> Option<String> {
 const IN_FRONT_AFTER: Duration = Duration::from_millis(500);
 
 /// Shows `operation`'s window in front of `parent` once it has been going for a moment —
-/// what an operation not sent to the background gets.
+/// what an operation not sent to the background gets. Not over a question one of the
+/// operations waits with: that could not be answered under a modal window.
 pub fn present_in_front(parent: &gtk::ApplicationWindow, operation: &Rc<Operation>) {
     let parent = parent.downgrade();
     let operation = Rc::downgrade(operation);
-    glib::timeout_add_local_once(IN_FRONT_AFTER, move || {
+    glib::timeout_add_local(IN_FRONT_AFTER, move || {
         let (Some(parent), Some(operation)) = (parent.upgrade(), operation.upgrade()) else {
-            return;
+            return glib::ControlFlow::Break;
         };
+        if crate::operations::all().iter().any(|operation| operation.is_asking()) {
+            return glib::ControlFlow::Continue;
+        }
         if operation.is_unfinished() && parent.is_visible() {
             present_operation_window(&parent, &operation);
         }
+        glib::ControlFlow::Break
     });
 }
 
@@ -440,8 +447,13 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
                         progress.total_bytes.load(Ordering::Relaxed),
                     );
                     overall_status_label.set_text(&tr!("Copied: {} of {}", copied, total));
-                    let line =
-                        if operation.is_paused() { tr!("Paused") } else { operation.rate_line() };
+                    let line = if operation.is_asking() {
+                        tr!("Waiting for your answer")
+                    } else if operation.is_paused() {
+                        tr!("Paused")
+                    } else {
+                        operation.rate_line()
+                    };
                     rate_label.set_text(&line);
                 }
             }
@@ -540,6 +552,8 @@ pub struct MultiFileProgressReporter {
     /// Until when the operation, cancelled, goes on clearing up after itself.
     pub patience: crate::aside::Patience,
     pub pause: Arc<PauseGate>,
+    /// Where it asks whether to go on without what it cannot read.
+    pub questions: Arc<Questions>,
     pub total_bytes: Arc<AtomicU64>,
     pub copied_bytes: Arc<AtomicU64>,
     /// The file being copied.
@@ -560,6 +574,11 @@ pub struct MultiFileProgressReporter {
     pub waiting: Arc<Mutex<Option<(Wait, Instant)>>>,
 }
 
+fn take_from(counter: &AtomicU64, bytes: u64) {
+    let less = |now: u64| Some(now.saturating_sub(bytes));
+    let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, less);
+}
+
 impl Default for MultiFileProgressReporter {
     fn default() -> Self {
         Self::new()
@@ -578,6 +597,7 @@ impl MultiFileProgressReporter {
             cancellable: gio::Cancellable::new(),
             patience: crate::aside::Patience::default(),
             pause: Arc::new(PauseGate::default()),
+            questions: Arc::new(Questions::default()),
             total_bytes: Arc::new(AtomicU64::new(0)),
             copied_bytes: Arc::new(AtomicU64::new(0)),
             current_file: Arc::new(Mutex::new(None)),
@@ -676,6 +696,39 @@ impl MultiFileProgressReporter {
         self.is_cancelled()
     }
 
+    /// Asks whether to go on without what `error` says could not be read, and waits for the
+    /// answer. `Ok` with what to say of it at the end; otherwise what the operation ends with:
+    /// `error` itself where there is nobody to ask.
+    ///
+    /// `replacing` as in [`Question`].
+    pub fn go_on_without(
+        &self,
+        source: &std::path::Path,
+        name: &str,
+        folder: bool,
+        replacing: Option<&str>,
+        error: FmError,
+    ) -> FmResult<Unread> {
+        if !error.is_unreadable() {
+            return Err(error);
+        }
+        let what = Unread {
+            source: source.to_path_buf(),
+            name: name.to_string(),
+            folder,
+            reason: error.reason(),
+        };
+        let question = Question { what: what.clone(), replacing: replacing.map(str::to_string) };
+        match self.questions.ask(question, || self.is_cancelled()) {
+            Asked::GoOn => {
+                tracing::info!(path = %source.display(), %error, "Skipped: it could not be read");
+                Ok(what)
+            }
+            Asked::Stopped => Err(FmError::Cancelled),
+            Asked::Nobody => Err(error),
+        }
+    }
+
     pub fn get_copied(&self) -> u64 {
         self.copied_bytes.load(Ordering::Relaxed)
     }
@@ -687,6 +740,19 @@ impl MultiFileProgressReporter {
     /// frame between every two files.
     pub fn complete_current_file(&self) {
         self.files_done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The file in flight is not to be copied after all: what was written of it is gone.
+    pub fn take_back_current_file(&self) {
+        let written = self.current_file_copied.swap(0, Ordering::Relaxed);
+        take_from(&self.copied_bytes, written);
+    }
+
+    /// So many files, of so many bytes, will not be copied: the bar and the time left go by the
+    /// others.
+    pub fn pass_over(&self, bytes: u64, files: u64) {
+        take_from(&self.total_bytes, bytes);
+        self.files_done.fetch_add(files, Ordering::Relaxed);
     }
 
     // The checksum-phase methods
@@ -774,6 +840,23 @@ mod tests {
 
     fn secs(value: f64) -> Duration {
         Duration::from_secs_f64(value)
+    }
+
+    /// A file given up in the middle counts for nothing, whatever of it had been written.
+    #[test]
+    fn a_file_taken_back_leaves_the_counters_to_the_others() {
+        let reporter = MultiFileProgressReporter::detached();
+        reporter.set_total(10, 2);
+        reporter.begin_file("a", 4);
+        reporter.add_copied(4);
+        reporter.complete_current_file();
+        reporter.begin_file("b", 6);
+        reporter.add_copied(3);
+        reporter.take_back_current_file();
+        reporter.pass_over(6, 1);
+        assert_eq!(reporter.get_copied(), 4);
+        assert_eq!(reporter.total_bytes.load(Ordering::Relaxed), 4);
+        assert_eq!(reporter.files_done.load(Ordering::Relaxed), 2);
     }
 
     #[test]

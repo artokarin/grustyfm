@@ -12,6 +12,7 @@ use crate::gfile::{self, AlignedBuffer, DIRECT_ALIGN, Info, Kind, Writer};
 use crate::merge::{self, Clash, Mismatch, Settled};
 use crate::modes::{self, Carry};
 use crate::progress_dialog::{MultiFileProgressReporter, Wait};
+use crate::unreadable::Unread;
 use crate::within::{self, Within};
 use gio::prelude::*;
 use gtk::glib;
@@ -571,9 +572,9 @@ fn copy_file(
     // Followed, as opening the file follows: a link copied as a file takes the mode of
     // what it points at.
     let source_info = gfile::query(source_path, true, cancellable)
-        .io_ctx(|| tr!("Metadata of {}", source_path.display()))?;
+        .read_ctx(|| tr!("Metadata of {}", source_path.display()))?;
     let mut reader = gfile::read(source_path, cancellable)
-        .io_ctx(|| tr!("Opening {}", source_path.display()))?;
+        .read_ctx(|| tr!("Opening {}", source_path.display()))?;
 
     let mut destination = Destination::open(target_path, mode, over, cleanup, cancellable)?;
     let mut pace = test_pace().map(Pace::new);
@@ -589,7 +590,7 @@ fn copy_file(
         on_wait(Some(Wait::Reading));
         let bytes_read = read_full(&mut reader, buffer);
         on_wait(None);
-        let bytes_read = bytes_read.io_ctx(|| tr!("Reading {}", source_path.display()))?;
+        let bytes_read = bytes_read.read_ctx(|| tr!("Reading {}", source_path.display()))?;
         if bytes_read == 0 {
             break;
         }
@@ -778,6 +779,12 @@ pub struct Places {
     left_out: HashSet<usize>,
     /// What was left out and why, but for what was under it.
     pub left: Vec<Mismatch>,
+    /// What could not be read when its turn came, and the user had the copy go on without: left
+    /// out too.
+    pub unread: Vec<Unread>,
+    /// The folders at the top left as they were, by their places: something in what was to
+    /// replace each could not be read. That is left out, all of it.
+    pub not_replaced: Vec<PathBuf>,
     /// The places at the top the copy did, in the plan's order: a file written, a link made,
     /// a folder made, whatever became of what is under it, or poured into, once anything was
     /// written there — but for a folder put back in its place when the copy that was to replace
@@ -1061,6 +1068,15 @@ pub fn execute_copy_part(
     Execution::of(plan, reporter, mode, Carry::Move, places).run(cleanup)
 }
 
+/// What became of one item.
+enum Went {
+    Done,
+    /// Its place is taken.
+    LeftOut(Clash),
+    /// It could not be read, and the copy is to go on without it.
+    Unread(Unread),
+}
+
 /// A plan being carried out.
 struct Execution<'a> {
     items: &'a [CopyItem],
@@ -1069,6 +1085,8 @@ struct Execution<'a> {
     carry: Carry,
     places: &'a mut Places,
     dates: Dates,
+    /// The folder at the top that is being copied is to replace another: by name.
+    replacing: Option<String>,
     /// Aligned whatever the mode: it costs one extra page, and it keeps a single buffer
     /// for both.
     buffer: AlignedBuffer,
@@ -1090,6 +1108,7 @@ impl<'a> Execution<'a> {
             carry,
             places,
             dates: Dates::default(),
+            replacing: None,
             buffer,
         }
     }
@@ -1114,6 +1133,8 @@ impl<'a> Execution<'a> {
     /// away as soon as the one that replaces it is whole. All of them used to be moved aside
     /// at the start: a copy stopped on the first of ten put the other nine back over whatever
     /// had come to their places meanwhile, and that was deleted.
+    ///
+    /// With something in it that could not be read it replaces nothing ([`crate::unreadable`]).
     fn one_of_the_top(&mut self, group: Range<usize>, cleanup: &Cleanup) -> FmResult<()> {
         if self.reporter.checkpoint() {
             return Err(FmError::Cancelled);
@@ -1127,26 +1148,34 @@ impl<'a> Execution<'a> {
             displaced = Displaced::take(top.target(), cleanup)?;
             way = Way::New;
         }
+        self.replacing = displaced.is_some().then(|| name_of(top.target()));
+        let unread = self.places.unread.len();
 
         let mut made = Vec::new();
         let result = self
-            .copy_group(group, way, &mut made, cleanup)
+            .copy_group(group.clone(), way, &mut made, cleanup)
             .and_then(|()| self.finish_directories(&made));
 
         let Some(displaced) = displaced else { return result };
+        let whole = self.places.unread.len() == unread;
         self.places.made.retain(|place| place != top.target());
-        if result.is_ok() && !self.places.left_out.contains(&first) {
+        if result.is_ok() && whole && !self.places.left_out.contains(&first) {
             displaced.commit();
         } else {
             let made: Vec<&Path> = made.iter().map(|index| self.items[*index].target()).collect();
             displaced.put_back(&made);
             self.places.done.retain(|place| place != top.target());
+            if !whole {
+                self.places.left_out.extend(group);
+                self.places.not_replaced.push(top.target().to_path_buf());
+            }
         }
         result
     }
 
     /// Copies the items of `group`, the first of them the way `way` says. The numbers of those
-    /// made where nothing was go into `made`, in order.
+    /// made where nothing was go into `made`, in order. Ends early, with no error, once something
+    /// in a folder that was to replace another could not be read.
     fn copy_group(
         &mut self,
         group: Range<usize>,
@@ -1162,24 +1191,44 @@ impl<'a> Execution<'a> {
                 None if self.reporter.checkpoint() => return Err(FmError::Cancelled),
                 None => self.places.way(self.items, index, &self.reporter.cancellable)?,
             };
-            index = match self.copy_item(index, way, made, cleanup)? {
-                None => index + 1,
-                Some(clash) => self.places.leave_out(self.items, index, clash),
+            let next = match self.copy_item(index, way, made, cleanup)? {
+                Went::Done => {
+                    index += 1;
+                    continue;
+                }
+                Went::LeftOut(clash) => self.places.leave_out(self.items, index, clash),
+                Went::Unread(unread) => {
+                    self.places.unread.push(unread);
+                    self.places.left_out.insert(index);
+                    if self.replacing.is_some() { group.end } else { index + 1 }
+                }
             };
+            self.pass_over(index..next);
+            index = next;
         }
         Ok(())
     }
 
-    /// Copies one item the way `way` says; why it was not, where its place is taken.
+    /// The files among `items` will not be copied: they are not what the bar goes by.
+    fn pass_over(&self, items: Range<usize>) {
+        let sizes = self.items[items].iter().filter_map(|item| match item {
+            CopyItem::File { size, .. } => Some(*size),
+            _ => None,
+        });
+        let (bytes, files) = sizes.fold((0, 0), |(bytes, files), size| (bytes + size, files + 1));
+        self.reporter.pass_over(bytes, files);
+    }
+
+    /// Copies one item the way `way` says, and says what became of it.
     fn copy_item(
         &mut self,
         index: usize,
         way: Way,
         made: &mut Vec<usize>,
         cleanup: &Cleanup,
-    ) -> FmResult<Option<Clash>> {
+    ) -> FmResult<Went> {
         let (over, into) = match way {
-            Way::LeftOut(clash) => return Ok(Some(clash)),
+            Way::LeftOut(clash) => return Ok(Went::LeftOut(clash)),
             Way::New => (false, false),
             Way::Over => (true, false),
             Way::Into => (false, true),
@@ -1217,9 +1266,27 @@ impl<'a> Execution<'a> {
                     cleanup,
                     cancellable,
                 );
-                // The file counts as dealt with whatever the outcome, so the dialog
-                // does not leave it spinning.
-                self.reporter.complete_current_file();
+                let result = match result {
+                    Err(error) if error.is_unreadable() => {
+                        self.reporter.take_back_current_file();
+                        let replacing = self.replacing.as_deref();
+                        let unread = self.reporter.go_on_without(
+                            source,
+                            display_name,
+                            false,
+                            replacing,
+                            error,
+                        )?;
+                        return Ok(Went::Unread(unread));
+                    }
+                    Err(error) if error.is_already_there() => Err(error),
+                    // The file counts as dealt with whatever the outcome, so the dialog
+                    // does not leave it spinning.
+                    result => {
+                        self.reporter.complete_current_file();
+                        result
+                    }
+                };
                 result.map(|written| {
                     if self.carry == Carry::Move && !written.created {
                         self.places.undated.insert(target.clone());
@@ -1236,9 +1303,11 @@ impl<'a> Execution<'a> {
                     made.push(index);
                 }
                 self.places.did(item.target(), new, over);
-                Ok(None)
+                Ok(Went::Done)
             }
-            Err(error) if error.is_already_there() => Ok(Some(self.places.taken(item.target()))),
+            Err(error) if error.is_already_there() => {
+                Ok(Went::LeftOut(self.places.taken(item.target())))
+            }
             Err(error) => Err(error),
         }
     }
@@ -1261,15 +1330,22 @@ impl<'a> Execution<'a> {
     ///
     /// A mode that cannot be applied is logged and not an error, for the same reason as for
     /// files in [`copy_file`]: the directories are there, and a destination that
-    /// keeps no permissions of its own has not failed at anything.
+    /// keeps no permissions of its own has not failed at anything. Nor is one an error whose
+    /// source is not there any more to be asked: what was in it has been copied, or skipped.
     fn finish_directories(&self, made: &[usize]) -> FmResult<()> {
         let cancellable = &self.reporter.cancellable;
         for index in made.iter().rev() {
             let CopyItem::Directory { source, target } = &self.items[*index] else {
                 continue;
             };
-            let info = gfile::query(source, true, cancellable)
-                .io_ctx(|| tr!("Metadata of {}", source.display()))?;
+            let info = match gfile::query(source, true, cancellable) {
+                Ok(info) => info,
+                Err(error) if gfile::is_cancelled(&error) => return Err(FmError::Cancelled),
+                Err(error) => {
+                    warn!(path = %source.display(), %error, "What the copied directory was like could not be told");
+                    continue;
+                }
+            };
             carry_attributes(source, target, self.carry, cancellable);
             apply_directory_mode(&info, target, self.carry, cancellable);
             self.dates.carry(target, info.modified, cancellable);
@@ -1801,6 +1877,10 @@ pub struct CopyOutcome {
     /// What was not copied, its place at the destination being taken: a folder where a file
     /// is, something nobody was asked about, a name the disk takes for another's.
     pub mismatches: Vec<Mismatch>,
+    /// What could not be read, and the user had the copy go on without; and the folders that for
+    /// that reason replaced nothing.
+    pub unread: Vec<Unread>,
+    pub not_replaced: Vec<PathBuf>,
     /// What the copy left for the user to see to ([`Cleanup`]).
     pub left_aside: Vec<String>,
 }
@@ -1815,6 +1895,8 @@ impl CopyOutcome {
             created: Vec::new(),
             kept: Vec::new(),
             mismatches: Vec::new(),
+            unread: Vec::new(),
+            not_replaced: Vec::new(),
             left_aside: Vec::new(),
         }
     }
@@ -1860,6 +1942,7 @@ pub fn copy_async<C>(
             &target_dir,
             rename.as_deref(),
             symlink_mode,
+            crate::copy_plan::Unreadable::Asked(&reporter, &answers.places),
             &reporter.cancellable,
         ) {
             Ok(plan) => plan,
@@ -1894,6 +1977,10 @@ pub fn copy_async<C>(
         places.drop_left_out(&mut plan);
         let mut mismatches = settled.mismatches;
         mismatches.append(&mut places.left);
+        let mut unread = std::mem::take(&mut plan.unread);
+        unread.append(&mut places.unread);
+        let mut not_replaced = std::mem::take(&mut plan.not_replaced);
+        not_replaced.append(&mut places.not_replaced);
 
         glib::idle_add_once(move || {
             on_complete(CopyOutcome {
@@ -1903,6 +1990,8 @@ pub fn copy_async<C>(
                 created,
                 kept: settled.kept,
                 mismatches,
+                unread,
+                not_replaced,
                 left_aside: cleanup.into_messages(),
             });
         });
@@ -2870,6 +2959,147 @@ pub(crate) mod tests {
     /// when it was asked about: what is there turned up meanwhile.
     fn copy_into_free_places(sources: &[PathBuf], target_dir: &Path) -> Ran {
         copy_by(sources, target_dir, &Answers::default())
+    }
+
+    /// `src/tree` with files of two bytes, `closed.txt` of them one that nobody may read, and
+    /// `dst` to copy into.
+    fn tree_with_a_closed_file(tmp: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let tree = make_temp_dir(&make_temp_dir(tmp, "src"), "tree");
+        for name in ["a.txt", "closed.txt", "z.txt"] {
+            make_temp_file(&tree, name, b"12");
+        }
+        let closed = std::fs::Permissions::from_mode(0o000);
+        std::fs::set_permissions(tree.join("closed.txt"), closed).unwrap();
+        (tree, make_temp_dir(tmp, "dst"))
+    }
+
+    /// One file nobody may read stopped the copy, and everything after it was not copied. The
+    /// bar goes by the others.
+    #[test]
+    fn a_copy_goes_on_without_a_file_that_cannot_be_read() {
+        use crate::unreadable::{Answer, tests::answering};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dst) = tree_with_a_closed_file(tmp.path());
+        let last = make_temp_file(tree.parent().unwrap(), "zz.txt", b"12");
+        let reporter = MultiFileProgressReporter::new();
+        let sources = [tree.clone(), last];
+
+        let (asked, ran) = answering(
+            &reporter,
+            |_| Some(Answer::Skip),
+            || copy_reported(&sources, &dst, &Answers::default(), &reporter, || {}),
+        );
+
+        ran.result.unwrap();
+        assert_eq!(entries(&dst.join("tree")), ["a.txt", "z.txt"]);
+        assert!(dst.join("zz.txt").exists());
+        assert_eq!(asked.len(), 1);
+        let unread = &asked[0].what;
+        assert_eq!((unread.name.as_str(), unread.folder), ("tree/closed.txt", false));
+        assert_eq!(unread.source, tree.join("closed.txt"));
+        assert_eq!(ran.places.unread, std::slice::from_ref(unread));
+        assert!(ran.places.left.is_empty() && ran.places.not_replaced.is_empty());
+        assert_eq!(ran.places.done, [dst.join("tree"), dst.join("zz.txt")]);
+        use std::sync::atomic::Ordering::Relaxed;
+        assert_eq!((reporter.total_bytes.load(Relaxed), reporter.get_copied()), (6, 6));
+        assert_eq!(reporter.files_done.load(Relaxed), reporter.file_count.load(Relaxed));
+        // What was skipped is taken out of the plan: a move deletes the sources of the rest.
+        let mut plan = crate::copy_plan::build_copy_plan(
+            &sources,
+            &dst,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
+        ran.places.drop_left_out(&mut plan);
+        assert_eq!(plan.file_display_names(), ["tree/a.txt", "tree/z.txt", "zz.txt"]);
+    }
+
+    /// A read that fails in the middle — here at the first block — leaves no piece of the file.
+    #[test]
+    fn what_was_written_of_a_file_that_could_not_be_read_is_taken_away() {
+        use crate::unreadable::{Answer, tests::answering};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let reporter = MultiFileProgressReporter::new();
+        let (asked, ran) = answering(
+            &reporter,
+            |_| Some(Answer::SkipAll),
+            || {
+                copy_reported(
+                    &["/proc/self/mem".into()],
+                    tmp.path(),
+                    &Answers::default(),
+                    &reporter,
+                    || {},
+                )
+            },
+        );
+        ran.result.unwrap();
+        assert_eq!((asked.len(), ran.places.unread.len()), (1, 1));
+        assert!(entries(tmp.path()).is_empty());
+        assert!(ran.places.done.is_empty());
+    }
+
+    /// "Stop", and a copy with nobody to ask, which fails as it always did.
+    #[test]
+    fn a_copy_stops_at_what_cannot_be_read_when_told_to() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dst) = tree_with_a_closed_file(tmp.path());
+        let reporter = MultiFileProgressReporter::new();
+        let sources = [tree];
+        let (asked, ran) = crate::unreadable::tests::answering(
+            &reporter,
+            |_| None,
+            || copy_reported(&sources, &dst, &Answers::default(), &reporter, || {}),
+        );
+        assert!(ran.result.unwrap_err().is_cancelled());
+        assert_eq!(asked.len(), 1);
+        assert_eq!(entries(&dst.join("tree")), ["a.txt"]);
+
+        let dst = make_temp_dir(tmp.path(), "another");
+        let error = copy_into_free_places(&sources, &dst).result.unwrap_err();
+        assert!(error.is_unreadable() && error.to_string().contains("closed.txt"), "{error}");
+    }
+
+    /// With the new folder in part and the old one deleted, what was only in the skipped file
+    /// would be nowhere. The items after it are copied.
+    #[test]
+    fn a_folder_with_something_skipped_replaces_nothing() {
+        use crate::unreadable::{Answer, tests::answering};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (tree, dst) = tree_with_a_closed_file(tmp.path());
+        let last = make_temp_file(tree.parent().unwrap(), "zz.txt", b"12");
+        make_temp_file(&make_temp_dir(&dst, "tree"), "old.txt", b"old");
+        let sources = [tree, last];
+        let answers = replace(&sources, &dst);
+        let reporter = MultiFileProgressReporter::new();
+
+        let (asked, ran) = answering(
+            &reporter,
+            |_| Some(Answer::Skip),
+            || copy_reported(&sources, &dst, &answers, &reporter, || {}),
+        );
+
+        ran.result.unwrap();
+        assert_eq!(entries(&dst), ["tree", "zz.txt"]);
+        assert_eq!(entries(&dst.join("tree")), ["old.txt"]);
+        assert_eq!(asked[0].replacing.as_deref(), Some("tree"));
+        // Nor is the rest of it copied for nothing: "a.txt", and what came after the folder.
+        assert_eq!(reporter.get_copied(), 4);
+        assert_eq!(ran.places.not_replaced, [dst.join("tree")]);
+        assert_eq!(ran.places.done, [dst.join("zz.txt")]);
+        assert_eq!(ran.places.made, [dst.join("zz.txt")]);
+        let mut plan = crate::copy_plan::build_copy_plan(
+            &sources,
+            &dst,
+            SymlinkMode::Preserve,
+            &gfile::never(),
+        )
+        .unwrap();
+        ran.places.drop_left_out(&mut plan);
+        assert_eq!(plan.file_display_names(), ["zz.txt"]);
+        assert!(ran.left_aside.is_empty(), "{:?}", ran.left_aside);
     }
 
     /// A copy waiting for its disk behind another one wrote over what that one had put in
