@@ -5205,6 +5205,39 @@ def test_undoing_a_copy_made_where_there_is_no_wastebasket_asks_to_delete_it():
 
 @NEEDS_KEYBOARD
 @pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_undoing_a_copy_that_deletes_it_for_good_can_wait_for_the_name():
+    """The setting is about whatever is deleted past the wastebasket, and an undo went by it."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    copy = os.path.join(shm, "alpha.txt")
+    try:
+        with App(files=["alpha.txt"], settings=TYPED) as app:
+            app.focus_row("alpha.txt")
+            app.press("F5")
+            dialog = app.wait_for_dialog("Copy files")
+            app.type_into(_destination_field(app, dialog), shm)
+            button = app.find("push button", "Copy", root=dialog)
+            _wait_until(lambda: _sensitive(button), "the path was never let through")
+            app.click("Copy", root=dialog)
+            _wait_until(lambda: os.path.exists(copy), "the file was never copied")
+
+            _undo(app)
+            question = app.wait_for_dialog("Undo the copy?")
+            button = app.find("push button", "Delete", root=question)
+            assert not _sensitive(button), "the copy may go with nothing typed"
+            field = app.find(
+                "text", "To confirm, type the name of the file:", root=question, depth=DIALOG_DEPTH
+            )
+            app.type_into(field, "alpha.txt")
+            _wait_until(lambda: _sensitive(button), "the name typed did not let the copy go")
+            app.press("Return")
+            _wait_until(lambda: not os.path.exists(copy), "the copy was never deleted")
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
 def test_a_copy_changed_while_its_deletion_is_asked_about_is_kept():
     """The question about undoing a copy may stand open for an hour: what was changed in the
     copy meanwhile was deleted for good with the "Delete" pressed after it."""

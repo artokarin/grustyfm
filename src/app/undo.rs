@@ -422,9 +422,10 @@ impl AppWindow {
                 "The copies are on a server and will be deleted permanently, without going to the wastebasket."
             ),
         };
-        let take = if on_server { tr!("Delete") } else { tr!("Move to Wastebasket") };
+        let doomed: Vec<Doomed> = same.iter().chain(&unknown).cloned().collect();
+        let for_good = on_server.then_some(doomed.as_slice());
         let window = self.clone();
-        Self::ask_to_undo_copy(self.upcast_ref(), &body, &take, move |yes| {
+        Self::ask_to_undo_copy(self.upcast_ref(), &body, for_good, move |yes| {
             if !yes {
                 journal::end_undo(id, None);
                 return;
@@ -459,20 +460,25 @@ impl AppWindow {
         }
     }
 
-    /// Asks whether to take the copies away, `take` being the answer that does, and gives
-    /// `answer` the yes or the no.
+    /// Asks whether to take the copies away, and gives `answer` the yes or the no. `for_good`
+    /// are those that will go past the wastebasket, asked about as any deletion of that kind:
+    /// the setting that has a name typed before one was passed by here.
     pub(super) fn ask_to_undo_copy(
         parent: &gtk::ApplicationWindow,
         body: &str,
-        take: &str,
+        for_good: Option<&[Doomed]>,
         answer: impl FnOnce(bool) + 'static,
     ) {
         let dialog = crate::ui::question(&tr!("Undo the copy?"), body);
-        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("take", take)]);
+        let take = if for_good.is_some() { tr!("Delete") } else { tr!("Move to Wastebasket") };
+        dialog.add_responses(&[("cancel", &tr!("Cancel")), ("take", &take)]);
         dialog.set_response_appearance("take", libadwaita::ResponseAppearance::Destructive);
         // Enter cancels: what goes may be somebody's work, or go for good.
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
+        if let Some(doomed) = for_good {
+            Self::show_what_goes_for_good(parent, &dialog, doomed, "take");
+        }
         dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
             answer(response == "take");
         });

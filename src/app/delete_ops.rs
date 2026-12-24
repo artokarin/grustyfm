@@ -234,25 +234,7 @@ impl AppWindow {
         dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (DELETE, &answer_label)]);
         dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
 
-        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        if several {
-            extra.append(&doomed_list(doomed));
-        }
-        let asks_for_typing = parent
-            .downcast_ref::<AppWindow>()
-            .and_then(|window| window.imp().settings.get())
-            .is_some_and(|settings| settings.boolean(CONFIRM_PERMANENT_KEY));
-        // Enter cancels, as Nautilus's does: Shift+F8 and an Enter in passing took files
-        // for good. Typed for, the name or the number is the confirmation, and Enter in the
-        // field deletes once it is right — the answer is grey until then.
-        if asks_for_typing {
-            let entry = typing_field(&extra, doomed, &dialog);
-            dialog.set_default_response(Some(DELETE));
-            dialog.set_focus(Some(&entry));
-        }
-        if extra.first_child().is_some() {
-            dialog.set_extra_child(Some(&extra));
-        }
+        Self::show_what_goes_for_good(parent, &dialog, doomed, DELETE);
 
         dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
             if response != DELETE {
@@ -260,6 +242,37 @@ impl AppWindow {
             }
             answer(response == DELETE);
         });
+    }
+
+    /// What a question before deleting `doomed` for good holds under its text: what goes, if
+    /// that is several, and with [`CONFIRM_PERMANENT_KEY`] on the field to type in, until which
+    /// `response` is grey.
+    ///
+    /// Enter cancels, as Nautilus's does: Shift+F8 and an Enter in passing took files for good.
+    /// Typed for, the name or the number is the confirmation, and Enter in the field deletes
+    /// once it is right.
+    pub(super) fn show_what_goes_for_good(
+        parent: &ApplicationWindow,
+        dialog: &adw::AlertDialog,
+        doomed: &[Doomed],
+        response: &'static str,
+    ) {
+        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        if doomed.len() > 1 {
+            extra.append(&doomed_list(doomed));
+        }
+        let asks_for_typing = parent
+            .downcast_ref::<AppWindow>()
+            .and_then(|window| window.imp().settings.get())
+            .is_some_and(|settings| settings.boolean(CONFIRM_PERMANENT_KEY));
+        if asks_for_typing {
+            let entry = typing_field(&extra, doomed, dialog, response);
+            dialog.set_default_response(Some(response));
+            dialog.set_focus(Some(&entry));
+        }
+        if extra.first_child().is_some() {
+            dialog.set_extra_child(Some(&extra));
+        }
     }
 
     /// Moves the files to the wastebasket, as an operation in the list: counted by the item,
@@ -432,7 +445,8 @@ impl AppWindow {
         let body = tr!(
             "There is no wastebasket where the copies are, so they will be deleted permanently."
         );
-        Self::ask_to_undo_copy(self.upcast_ref(), &body, &tr!("Delete"), move |yes| {
+        let parent = self.upcast_ref();
+        Self::ask_to_undo_copy(parent, &body, Some(&refused.clone()), move |yes| {
             let done = window.clone();
             let kept = move |ending: Ending| {
                 crate::journal::undo_in_part();
@@ -622,7 +636,12 @@ pub(super) fn deleting_title(names: &[String]) -> String {
 /// The field a name or a number is typed into before the deletion may go ahead, with what
 /// to type above it, put into `extra`. The answer that deletes is greyed until it matches,
 /// and Enter in the field gives that answer only then: an insensitive default does nothing.
-fn typing_field(extra: &gtk::Box, doomed: &[Doomed], dialog: &adw::AlertDialog) -> gtk::Entry {
+fn typing_field(
+    extra: &gtk::Box,
+    doomed: &[Doomed],
+    dialog: &adw::AlertDialog,
+    response: &'static str,
+) -> gtk::Entry {
     let typed = Typed::asked_of(doomed);
     let prompt = gtk::Label::builder().wrap(true).xalign(0.0).build();
     prompt.set_text(&match (&typed, doomed) {
@@ -650,11 +669,11 @@ fn typing_field(extra: &gtk::Box, doomed: &[Doomed], dialog: &adw::AlertDialog) 
     entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[prompt.upcast_ref()])]);
     extra.append(&entry);
 
-    dialog.set_response_enabled(DELETE, false);
+    dialog.set_response_enabled(response, false);
     entry.connect_changed(glib::clone!(
         #[weak]
         dialog,
-        move |entry| dialog.set_response_enabled(DELETE, typed.accepts(&entry.text()))
+        move |entry| dialog.set_response_enabled(response, typed.accepts(&entry.text()))
     ));
     entry
 }
