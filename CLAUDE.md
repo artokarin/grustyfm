@@ -113,6 +113,7 @@ src/
   progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
   aside.rs           — calls to a server or a far disk, made so that they can be let go; how long
                        a cancelled operation waits to clear up after itself
+  in_turn.rs         — what is far away in a folder of this machine's: a thread a place, a moment's wait
   attributes.rs      — a file's extended attributes and access lists, carried by a copy and a move
   thread_pool.rs     — the shared pool short tasks run in, and threads of their own for the rest
   ui.rs              — dialog helpers both `app/` and `file_panel/` can reach

@@ -47,6 +47,11 @@ const TAKE_EVERY: Duration = Duration::from_millis(100);
 /// taking them in costs the main thread ~20 µs a row — the window would stop for a second.
 const TAKE_AT_MOST: usize = 2000;
 
+/// How long the search waits for what is far away in a folder of this machine's. Longer than a
+/// panel does: nobody looks at an empty list meanwhile, and by its name alone an entry answers no
+/// question about its size or its date.
+const FAR_ENTRY_WAIT: Duration = Duration::from_secs(2);
+
 /// Where a search does not go unless it starts there: the kernel's own trees; the runtime
 /// directory, which holds every gvfs mount — servers — and the document portal's; and
 /// `mounts` of a kind that is far away (see [`crate::mounts::far`]). A search in an administrator's
@@ -230,6 +235,7 @@ impl<'a> Walk<'a> {
             Ok(read) => read,
             Err(error) => return Looked::failed(error),
         };
+        let points = if far { Vec::new() } else { crate::mounts::far_in(dir) };
         let mut subfolders = Vec::new();
         for (kind, dir_entry) in entries {
             if self.cancellable.is_cancelled() {
@@ -249,13 +255,15 @@ impl<'a> Walk<'a> {
                 }
             };
             if kind.is_dir() && !self.skipped.contains(&path) {
-                subfolders.push(path);
+                subfolders.push(path.clone());
             }
             if !self.query.matches_name(&name_key(&name)) {
                 continue;
             }
             let entry = if far {
-                directory::entry_of(&dir_entry.path(), self.cancellable)
+                directory::entry_of(&path, self.cancellable)
+            } else if let Some((point, is_link)) = directory::far_point_of(&dir_entry, &points) {
+                self.far_entry(path.clone(), is_link, &point)
             } else {
                 directory::read_entry(&dir_entry, &mut self.owners)
             };
@@ -263,11 +271,23 @@ impl<'a> Walk<'a> {
                 Ok(entry) if self.answers(&entry) => found(entry),
                 Ok(_) => {}
                 Err(error) => {
-                    self.as_it_was(&dir_entry.path(), &error).map(&mut *found);
+                    self.as_it_was(&path, &error).map(&mut *found);
                 }
             }
         }
         Looked { subfolders, failed }
+    }
+
+    /// An entry of a folder of this machine's that is far away: a server's mount point, a link
+    /// to what is on one. A server that says nothing held the search there, with no way to stop
+    /// it; now the entry is as it was, or by its name, and the search goes on.
+    fn far_entry(&self, path: PathBuf, is_link: bool, point: &Path) -> std::io::Result<EntryData> {
+        let place = path.clone();
+        let asked = crate::in_turn::ask(point, move || directory::read_far_entry(&place));
+        asked.wait(FAR_ENTRY_WAIT).unwrap_or_else(|| {
+            let before = self.known.and_then(|known| known.get(&path)).cloned();
+            Ok(before.unwrap_or_else(|| directory::far_entry_by_name(path, is_link)))
+        })
     }
 
     /// A folder on a server, in one enumeration. Asked without following links, so that a
@@ -1269,6 +1289,33 @@ mod tests {
         assert_eq!(found(&query(tmp.path(), named("*.rs"))), ["main.rs", "src/lib.rs"]);
         let fields = Fields { text: "needle".to_string(), ..Fields::default() };
         assert_eq!(found(&query(tmp.path(), fields)), ["src/deep/notes.txt", "src/lib.rs"]);
+    }
+
+    /// A server mounted in the tree is found by its name and not gone into; one that says nothing
+    /// used to hold the search there for good.
+    #[test]
+    fn a_silent_server_in_the_tree_does_not_hold_the_search() {
+        let tmp = tree();
+        std::fs::create_dir(tmp.path().join("src/server")).unwrap();
+        std::fs::write(tmp.path().join("src/server/far.rs"), "needle").unwrap();
+        std::os::unix::fs::symlink("server/far.rs", tmp.path().join("src/link.rs")).unwrap();
+        let _silent = crate::mounts::pretended::silent_at(&tmp.path().join("src/server"));
+
+        let look = |fields: Fields| {
+            let (query, cancellable) = (query(tmp.path(), fields), gio::Cancellable::new());
+            let mut found = Vec::new();
+            Walk::new(&query, &cancellable, None)
+                .folder(&tmp.path().join("src"), &mut |entry| found.push(entry.name));
+            found.sort();
+            found
+        };
+        assert_eq!(look(named("*.rs")), ["lib.rs", "link.rs"]);
+        // Silent for the whole of the wait already: it is not waited for again.
+        let began = std::time::Instant::now();
+        assert_eq!(look(named("ser*")), ["server"]);
+        assert!(began.elapsed() < FAR_ENTRY_WAIT, "{:?}", began.elapsed());
+        // By its name alone it answers no question about what is in it, nor is it read.
+        assert_eq!(look(Fields { text: "needle".to_owned(), ..Fields::default() }), ["lib.rs"]);
     }
 
     /// A FIFO among the files is passed over, not opened: `open` waited for a writer for

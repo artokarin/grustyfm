@@ -6,7 +6,7 @@
 //! folder is read through [`super::FilePanel::interpret_typed`], so anything the entry
 //! takes — a relative path, `~`, an address on a share that is already mounted, a Drive
 //! folder by its title — is completed as it would be gone to. The folder's contents are
-//! listed once, asynchronously through GIO (Gio's own pool for a local folder, D-Bus for
+//! listed once, asynchronously (on Gio's own pool for a local folder, by D-Bus for
 //! gvfs: nothing of ours is held), and every keystroke within the same folder only filters
 //! that list. An address that is not mounted is not listed at all: mounting a server is
 //! what Enter does, never what typing a letter does.
@@ -352,8 +352,69 @@ fn sort(candidates: &mut [Candidate]) {
     });
 }
 
-/// Lists a folder for completion.
+/// Lists a folder for completion: one the system has mounted by its names, and any other through
+/// GIO, by its backend.
 async fn list(folder: gio::File) -> Listing {
+    match folder.path().filter(|_| folder.is_native()) {
+        Some(path) => list_mounted(path).await,
+        None => list_through_gio(folder).await,
+    }
+}
+
+async fn list_mounted(folder: PathBuf) -> Listing {
+    // The reading is dropped once other text is typed, and with it goes what it waits for.
+    let reading = Reading(gio::Cancellable::new());
+    let given = reading.0.clone();
+    let path = folder.clone();
+    let listed =
+        gio::spawn_blocking(move || super::directory::names_in(&path, MAX_CANDIDATES, &given));
+    let names = match listed.await {
+        Ok(Ok(names)) => names,
+        Ok(Err(error))
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Listing::Missing;
+        }
+        _ => return Listing::Unknown,
+    };
+    let mut candidates: Vec<Candidate> = names
+        .into_iter()
+        .map(|(name, is_dir)| {
+            in_folder(name.to_string_lossy().into_owned(), Some(folder.join(&name)), is_dir)
+        })
+        .collect();
+    sort(&mut candidates);
+    Listing::Ready(candidates)
+}
+
+/// Calls the reading off when it is dropped.
+struct Reading(gio::Cancellable);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+/// A name in the folder of the text.
+fn in_folder(shown: String, path: Option<PathBuf>, is_dir: bool) -> Candidate {
+    Candidate {
+        icon: utils::get_file_icon(Path::new(&shown), is_dir, false),
+        label: shown.clone(),
+        detail: None,
+        emphasis: Emphasis::default(),
+        path,
+        shown,
+        is_dir,
+        whole: false,
+        location: None,
+    }
+}
+
+async fn list_through_gio(folder: gio::File) -> Listing {
     // A name no file can have — an archive's `..` — is not offered: the listing passes it
     // over.
     let mut listing = match crate::gfile::listing_future(
@@ -384,20 +445,10 @@ async fn list(folder: gio::File) -> Listing {
         }
         for info in batch {
             let is_dir = info.file_type() == gio::FileType::Directory;
-            let shown = info.display_name().to_string();
-            candidates.push(Candidate {
-                icon: utils::get_file_icon(Path::new(&shown), is_dir, false),
-                label: shown.clone(),
-                detail: None,
-                emphasis: Emphasis::default(),
-                // In an administrator's place a child has no path of its own, and a row
-                // with none was taken for a server's address, its name for the address.
-                path: crate::gfile::path_of(&folder.child(info.name())),
-                shown,
-                is_dir,
-                whole: false,
-                location: None,
-            });
+            // In an administrator's place a child has no path of its own, and a row with none
+            // was taken for a server's address, its name for the address.
+            let path = crate::gfile::path_of(&folder.child(info.name()));
+            candidates.push(in_folder(info.display_name().to_string(), path, is_dir));
         }
     }
 

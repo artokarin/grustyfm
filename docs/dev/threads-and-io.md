@@ -71,6 +71,23 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   [copy_manager.rs](../../src/copy_manager.rs) stops a real daemon in the middle of each kind of
   operation; `mounts::pretended` has a folder of this machine's taken for a far one in a unit
   test.
+- **A server mounted inside an ordinary folder holds nothing up** ([in_turn.rs](../../src/in_turn.rs)).
+  `~/work` through sshfs is an entry of the home folder, which is near, and was asked about as
+  its neighbours are; so was what a link in it leads to. With the server gone that `stat` never
+  came back: measured with an `rclone mount` stopped by a signal, there was no window in
+  16 s, the first reading being the main thread's, and later each visit and each change in the
+  folder kept a thread of the pool. Such entries are told by the mount table
+  (`mounts::far_in`, and `far_point` for a link), and asked on a thread of their place's own,
+  one a place, a question at a time; the panel waits 0.3 s, the search 2 s, and past that shows
+  them by name, a link as a folder: Enter goes there, and that can be called off. What comes
+  later goes into the rows (`FilePanel::take_answers`); read again meanwhile, a silent place is
+  not waited for again, its rows stay as they last were (`keep_known`), and questions nobody
+  wants any more are not put. A walk — a copy, a deletion, a folder counted — cannot go on
+  without the answer, so `gfile::listing` makes that one call aside, until it is cancelled.
+  The contents of a server's file are not read for its type through a link either, and completing
+  a path asks nothing of a server at all (`names_in`): GIO's listing looked at every entry, on
+  one of the ten threads it has for everything. To try it, serve a folder with rclone inside
+  `unshare --user --map-root-user --mount`, where nobody else's session sees it, and stop it.
 - **A directory that cannot be read says so.** `DirectoryListing::error` travels back with
   the entries and the panel raises a toast. An unreadable directory used to come back
   empty, which is exactly what an empty directory looks like. **One read only in part is

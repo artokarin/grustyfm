@@ -204,6 +204,22 @@ pub fn far_point(path: &Path, follow: bool) -> Option<PathBuf> {
     }
 }
 
+/// The names in `folder` a far away place is mounted at: entries of a folder of this machine's
+/// that are to be asked about as one asks a server. None, for a folder that is far away itself.
+/// Asks as little as [`is_far`].
+pub fn far_in(folder: &Path) -> Vec<OsString> {
+    let known = known();
+    match FOLDERS.with_borrow_mut(|asked| asked.lead(folder, &known)) {
+        Led::Here(folder) => known
+            .far
+            .iter()
+            .filter(|point| point.parent() == Some(&folder))
+            .filter_map(|point| point.file_name().map(ToOwned::to_owned))
+            .collect(),
+        Led::Far(_) => Vec::new(),
+    }
+}
+
 /// A folder of this machine's taken for a far away place mounted there, so that a test needs no
 /// server for what is done about one.
 #[cfg(test)]
@@ -226,6 +242,37 @@ pub mod pretended {
     impl Drop for Pretended {
         fn drop(&mut self) {
             TABLE.take();
+        }
+    }
+
+    /// The folders whose server says nothing, for every thread: a far away place is asked on
+    /// another.
+    static SILENT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    /// [`mounted_at`], and whoever asks something of it ([`answers`]) waits, until what this
+    /// gives is dropped.
+    pub fn silent_at(folder: &Path) -> Silent {
+        let folder = folder.canonicalize().unwrap();
+        SILENT.lock().unwrap().push(folder.clone());
+        Silent { _mounted: mounted_at(&folder), folder }
+    }
+
+    pub struct Silent {
+        _mounted: Pretended,
+        folder: PathBuf,
+    }
+
+    impl Drop for Silent {
+        fn drop(&mut self) {
+            SILENT.lock().unwrap().retain(|folder| *folder != self.folder);
+        }
+    }
+
+    /// Returns once what `path` leads to would answer: called where a far away place is asked.
+    pub fn answers(path: &Path) {
+        let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        while SILENT.lock().unwrap().iter().any(|folder| real.starts_with(folder)) {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -361,6 +408,22 @@ mod tests {
             assert!(is_far(path) && is_far_itself(path), "{}", path.display());
         }
         assert!(!is_far(tmp.path()) && !is_far_itself(&tmp.path().join("server2")));
+    }
+
+    /// The mount points in a folder, reached through a link too; those deeper in it are none of
+    /// its entries, and a folder far away itself has none of its own.
+    #[test]
+    fn the_far_entries_of_a_folder_are_the_mount_points_in_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("home/work/deep")).unwrap();
+        std::os::unix::fs::symlink("home", tmp.path().join("link")).unwrap();
+        let _far = pretended::mounted_at(&tmp.path().join("home/work"));
+        for home in ["home", "link"] {
+            assert_eq!(far_in(&tmp.path().join(home)), ["work"], "{home}");
+        }
+        for other in ["", "home/work", "home/work/deep"] {
+            assert!(far_in(&tmp.path().join(other)).is_empty(), "{other}");
+        }
     }
 
     /// Asked from a folder known already, below it or above it, a path leads where it does asked

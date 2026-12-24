@@ -13,13 +13,16 @@
 
 use gio::prelude::*;
 use gtk::glib;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tr::tr;
 use tracing::{debug, warn};
 
 use super::sorting::{self, SortOrder};
 use crate::file_entry::{Details, EntryData, FileEntry};
+use crate::in_turn::Asked;
 use crate::utils;
 
 /// The contents of a directory, ready to be turned into list items.
@@ -42,6 +45,38 @@ pub(super) struct DirectoryListing {
     /// Whether the error is the user's want of permission, on this machine: what the
     /// administrator could open.
     pub denied: bool,
+    /// What of the entries is there by its name alone, its server not having answered yet.
+    pub unanswered: Vec<Unanswered>,
+}
+
+/// Entries of a folder of this machine's that are far away — a server's mount point, a link to
+/// what is on one — and were asked about ([`crate::in_turn`]) and not heard of in time.
+pub(super) struct Unanswered {
+    pub paths: HashSet<PathBuf>,
+    /// The entries as they answer: none for one that is not there any more.
+    pub asked: Asked<Vec<EntryData>>,
+}
+
+/// How long a folder of this machine's waits for what is far away in it. A server that is well
+/// answers in a few milliseconds, or tens; past this the folder shows what is known, and the
+/// rest once it comes. The first reading waits so on the main thread.
+const FAR_ENTRIES_WAIT: Duration = Duration::from_millis(300);
+
+impl DirectoryListing {
+    /// Has the entries nothing was heard of stay as `known` has them, by path: what they were
+    /// the last time they answered says more than their names.
+    pub(super) fn keep_known(&mut self, known: impl Fn(&Path) -> Option<EntryData>) {
+        if self.unanswered.is_empty() {
+            return;
+        }
+        for entry in &mut self.entries {
+            if self.unanswered.iter().any(|unanswered| unanswered.paths.contains(&entry.path))
+                && let Some(before) = known(&entry.path)
+            {
+                *entry = before;
+            }
+        }
+    }
 }
 
 /// Reads the directory on a worker thread and hands the listing over on the main one, for
@@ -85,17 +120,21 @@ pub(super) fn refresh_directory_async<F, G>(
 /// must hold their contents before focus is given to one of them: `grab_focus` on an
 /// empty list model leaves no focused row.
 ///
-/// Says whether the files whose names say nothing may be opened to tell their type.
+/// What is far away in the folder it waits for no longer than a moment ([`FAR_ENTRIES_WAIT`]):
+/// with a server mounted in the home folder that said nothing the window never came up.
+///
+/// Says whether the files whose names say nothing may be opened to tell their type, and gives
+/// what has not answered.
 pub(super) fn refresh_directory_blocking(
     store: &gio::ListStore,
     path: &Path,
     show_hidden: bool,
     order: SortOrder,
-) -> bool {
-    let listing = read_listing(path, show_hidden, order, &gio::Cancellable::new());
-    let sniff = listing.sniff;
+) -> (bool, Vec<Unanswered>) {
+    let mut listing = read_listing(path, show_hidden, order, &gio::Cancellable::new());
+    let (sniff, unanswered) = (listing.sniff, std::mem::take(&mut listing.unanswered));
     apply_listing(store, listing);
-    sniff
+    (sniff, unanswered)
 }
 
 /// Turns a listing into list items. Main thread only — these are GObjects.
@@ -129,6 +168,7 @@ pub(super) fn read_listing(
     // The cancellable reaches the remote reader and the wastebasket's, which is where the
     // waiting is: a local `read_dir` is one syscall, while a listing over sftp is a
     // round trip that a dead server never answers, and the wastebasket's is gvfsd-trash's.
+    let mut unanswered = Vec::new();
     let (mut entries, error, sniff, denied) = if crate::trash::is_top(path) {
         match read_trash_entries(show_hidden, cancellable) {
             Ok(entries) => (entries, None, true, false),
@@ -144,8 +184,10 @@ pub(super) fn read_listing(
         (entries, error, false, false)
     } else {
         let far = crate::gfile::is_far(path);
-        let (entries, error, denied) = read_mounted_entries(path, show_hidden, far, cancellable);
-        (entries, error, !far, denied)
+        let (mut entries, error, denied) =
+            read_mounted_entries(path, show_hidden, far, cancellable);
+        unanswered = ask_far_entries(std::mem::take(&mut entries.far), &mut entries.read);
+        (entries.read, error, !far, denied)
     };
 
     // In the order the panel will show them, so that the model's own sort — a TimSort,
@@ -157,7 +199,122 @@ pub(super) fn read_listing(
             .then_with(|| sorting::compare(order, a, b))
     });
 
-    DirectoryListing { entries, parent: crate::remote::parent_of(path), error, sniff, denied }
+    let parent = crate::remote::parent_of(path);
+    DirectoryListing { entries, parent, error, sniff, denied, unanswered }
+}
+
+/// What a folder of the system's has in it.
+#[derive(Debug, Default)]
+struct Entries {
+    read: Vec<EntryData>,
+    /// Those that are far away, not asked about: each by its name, with the mount point of the
+    /// place that would answer.
+    far: Vec<(PathBuf, EntryData)>,
+}
+
+/// Asks about the entries in `far` and puts them into `read`, those not heard of in time by
+/// their names: these come back.
+fn ask_far_entries(far: Vec<(PathBuf, EntryData)>, read: &mut Vec<EntryData>) -> Vec<Unanswered> {
+    let mut places: HashMap<PathBuf, Vec<EntryData>> = HashMap::new();
+    for (point, entry) in far {
+        places.entry(point).or_default().push(entry);
+    }
+    // All of them first, and then the waiting: one silent place takes no time from the others.
+    let asked: Vec<_> = places
+        .into_iter()
+        .map(|(point, by_name)| {
+            let entries = by_name.clone();
+            (crate::in_turn::ask(&point, move || far_entries(entries)), by_name)
+        })
+        .collect();
+    let mut unanswered = Vec::new();
+    for (asked, by_name) in asked {
+        match asked.wait(FAR_ENTRIES_WAIT) {
+            Some(entries) => read.extend(entries),
+            None => {
+                let paths = by_name.iter().map(|entry| entry.path.clone()).collect();
+                read.extend(by_name);
+                unanswered.push(Unanswered { paths, asked });
+            }
+        }
+    }
+    unanswered
+}
+
+/// What the entries known by their names are, asked one by one of the place they lead to: on its
+/// own thread. One that is gone is left out.
+fn far_entries(by_name: Vec<EntryData>) -> Vec<EntryData> {
+    let ask = |entry: EntryData| match read_far_entry(&entry.path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some(entry),
+        Ok(entry) => Some(entry),
+    };
+    by_name.into_iter().filter_map(ask).collect()
+}
+
+/// The names in a folder the system has mounted, no more than `count` of them, each with whether
+/// it is a folder or a link to one: what completing a path needs. Blocking, until `cancellable`
+/// is cancelled.
+///
+/// Nothing far away is asked about: a server's mount point is a folder, and so is a link to what
+/// is on one, as in the list while it is silent ([`far_entry_by_name`]). GIO looked at each entry,
+/// in one of the ten threads it has for all it does by itself: with a silent server in the folder
+/// every letter typed cost one of them.
+pub(super) fn names_in(
+    path: &Path,
+    count: usize,
+    cancellable: &gio::Cancellable,
+) -> std::io::Result<Vec<(OsString, bool)>> {
+    let far = crate::gfile::is_far(path);
+    let points = if far { Vec::new() } else { crate::mounts::far_in(path) };
+    let folder = path.to_path_buf();
+    crate::gfile::reach(far, cancellable, move |cancellable| {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(&folder)?.take(count) {
+            if cancellable.is_cancelled() {
+                break;
+            }
+            let entry = entry?;
+            let is_dir = (!far && far_point_of(&entry, &points).is_some())
+                || match entry.file_type() {
+                    Ok(kind) if kind.is_symlink() => entry.path().is_dir(),
+                    Ok(kind) => kind.is_dir(),
+                    Err(_) => false,
+                };
+            names.push((entry.file_name(), is_dir));
+        }
+        Ok(names)
+    })
+}
+
+/// Asks the far away place that has it about the entry at `path`: on that place's own thread
+/// ([`crate::in_turn`]).
+pub(super) fn read_far_entry(path: &Path) -> std::io::Result<EntryData> {
+    #[cfg(test)]
+    crate::mounts::pretended::answers(path);
+    read_entry_at(path, &mut Owners::default())
+}
+
+/// Of an entry of a folder of this machine's that is far away: the mount point of the place that
+/// has it, and whether it is a link there. `points` are the mount points in the folder
+/// ([`crate::mounts::far_in`]).
+pub(super) fn far_point_of(
+    entry: &std::fs::DirEntry,
+    points: &[OsString],
+) -> Option<(PathBuf, bool)> {
+    if points.contains(&entry.file_name()) {
+        return Some((crate::mounts::far_point(&entry.path(), false)?, false));
+    }
+    // Asked only of the others: where a folder's own list keeps no kinds it is a `stat`.
+    entry.file_type().is_ok_and(|kind| kind.is_symlink()).then_some(())?;
+    Some((crate::mounts::far_point(&entry.path(), true)?, true))
+}
+
+/// The row of an entry that is far away and has not answered. A mount point is a folder, and so
+/// is a link as far as anybody knows: Enter goes there, which is what tells more, off the main
+/// thread and able to be called off.
+pub(super) fn far_entry_by_name(path: PathBuf, is_link: bool) -> EntryData {
+    EntryData { is_dir: true, is_symlink: is_link, ..entry_by_name(path, None) }
 }
 
 /// What the wastebasket holds, as gvfsd-trash lists it ([`crate::trash::list`]): each item
@@ -180,10 +337,16 @@ fn read_trash_entries(
     let mut owners = Owners::default();
     let mut entries = Vec::new();
     for item in items {
-        let mut entry = match read_entry_at(&item.path, &mut owners) {
-            Ok(entry) => entry,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => entry_by_name(item.path.clone(), None),
+        // A link to a server's is thrown away as a link: what it led to is not asked about.
+        let is_link = item.path.is_symlink();
+        let mut entry = if is_link && crate::mounts::is_far(&item.path) {
+            far_entry_by_name(item.path.clone(), is_link)
+        } else {
+            match read_entry_at(&item.path, &mut owners) {
+                Ok(entry) => entry,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => entry_by_name(item.path.clone(), None),
+            }
         };
         if let Some((original, deleted)) = item.origin {
             if let Some(name) = original.file_name() {
@@ -205,29 +368,32 @@ fn read_trash_entries(
 ///
 /// A `far` one — NFS, sshfs, rclone — is read so that it can be let go ([`crate::aside`]): it
 /// may never answer, and held a thread of the shared pool for every visit. Called off, it is
-/// nothing, and no failure to tell of.
+/// nothing, and no failure to tell of. What is far away in a folder that is not comes back
+/// unasked ([`Entries::far`]).
 fn read_mounted_entries(
     path: &Path,
     show_hidden: bool,
     far: bool,
     cancellable: &gio::Cancellable,
-) -> (Vec<EntryData>, Option<String>, bool) {
+) -> (Entries, Option<String>, bool) {
     let folder = path.to_path_buf();
+    let points = (!far).then(|| crate::mounts::far_in(path));
     let read = crate::gfile::reach(far, cancellable, move |cancellable| {
-        Ok(read_local_entries(std::fs::read_dir(&folder)?, show_hidden, cancellable))
+        let listed = std::fs::read_dir(&folder)?;
+        Ok(read_local_entries(listed, points.as_deref(), show_hidden, cancellable))
     });
     match read {
         Ok(Ok(entries)) => (entries, None, false),
         // As on a server ([`remote_entries`]): what came before the error is not the folder.
         Ok(Err(error)) => {
             warn!(path = %path.display(), %error, "The listing stopped short");
-            (Vec::new(), Some(tr!("Could not read the whole folder: {}", error)), false)
+            (Entries::default(), Some(tr!("Could not read the whole folder: {}", error)), false)
         }
-        Err(error) if crate::gfile::is_cancelled(&error) => (Vec::new(), None, false),
+        Err(error) if crate::gfile::is_cancelled(&error) => (Entries::default(), None, false),
         Err(error) => {
             warn!(path = %path.display(), %error, "Failed to read directory contents");
             let denied = error.kind() == std::io::ErrorKind::PermissionDenied;
-            (Vec::new(), Some(tr!("Could not open the folder: {}", error)), denied)
+            (Entries::default(), Some(tr!("Could not open the folder: {}", error)), denied)
         }
     }
 }
@@ -238,12 +404,16 @@ fn read_mounted_entries(
 /// An entry nothing can be asked about is a row all the same, by its name and kind and with
 /// empty columns: a folder that may be listed and not entered (`r--`) looked like an empty
 /// one. Only what has gone since it was listed is left out.
+///
+/// `points` are the far mount points in the folder; `None` for a folder that is far away itself,
+/// with all that is in it.
 fn read_local_entries(
     listed: impl IntoIterator<Item = std::io::Result<std::fs::DirEntry>>,
+    points: Option<&[OsString]>,
     show_hidden: bool,
     cancellable: &gio::Cancellable,
-) -> std::io::Result<Vec<EntryData>> {
-    let mut entries = Vec::new();
+) -> std::io::Result<Entries> {
+    let mut entries = Entries::default();
     let mut owners = Owners::default();
     for dir_entry in listed {
         // Nobody waits for the rest: each entry is a call or two more.
@@ -254,12 +424,16 @@ fn read_local_entries(
         if !show_hidden && utils::is_hidden_file(&dir_entry.path()) {
             continue;
         }
+        if let Some((point, is_link)) = points.and_then(|points| far_point_of(&dir_entry, points)) {
+            entries.far.push((point, far_entry_by_name(dir_entry.path(), is_link)));
+            continue;
+        }
         match read_entry(&dir_entry, &mut owners) {
-            Ok(entry) => entries.push(entry),
+            Ok(entry) => entries.read.push(entry),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 debug!(path = %dir_entry.path().display(), %error, "Only the name is known");
-                entries.push(entry_by_name(dir_entry.path(), dir_entry.file_type().ok()));
+                entries.read.push(entry_by_name(dir_entry.path(), dir_entry.file_type().ok()));
             }
         }
     }
@@ -604,21 +778,30 @@ pub(super) fn sniff_types_async<F>(
     F: FnOnce(Vec<(PathBuf, String)>) + Send + 'static,
 {
     crate::thread_pool::spawn(move || {
-        let mut found = Vec::new();
-        for (path, name) in files {
-            if cancellable.is_cancelled() {
-                break;
-            }
-            if let Some(content_type) = sniff_content_type(&name, &path) {
-                found.push((path, content_type));
-            }
-        }
+        let found = sniff_types(files, &cancellable);
         glib::idle_add_once(move || {
             if !cancellable.is_cancelled() {
                 on_done(found);
             }
         });
     });
+}
+
+/// The types of those of `files` that can be told. What a link leads to on a server is not
+/// opened, as no file of a folder there is ([`DirectoryListing::sniff`]).
+fn sniff_types(
+    files: Vec<(PathBuf, String)>,
+    cancellable: &gio::Cancellable,
+) -> Vec<(PathBuf, String)> {
+    files
+        .into_iter()
+        .take_while(|_| !cancellable.is_cancelled())
+        .filter(|(path, _)| !crate::mounts::is_far(path))
+        .filter_map(|(path, name)| {
+            let content_type = sniff_content_type(&name, &path)?;
+            Some((path, content_type))
+        })
+        .collect()
 }
 
 /// The type of a file whose name says nothing, from its first bytes: magic numbers, or
@@ -855,6 +1038,111 @@ mod tests {
         assert!(called_off.entries.is_empty() && called_off.error.is_none());
     }
 
+    /// A home folder with a server mounted in it, and links to what is on it.
+    fn home_with_a_server(folder: &Path) -> PathBuf {
+        for made in ["home/plain", "home/server/deep"] {
+            std::fs::create_dir_all(folder.join(made)).unwrap();
+        }
+        let home = folder.join("home");
+        std::fs::write(home.join("a.txt"), "a").unwrap();
+        std::fs::write(home.join("server/notes"), "text").unwrap();
+        for (to, link) in [("server/deep", "to-folder"), ("server/notes", "to-file")] {
+            std::os::unix::fs::symlink(to, home.join(link)).unwrap();
+        }
+        home
+    }
+
+    /// What is far away in a near folder is asked of its server, and is what it would be there
+    /// or here.
+    #[test]
+    fn a_server_mounted_in_a_folder_is_a_row_as_any_other() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let home = home_with_a_server(tmp.path());
+        let near = read(&home);
+        let _far = crate::mounts::pretended::mounted_at(&home.join("server"));
+        let far = read(&home);
+        assert_eq!(far.entries, near.entries);
+        assert!(far.unanswered.is_empty() && far.sniff);
+        assert_eq!(names(&far), ["plain", "server", "to-folder", "a.txt", "to-file"]);
+    }
+
+    /// `~/work` on a server that says nothing: the folder is there all the same, a moment later,
+    /// and what is on the server by its name. Read again, it does not wait the moment again; and
+    /// the answer, once there is one, comes after all.
+    #[test]
+    fn a_silent_server_in_a_folder_does_not_hold_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let home = home_with_a_server(tmp.path());
+        let silent = crate::mounts::pretended::silent_at(&home.join("server"));
+
+        let first = read(&home);
+        assert!(first.error.is_none());
+        assert_eq!(names(&first), ["plain", "server", "to-file", "to-folder", "a.txt"]);
+        let row = |listing: &DirectoryListing, name: &str| {
+            listing.entries.iter().find(|entry| entry.name == name).unwrap().clone()
+        };
+        for name in ["server", "to-file", "to-folder"] {
+            let entry = row(&first, name);
+            assert!(entry.is_dir && !entry.is_broken, "{name}");
+            assert_eq!(entry.is_symlink, name != "server", "{name}");
+            assert_eq!(entry.details, Details::default(), "{name}");
+        }
+        assert!(row(&first, "a.txt").details.size.is_some());
+
+        let began = std::time::Instant::now();
+        let mut again = read(&home);
+        assert!(began.elapsed() < FAR_ENTRIES_WAIT, "{:?}", began.elapsed());
+        assert_eq!(again.entries, first.entries);
+        // What was known of them before stays; of the others nothing is asked.
+        again.keep_known(|path| {
+            let known = |entry: EntryData| EntryData { is_dir: false, ..entry };
+            Some(known(first.entries.iter().find(|entry| entry.path == path)?.clone()))
+        });
+        assert!(!row(&again, "to-file").is_dir && row(&again, "plain").is_dir);
+
+        let (sender, answers) = std::sync::mpsc::channel();
+        assert_eq!(again.unanswered.len(), 1);
+        again.unanswered[0].asked.later(move |entries| sender.send(entries).unwrap());
+        drop(silent);
+        let answered = answers.recv_timeout(Duration::from_secs(10)).unwrap();
+        let near = read(&home);
+        assert_eq!(answered.len(), 3);
+        assert!(answered.iter().all(|entry| near.entries.contains(entry)), "{answered:?}");
+    }
+
+    /// Completing a path asks nothing of the server, silent or not.
+    #[test]
+    fn the_names_in_a_folder_take_no_question_to_a_server() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let home = home_with_a_server(tmp.path());
+        std::os::unix::fs::symlink("plain", home.join("to-plain")).unwrap();
+        std::os::unix::fs::symlink("nowhere", home.join("broken")).unwrap();
+        let folders = |home: &Path| {
+            let mut names = names_in(home, 100, &crate::gfile::never()).unwrap();
+            names.sort();
+            names.retain(|(_, is_dir)| *is_dir);
+            names.into_iter().map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(folders(&home), ["plain", "server", "to-folder", "to-plain"]);
+        let _silent = crate::mounts::pretended::silent_at(&home.join("server"));
+        assert_eq!(folders(&home), ["plain", "server", "to-file", "to-folder", "to-plain"]);
+        assert_eq!(names_in(&home, 2, &crate::gfile::never()).unwrap().len(), 2);
+        assert!(names_in(&home.join("a.txt"), 2, &crate::gfile::never()).is_err());
+    }
+
+    /// A file on a server is not opened to tell its type, whatever folder has a link to it.
+    #[test]
+    fn a_link_to_a_servers_file_is_not_opened() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let home = home_with_a_server(tmp.path());
+        std::fs::write(home.join("here"), "text").unwrap();
+        let files = ["here", "to-file"].map(|name| (home.join(name), name.to_owned()));
+        let told = || sniff_types(files.to_vec(), &crate::gfile::never()).len();
+        assert_eq!(told(), 2);
+        let _far = crate::mounts::pretended::mounted_at(&home.join("server"));
+        assert_eq!(told(), 1);
+    }
+
     /// Permission, not absence: the branch a user actually meets when they walk into a
     /// folder that is not theirs.
     #[cfg(unix)]
@@ -907,7 +1195,7 @@ mod tests {
         let failed = Err(std::io::Error::from_raw_os_error(libc::EIO));
         let listed = std::fs::read_dir(tmp.path()).unwrap().chain([failed]);
 
-        let read = read_local_entries(listed, true, &gio::Cancellable::new());
+        let read = read_local_entries(listed, None, true, &gio::Cancellable::new());
         assert_eq!(read.unwrap_err().raw_os_error(), Some(libc::EIO));
     }
 

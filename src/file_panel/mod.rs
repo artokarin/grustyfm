@@ -309,6 +309,9 @@ mod imp {
         /// folder has changed again since that began.
         pub(in crate::file_panel) watch_reading: RefCell<Option<gio::Cancellable>>,
         pub(in crate::file_panel) watch_again: Cell<bool>,
+        /// What is far away in the folder and has not answered yet: kept, so that its answer
+        /// is wanted (`watch`).
+        pub(in crate::file_panel) unanswered: RefCell<Vec<super::directory::Unanswered>>,
         /// When the watched folder was last read for a change.
         pub(in crate::file_panel) watch_read_at: Cell<Option<std::time::Instant>>,
         /// The folder row marked as where a drag over the list would drop.
@@ -500,12 +503,13 @@ impl FilePanel {
 
         // Synchronous, and only here: AppWindow grabs focus straight after this, and
         // grab_focus on an empty list model leaves no focused row at all.
-        let sniff = refresh_directory_blocking(
+        let (sniff, unanswered) = refresh_directory_blocking(
             imp.store(),
             &initial_path,
             show_hidden,
             imp.sort_order.get(),
         );
+        self.expect_answers(unanswered);
         if sniff {
             self.learn_unclaimed_types();
         }
@@ -591,7 +595,7 @@ impl FilePanel {
             imp.sort_order.get(),
             cancellable,
             move || for_check.get_ref().imp().listing_generation.get() == generation,
-            move |listing| {
+            move |mut listing| {
                 let panel = for_done.get_ref();
                 let error = listing.error.clone();
                 let (denied, sniff) = (listing.denied, listing.sniff);
@@ -602,6 +606,10 @@ impl FilePanel {
                 // its cursor; another folder starts afresh.
                 if error.is_none() {
                     let kept = revert_to.is_none().then(|| panel.keep_place());
+                    if kept.is_some() {
+                        panel.keep_known(&mut listing);
+                    }
+                    panel.expect_answers(std::mem::take(&mut listing.unanswered));
                     directory::apply_listing(panel.imp().store(), listing);
                     if let Some(kept) = kept {
                         panel.restore_place(kept);

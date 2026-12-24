@@ -17,7 +17,7 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tr::tr;
@@ -27,7 +27,7 @@ use crate::file_entry::{EntryData, FileEntry};
 use crate::gfile::{self, Kind};
 
 use super::FilePanel;
-use super::directory::read_listing;
+use super::directory::{DirectoryListing, Unanswered, read_listing};
 
 /// How long after a change the folder is read: a file being saved is several events.
 const SETTLE: Duration = Duration::from_millis(300);
@@ -185,7 +185,7 @@ impl FilePanel {
         imp.watch_reading.replace(Some(cancellable.clone()));
 
         crate::thread_pool::spawn(move || {
-            let listing = read_listing(&path, show_hidden, order, &cancellable);
+            let mut listing = read_listing(&path, show_hidden, order, &cancellable);
             // Asked here, not on the main thread: what cannot be read may be a server's that
             // has stopped answering.
             let gone = listing.error.is_some() && no_longer_there(&path, &cancellable);
@@ -218,12 +218,60 @@ impl FilePanel {
                     return;
                 }
                 let sniff = listing.sniff;
+                panel.keep_known(&mut listing);
+                panel.expect_answers(listing.unanswered);
                 panel.merge_entries(listing.entries, |_| true);
                 if sniff {
                     panel.learn_unclaimed_types();
                 }
             });
         });
+    }
+
+    /// Has the entries of `listing` nothing was heard of stay as their rows have them.
+    pub(super) fn keep_known(&self, listing: &mut DirectoryListing) {
+        let store = self.imp().store();
+        let rows =
+            || (0..store.n_items()).filter_map(|i| store.item(i).and_downcast::<FileEntry>());
+        listing.keep_known(|path| {
+            rows()
+                .find(|row| !row.is_parent() && row.data().path == path)
+                .map(|row| row.data().clone())
+        });
+    }
+
+    /// Takes what is far away in the folder and has not answered into its rows once it does.
+    /// What was asked for the reading before is no longer waited for.
+    pub(super) fn expect_answers(&self, unanswered: Vec<Unanswered>) {
+        let folder = self.current_path();
+        for one in &unanswered {
+            let panel = glib::SendWeakRef::from(self.downgrade());
+            let (folder, paths) = (folder.clone(), one.paths.clone());
+            one.asked.later(move |entries| {
+                glib::idle_add_once(move || {
+                    if let Some(panel) = panel.upgrade() {
+                        panel.take_answers(&folder, &paths, entries);
+                    }
+                });
+            });
+        }
+        self.imp().unanswered.replace(unanswered);
+    }
+
+    /// `entries` are what those at `paths` in `folder` turned out to be. Only their rows change:
+    /// one not listed any more — hidden since, gone — does not come back.
+    fn take_answers(&self, folder: &Path, paths: &HashSet<PathBuf>, entries: Vec<EntryData>) {
+        if self.current_path() != folder || self.showing_results() {
+            return;
+        }
+        let store = self.imp().store();
+        let listed: HashSet<PathBuf> = (0..store.n_items())
+            .filter_map(|i| store.item(i).and_downcast::<FileEntry>())
+            .map(|row| row.path())
+            .filter(|path| paths.contains(path))
+            .collect();
+        let entries = entries.into_iter().filter(|entry| listed.contains(&entry.path)).collect();
+        self.merge_entries(entries, |row| listed.contains(&row.data().path));
     }
 
     /// The folder is gone — deleted, or moved away: the panel says so, and goes up to the

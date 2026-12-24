@@ -19,6 +19,7 @@ mod fingerprint;
 mod folder_size;
 mod gfile;
 mod i18n;
+mod in_turn;
 mod journal;
 mod links;
 mod location;

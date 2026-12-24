@@ -220,7 +220,11 @@ fn reach_known<T: Send + 'static>(
 
 /// What a call that was let go answers: that it was cancelled, as GIO says it.
 pub fn let_go() -> io::Error {
-    to_io(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))
+    to_io(cancelled_error())
+}
+
+fn cancelled_error() -> glib::Error {
+    glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled")
 }
 
 /// A GIO object on its way to the thread that makes a call aside, or back.
@@ -573,10 +577,8 @@ pub fn listing(
             }
             Ok(Loose(read))
         };
-        let read: Result<Loose<Vec<Entry>>, glib::Error> = aside::call(cancellable, read)
-            .unwrap_or_else(|| {
-                Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))
-            });
+        let read: Result<Loose<Vec<Entry>>, glib::Error> =
+            aside::call(cancellable, read).unwrap_or_else(|| Err(cancelled_error()));
         Box::new(read?.take().into_iter())
     } else {
         entries_of(dir, attributes, flags, cancellable)?
@@ -608,6 +610,8 @@ fn entries_of(
     let names = broken::after(&path, names);
     Ok(Box::new(Named {
         folder: dir.clone(),
+        far: crate::mounts::far_in(&path),
+        path,
         attributes,
         flags,
         cancellable: cancellable.clone(),
@@ -623,8 +627,15 @@ fn entries_of(
 /// folder on a failing disk, or on an NFS server gone meanwhile, was listed as holding less than
 /// it does, with no sign of it; a copy of it was whole for all anybody knew, and "Replace"
 /// deleted the old folder for it.
+///
+/// And one that is far away — a server's mount point in a folder of this machine's — is asked
+/// about aside: a server that said nothing held the walk of a copy or a deletion there, whatever
+/// was cancelled.
 struct Named<N> {
     folder: gio::File,
+    path: PathBuf,
+    /// The mount points in it: see [`crate::mounts::far_in`].
+    far: Vec<OsString>,
     attributes: String,
     flags: gio::FileQueryInfoFlags,
     cancellable: gio::Cancellable,
@@ -639,14 +650,34 @@ struct Named<N> {
 /// disk that turns, in the order they lie on it. As many as GIO's enumerator takes.
 const NAMES_AT_A_TIME: usize = 1000;
 
+impl<N> Named<N> {
+    fn ask(&self, name: &OsString) -> Entry {
+        let (file, flags) = (self.folder.child(name), self.flags);
+        let follows = !flags.contains(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS);
+        let leads_far = || follows && crate::mounts::is_far(&self.path.join(name));
+        let far = self.far.contains(name) || leads_far();
+        if !far {
+            return file.query_info(&self.attributes, flags, Some(&self.cancellable));
+        }
+        let (attributes, given) = (self.attributes.clone(), self.cancellable.clone());
+        #[cfg(test)]
+        let path = self.path.join(name);
+        let asked = aside::call(&self.cancellable, move || {
+            #[cfg(test)]
+            crate::mounts::pretended::answers(&path);
+            file.query_info(&attributes, flags, Some(&given)).map(Loose)
+        });
+        asked.unwrap_or_else(|| Err(cancelled_error())).map(Loose::take)
+    }
+}
+
 impl<N: Iterator<Item = io::Result<(u64, OsString)>>> Iterator for Named<N> {
     type Item = Entry;
 
     fn next(&mut self) -> Option<Entry> {
         loop {
             while let Some((_, name)) = self.batch.pop() {
-                let file = self.folder.child(&name);
-                match file.query_info(&self.attributes, self.flags, Some(&self.cancellable)) {
+                match self.ask(&name) {
                     // Gone since its name was read: not in the folder.
                     Err(error) if error.matches(gio::IOErrorEnum::NotFound) => {}
                     entry => return Some(entry),
@@ -1674,6 +1705,8 @@ mod tests {
         let names = ["1", "gone", "2"].map(|name| Ok((0, OsString::from(name))));
         let entries = Named {
             folder: file(tmp.path()),
+            path: tmp.path().to_path_buf(),
+            far: Vec::new(),
             attributes: "standard::name".to_owned(),
             flags: gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             cancellable: never(),
@@ -1682,6 +1715,31 @@ mod tests {
             failed: None,
         };
         assert_eq!(entries.map(|entry| entry.map(|_| ())).collect::<Vec<_>>(), [Ok(()), Ok(())]);
+    }
+
+    /// The mount point of a server in a folder of this machine's is asked about as a server is: a
+    /// walk that comes to it while the server says nothing ends once it is cancelled.
+    #[test]
+    fn a_silent_server_in_a_folder_does_not_hold_a_walk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for folder in ["a", "server", "z"] {
+            std::fs::create_dir(tmp.path().join(folder)).unwrap();
+        }
+        let near = list_children(tmp.path(), &never()).unwrap().entries;
+        let far = crate::mounts::pretended::mounted_at(&tmp.path().join("server"));
+        assert_eq!(list_children(tmp.path(), &never()).unwrap().entries, near);
+        drop(far);
+
+        let _silent = crate::mounts::pretended::silent_at(&tmp.path().join("server"));
+        let cancellable = never();
+        let stop = cancellable.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            stop.cancel();
+        });
+        let began = std::time::Instant::now();
+        assert!(is_cancelled(&list_children(tmp.path(), &cancellable).unwrap_err()));
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
     }
 
     /// In a folder that may be listed and not entered a file was of no kind, and so, for a copy, a
