@@ -512,6 +512,24 @@ mod tests {
         places.iter().map(|(shown, real)| (shown.to_string(), real.clone())).collect()
     }
 
+    /// A folder a field was filled in with is that folder, whatever its name holds: `a\\b` typed
+    /// is `ab`, and a drop on the folder `a\\b` went to the one beside it.
+    #[test]
+    fn a_folder_put_into_the_field_is_not_read_as_typed() {
+        let current = Path::new("/home/u/out");
+        for name in ["a\\b", " a", "a ", "~", "sftp:x"] {
+            let folder = current.join(name);
+            let shown = folder.display().to_string();
+            let places = known(&[(&shown, folder.clone())]);
+            assert_eq!(read_in(current, &places, &shown), Some(Target::Local(folder.clone())));
+            assert_eq!(
+                read_in(current, &places, &format!("{shown}/new")),
+                Some(Target::Local(folder.join("new")))
+            );
+        }
+        assert_eq!(read_in(current, &[], "/home/u/out/a\\b"), local("/home/u/out/ab"));
+    }
+
     /// What the entry shows for a share can be edited and still lead somewhere, through
     /// the mount that is already up rather than through a second one.
     #[test]

@@ -96,6 +96,11 @@ fn archive_on_the_way(path: &Path, cancellable: &gio::Cancellable) -> Option<Fou
     None
 }
 
+/// `place` with the text it is shown as.
+fn as_shown(place: &Path) -> (String, PathBuf) {
+    (utils::format_path_for_display(place), place.to_path_buf())
+}
+
 impl FilePanel {
     /// Wires the path entry up.
     pub(super) fn connect_address(&self) {
@@ -193,7 +198,10 @@ impl FilePanel {
     /// one does.
     pub fn go_to_location(&self, location: &str, title: &str) {
         self.set_address_text(title);
-        if let Some(target) = self.in_context(|cx| location::remembered(location, cx)) {
+        if let Some(target) = self.in_context(None, |cx| location::remembered(location, cx)) {
+            if let Target::Local(path) = &target {
+                self.remember_shown(title, path.clone());
+            }
             self.go_to(target);
         }
     }
@@ -226,7 +234,7 @@ impl FilePanel {
     pub(crate) fn open_handed_over(&self, file: &gio::File, take_keyboard: bool) {
         match gfile::path_of(file) {
             Some(path) => {
-                self.set_address_text(&utils::format_path_for_display(&path));
+                self.set_address_path(&path);
                 self.go_to(Target::Local(path));
             }
             // Not mounted yet, so no path: a share's address.
@@ -257,17 +265,26 @@ impl FilePanel {
     /// Reads a line typed into the path entry, or into the connect dialog, against where
     /// this panel stands. See [`location::interpret`].
     pub(crate) fn interpret_typed(&self, text: &str) -> Option<Target> {
-        self.in_context(|cx| location::interpret(text, cx))
+        self.in_context(None, |cx| location::interpret(text, cx))
     }
 
-    /// Does `read` with what a line is read against here.
-    fn in_context<T>(&self, read: impl FnOnce(&location::Context) -> T) -> T {
+    /// [`Self::interpret_typed`] for a field that was filled in with the folder `shown`: its text
+    /// is that folder, and what is typed after it is in it, whatever there is in its name. Read
+    /// as if it had been typed, `a\b` was `ab`, and a drop on the one went to the other.
+    pub(crate) fn interpret_in_field_of(&self, shown: &Path, text: &str) -> Option<Target> {
+        self.in_context(Some(shown), |cx| location::interpret(text, cx))
+    }
+
+    /// Does `read` with what a line is read against here, the folder `shown` among the places
+    /// known.
+    fn in_context<T>(&self, shown: Option<&Path>, read: impl FnOnce(&location::Context) -> T) -> T {
         let current = self.current_path();
         let home = glib::home_dir();
         let gvfs_root = remote::gvfs_root();
         let schemes: Vec<String> =
             gio::Vfs::default().supported_uri_schemes().into_iter().map(String::from).collect();
-        let known = self.known_places();
+        let mut known = self.known_places();
+        known.extend(shown.map(as_shown));
         let trash = crate::trash::root();
 
         read(&location::Context {
@@ -288,10 +305,7 @@ impl FilePanel {
     /// 4.4 µs (see [`crate::remote::display`]), and a path is a dozen components deep.
     fn known_places(&self) -> Vec<(String, PathBuf)> {
         let current = self.current_path();
-        let mut known: Vec<(String, PathBuf)> = current
-            .ancestors()
-            .map(|place| (utils::format_path_for_display(place), place.to_path_buf()))
-            .collect();
+        let mut known: Vec<(String, PathBuf)> = current.ancestors().map(as_shown).collect();
         known.extend(self.completion_picks());
         known
     }

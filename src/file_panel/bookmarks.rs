@@ -150,7 +150,7 @@ impl FilePanel {
             Place::Path(path) => match crate::admin::uri_of(path) {
                 Some(address) => self.open_location(&address, crate::remote::Landing::Exactly),
                 None => {
-                    self.set_address_text(&crate::utils::format_path_for_display(path));
+                    self.set_address_path(path);
                     self.go_to(Target::Local(path.clone()));
                 }
             },

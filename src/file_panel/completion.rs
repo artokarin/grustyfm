@@ -618,6 +618,14 @@ impl FilePanel {
         self.hide_completion();
     }
 
+    /// Puts a place the panel is on its way to into the entry: should it not get there, the text
+    /// stays, and Enter tries the same place again, whatever there is in its name.
+    pub(super) fn set_address_path(&self, path: &Path) {
+        let shown = crate::utils::format_path_for_display(path);
+        self.set_address_text(&shown);
+        self.remember_shown(&shown, path.to_path_buf());
+    }
+
     /// Puts text into the entry without completing anything for it.
     fn put_text_quietly(&self, text: &str) {
         let imp = self.imp();
@@ -1162,7 +1170,13 @@ impl FilePanel {
             // A share from the history: its path, if it is mounted.
             candidate.location.as_deref().and_then(|location| gio::File::for_uri(location).path())
         });
-        let Some(path) = path else { return };
+        if let Some(path) = path {
+            self.remember_shown(text, path);
+        }
+    }
+
+    /// Remembers that `text`, which the entry was given, is `path`.
+    pub(super) fn remember_shown(&self, text: &str, path: PathBuf) {
         let mut completion = self.imp().completion.borrow_mut();
         let text = text.trim_end_matches('/').to_owned();
         completion.picks.retain(|(known, _)| *known != text);

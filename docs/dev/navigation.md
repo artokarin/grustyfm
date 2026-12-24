@@ -17,6 +17,12 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   `\\server\share` as smb. A scheme counts only if gvfs serves it or `://` follows —
   otherwise `example-server:/mnt` was an address with the scheme "example-server".
 
+  **A path the program puts into a field is a known place too**, whatever is in its name:
+  `a\b` typed is `ab`, and a drop on the folder `a\b` went to the one beside it. The fields of
+  F5, F6 and the links' dialog are read by `interpret_in_field_of`, with the folder they were
+  opened on; the entry remembers where a bookmark, the history or another program sent the
+  panel (`set_address_path`), so that Enter after a failure tries the same place again.
+
   **Where it leads is asked off the main thread** (`settle` in
   [address.rs](../../src/file_panel/address.rs), in `gio::spawn_blocking`): a folder is walked
   into, a file is shown in its folder with the cursor on it (`pending_focus`, picked up

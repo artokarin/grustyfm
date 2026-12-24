@@ -115,6 +115,8 @@ struct Dialog {
     /// The panel the files go to by default: it reads what is typed.
     panel: FilePanel,
     entry: gtk::Entry,
+    /// The folder the field was filled in with.
+    opened_on: PathBuf,
     /// What the path will do, or why it will not.
     verdict: gtk::Label,
     /// A copy's or a move's; `None` for a link.
@@ -304,6 +306,7 @@ impl AppWindow {
             sources: sources.to_vec(),
             panel: target_panel.clone(),
             entry: entry.clone(),
+            opened_on: target_dir.to_path_buf(),
             verdict,
             switches,
             relative,
@@ -444,7 +447,7 @@ impl Dialog {
     fn target(&self) -> (Option<Target>, bool) {
         let text = self.entry.text();
         let folder_meant = text.trim_end().ends_with('/');
-        (self.panel.interpret_typed(&text), folder_meant)
+        (self.panel.interpret_in_field_of(&self.opened_on, &text), folder_meant)
     }
 
     /// The text changed: judged again once the typing rests.

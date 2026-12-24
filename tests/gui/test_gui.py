@@ -6832,6 +6832,25 @@ def test_the_setting_asks_before_moving_as_f6_does():
 
 
 @NEEDS_KEYBOARD
+def test_a_drop_on_a_folder_with_a_backslash_in_its_name_goes_there():
+    """The dialog read its own field as if it had been typed, where a backslash is an escape:
+    the file went to the folder beside, and nothing said so."""
+    listing = dict(files=[*DND_LISTING["files"], "dest/a\\b/x", "dest/ab/x"])
+    with App(**listing, settings={"drop-move-asks": "true"}) as app:
+        geometry = _measure_and_open_dest(app)
+        app.drag(
+            app.row_point(geometry, "alpha.txt"),
+            app.row_point(geometry, "a\\b", side=1),
+            mods=["shift"],
+        )
+        dialog = app.wait_for_dialog("Move files")
+        app.click("Move", root=dialog)
+        _wait_until(lambda: not app.exists("alpha.txt"), "nothing was moved")
+        app.wait_for_operations_done()
+        assert _in_dest(app, "a\\b/alpha.txt"), sorted(os.listdir(app.path("dest", "ab")))
+
+
+@NEEDS_KEYBOARD
 def test_the_setting_asks_before_copying_as_f5_does():
     with App(**DND_LISTING, settings={"drop-asks": "true"}) as app:
         geometry = _measure_and_open_dest(app)
