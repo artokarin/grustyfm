@@ -55,6 +55,19 @@ struct Target {
 }
 
 impl Target {
+    /// The file as it is now. Asked right before a change to it: a box of the grid changes one
+    /// bit and leaves the rest as they are, not as they were when the window was opened — a
+    /// change made since in another window went with it.
+    async fn now(&self) -> Option<Target> {
+        let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+        let info = crate::gfile::file(&self.path)
+            .query_info_future(ATTRIBUTES, flags, glib::Priority::DEFAULT)
+            .await
+            .ok()?;
+        let (mode, uid, gid) = access_of(&info)?;
+        Some(Target { mode, uid, gid, ..self.clone() })
+    }
+
     /// Whether this process can make `change` one way or the other.
     fn reachable(&self, me: &Me, change: Change) -> bool {
         let backend = match change {
@@ -68,32 +81,39 @@ impl Target {
     }
 }
 
+/// What is asked of a file to know its permissions, and whose they are.
+const ATTRIBUTES: &str = "standard::type,unix::mode,unix::uid,unix::gid";
+
+/// The permissions, the owner and the group `info` tells of, asked for with [`ATTRIBUTES`]:
+/// `None` for a link, and where the backend keeps none.
+fn access_of(info: &gio::FileInfo) -> Option<(u32, u32, u32)> {
+    if info.file_type() == gio::FileType::SymbolicLink {
+        return None;
+    }
+    let of =
+        |attribute: &str| info.has_attribute(attribute).then(|| info.attribute_uint32(attribute));
+    Some((of("unix::mode")? & modes::PERMISSION_BITS, of("unix::uid")?, of("unix::gid")?))
+}
+
 /// Reads what the editor needs of each path. Blocking: on a server each is a round trip.
 fn read_targets(items: &[(PathBuf, String)], cancellable: &gio::Cancellable) -> Vec<Target> {
     items
         .iter()
         .filter_map(|(path, name)| {
-            let attributes = "standard::type,unix::mode,unix::uid,unix::gid";
-            let info = crate::gfile::info(path, false, attributes, cancellable).ok()?;
-            if info.file_type() == gio::FileType::SymbolicLink || !info.has_attribute("unix::mode")
-            {
-                return None;
-            }
+            let info = crate::gfile::info(path, false, ATTRIBUTES, cancellable).ok()?;
+            let (mode, uid, gid) = access_of(&info)?;
             let settable = crate::gfile::settable(path, cancellable).ok();
             // What is in the wastebasket is kept as it went in.
             let kept = crate::trash::is_inside(path);
             let can = |attribute: &str| {
                 !kept && settable.as_ref().is_some_and(|list| list.lookup(attribute).is_some())
             };
-            let id = |attribute: &str| {
-                info.has_attribute(attribute).then(|| info.attribute_uint32(attribute))
-            };
             Some(Target {
                 path: path.clone(),
                 name: name.clone(),
-                mode: info.attribute_uint32("unix::mode") & modes::PERMISSION_BITS,
-                uid: id("unix::uid")?,
-                gid: id("unix::gid")?,
+                mode,
+                uid,
+                gid,
                 can_mode: can("unix::mode"),
                 can_owner: can("unix::uid"),
                 can_group: can("unix::gid"),
@@ -420,38 +440,33 @@ impl Editor {
 
     /// Makes `change_for(target)` to every target it changes, the way each can, then reads
     /// them all again.
-    fn apply(self: &Rc<Self>, change_for: impl Fn(&Target) -> Change) {
-        let planned: Vec<(Target, Change, bool)> = self
-            .targets
-            .borrow()
-            .iter()
-            .filter_map(|target| {
-                let change = change_for(target);
-                let unchanged = match change {
-                    Change::Mode(mode) => mode & modes::PERMISSION_BITS == target.mode,
-                    Change::Owner(uid) => uid == target.uid,
-                    Change::Group(gid) => gid == target.gid,
-                };
-                if unchanged {
-                    return None;
-                }
-                if !target.reachable(&self.me, change) {
-                    self.toast(&tr!("\"{}\" cannot be changed here", target.name));
-                    return None;
-                }
-                let as_admin = modes::needs_admin(&self.me, target.uid, target.gid, change);
-                Some((target.clone(), change, as_admin))
-            })
-            .collect();
-        if planned.is_empty() {
-            self.sync_controls();
-            return;
-        }
-
+    fn apply(self: &Rc<Self>, change_for: impl Fn(&Target) -> Change + 'static) {
         self.ownership.set_sensitive(false);
         self.access.set_sensitive(false);
         let editor = Rc::clone(self);
         glib::spawn_future_local(async move {
+            let shown = editor.targets.borrow().clone();
+            let mut planned = Vec::new();
+            for target in &shown {
+                let Some(target) = target.now().await else {
+                    editor.toast(&tr!("\"{}\" cannot be changed here", target.name));
+                    continue;
+                };
+                let change = change_for(&target);
+                if !change.changes(target.mode, target.uid, target.gid) {
+                    continue;
+                }
+                if !target.reachable(&editor.me, change) {
+                    editor.toast(&tr!("\"{}\" cannot be changed here", target.name));
+                    continue;
+                }
+                let as_admin = modes::needs_admin(&editor.me, target.uid, target.gid, change);
+                planned.push((target, change, as_admin));
+            }
+            if planned.is_empty() {
+                editor.reload(false);
+                return;
+            }
             if planned.iter().any(|(_, _, as_admin)| *as_admin) {
                 let Some(window) = editor.window.upgrade() else { return };
                 if let Err(error) = admin::mount(&window).await {
@@ -719,6 +734,37 @@ impl ContentsDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A box changes its bit of what the file has now. It changed what the file had when the
+    /// window was opened, and took back what another window had given it since.
+    #[test]
+    fn a_change_starts_from_what_the_file_has_now() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("a.sh");
+        std::fs::write(&path, "").unwrap();
+        let set = |mode| {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let context = glib::MainContext::new();
+        let now = |target: &Target| {
+            context.with_thread_default(|| context.block_on(target.now())).unwrap()
+        };
+        set(0o644);
+        let items = [(path.clone(), "a.sh".to_owned())];
+        let shown = read_targets(&items, &gio::Cancellable::new()).remove(0);
+        assert_eq!(shown.mode, 0o644);
+
+        set(0o744);
+        let target = now(&shown).unwrap();
+        assert_eq!(modes::with_bit(target.mode, 0o200, false), 0o544);
+        assert_eq!((target.uid, target.gid, target.can_mode), (shown.uid, shown.gid, true));
+
+        // A link has none of its own, and what it leads to is another file.
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), &path).unwrap();
+        assert!(now(&shown).is_none());
+    }
 
     #[test]
     fn the_grid_is_the_nine_bits_in_ls_order() {

@@ -128,6 +128,15 @@ impl Change {
             Change::Group(gid) => ("unix::gid", gid),
         }
     }
+
+    /// Whether it makes anything else of a file that has this `mode` and these owners.
+    pub fn changes(&self, mode: u32, uid: u32, gid: u32) -> bool {
+        match *self {
+            Change::Mode(new) => new & PERMISSION_BITS != mode & PERMISSION_BITS,
+            Change::Owner(new) => new != uid,
+            Change::Group(new) => new != gid,
+        }
+    }
 }
 
 /// Who this process is, as far as permission to change a file goes.
