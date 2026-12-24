@@ -7507,6 +7507,28 @@ def test_a_folder_not_read_on_a_refresh_keeps_its_rows_in_the_results():
 
 
 @NEEDS_KEYBOARD
+def test_the_results_may_be_left_while_they_are_read_again():
+    """The thread that read them again was called off and let go of the panel where it stood,
+    off the main thread: the application was gone with no word said."""
+    with App(**SEARCH_TREE) as app:
+        app.search("*.log; *.md", text="e")
+        found = _names(app)
+        assert "notes.md" in found
+        # Not as it was, so it is read again: no file that ends in this test's time.
+        with open(app.path("notes.md"), "w") as handle:
+            handle.write("x" * 65536)
+            handle.truncate(1 << 40)
+        app.press("r", mods=["ctrl"])
+        time.sleep(0.5)
+        assert _names(app) == found, "the refresh was over before it was left"
+        app.press("Left", mods=["alt"])
+        _wait_until(lambda: app.search_statuses() == [], "the results were never left")
+        time.sleep(1)
+        assert app.proc.poll() is None, "the application is gone"
+        assert "src" in app.panel_files(0)
+
+
+@NEEDS_KEYBOARD
 def test_nothing_is_copied_or_made_into_the_results():
     with App(**SEARCH_TREE) as app:
         app.search("*.txt")

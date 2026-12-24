@@ -859,6 +859,7 @@ fn read(
     cancellable: gio::Cancellable,
 ) {
     std::thread::spawn(move || {
+        let _over = crate::thread_pool::Over(&shared.over);
         for (position, (index, path, algorithm)) in work.into_iter().enumerate() {
             if cancellable.is_cancelled() {
                 break;
@@ -869,7 +870,6 @@ fn read(
             let Some(outcome) = read_one(&path, algorithm, &shared, &cancellable) else { break };
             shared.found.lock().unwrap().push((index, algorithm, outcome));
         }
-        shared.over.store(true, Ordering::Release);
     });
 }
 

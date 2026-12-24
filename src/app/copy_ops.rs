@@ -5,7 +5,6 @@ use crate::copy_plan::SymlinkMode;
 use crate::file_panel::FilePanel;
 use crate::progress_dialog::OperationOutcome;
 use gtk::ApplicationWindow;
-use gtk::glib;
 use gtk::glib::subclass::prelude::*;
 use gtk::prelude::*;
 use std::path::{Path, PathBuf};
@@ -738,11 +737,9 @@ impl AppWindow {
             title,
             footprint,
             move |id, progress| {
-                // The completion callback runs on the main thread but must be Send to get
-                // there. ThreadGuard is what makes that legal: it is Send for any T and grants
-                // access only from the creating thread, which is exactly where idle_add_once
-                // delivers. The reporter needs none of that — it is plain `Arc`s.
-                let window_guard = glib::thread_guard::ThreadGuard::new(parent_window);
+                // Only the main thread may touch it, which is where the completion callback
+                // runs. The reporter needs none of that — it is plain `Arc`s.
+                let window_guard = crate::thread_pool::Carried::new(parent_window);
                 let journal_target = arrival.folder.clone();
                 let asked = sources.len();
                 let began = crate::utils::now();

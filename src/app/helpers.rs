@@ -115,7 +115,7 @@ impl AppWindow {
 
         // Only the main thread may touch these; the guard carries them through the worker
         // to the idle callback, which runs there.
-        let back = glib::thread_guard::ThreadGuard::new((then, toast, looked));
+        let back = crate::thread_pool::Carried::new((then, toast, looked));
         crate::thread_pool::spawn_own("look", move || {
             let came =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&cancellable))).ok();
@@ -145,7 +145,7 @@ impl AppWindow {
         let footprint = crate::operations::Footprint::NoData;
         crate::operations::begin(kind, title, footprint, move |id, progress| {
             // Only the main thread may touch it; the guard carries it through the worker.
-            let then = glib::thread_guard::ThreadGuard::new(then);
+            let then = crate::thread_pool::Carried::new(then);
             let began = crate::utils::now();
             crate::thread_pool::spawn_own("operation", move || {
                 let came = work(&progress);

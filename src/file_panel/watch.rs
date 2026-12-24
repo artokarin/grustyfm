@@ -180,7 +180,7 @@ impl FilePanel {
         let path = self.current_path();
         let show_hidden = imp.show_hidden.get();
         let order = imp.sort_order.get();
-        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
+        let panel = crate::thread_pool::Carried::new(self.clone());
         let cancellable = gio::Cancellable::new();
         imp.watch_reading.replace(Some(cancellable.clone()));
 

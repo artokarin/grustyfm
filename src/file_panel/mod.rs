@@ -590,15 +590,15 @@ impl FilePanel {
 
         // The panel itself cannot be captured — it is not Send — so both the check and
         // the completion go through a guard.
-        let for_check = glib::thread_guard::ThreadGuard::new(self.clone());
-        let for_done = glib::thread_guard::ThreadGuard::new(self.clone());
+        let for_check = crate::thread_pool::Carried::new(self.clone());
+        let for_done = crate::thread_pool::Carried::new(self.clone());
         // What the entry says now, to tell later whether the user has typed into it since.
         let shown = imp.path_entry.text().to_string();
         // A navigation is exactly a read with somewhere to go back to; a refresh has none.
         // It is a visit once the read has succeeded, so a path that would not open is not
         // remembered.
         let visit = revert_to.is_some().then(|| path.to_path_buf());
-        let results = glib::thread_guard::ThreadGuard::new(results);
+        let results = crate::thread_pool::Carried::new(results);
 
         refresh_directory_async(
             path,

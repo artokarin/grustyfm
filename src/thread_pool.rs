@@ -12,8 +12,14 @@
 //! ours do not wait for each other. A task that panics is caught by the binding
 //! (`catch_unwind`), its message printed by the panic hook as anywhere else, and the
 //! thread goes on serving the pool.
+//!
+//! What only the main thread may touch, a window or a panel the answer is for, goes through a
+//! thread as [`Carried`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+
+use glib::thread_guard::ThreadGuard;
 
 static POOL: OnceLock<Option<glib::ThreadPool>> = OnceLock::new();
 
@@ -66,11 +72,83 @@ fn runner<F: FnOnce() + Send + 'static>(
     }
 }
 
+/// Says that a thread's work is over, by the flag whoever watches it looks at, when it is
+/// dropped: however the work ended. Said by the last line of it alone, a panic on the way left a
+/// window waiting for the answer for good.
+pub struct Over<'a>(pub &'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// What only the thread it was made on may touch, on its way through another one and back:
+/// glib's [`ThreadGuard`], but let go of on the way it goes home by itself.
+///
+/// The guard panics when it is dropped on another thread, and two of them dropped together end
+/// the process: a panic within a panic. A thread that returned early, its answer wanted no more,
+/// did that to the search's results. Nothing but this makes a guard (`clippy.toml`).
+pub struct Carried<T: 'static>(Option<ThreadGuard<T>>);
+
+impl<T: 'static> Carried<T> {
+    #[allow(clippy::disallowed_methods)] // The one place.
+    pub fn new(value: T) -> Self {
+        Self(Some(ThreadGuard::new(value)))
+    }
+
+    /// The value, on the thread it was made on; anywhere else this panics.
+    pub fn get_ref(&self) -> &T {
+        self.0.as_ref().expect("taken only as it is dropped").get_ref()
+    }
+
+    /// The value, on the thread it was made on; anywhere else this panics.
+    pub fn into_inner(mut self) -> T {
+        self.0.take().expect("taken only as it is dropped").into_inner()
+    }
+}
+
+impl<T: 'static> Drop for Carried<T> {
+    fn drop(&mut self) {
+        if let Some(guard) = self.0.take()
+            && !guard.is_owner()
+        {
+            glib::idle_add_once(move || drop(guard));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    /// Dropped on a thread, as by one that returned early, what was carried goes home and is let
+    /// go of there. glib's own guard panicked, and two of them at once ended the process.
+    #[test]
+    fn what_a_thread_drops_goes_home() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        struct Noted(Rc<Cell<u32>>);
+        impl Drop for Noted {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+
+        let let_go = Rc::new(Cell::new(0));
+        let both = [(); 2].map(|()| Carried::new(Noted(let_go.clone())));
+        // The main loop's part, played by this thread; no other test here runs one.
+        let context = glib::MainContext::default();
+        let _main = context.acquire().expect("nobody else runs the main loop");
+        std::thread::spawn(move || drop(both)).join().expect("nothing panicked");
+        assert_eq!(let_go.get(), 0, "let go of on another thread");
+        while let_go.get() < 2 {
+            context.iteration(true);
+        }
+    }
 
     #[test]
     fn every_task_is_run() {

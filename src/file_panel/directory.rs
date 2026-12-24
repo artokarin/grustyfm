@@ -767,9 +767,8 @@ const SNIFF_SIZE: u64 = 4096;
 /// magic — ~40 µs for a short text file, ~170 µs for an executable. `/usr/bin`, 3500 files
 /// with no extension, took 0.6 s, against a few milliseconds without; as a second pass its
 /// listing is on screen at once and the types fill in. A newer read cancels `cancellable`,
-/// and the rest is left unread. `on_done` reaches the main thread in any case — it may
-/// hold a `ThreadGuard`, which must not be dropped anywhere else — and is called only if
-/// nothing cancelled the work.
+/// and the rest is left unread. `on_done` is called on the main thread, and only if nothing
+/// cancelled the work.
 pub(super) fn sniff_types_async<F>(
     files: Vec<(PathBuf, String)>,
     cancellable: gio::Cancellable,

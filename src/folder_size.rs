@@ -43,6 +43,7 @@ impl Tally {
 /// `count_roots`, a folder root is one of the items too — what several selected rows want;
 /// a single folder's "contents" do not include the folder.
 pub fn count(roots: &[PathBuf], count_roots: bool, tally: &Tally, cancellable: &gio::Cancellable) {
+    let _over = crate::thread_pool::Over(&tally.done);
     let mut seen = HashSet::new();
     for root in roots {
         if cancellable.is_cancelled() {
@@ -61,7 +62,6 @@ pub fn count(roots: &[PathBuf], count_roots: bool, tally: &Tally, cancellable: &
             }
         }
     }
-    tally.done.store(true, Ordering::Release);
 }
 
 /// Counts what is under `root`, folder by folder: a loop over a stack of its own, not a

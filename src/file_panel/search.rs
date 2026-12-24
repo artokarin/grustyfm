@@ -367,6 +367,7 @@ impl<'a> Walk<'a> {
 /// Walks the tree under the query's root, depth first, into `progress`, and marks it done
 /// at the end — whatever the end.
 fn walk(query: &Query, progress: &Progress, cancellable: &gio::Cancellable) {
+    let _over = crate::thread_pool::Over(&progress.done);
     let mut walk = Walk::new(query, cancellable, None);
     let mut stack = vec![query.root.clone()];
     while let Some(dir) = stack.pop() {
@@ -379,7 +380,6 @@ fn walk(query: &Query, progress: &Progress, cancellable: &gio::Cancellable) {
         // Reversed, so the first comes off the stack first.
         stack.extend(looked.subfolders.into_iter().rev());
     }
-    progress.done.store(true, Ordering::Release);
 }
 
 /// What a refresh of results brings.
@@ -1048,8 +1048,8 @@ impl FilePanel {
         let known: HashMap<PathBuf, EntryData> =
             rows.into_iter().map(|row| (row.path.clone(), row)).collect();
         let query = run.query.clone();
-        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
-        let weak = glib::thread_guard::ThreadGuard::new(Rc::downgrade(&run));
+        let panel = crate::thread_pool::Carried::new(self.clone());
+        let weak = crate::thread_pool::Carried::new(Rc::downgrade(&run));
         // Not the run's cancellable: a search the user stopped is still refreshed. One of
         // its own, which the next refresh calls off, and a new search, and leaving the
         // results: a refresh nobody waits for any more is not left reading a server.
@@ -1064,9 +1064,6 @@ impl FilePanel {
         crate::thread_pool::spawn_own("search", move || {
             let folders: Vec<PathBuf> = folders.into_iter().collect();
             let again = search_again(&query, &folders, &known, &cancellable);
-            if cancellable.is_cancelled() {
-                return;
-            }
             glib::idle_add_once(move || {
                 let panel = panel.get_ref();
                 let shown = panel.imp().results.borrow().clone();
@@ -1098,8 +1095,8 @@ impl FilePanel {
     /// Reads the recent files again, and merges them: a file opened since comes in, one
     /// taken off the list goes, and the marks and the cursor stay.
     fn refresh_recent(&self, run: Rc<Run>) {
-        let panel = glib::thread_guard::ThreadGuard::new(self.clone());
-        let weak = glib::thread_guard::ThreadGuard::new(Rc::downgrade(&run));
+        let panel = crate::thread_pool::Carried::new(self.clone());
+        let weak = crate::thread_pool::Carried::new(Rc::downgrade(&run));
         read_recent(move |fresh| {
             let panel = panel.get_ref();
             let shown = panel.imp().results.borrow().clone();

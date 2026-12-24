@@ -149,7 +149,7 @@ impl AppWindow {
             .unwrap_or_default();
 
         let expected = pairs.len();
-        let ui = glib::thread_guard::ThreadGuard::new(parent_window.clone());
+        let ui = crate::thread_pool::Carried::new(parent_window.clone());
 
         crate::thread_pool::spawn_own("operation", move || {
             progress.start_checksum_phase(to_read);
@@ -187,9 +187,7 @@ impl AppWindow {
 
             progress.finish_checksum_phase();
 
-            // idle_add_once runs unconditionally, results or not: a ThreadGuard
-            // must be dropped on the thread that created it, and here we are on a
-            // worker thread.
+            // Whatever came of it: the operation is ended there.
             glib::idle_add_once(move || {
                 let parent_window = ui.into_inner();
                 let interrupted = verified < expected;

@@ -1930,7 +1930,7 @@ impl CopyOutcome {
 /// thread froze the window on a slow disk or a large tree, with no way to cancel — then
 /// the same worker carries it out, and the result comes back through `on_complete` on the
 /// main thread. Non-`Send` state that callback captures (the dialog, the panels) goes
-/// through a `ThreadGuard`.
+/// through a [`Carried`](crate::thread_pool::Carried).
 ///
 /// There used to be a third hop through the main thread in the middle, whose only job was
 /// to build a widget row per file and *then* take the reporter, because the reporter

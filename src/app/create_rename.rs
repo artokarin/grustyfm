@@ -386,7 +386,7 @@ impl AppWindow {
                 // and the journal knew of nowhere to undo it from.
                 Ok(renamed) => ended(Ok(crate::gfile::path_of(&renamed))),
                 Err(error) if error.matches(gio::IOErrorEnum::Exists) => {
-                    let ended = glib::thread_guard::ThreadGuard::new(ended);
+                    let ended = crate::thread_pool::Carried::new(ended);
                     crate::thread_pool::spawn_own("rename", move || {
                         // Nothing cancels F2: the question about it is closed.
                         let cancellable = gio::Cancellable::new();

@@ -808,7 +808,7 @@ impl AppWindow {
             title,
             footprint,
             move |id, progress| {
-                let ui = glib::thread_guard::ThreadGuard::new(window);
+                let ui = crate::thread_pool::Carried::new(window);
                 crate::thread_pool::spawn_own("operation", move || {
                     let run = Self::carry_out_moves(&planned, tally, &progress, write_mode, &files);
                     glib::idle_add_once(move || {

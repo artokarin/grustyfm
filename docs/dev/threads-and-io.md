@@ -121,7 +121,7 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
 - **These D-Bus calls are the one kind of I/O that does not go to the thread pool.**
   `g_dbus_connection_call` is already asynchronous and driven by the main loop, so its
   callback is `FnOnce` without `Send` and arrives on the main thread — which is what lets
-  it touch widgets directly, with no `ThreadGuard`.
+  it touch widgets directly, with no guard.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
 - **File operations**: whatever is in the operations' list on a thread of its own (`thread_pool::spawn_own`); the short ones — a listing, the wastebasket's included, with the read's cancellable — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
@@ -137,7 +137,16 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   not open (`reading_reverts_to`); it used to leave the panel standing on a path that was
   not there. So does another navigation (`Revert::of`): the panel goes back to the folder it
   last read, not to the one it had only set out for, whose path then stood over the old rows.
-  Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
+- **What only the main thread may touch goes through a thread as `thread_pool::Carried`.**
+  Callbacks must be `Send`, and `FilePanel` or `gtk::Window` is not. glib's own `ThreadGuard`
+  does it too, but **panics when it is dropped on another thread**, and two of them dropped
+  together end the process, a panic within a panic: the thread that read a search's results
+  again returned early once it was called off, and leaving the results at that moment took the
+  application down. `Carried` goes home by itself when it is let go of, and `clippy.toml`
+  refuses the bare guard.
+- **A flag that says a thread is over is raised by `thread_pool::Over`**, as it is dropped: the
+  last line of the work does not run after a panic, and the window that watched the flag waited
+  for good.
 - **Sequencing**: a move asks all its questions first, on the main thread, and then carries out the whole list on its operation's thread (`ask_about_moves`, `carry_out_moves` in `move_ops.rs`); there is no chain of completion callbacks any more
 - **The panel says when it is working, after a delay** (`set_loading` and
   `show_loading_after_a_moment` in [mod.rs](../../src/file_panel/mod.rs)). A `GtkSpinner` sits in

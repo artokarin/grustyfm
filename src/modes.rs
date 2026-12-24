@@ -308,12 +308,12 @@ pub fn apply_to_contents(
     walk: &Walk,
     cancellable: &gio::Cancellable,
 ) {
+    let _over = crate::thread_pool::Over(&walk.done);
     match crate::within::Within::new(root, cancellable) {
         Ok(within) => walk_folder(root, within, modes, walk, cancellable),
         Err(error) if !cancellable.is_cancelled() => walk.fail(root, error),
         Err(_) => {}
     }
-    walk.done.store(true, Ordering::Release);
 }
 
 /// What [`walk_folder`] has still to do: a folder to go through, or a mode to set.
