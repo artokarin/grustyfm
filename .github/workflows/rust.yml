@@ -1,10 +1,19 @@
 name: Rust
 
+# The notes alone build nothing and test nothing.
 on:
   push:
     branches: [ "master" ]
+    paths-ignore: [ "**.md", "docs/**" ]
   pull_request:
     branches: [ "master" ]
+    paths-ignore: [ "**.md", "docs/**" ]
+
+# A push stops the run of the one before it: it is the newer code whose result is waited for,
+# and a run is hours of the machines' time.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # Reading the repository is all any job here needs.
 permissions:

@@ -114,8 +114,7 @@ cargo test                                  # unit tests, headless
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
 # GUI tests on X11, under Xvfb (~25 min)
-env -u WAYLAND_DISPLAY GRUSTYFM_GUI_KEYBOARD=1 XDG_RUNTIME_DIR="$(mktemp -d)" xvfb-run -a \
-  dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; pytest tests/gui/ -v'
+tests/gui/x11-session.sh pytest tests/gui/ -v
 ```
 
 The GUI tests drive the real application over AT-SPI and look widgets up by

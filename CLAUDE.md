@@ -196,11 +196,11 @@ to exist on the machine — see "the locale is pinned" in tests/gui/CLAUDE.md �
 cargo test                                  # unit tests, headless
 env -u DBUS_SESSION_BUS_ADDRESS cargo test  # ...as CI runs them: no session bus
 
-# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 339 passed.
+# GUI tests on Wayland — a headless GNOME Shell of their own, full set, ~25 min → 356 passed.
 # What a GNOME 50 session is; see "the Wayland run" in tests/gui/CLAUDE.md.
 tests/gui/wayland-session.sh pytest tests/gui/ -v
 
-# GUI tests on X11 — the legacy run, full set, ~26 min → 334 passed, 5 skipped (clicks on
+# GUI tests on X11 — the legacy run, full set, ~26 min → 351 passed, 5 skipped (clicks on
 # toolbar buttons, whose place on the screen only the Wayland run knows:
 # `widget_points_supported`).
 # The runtime directory of its own is what the archive tests need; on 24.04 the single
@@ -335,12 +335,12 @@ history, which was written anew for it (2026-12-17 and 2026-12-23).
 `tracing` messages, `assert!`/`expect`/test exceptions — and the user-visible strings
 too, which are the msgids. Russian lives in [po/ru.po](po/ru.po) and nowhere else.
 
-Two exceptions a grep for Cyrillic will turn up, both deliberate:
+Cyrillic is right in two places, and a grep for it should turn up nothing else:
 
-- `sanitize_string_for_gtk`'s test uses `"Привет"` — non-ASCII input is the point of
-  that case.
-- One doc comment in [replace_dialog.rs](src/app/replace_dialog.rs) quotes a string that
-  used to be assembled from fragments, to explain why it no longer is.
+- **in what a test feeds the code** or finds in the interface, where letters past ASCII are
+  the point: names of files, texts searched, the labels the GUI tests look widgets up by;
+- **quoted, in a comment or a note** — a letter, a word, a label as the screen has it — where
+  the note is about that very text: "ё" between "е" and "ж", "1,5 КБ".
 
 **The licence is GPL-3.0-or-later** — the text in [LICENSE](LICENSE), the notice in the
 README, `license` in `Cargo.toml`, `gtk::License::Gpl30` in the About dialog. Every source
@@ -367,6 +367,8 @@ note away and put a code comment in.
   `msgfmt --check` of every catalogue, on Ubuntu, cached by `Swatinem/rust-cache`; and
   `cargo deny check` ([deny.toml](deny.toml): licences, RustSec advisories, duplicates,
   sources — an advisory that is not ours to fix goes into its `ignore` with the reason).
+  **A push stops the run of the one before it** (`concurrency`), and one of notes alone
+  (`**.md`, `docs/**`) starts none.
   **The toolchain is pinned to 1.94** in the workflow, so that a new release's lints turn
   nothing red; raise it by hand, with the local one. The workflow reads the repository
   and nothing more (`permissions: contents: read`). **The build runs on both Ubuntus**,
