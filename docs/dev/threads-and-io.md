@@ -135,7 +135,9 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   the keyboard stays in the list. A refresh while a navigation is still being read — a slow
   server — calls that read off and takes over where it would go back to should the folder
   not open (`reading_reverts_to`); it used to leave the panel standing on a path that was
-  not there. Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
+  not there. So does another navigation (`Revert::of`): the panel goes back to the folder it
+  last read, not to the one it had only set out for, whose path then stood over the old rows.
+  Callbacks must be `Send`, so non-`Send` state (`FilePanel`, `gtk::Window`) is passed through `glib::thread_guard::ThreadGuard` — which also **panics if dropped on another thread**, so every path that takes one must reach the main thread
 - **Sequencing**: a move asks all its questions first, on the main thread, and then carries out the whole list on its operation's thread (`ask_about_moves`, `carry_out_moves` in `move_ops.rs`); there is no chain of completion callbacks any more
 - **The panel says when it is working, after a delay** (`set_loading` and
   `show_loading_after_a_moment` in [mod.rs](../../src/file_panel/mod.rs)). A `GtkSpinner` sits in

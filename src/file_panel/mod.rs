@@ -210,8 +210,8 @@ mod imp {
         pub finished_generation: Cell<u64>,
         /// Where the navigation being read would go back to, and the results it would put
         /// back, should the folder not open — while that read is in flight. A read started
-        /// meanwhile with nowhere of its own to go back to (a refresh, the hidden files
-        /// switch) calls the navigation's off, and takes this over in its place.
+        /// meanwhile (a refresh, another navigation) calls the navigation's off, and takes
+        /// this over in its place.
         pub(in crate::file_panel) reading_reverts_to: RefCell<Option<super::Revert>>,
         /// The history as it stood before the navigation about to be read, which moved it:
         /// put back should the folder not open. Set by the navigations, taken by the read.
@@ -432,6 +432,18 @@ pub(in crate::file_panel) struct Revert {
     history: Option<NavigationHistory>,
 }
 
+impl Revert {
+    /// What a read goes back to: where it was `asked` from — or, begun while a navigation was
+    /// still being read, where that one, now `called_off`, would have gone back to.
+    ///
+    /// The panel is told to stand in a folder before the folder is read. A navigation from one
+    /// not read yet, failing, went back to that one: its path over the rows of the folder
+    /// before it, and F7 and F5 went where nobody was looking.
+    fn of(called_off: Option<Revert>, asked: Option<Revert>) -> Option<Revert> {
+        called_off.or(asked)
+    }
+}
+
 glib::wrapper! {
     pub struct FilePanel(ObjectSubclass<imp::FilePanel>)
         @extends gtk::Box, gtk::Widget,
@@ -544,9 +556,9 @@ impl FilePanel {
     /// avoid — so the question is put to the read itself, and the answer undoes the move.
     /// `results` is the search the panel showed there, if it showed one: put back too.
     ///
-    /// A read with neither, started while a navigation is still being read — a refresh
-    /// pressed while a slow server answers — calls that one off and takes over both, or a
-    /// folder that would not open left the panel standing in it.
+    /// Started while a navigation is still being read — a refresh pressed while a slow server
+    /// answers, or another folder opened — it calls that one off and takes over both
+    /// ([`Revert::of`]): the folder the panel was last seen in is where it goes back to.
     fn read_directory_into_model(
         &self,
         path: &Path,
@@ -557,10 +569,9 @@ impl FilePanel {
         let imp = self.imp();
         let in_flight = imp.listing_generation.get() != imp.finished_generation.get();
         let history = imp.history_before.take().filter(|_| revert_to.is_some());
-        let reverting = match imp.reading_reverts_to.take() {
-            Some(reverting) if revert_to.is_none() && in_flight => Some(reverting),
-            _ => revert_to.map(|path| Revert { path, results, history }),
-        };
+        let called_off = imp.reading_reverts_to.take().filter(|_| in_flight);
+        let asked = revert_to.map(|path| Revert { path, results, history });
+        let reverting = Revert::of(called_off, asked);
         imp.reading_reverts_to.replace(reverting.clone());
         let (revert_to, results) = match reverting {
             Some(Revert { path, results, .. }) => (Some(path), results),
@@ -945,5 +956,36 @@ impl FilePanel {
             self.navigate_to_path_no_history(&home_path);
             info!("Navigated to home directory after volume unmount");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn from(path: &str) -> Option<Revert> {
+        let history = NavigationHistory::new(Place::Folder(PathBuf::from(path)));
+        Some(Revert { path: PathBuf::from(path), results: None, history: Some(history) })
+    }
+
+    /// Where a read goes back to: the path, and the folder the history then stands at.
+    fn of(called_off: Option<Revert>, asked: Option<Revert>) -> Option<(PathBuf, PathBuf)> {
+        let revert = Revert::of(called_off, asked)?;
+        let history = revert.history.expect("no history was kept");
+        let Some(Place::Folder(at)) = history.entries().last() else { panic!("no folder") };
+        Some((revert.path, at.clone()))
+    }
+
+    /// From `/a`, `/a/b` was begun, and before it was read, `/a/c`, which will not open: the
+    /// panel still shows the rows of `/a`, so that is where it goes back to, history and all.
+    #[test]
+    fn a_navigation_that_fails_goes_back_to_the_last_folder_read() {
+        let a = Some((PathBuf::from("/a"), PathBuf::from("/a")));
+        assert_eq!(of(from("/a"), from("/a/b")), a);
+        // A refresh meanwhile, which has nowhere of its own to go back to.
+        assert_eq!(of(from("/a"), None), a);
+        // Nothing was being read: where it was begun from.
+        assert_eq!(of(None, from("/a")), a);
+        assert!(of(None, None).is_none());
     }
 }
