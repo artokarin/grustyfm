@@ -283,8 +283,22 @@ pub(crate) struct List {
 /// binary mode) and `SHA256 (name) = digest` — names escaped as it escapes them. Each
 /// line's algorithm is its own, by the tag or the length. A signed list's armour is
 /// skipped: Fedora's `CHECKSUM` files are clearsigned.
+///
+/// What `sha256sum --zero` writes ends each line, and so the list, in a zero, with the names as
+/// they are. Anywhere else a zero is in no name there can be, and that line is not understood:
+/// taken for a part of the name, it ended the thread that read the files, and the window waited
+/// for it for good.
 pub(crate) fn parse_list(text: &[u8]) -> List {
     let mut list = List::default();
+    if let Some(text) = text.strip_suffix(b"\0") {
+        for line in text.split(|byte| *byte == 0) {
+            match parse_line(line) {
+                Some(entry) => list.entries.push(entry),
+                None => list.not_understood += 1,
+            }
+        }
+        return list;
+    }
     let mut lines =
         text.split(|byte| *byte == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
     while let Some(line) = lines.next() {
@@ -318,6 +332,9 @@ pub(crate) fn parse_list(text: &[u8]) -> List {
 }
 
 fn parse_line(line: &[u8]) -> Option<ListEntry> {
+    if line.contains(&0) {
+        return None;
+    }
     parse_gnu_line(line).or_else(|| parse_bsd_line(line))
 }
 
@@ -683,6 +700,20 @@ mod tests {
             algorithms,
             [Algorithm::Sha256, Algorithm::Md5, Algorithm::Sha256, Algorithm::Md5]
         );
+        assert_eq!(list.not_understood, 1);
+    }
+
+    #[test]
+    fn a_list_ended_by_zeros_is_read_as_one_and_a_zero_elsewhere_is_no_name() {
+        let digest = "a".repeat(64);
+        let list = parse_list(format!("{digest}  a.txt\0{digest} *b\nc.txt\0").as_bytes());
+        let names: Vec<&Path> = list.entries.iter().map(|entry| entry.name.as_path()).collect();
+        assert_eq!(names, [Path::new("a.txt"), Path::new("b\nc.txt")]);
+        assert_eq!(list.not_understood, 0);
+
+        let list = parse_list(format!("{digest}  a\0.txt\n{digest}  b.txt\n").as_bytes());
+        let names: Vec<&Path> = list.entries.iter().map(|entry| entry.name.as_path()).collect();
+        assert_eq!(names, [Path::new("b.txt")]);
         assert_eq!(list.not_understood, 1);
     }
 

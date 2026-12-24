@@ -629,13 +629,14 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     another length switches the toggle. Of several files only the one it matches is marked.
   - **"Save…"** asks where with `gtk::FileDialog` (beside the files; out of an archive, by
     the archive), offers `<file>.sha256` or `<folder>.sha256`, and writes coreutils' own
-    form, its escapes included — a unit test runs `sha256sum` on such names and compares.
+    form, its escapes included — a unit test runs `sha256sum` on such names and compares. A
+    link of that name is replaced, not written through (`gfile::write_whole`).
     Greyed while a file has no digest: a list without it would pass a check.
   - **"Verify the checksums"** is offered for one file named as a list is
     (`is_list_name`: `SHA256SUMS`, `*.sha256`, Fedora's `*-CHECKSUM`, …). GNU's form and
     BSD's, each line in its own algorithm, names relative to the list's folder as
     `sha256sum -c` takes them, a clearsigned list's armour skipped; non-UTF-8 names survive,
-    the list being read as bytes. The same window, with the list's algorithm under its
+    the list being read as bytes; and one ended by zeros, as `sha256sum --zero` writes it. The same window, with the list's algorithm under its
     title, and below the rows a line per kind of outcome, each in its colour — all of it red
     made "1 file matches" read as trouble.
 - **Deleting past the wastebasket** ([delete_ops.rs](../../src/app/delete_ops.rs)) is Shift+F8,

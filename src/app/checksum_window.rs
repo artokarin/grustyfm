@@ -804,17 +804,12 @@ impl Checker {
         let text = checksum::format_list(&self.digests(), &folder);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let written =
-                file.replace_contents_future(text, None, false, gio::FileCreateFlags::NONE).await;
+            let written = gfile::write_whole(&file, text).await;
             let Some(checker) = weak.upgrade() else { return };
-            match written {
-                Ok(_) => {
-                    checker.toast(&tr!("The checksums are saved to \"{}\"", file.parse_name()))
-                }
-                Err((_, error)) => {
-                    checker.toast(&tr!("Could not save the checksums: {}", error.message()))
-                }
-            }
+            checker.toast(&match written {
+                Ok(()) => tr!("The checksums are saved to \"{}\"", file.parse_name()),
+                Err(error) => tr!("Could not save the checksums: {}", error.message()),
+            });
         });
     }
 

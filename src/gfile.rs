@@ -1314,6 +1314,15 @@ pub fn replace(
     })
 }
 
+/// Writes `contents` as the whole of `file`, in the place of what is there. A link there is
+/// replaced, as [`replace`] does it: a list of checksums saved over one was written into the
+/// file it led to.
+pub async fn write_whole(file: &gio::File, contents: Vec<u8>) -> Result<(), glib::Error> {
+    let flags = gio::FileCreateFlags::REPLACE_DESTINATION;
+    let written = file.replace_contents_future(contents, None, false, flags).await;
+    written.map(|_| ()).map_err(|(_, error)| error)
+}
+
 /// Opens a new file at `path` for writing: `g_file_create`, 0600 as [`replace`] makes one.
 /// Refused with `AlreadyExists` where anything is there already, a link included — which
 /// is the point: a file this made is one nobody else had, and the only kind a copy that
@@ -2230,6 +2239,29 @@ mod tests {
                 let _ = std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir_all(&path));
             }
         }
+    }
+
+    /// Saved over a link, a file takes the link's place; what the link led to is another file.
+    #[test]
+    fn a_file_written_whole_replaces_a_link_and_not_what_it_leads_to() {
+        let dir = tmp();
+        let (report, link) = (dir.path().join("report"), dir.path().join("a.sha256"));
+        std::fs::write(&report, b"the report").unwrap();
+        std::os::unix::fs::symlink(&report, &link).unwrap();
+
+        let context = glib::MainContext::new();
+        for text in [b"a digest", b"and more"] {
+            context
+                .with_thread_default(|| {
+                    context.block_on(write_whole(&gio::File::for_path(&link), text.to_vec()))
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(std::fs::read(&link).unwrap(), text);
+        }
+
+        assert!(!link.is_symlink());
+        assert_eq!(std::fs::read(&report).unwrap(), b"the report");
     }
 
     #[test]
