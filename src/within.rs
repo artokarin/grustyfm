@@ -485,6 +485,7 @@ fn look_at(folder: BorrowedFd, name: &CStr) -> io::Result<Info> {
         file_id: Some(format!("l{device}:{}", stat.stx_ino)),
         modified: Some(moment(stat.stx_mtime)),
         created: (stat.stx_mask & BTIME != 0).then(|| moment(stat.stx_btime)),
+        names: Some(stat.stx_nlink),
     })
 }
 

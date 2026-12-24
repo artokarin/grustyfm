@@ -74,6 +74,8 @@ pub struct Info {
     /// that is done to a thing changes it, a folder filled or emptied included. This machine's
     /// disks keep it; most servers do not.
     pub created: Option<Modified>,
+    /// Under how many names a file is there, its hard links, where that is known.
+    pub names: Option<u32>,
 }
 
 impl Info {
@@ -156,7 +158,7 @@ pub struct Modified {
 }
 
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
-                                standard::is-volatile,unix::mode,unix::uid,unix::gid,\
+                                standard::is-volatile,unix::mode,unix::uid,unix::gid,unix::nlink,\
                                 id::filesystem,id::file,\
                                 time::modified,time::modified-usec,time::modified-nsec,\
                                 time::created,time::created-usec,time::created-nsec";
@@ -483,6 +485,7 @@ fn info_of(info: &gio::FileInfo) -> Info {
         file_id: string("id::file"),
         modified: moment("time::modified", "time::modified-usec", "time::modified-nsec"),
         created: moment("time::created", "time::created-usec", "time::created-nsec"),
+        names: info.has_attribute("unix::nlink").then(|| info.attribute_uint32("unix::nlink")),
     }
 }
 
@@ -1886,6 +1889,7 @@ mod tests {
             file_id: None,
             modified,
             created,
+            names: None,
         };
         for kind in [Kind::File, Kind::Dir, Kind::Symlink] {
             let seen = info(kind, 10, at(100), at(90));

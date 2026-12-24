@@ -41,6 +41,7 @@ use crate::journal::{self, Item, Journalled, Kind, Operation};
 use crate::links;
 use crate::operations;
 use crate::progress_dialog::{MultiFileProgressReporter, OperationOutcome, Steps};
+use crate::within::{self, Within};
 
 use super::AppWindow;
 use super::delete_ops::Doomed;
@@ -717,16 +718,25 @@ fn remove_new_folder(item: &Item, cancellable: &gio::Cancellable) -> Result<(), 
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
-    if at(folder, name, cancellable)?.kind != gfile::Kind::Dir {
-        return Err(tr!("\"{}\" is not a folder any more", name));
-    }
-    gfile::delete(folder, cancellable).map_err(|error| match error.kind() {
+    let is_folder = |now: &gfile::Info| now.kind == gfile::Kind::Dir;
+    delete_only(folder, is_folder, cancellable).map_err(|error| match error.kind() {
         std::io::ErrorKind::DirectoryNotEmpty => {
             tr!("The folder \"{}\" is not empty any more", name)
         }
         std::io::ErrorKind::NotFound => not_there(name),
+        _ if within::is_another(&error) => tr!("\"{}\" is not a folder any more", name),
         _ => error.to_string(),
     })
+}
+
+/// Deletes what is at `path` if it `is_it`, looked at right before: what an undo made sure of a
+/// moment ago may be something else by now ([`Within::delete`]). Blocking.
+fn delete_only(
+    path: &Path,
+    is_it: impl FnOnce(&gfile::Info) -> bool + Send + 'static,
+    cancellable: &gio::Cancellable,
+) -> std::io::Result<()> {
+    Within::around(path, cancellable)?.delete(path, is_it, cancellable)
 }
 
 fn links_removed(count: usize) -> String {
@@ -755,30 +765,46 @@ fn remove_symlink(item: &Item, cancellable: &gio::Cancellable) -> Result<(), Str
         .map(|relative| links::link_text(folder, target, relative, &folders, cancellable))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
-    if !info.symlink_target.is_some_and(|holds| made.contains(&holds)) {
-        return Err(tr!(
-            "The link \"{}\" is kept: it leads elsewhere than the one that was made",
-            name
-        ));
-    }
-    gfile::delete(link, cancellable).map_err(|error| error.to_string())
+    let is_made = move |now: &gfile::Info| {
+        now.symlink_target.as_ref().is_some_and(|holds| made.contains(holds))
+    };
+    delete_only(link, is_made, cancellable).map_err(|error| {
+        if within::is_another(&error) {
+            tr!("The link \"{}\" is kept: it leads elsewhere than the one that was made", name)
+        } else {
+            error.to_string()
+        }
+    })
 }
 
 /// Deletes a hard link the operation made — only while the file it was made to is still
 /// there and still the same file, so that the data keeps a name. Blocking.
+///
+/// The file itself is to be in its place, and the data to have another name than the link's. The
+/// number alone, asked about through links, said yes of a link to the hard link that had come in
+/// the place of the original, or in the place of its folder: the data had one name left then, and
+/// it was deleted.
 fn remove_hard_link(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String> {
     let (Some(original), Some(link)) = (&item.from, &item.to) else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     let name = name_in(&item.to_title);
     at(link, name, cancellable)?;
-    if !gfile::same_file(original, link, cancellable) {
-        return Err(tr!(
-            "The link \"{}\" is kept: the original file was deleted or replaced, and the data may be left only in this link",
-            name
-        ));
-    }
-    gfile::delete(link, cancellable).map_err(|error| error.to_string())
+    let first = gfile::query(original, false, cancellable).ok();
+    let first = first.filter(|info| info.kind == gfile::Kind::File).and_then(|info| info.file_id);
+    let is_second_name = move |now: &gfile::Info| {
+        first.is_some() && now.file_id == first && now.names.is_some_and(|names| names > 1)
+    };
+    delete_only(link, is_second_name, cancellable).map_err(|error| {
+        if within::is_another(&error) {
+            tr!(
+                "The link \"{}\" is kept: the original file was deleted or replaced, and the data may be left only in this link",
+                name
+            )
+        } else {
+            error.to_string()
+        }
+    })
 }
 
 /// Puts what was restored back into the wastebasket. Blocking.
@@ -787,6 +813,9 @@ fn trash_again(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
     at(restored, name_in(&item.to_title), cancellable)?;
+    if let Some(disk) = crate::mounts::inside([restored.as_path()]).concat().first() {
+        return Err(within::another_disk_at(disk).to_string());
+    }
     gfile::trash(restored, cancellable).map_err(|error| error.to_string())
 }
 
@@ -997,6 +1026,34 @@ mod tests {
         std::fs::write(&original, "new").unwrap();
         assert!(remove_hard_link(&made(&original, &link), &gfile::never()).is_err());
         assert!(link.exists());
+    }
+
+    /// A link to the hard link, come in the place of the original or of the folder it was in, reads
+    /// as the same file: undone, the data lost its last name.
+    #[test]
+    fn a_hard_link_with_the_datas_last_name_stays_whatever_leads_to_it() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (was_in, is_in) = (tmp.path().join("was"), tmp.path().join("is"));
+        std::fs::create_dir_all(&was_in).unwrap();
+        std::fs::create_dir_all(&is_in).unwrap();
+        let (original, link) = (was_in.join("a.txt"), is_in.join("a.txt"));
+        std::fs::write(&original, "data").unwrap();
+        std::fs::hard_link(&original, &link).unwrap();
+        let undo = || remove_hard_link(&made(&original, &link), &gfile::never());
+
+        std::fs::remove_file(&original).unwrap();
+        symlink(&link, &original).unwrap();
+        assert!(undo().is_err());
+        // Nor with a third name somewhere: what is in the original's place leads to nothing then.
+        std::fs::hard_link(&link, tmp.path().join("third")).unwrap();
+        assert!(undo().is_err());
+        std::fs::remove_file(tmp.path().join("third")).unwrap();
+
+        std::fs::remove_dir_all(&was_in).unwrap();
+        symlink(&is_in, &was_in).unwrap();
+        assert!(undo().is_err());
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "data");
     }
 
     /// Called off in the middle, an undo leaves the rest as they were, and says nothing of
