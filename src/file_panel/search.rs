@@ -78,9 +78,9 @@ pub(super) struct Progress {
     /// What the panel's list holds first, in as many entries as it has taken, then what it has
     /// yet to take. See [`Progress::take`] and [`Progress::keep`].
     found: Mutex<Vec<EntryData>>,
-    /// Rows a refresh brought into the list while the walk went on, by path: the walk comes to
-    /// some of them itself, later, and they are in the list already.
-    ahead: Mutex<HashSet<PathBuf>>,
+    /// Rows a refresh brought into the list while the walk went on: the walk comes to some of
+    /// them itself, later, and they are in the list already.
+    ahead: Mutex<Ahead>,
     /// The folder being read.
     at: Mutex<PathBuf>,
     /// Folders that could not be listed.
@@ -88,6 +88,15 @@ pub(super) struct Progress {
     /// Folders of the rows that the last refresh could not read: their rows stay as they were.
     not_read_again: AtomicU64,
     done: AtomicBool,
+}
+
+/// See [`Progress::ahead`].
+#[derive(Default)]
+struct Ahead {
+    paths: HashSet<PathBuf>,
+    /// How many entries the record began with then, those rows themselves: only what comes after
+    /// them may be one of them again. A list built anew takes the record from its start.
+    from: usize,
 }
 
 impl Progress {
@@ -98,12 +107,15 @@ impl Progress {
         let mut found = self.found.lock().unwrap();
         let start = taken.min(found.len());
         let end = (start + at_most).min(found.len());
-        if ahead.is_empty() {
+        if ahead.paths.is_empty() {
             return (found[start..end].to_vec(), found.len() - end);
         }
         let mut next = found.split_off(start);
         let left = next.split_off(end - start);
-        next.retain(|entry| !ahead.contains(&entry.path));
+        let mut at = start..end;
+        next.retain(|entry| {
+            at.next().is_some_and(|at| at < ahead.from) || !ahead.paths.contains(&entry.path)
+        });
         found.extend(next.iter().cloned());
         let more = left.len();
         found.extend(left);
@@ -120,9 +132,10 @@ impl Progress {
         let start = taken.min(found.len());
         let mut left = found.split_off(start);
         left.retain(|entry| !shown.contains(&entry.path));
+        let from = rows.len();
         *found = rows;
         found.append(&mut left);
-        *ahead = if more_to_come { shown } else { HashSet::new() };
+        *ahead = if more_to_come { Ahead { paths: shown, from } } else { Ahead::default() };
     }
 }
 
@@ -324,7 +337,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let kind = info.file_type();
-            if kind == gio::FileType::Directory {
+            if kind == gio::FileType::Directory && !self.skipped.contains(&path) {
                 looked.subfolders.push(path.clone());
             }
             if !self.query.matches_name(&name_key(&display_name)) {
@@ -1233,9 +1246,18 @@ mod tests {
         // Nothing found since, and the end told by the count.
         assert_eq!(progress.take(5, 10).1, 0);
 
+        // Come back to through the history, the list takes the record from its start: all of it.
+        assert_eq!(names(&progress.take(0, 10).0), ["b", "c", "e", "d", "f"]);
+        // In parts too, and what the walk comes to again is still passed over.
+        find("c");
+        find("g");
+        assert_eq!(names(&progress.take(0, 2).0), ["b", "c"]);
+        assert_eq!(names(&progress.take(2, 10).0), ["e", "d", "f", "g"]);
+        assert_eq!(names(&progress.found.lock().unwrap()), ["b", "c", "e", "d", "f", "g"]);
+
         // Over, and refreshed with not all of it taken: the rest is still to come.
         progress.keep(4, ["b", "c"].map(entry).to_vec(), false);
-        assert_eq!(names(&progress.take(2, 10).0), ["f"]);
+        assert_eq!(names(&progress.take(2, 10).0), ["f", "g"]);
     }
 
     fn tree() -> tempfile::TempDir {
@@ -1400,6 +1422,22 @@ mod tests {
         for place in ["/proc", "/sys", "/dev", "/run/user/1000", "/home/u/projects"] {
             assert!(skipped.contains(&crate::admin::path_of(Path::new(place)).unwrap()), "{place}");
         }
+    }
+
+    /// ...and does not walk into them: read through gvfs, a folder told only which places they
+    /// were, and `/proc` was searched to its end.
+    #[test]
+    fn a_folder_read_through_gvfs_does_not_lead_into_the_skipped_places() {
+        let tmp = tree();
+        let query = query(tmp.path(), named(""));
+        let cancellable = gio::Cancellable::new();
+        let mut walk = Walk::new(&query, &cancellable, None);
+        walk.skipped = vec![tmp.path().join("src")];
+
+        let looked = walk.remote_folder(tmp.path(), &mut |_| {});
+
+        assert!(looked.failed.is_none());
+        assert!(!looked.subfolders.contains(&tmp.path().join("src")), "{:?}", looked.subfolders);
     }
 
     #[test]
