@@ -190,7 +190,7 @@ mod imp {
         pub show_hidden: Cell<bool>,
         // Narrower than the other fields: the types themselves are private to file_panel
         pub(in crate::file_panel) history: RefCell<NavigationHistory>,
-        pub(in crate::file_panel) mount_state: RefCell<MountState<String>>,
+        pub(in crate::file_panel) mount_state: RefCell<MountState<gio::Volume>>,
         /// The archives being opened, by their paths.
         pub(in crate::file_panel) archives_opening: RefCell<MountState<PathBuf>>,
         pub updating_dropdown: Cell<bool>,

@@ -466,9 +466,12 @@ impl FilePanel {
             .unwrap_or_default()
     }
 
-    /// The position of the volume with the given name, as the dropdown counts them.
-    fn index_of_volume(&self, name: &str) -> Option<u32> {
-        self.dropdown_items().iter().position(|item| item.name() == name).map(|index| index as u32)
+    /// The position of `volume`, as the dropdown counts them.
+    fn index_of_volume(&self, volume: &gio::Volume) -> Option<u32> {
+        self.dropdown_items()
+            .iter()
+            .position(|item| item.volume().as_ref() == Some(volume))
+            .map(|index| index as u32)
     }
 
     /// The volume a path lives on: the one whose root is the longest prefix of it.
@@ -643,20 +646,23 @@ impl FilePanel {
             #[weak(rename_to = panel)]
             self,
             move |_monitor, mount| {
-                let mount_name = mount.name().to_string();
                 panel.update_volumes();
 
-                let waiting = panel.imp().mount_state.borrow_mut().finish_mounting(&mount_name);
-                if let Some(waiting) = waiting {
-                    // About to go there — unless the panel has gone elsewhere since.
-                    if panel.is_current_address(waiting.get())
-                        && let Some(index) = panel.index_of_volume(&mount_name)
-                    {
-                        let imp = panel.imp();
-                        imp.updating_dropdown.set(true);
-                        imp.volumes_dropdown.set_selected(index);
-                        imp.updating_dropdown.set(false);
-                    }
+                // Not in the `if let` below, which would hold the state to its end: choosing the
+                // row draws it, and that asks the state.
+                let waiting = mount.volume().and_then(|volume| {
+                    let waiting = panel.imp().mount_state.borrow_mut().finish_mounting(&volume)?;
+                    Some((volume, waiting))
+                });
+                // About to go there — unless the panel has gone elsewhere since.
+                if let Some((volume, waiting)) = waiting
+                    && panel.is_current_address(waiting.get())
+                    && let Some(index) = panel.index_of_volume(&volume)
+                {
+                    let imp = panel.imp();
+                    imp.updating_dropdown.set(true);
+                    imp.volumes_dropdown.set_selected(index);
+                    imp.updating_dropdown.set(false);
                 }
 
                 panel.refresh_volume_rows();
@@ -701,15 +707,14 @@ impl FilePanel {
         let imp = self.imp();
         let generation = self.next_address_generation();
 
-        let already = imp.mount_state.borrow().waiting_for(volume_name);
+        let already = imp.mount_state.borrow().waiting_for(volume);
         if let Some(waiting) = already {
             // Being mounted already, and picked again: it is wanted again, wherever the panel
             // has been since.
             waiting.set(generation);
             return;
         }
-        let waiting =
-            imp.mount_state.borrow_mut().start_mounting(volume_name.to_owned(), generation);
+        let waiting = imp.mount_state.borrow_mut().start_mounting(volume.clone(), generation);
 
         // Redraw so the spinner shows up
         let current_selected = dropdown.selected();
@@ -733,7 +738,7 @@ impl FilePanel {
                 gtk::MountOperation::new(panel.root().and_downcast::<gtk::Window>().as_ref());
             let result = volume.mount_future(gio::MountMountFlags::NONE, Some(&operation)).await;
 
-            panel.imp().mount_state.borrow_mut().finish_mounting(&volume_name);
+            panel.imp().mount_state.borrow_mut().finish_mounting(&volume);
             panel.refresh_volume_rows();
 
             match result {
@@ -897,22 +902,16 @@ impl FilePanel {
         let Some(path) = path else {
             return false;
         };
-        let path_str = path.to_string_lossy();
 
-        // System filesystems. Mounts inside /home are left alone — those may well be
-        // the user's own. /run/media holds removable media, not housekeeping mounts.
-        if path_str.starts_with("/proc")
-            || path_str.starts_with("/sys")
-            || path_str.starts_with("/dev")
-            || (path_str.starts_with("/run") && !path.starts_with("/run/media"))
-            || path_str.starts_with("/tmp")
-            || path_str == "/"
-        {
-            return true;
+        // System filesystems, by the folder and not by the letters: a disk may well be mounted
+        // in `/development`. Mounts inside /home are left alone — those may well be the user's
+        // own. /run/media holds removable media, not housekeeping mounts.
+        if ["/proc", "/sys", "/dev", "/run", "/tmp"].iter().any(|system| path.starts_with(system)) {
+            return !path.starts_with("/run/media");
         }
 
         // The home directory is already there as an entry of its own
-        path_str == glib::home_dir().to_string_lossy()
+        path == Path::new("/") || path == glib::home_dir()
     }
 
     /// Whether an unmounted volume is worth showing.
@@ -930,12 +929,14 @@ impl FilePanel {
     pub(super) fn bind_volume_common(
         w: &VolumeRowWidgets,
         volume_item: &VolumeItem,
-        mount_state: &RefCell<MountState<String>>,
+        mount_state: &RefCell<MountState<gio::Volume>>,
     ) {
         w.icon.set_icon_name(Some(Self::get_volume_icon(volume_item)));
         w.label.set_text(&volume_item.name());
 
-        let is_mounting = mount_state.borrow().waiting_for(&volume_item.name()).is_some();
+        let is_mounting = volume_item
+            .volume()
+            .is_some_and(|volume| mount_state.borrow().waiting_for(&volume).is_some());
         w.spinner.set_visible(is_mounting);
         if is_mounting {
             w.spinner.start();
@@ -1249,6 +1250,17 @@ mod tests {
     #[test]
     fn a_real_drive_is_offered() {
         for path in ["/media/usb", "/mnt/backup", "/home/u/projects"] {
+            assert!(
+                !FilePanel::is_system_path(Some(Path::new(path))),
+                "{path} should be in the list"
+            );
+        }
+    }
+
+    /// The rule went by the letters: a disk mounted beside `/dev` or `/tmp` was in no list.
+    #[test]
+    fn a_folder_called_somewhat_like_a_system_one_is_offered() {
+        for path in ["/development", "/tmp-data", "/system", "/runs/2026", "/process"] {
             assert!(
                 !FilePanel::is_system_path(Some(Path::new(path))),
                 "{path} should be in the list"

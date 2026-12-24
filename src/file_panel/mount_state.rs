@@ -12,9 +12,12 @@ use std::rc::Rc;
 /// The same picked again while it is being mounted makes it a later one.
 pub(super) type Waiting = Rc<Cell<u64>>;
 
-/// What is being mounted by this panel — volumes by their names, archives by their paths — and
+/// What is being mounted by this panel — volumes and archives, the latter by their paths — and
 /// what waits for each: so that we navigate into one only in response to the user's own action
 /// here.
+///
+/// A volume is itself the key, not its name: two sticks without labels are both "16 GB Volume",
+/// and the second picked while the first was being mounted was taken for the first.
 pub(super) struct MountState<K> {
     in_progress: HashMap<K, Waiting>,
 }
