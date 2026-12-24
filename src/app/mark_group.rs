@@ -147,9 +147,9 @@ impl AppWindow {
         );
 
         dialog.show();
+        alert.set_focus(Some(&entry));
         alert.present(Some(self));
         // The last pattern selected: typing replaces it, Enter takes it again.
-        alert.set_focus(Some(&entry));
         entry.select_region(0, -1);
     }
 }

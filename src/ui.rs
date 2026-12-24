@@ -87,6 +87,10 @@ const FRAME_MARGIN_HORIZONTAL: i32 = 16;
 /// here.
 ///
 /// Looked at once the main loop is idle: a button closes the question first and answers then.
+///
+/// What is to have the keyboard is named **before** the question is shown, with `set_focus`:
+/// named after, libadwaita 1.5.0 looks for a widget that a dialog in a window of its own does
+/// not have, and a `Gtk-CRITICAL` goes to the log each time.
 #[allow(clippy::disallowed_methods)]
 pub fn question(heading: &str, body: &str) -> adw::AlertDialog {
     let dialog = adw::AlertDialog::new(Some(heading), Some(body).filter(|body| !body.is_empty()));
@@ -97,13 +101,65 @@ pub fn question(heading: &str, body: &str) -> adw::AlertDialog {
         let (dialog, answered) = (dialog.clone(), Rc::clone(&answered));
         glib::idle_add_local_once(move || {
             if !answered.get() && !dialog.is_mapped() {
-                let response = dialog.close_response();
-                let detail = glib::Quark::from_str(&response);
-                dialog.emit_by_name_with_details::<()>("response", detail, &[&response]);
+                respond(&dialog, &dialog.close_response());
             }
         });
     });
     dialog
+}
+
+/// Has a question that holds `content` be wide enough for paths: libadwaita gives one the width
+/// its answers take, and a path in that showed its end alone.
+pub fn widen(content: &impl IsA<gtk::Widget>) {
+    content.set_size_request(440, -1);
+}
+
+/// A question that **stays up while its answer is carried out** — a server being connected, a
+/// folder made — so that what was typed is there still when that fails. `content` is what is
+/// filled in. It goes by its close response, given for Escape and for the window manager's X as
+/// well, or when told to: [`close_form`].
+///
+/// libadwaita has one property for this, `can-close`: with it off, a button gives its response
+/// and the dialog stays. But Escape and the X then make a `close-attempt` and nothing more, and
+/// a button makes one too, before its response. So an attempt that no response has followed by
+/// the time the main loop is idle is answered here with the close response.
+pub fn form(heading: &str, body: &str, content: &impl IsA<gtk::Widget>) -> adw::AlertDialog {
+    let dialog = question(heading, body);
+    widen(content);
+    dialog.set_extra_child(Some(content));
+    dialog.set_can_close(false);
+    let answered = Rc::new(Cell::new(false));
+    let noted = Rc::clone(&answered);
+    dialog.connect_response(None, move |dialog, response| {
+        noted.set(true);
+        if response == dialog.close_response() {
+            close_form(dialog);
+        }
+    });
+    dialog.connect_close_attempt(move |dialog| {
+        answered.set(false);
+        let (dialog, answered) = (dialog.clone(), Rc::clone(&answered));
+        glib::idle_add_local_once(move || {
+            if !answered.get() && dialog.is_mapped() {
+                respond(&dialog, &dialog.close_response());
+            }
+        });
+    });
+    dialog
+}
+
+/// Takes down a [`form`]. Only one still shown: libadwaita 1.5.0 keeps a pointer to the window it
+/// had.
+pub fn close_form(dialog: &adw::AlertDialog) {
+    if dialog.is_mapped() {
+        dialog.force_close();
+    }
+}
+
+/// Has `dialog` give `response`, as if its button had been pressed.
+fn respond(dialog: &adw::AlertDialog, response: &str) {
+    let detail = glib::Quark::from_str(response);
+    dialog.emit_by_name_with_details::<()>("response", detail, &[&response]);
 }
 
 /// Whether a modal window of ours other than `except` is up: a question or a message the user
@@ -143,23 +199,6 @@ pub fn toast(message: &str) -> adw::Toast {
     adw::Toast::builder().title(message).use_markup(false).build()
 }
 
-/// A modal dialog window, transient for `parent`.
-pub fn dialog_window(
-    parent: &impl IsA<gtk::Window>,
-    title: &str,
-    width: i32,
-    height: i32,
-) -> gtk::Window {
-    gtk::Window::builder()
-        .transient_for(parent)
-        .modal(true)
-        .title(title)
-        .default_width(width)
-        .default_height(height)
-        .resizable(false)
-        .build()
-}
-
 /// The vertical box a dialog puts its contents in, margins already set.
 pub fn content_box() -> gtk::Box {
     let content = gtk::Box::new(Orientation::Vertical, 12);
@@ -168,13 +207,6 @@ pub fn content_box() -> gtk::Box {
     content.set_margin_start(CONTENT_MARGIN);
     content.set_margin_end(CONTENT_MARGIN);
     content
-}
-
-/// The row a dialog puts its buttons in, pushed to the trailing edge.
-pub fn button_row() -> gtk::Box {
-    let buttons = gtk::Box::new(Orientation::Horizontal, 6);
-    buttons.set_halign(gtk::Align::End);
-    buttons
 }
 
 /// A titled group around `child`, with the inner margins the dialogs all use.
@@ -310,27 +342,6 @@ fn bind_list_row(row: &gtk::Box, list_row: &ListRow) {
     }
 }
 
-/// Wraps a callback so that only the first answer reaches it.
-///
-/// What this is for: a dialog whose callback carries the state of an operation has to be
-/// answered exactly once. Every button answers and then closes the window, and the window
-/// closing is itself an answer — so without this, wiring `close_request` to send
-/// `Cancel` would fire a second time on top of the button that had just been pressed, and
-/// a double click on a button would start the operation twice.
-///
-/// `Fn` rather than `FnOnce` because that is what `connect_clicked` and
-/// `connect_close_request` take; the `Cell` is what makes it answer once anyway. Main
-/// thread only, which is where every GTK callback runs.
-pub fn answer_once<T: 'static>(callback: impl Fn(T) + 'static) -> impl Fn(T) {
-    let answered = Cell::new(false);
-    move |value: T| {
-        if answered.replace(true) {
-            return;
-        }
-        callback(value);
-    }
-}
-
 /// Whether the key being handled is `key` with exactly `modifiers` held, on any layout.
 ///
 /// Comparing the keyval a controller hands over is not enough for a chord: it is the keyval
@@ -346,34 +357,4 @@ pub fn is_chord(
         .current_event()
         .and_then(|event| event.downcast::<gtk::gdk::KeyEvent>().ok())
         .is_some_and(|event| event.matches(key, modifiers) == gtk::gdk::KeyMatch::Exact)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::rc::Rc;
-
-    /// The property the conflict dialog depends on: the window closing behind a button
-    /// that was already pressed must not answer a second time.
-    #[test]
-    fn answer_once_passes_the_first_answer_and_swallows_the_rest() {
-        let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let recorder = Rc::clone(&seen);
-        let answer = answer_once(move |value: u32| recorder.borrow_mut().push(value));
-
-        answer(1);
-        answer(2);
-        answer(3);
-
-        assert_eq!(*seen.borrow(), vec![1]);
-    }
-
-    #[test]
-    fn answer_once_calls_nothing_until_it_is_answered() {
-        let seen = Rc::new(Cell::new(0));
-        let recorder = Rc::clone(&seen);
-        let _answer = answer_once(move |_: ()| recorder.set(recorder.get() + 1));
-
-        assert_eq!(seen.get(), 0);
-    }
 }

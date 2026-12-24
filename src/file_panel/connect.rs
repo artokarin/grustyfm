@@ -17,6 +17,8 @@
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{Box, Button, Image, Label, Orientation, Separator};
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::path::Path;
 use tr::tr;
 use tracing::{debug, warn};
@@ -25,6 +27,66 @@ use crate::location::Target;
 use crate::remote;
 
 use super::FilePanel;
+
+/// The connect dialog's answers.
+const CANCEL: &str = "cancel";
+const GO: &str = "go";
+
+/// What the connect dialog holds: the address, and a line under it that says the server is being
+/// reached, or why it was not.
+#[derive(Clone)]
+struct ConnectForm {
+    entry: gtk::Entry,
+    status: Box,
+    spinner: gtk::Spinner,
+    line: Label,
+}
+
+impl ConnectForm {
+    fn new(prompt: &str) -> Self {
+        let entry = gtk::Entry::new();
+        entry.set_activates_default(true);
+        // An example rather than an explanation: the shape of the answer is the whole
+        // thing that has to be conveyed, and one line of it says more than a paragraph.
+        entry.set_placeholder_text(Some("sftp://server/folder"));
+        entry.update_property(&[gtk::accessible::Property::Label(prompt)]);
+
+        let spinner = gtk::Spinner::new();
+        let line = Label::new(None);
+        line.set_xalign(0.0);
+        line.set_wrap(true);
+        line.add_css_class("caption");
+        let status = Box::new(Orientation::Horizontal, 6);
+        status.append(&spinner);
+        status.append(&line);
+        status.set_visible(false);
+        Self { entry, status, spinner, line }
+    }
+
+    /// Mounting sftp can take seconds, and until it answers there is nothing to see but a
+    /// window that ignores its own button.
+    fn connecting(&self) {
+        self.entry.set_sensitive(false);
+        self.line.remove_css_class("error");
+        self.say(&tr!("Connecting to the server..."), true);
+    }
+
+    fn failed(&self, message: &str) {
+        self.entry.set_sensitive(true);
+        self.line.add_css_class("error");
+        self.say(message, false);
+        // Greyed, the field lost the keyboard.
+        self.entry.grab_focus();
+        self.entry.set_position(-1);
+    }
+
+    fn say(&self, message: &str, busy: bool) {
+        self.line.set_text(message);
+        self.spinner.set_visible(busy);
+        self.spinner.set_spinning(busy);
+        self.status.set_visible(!message.is_empty());
+    }
+}
 
 impl FilePanel {
     /// Fills the network menu in, and keeps it filled in.
@@ -255,172 +317,88 @@ impl FilePanel {
     /// questions to the user itself, and gvfsd remembers the answers. All this dialog
     /// collects is where to go.
     pub(super) fn show_connect_dialog(&self) {
-        let parent = self.root().and_downcast::<gtk::Window>();
+        let prompt = tr!("Address of the server:");
+        let form = ConnectForm::new(&prompt);
+        let content = Box::new(Orientation::Vertical, 6);
+        content.append(&form.entry);
+        content.append(&form.status);
 
-        let dialog = gtk::Window::builder()
-            .title(tr!("Connect to a server"))
-            .modal(true)
-            .default_width(420)
-            .resizable(false)
-            .build();
-        if let Some(parent) = parent.as_ref() {
-            dialog.set_transient_for(Some(parent));
-        }
+        let dialog = crate::ui::form(&tr!("Connect to a server"), &prompt, &content);
+        dialog.add_responses(&[(CANCEL, &tr!("Cancel")), (GO, &tr!("Connect"))]);
+        dialog.set_response_appearance(GO, adw::ResponseAppearance::Suggested);
+        dialog.set_response_enabled(GO, false);
+        dialog.set_default_response(Some(GO));
+        dialog.set_close_response(CANCEL);
 
-        let main_box = crate::ui::content_box();
-
-        let label = Label::new(Some(&tr!("Address of the server:")));
-        label.set_halign(gtk::Align::Start);
-        main_box.append(&label);
-
-        let entry = gtk::Entry::new();
-        entry.set_hexpand(true);
-        entry.set_activates_default(true);
-        // An example rather than an explanation: the shape of the answer is the whole
-        // thing that has to be conveyed, and one line of it says more than a paragraph.
-        entry.set_placeholder_text(Some("sftp://server/folder"));
-        main_box.append(&entry);
-
-        let error_label = Label::new(None);
-        error_label.set_halign(gtk::Align::Start);
-        error_label.set_wrap(true);
-        error_label.set_visible(false);
-        error_label.add_css_class("error");
-        main_box.append(&error_label);
-
-        let button_box = crate::ui::button_row();
-
-        let spinner = gtk::Spinner::new();
-        spinner.set_visible(false);
-
-        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
-        let connect_button = gtk::Button::with_label(&tr!("Connect"));
-        connect_button.add_css_class("suggested-action");
-
-        button_box.append(&spinner);
-        button_box.append(&cancel_button);
-        button_box.append(&connect_button);
-        main_box.append(&button_box);
-
-        dialog.set_child(Some(&main_box));
-
-        cancel_button.connect_clicked(glib::clone!(
+        form.entry.connect_changed(glib::clone!(
             #[weak]
             dialog,
-            move |_| dialog.close()
+            move |entry| dialog.set_response_enabled(GO, !entry.text().trim().is_empty())
         ));
-
-        let connect = glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            #[weak]
-            dialog,
-            #[weak]
-            entry,
-            #[weak]
-            error_label,
-            #[weak]
-            spinner,
-            #[weak]
-            connect_button,
-            move || {
-                let typed = entry.text().trim().to_string();
-                if typed.is_empty() {
-                    return;
-                }
-
-                let (uri, landing) = match panel.interpret_typed(&typed) {
-                    None => return,
-                    // An address written out is taken at its word, `sftp://host/`
-                    // included; only `host:` alone asks for the server as such.
-                    Some(Target::Remote { uri, landing }) => (uri, landing),
-                    // A path, not an address. Going there is still the friendliest
-                    // reading of what was typed, and it costs nothing.
-                    Some(Target::Local(path)) => {
-                        panel.navigate_to(&path);
-                        dialog.close();
-                        return;
-                    }
-                };
-
-                // Mounting sftp can take seconds, and until it answers there is nothing
-                // to see but a window that ignores its own button.
-                error_label.set_visible(false);
-                connect_button.set_sensitive(false);
-                entry.set_sensitive(false);
-                spinner.set_visible(true);
-                spinner.start();
-
-                // Closed while the server is being reached, the window leaves the panel free
-                // to go elsewhere.
-                let generation = panel.next_address_generation();
-                let dialog_window = dialog.clone().upcast::<gtk::Window>();
-                remote::open(
-                    &uri,
-                    Some(&dialog_window),
-                    landing,
-                    glib::clone!(
-                        // Strong, every one of them, and that is the fix rather than an
-                        // oversight. These used to be `#[weak]`: closing the window while
-                        // the mount was still running made every upgrade fail, and
-                        // `glib::clone!` then skips the body entirely — navigation
-                        // included. The share finished mounting in gvfs, the panel never
-                        // went there, and nobody was told. Nothing owns this closure but
-                        // the one-shot future behind `remote::open`, so a strong capture
-                        // closes no cycle; it is dropped the moment the callback returns.
-                        #[strong]
-                        panel,
-                        #[strong]
-                        dialog,
-                        #[strong]
-                        entry,
-                        #[strong]
-                        error_label,
-                        #[strong]
-                        spinner,
-                        #[strong]
-                        connect_button,
-                        move |result| {
-                            spinner.stop();
-                            spinner.set_visible(false);
-                            connect_button.set_sensitive(true);
-                            entry.set_sensitive(true);
-
-                            match result {
-                                Ok(path) => {
-                                    if panel.is_current_address(generation) {
-                                        panel.navigate_to(&path);
-                                    }
-                                    dialog.close();
-                                }
-                                // The window stays open on failure: the address is
-                                // usually nearly right, and retyping it from nothing
-                                // would be a poor answer to a typo. Once the user has
-                                // closed it themselves there is nowhere in it to write,
-                                // so the panel says it instead of nobody saying it.
-                                Err(error) => match error.message() {
-                                    Some(message) if dialog.is_visible() => {
-                                        error_label.set_text(&message);
-                                        error_label.set_visible(true);
-                                    }
-                                    Some(message) => panel.report_error(&message),
-                                    None => warn!("The user cancelled the connection"),
-                                },
-                            }
-                        }
-                    ),
-                );
-            }
+        let entry = form.entry.clone();
+        dialog.connect_response(
+            Some(GO),
+            glib::clone!(
+                #[weak(rename_to = panel)]
+                self,
+                move |dialog, _| panel.connect_from(dialog, &form)
+            ),
         );
 
-        connect_button.connect_clicked(glib::clone!(
-            #[strong]
-            connect,
-            move |_| connect()
-        ));
-        entry.connect_activate(move |_| connect());
+        dialog.set_focus(Some(&entry));
+        dialog.present(Some(self));
+    }
 
-        dialog.present();
-        entry.grab_focus();
+    /// Goes where the connect dialog's field says, and closes the dialog once there is where to
+    /// go.
+    fn connect_from(&self, dialog: &adw::AlertDialog, form: &ConnectForm) {
+        let (uri, landing) = match self.interpret_typed(form.entry.text().trim()) {
+            None => return,
+            // An address written out is taken at its word, `sftp://host/`
+            // included; only `host:` alone asks for the server as such.
+            Some(Target::Remote { uri, landing }) => (uri, landing),
+            // A path, not an address. Going there is still the friendliest
+            // reading of what was typed, and it costs nothing.
+            Some(Target::Local(path)) => {
+                crate::ui::close_form(dialog);
+                self.navigate_to(&path);
+                return;
+            }
+        };
+        form.connecting();
+        dialog.set_response_enabled(GO, false);
+
+        // Closed while the server is being reached, the window leaves the panel free
+        // to go elsewhere.
+        let generation = self.next_address_generation();
+        let window = dialog.root().and_downcast::<gtk::Window>();
+        // Strong, every one of them, and that is the fix rather than an oversight. These used
+        // to be `#[weak]`: closing the window while the mount was still running made every
+        // upgrade fail, and `glib::clone!` then skips the body entirely — navigation included.
+        // The share finished mounting in gvfs, the panel never went there, and nobody was told.
+        // Nothing owns this closure but the one-shot future behind `remote::open`, so a strong
+        // capture closes no cycle; it is dropped the moment the callback returns.
+        let (panel, dialog, form) = (self.clone(), dialog.clone(), form.clone());
+        remote::open(&uri, window.as_ref(), landing, move |result| match result {
+            Ok(path) => {
+                crate::ui::close_form(&dialog);
+                if panel.is_current_address(generation) {
+                    panel.navigate_to(&path);
+                }
+            }
+            // The window stays open on failure: the address is usually nearly right, and
+            // retyping it from nothing would be a poor answer to a typo. Once the user has
+            // closed it themselves there is nowhere in it to write, so the panel says it
+            // instead of nobody saying it.
+            Err(error) if dialog.is_mapped() => {
+                dialog.set_response_enabled(GO, true);
+                // Nothing to say when the user closed the password prompt.
+                form.failed(&error.message().unwrap_or_default());
+            }
+            Err(error) => match error.message() {
+                Some(message) => panel.report_error(&message),
+                None => warn!("The user cancelled the connection"),
+            },
+        });
     }
 }

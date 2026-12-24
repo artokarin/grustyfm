@@ -27,7 +27,9 @@ use std::time::Duration;
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Switch, gio, glib};
+use gtk::{ApplicationWindow, gio, glib};
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use tr::tr;
 
 use crate::aside::Latest;
@@ -68,6 +70,10 @@ enum Start {
     Link(Box<dyn FnOnce(bool, Arrival)>),
 }
 
+/// The dialog's answers.
+const CANCEL: &str = "cancel";
+const GO: &str = "go";
+
 /// How long the typing has to rest before the path is asked about.
 const SETTLE: Duration = Duration::from_millis(150);
 
@@ -87,38 +93,34 @@ enum Verdict {
     Server,
 }
 
-/// A copy's or a move's switches.
+/// A copy's or a move's options.
 struct TransferSwitches {
-    checksum: Switch,
-    direct: Switch,
-    direct_label: gtk::Label,
+    checksum: adw::SwitchRow,
+    direct: adw::SwitchRow,
     /// No progress window: for this transfer only, from the setting's choice.
-    background: Switch,
-    links_skip: gtk::CheckButton,
-    links_follow: gtk::CheckButton,
+    background: adw::SwitchRow,
+    /// Which of [`LINKS`].
+    links: adw::ComboRow,
 }
 
-/// A symbolic link's switch: the path in it relative.
-struct RelativeSwitch {
-    switch: Switch,
-    label: gtk::Label,
-}
+/// What a copy may do with symbolic links, in the order its row lists it.
+const LINKS: [SymlinkMode; 3] =
+    [SymlinkMode::Preserve, SymlinkMode::Skip, SymlinkMode::FollowFiles];
 
 /// The dialog's state, shared by its handlers.
 struct Dialog {
     purpose: Purpose,
-    window: glib::WeakRef<gtk::Window>,
+    dialog: glib::WeakRef<adw::AlertDialog>,
     sources: Vec<Named>,
     /// The panel the files go to by default: it reads what is typed.
     panel: FilePanel,
     entry: gtk::Entry,
     /// What the path will do, or why it will not.
     verdict: gtk::Label,
-    go: gtk::Button,
     /// A copy's or a move's; `None` for a link.
     switches: Option<TransferSwitches>,
-    /// A symbolic link's; `None` for anything else.
-    relative: Option<RelativeSwitch>,
+    /// A symbolic link's, the path in it relative; `None` for anything else.
+    relative: Option<adw::SwitchRow>,
     /// Bumped with every edit: a verdict on older text is dropped when it arrives.
     generation: Cell<u64>,
     /// The question about the text as it is: the next edit makes it of no use.
@@ -238,19 +240,18 @@ impl AppWindow {
             Purpose::Link(LinkKind::Hard) => tr!("Make a hard link"),
         };
 
-        let window = ui::dialog_window(parent_window, &title, 500, -1);
-        let main_box = ui::content_box();
-
-        // The path, labelled by the prompt: a screen reader reads the field so.
-        let info_label = gtk::Label::new(Some(&prompt));
-        info_label.set_halign(gtk::Align::Start);
-        main_box.append(&info_label);
+        // In a context of its own: the shortcuts window's "Move" is a noun in Russian.
+        let go_label = match purpose {
+            Purpose::Transfer(Transfer::Copy) => tr!("Copy"),
+            Purpose::Transfer(Transfer::Move) => tr!("button" => "Move"),
+            Purpose::Link(_) => tr!("Create"),
+        };
 
         let entry = gtk::Entry::new();
         entry.set_text(&crate::utils::format_path_for_display(target_dir));
         entry.set_activates_default(true);
-        entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[info_label.upcast_ref()])]);
-        main_box.append(&entry);
+        // What a screen reader calls the field: the question above is no label of it.
+        entry.update_property(&[gtk::accessible::Property::Label(&prompt)]);
 
         let verdict = gtk::Label::new(None);
         verdict.set_halign(gtk::Align::Start);
@@ -258,17 +259,15 @@ impl AppWindow {
         verdict.set_wrap(true);
         verdict.add_css_class("caption");
         verdict.set_visible(false);
-        main_box.append(&verdict);
+
+        let path_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        path_box.append(&entry);
+        path_box.append(&verdict);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        content.append(&path_box);
 
         // The file list (when there is more than one)
         if count > 1 {
-            let heading = gtk::Label::new(Some(&match purpose {
-                Purpose::Transfer(Transfer::Copy) => tr!("Files to copy"),
-                Purpose::Transfer(Transfer::Move) => tr!("Files to move"),
-                Purpose::Link(_) => tr!("What the links will lead to"),
-            }));
-            heading.set_halign(gtk::Align::Start);
-            main_box.append(&heading);
             let rows = sources
                 .iter()
                 .map(|source| ui::ListRow {
@@ -280,45 +279,32 @@ impl AppWindow {
                     detail: None,
                 })
                 .collect();
-            main_box.append(&ui::short_list(rows));
+            content.append(&ui::short_list(rows));
         }
 
         let (switches, relative) = match purpose {
             Purpose::Transfer(transfer) => {
-                (Some(transfer_options(parent_window, transfer, &main_box)), None)
+                (Some(transfer_options(parent_window, transfer, &content)), None)
             }
             Purpose::Link(LinkKind::Symbolic) => {
-                (None, Some(relative_option(parent_window, &main_box)))
+                (None, Some(relative_option(parent_window, &content)))
             }
             Purpose::Link(LinkKind::Hard) => (None, None),
         };
 
-        // Buttons
-        let button_box = ui::button_row();
-        let cancel_button = gtk::Button::with_label(&tr!("Cancel"));
-        // In a context of its own: the shortcuts window's "Move" is a noun in Russian.
-        let go_label = match purpose {
-            Purpose::Transfer(Transfer::Copy) => tr!("Copy"),
-            Purpose::Transfer(Transfer::Move) => tr!("button" => "Move"),
-            Purpose::Link(_) => tr!("Create"),
-        };
-        let go = gtk::Button::with_label(&go_label);
-        go.add_css_class("suggested-action");
-        button_box.append(&cancel_button);
-        button_box.append(&go);
-        main_box.append(&button_box);
-
-        window.set_child(Some(&main_box));
-        window.set_default_widget(Some(&go));
+        let form = ui::form(&title, &prompt, &content);
+        form.add_responses(&[(CANCEL, &tr!("Cancel")), (GO, &go_label)]);
+        form.set_response_appearance(GO, adw::ResponseAppearance::Suggested);
+        form.set_default_response(Some(GO));
+        form.set_close_response(CANCEL);
 
         let dialog = Rc::new(Dialog {
             purpose,
-            window: window.downgrade(),
+            dialog: form.downgrade(),
             sources: sources.to_vec(),
             panel: target_panel.clone(),
             entry: entry.clone(),
             verdict,
-            go: go.clone(),
             switches,
             relative,
             generation: Cell::new(0),
@@ -328,48 +314,34 @@ impl AppWindow {
             start: RefCell::new(Some(start)),
         });
 
+        // Weak: the dialog holds the field, and is held by the form's answer alone.
         entry.connect_changed(glib::clone!(
-            #[strong]
+            #[weak]
             dialog,
             move |_| dialog.edited()
         ));
         if let Some(relative) = &dialog.relative {
             // The line under the path says what the link will hold: said again at once.
-            relative.switch.connect_active_notify(glib::clone!(
+            relative.connect_active_notify(glib::clone!(
                 #[weak]
                 dialog,
                 move |_| dialog.judge_again()
             ));
         }
-        go.connect_clicked(glib::clone!(
-            #[strong]
-            dialog,
-            move |_| dialog.go()
-        ));
-        cancel_button.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            move |_| window.close()
-        ));
-
-        window.connect_close_request(glib::clone!(
-            #[weak]
-            dialog,
-            #[upgrade_or]
-            glib::Propagation::Proceed,
-            move |_| {
-                dialog.asks.no_more();
-                dialog.closed.cancel();
-                glib::Propagation::Proceed
-            }
-        ));
 
         // Judged at once, without the pause: the path the dialog opens with may already be
         // refused — the folder the files are in, when both panels show it.
         dialog.judge_now(dialog.generation.get());
 
-        window.present();
-        entry.grab_focus();
+        form.connect_response(None, move |_, response| match response {
+            GO => dialog.go(),
+            _ => {
+                dialog.asks.no_more();
+                dialog.closed.cancel();
+            }
+        });
+        form.set_focus(Some(&entry));
+        form.present(Some(parent_window));
         entry.set_position(-1);
     }
 }
@@ -379,117 +351,92 @@ impl AppWindow {
 fn transfer_options(
     parent_window: &ApplicationWindow,
     transfer: Transfer,
-    main_box: &gtk::Box,
+    content: &gtk::Box,
 ) -> TransferSwitches {
     let moving = transfer == Transfer::Move;
     let defaults = parent_window
         .downcast_ref::<AppWindow>()
         .map(|window| window.transfer_options(transfer))
         .unwrap_or_default();
+    let switch =
+        |title: String, active: bool| adw::SwitchRow::builder().title(title).active(active).build();
 
     // In the background, or with the progress window: the setting's choice, changed
     // here for this transfer alone.
-    let background_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let background_label = gtk::Label::new(Some(&if moving {
-        tr!("Move in the background")
-    } else {
-        tr!("Copy in the background")
-    }));
-    background_label.set_halign(gtk::Align::Start);
-    background_label.set_hexpand(true);
-    let background = Switch::new();
-    background.set_active(defaults.background);
-    background.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
-        background_label.upcast_ref()
-    ])]);
-    background_box.append(&background_label);
-    background_box.append(&background);
+    let in_background =
+        if moving { tr!("Move in the background") } else { tr!("Copy in the background") };
+    let background = switch(in_background, defaults.background);
+    let checksum = switch(tr!("Verify checksums after copying (MD5)"), defaults.verify_checksums);
+    let direct = switch(
+        tr!("Write directly to the disk, bypassing the cache"),
+        defaults.write_mode == WriteMode::Direct,
+    );
+    let links = adw::ComboRow::builder()
+        .title(tr!("Symbolic links"))
+        // Too long an answer to stand beside the title. Before the list, or it is not written
+        // until the choice changes (libadwaita 1.5 and 1.9 alike).
+        .use_subtitle(true)
+        .model(&gtk::StringList::new(&[
+            &tr!("symbolic links, in a copy's options" => "Copy as links"),
+            &tr!("symbolic links, in a copy's options" => "Do not copy"),
+            &tr!("symbolic links, in a copy's options" =>
+                "Copy the files they lead to, skip links to folders"),
+        ]))
+        .build();
+    let chosen = LINKS.iter().position(|mode| *mode == defaults.symlink_mode);
+    links.set_selected(chosen.unwrap_or_default() as u32);
 
-    let checksum_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let checksum_label = gtk::Label::new(Some(&tr!("Verify checksums after copying (MD5):")));
-    checksum_label.set_halign(gtk::Align::Start);
-    checksum_label.set_hexpand(true);
-    let checksum = Switch::new();
-    checksum.set_active(defaults.verify_checksums);
-    checksum.set_tooltip_text(Some(&tr!("Turn on file integrity checking with MD5")));
-    checksum_box.append(&checksum_label);
-    checksum_box.append(&checksum);
-
-    // Writing past the page cache
-    let direct_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let direct_label =
-        gtk::Label::new(Some(&tr!("Write directly to the disk, bypassing the cache")));
-    direct_label.set_halign(gtk::Align::Start);
-    direct_label.set_hexpand(true);
-    let direct = Switch::new();
-    direct.set_active(defaults.write_mode == WriteMode::Direct);
-    direct_box.append(&direct_label);
-    direct_box.append(&direct);
-
-    let options_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    options_box.append(&background_box);
+    let rows = adw::PreferencesGroup::new();
+    rows.set_margin_top(6);
+    rows.add(&background);
     if !moving {
-        options_box.append(&checksum_box);
+        rows.add(&checksum);
     }
-    options_box.append(&direct_box);
-
-    // How symbolic links are treated
-    let links_preserve = gtk::CheckButton::with_label(&tr!("Copy as links"));
-    let links_skip = gtk::CheckButton::with_label(&tr!("Skip"));
-    let links_follow = gtk::CheckButton::with_label(&tr!("Follow (files), skip (directories)"));
-    links_skip.set_group(Some(&links_preserve));
-    links_follow.set_group(Some(&links_preserve));
-    match defaults.symlink_mode {
-        SymlinkMode::Preserve => links_preserve.set_active(true),
-        SymlinkMode::Skip => links_skip.set_active(true),
-        SymlinkMode::FollowFiles => links_follow.set_active(true),
-    }
+    rows.add(&direct);
     if !moving {
-        let links_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        links_box.append(&links_preserve);
-        links_box.append(&links_skip);
-        links_box.append(&links_follow);
-        options_box.append(&ui::framed(&tr!("Symbolic links"), &links_box));
+        rows.add(&links);
     }
 
     // Folded away, every time: most transfers take the defaults.
-    let options_heading = if moving { tr!("Move options") } else { tr!("Copy options") };
-    let options = gtk::Expander::new(Some(&options_heading));
-    options_box.set_margin_top(8);
-    options.set_child(Some(&options_box));
-    main_box.append(&options);
+    let heading = if moving { tr!("Move options") } else { tr!("Copy options") };
+    let options = gtk::Expander::new(Some(&heading));
+    options.set_child(Some(&rows));
+    // Folded, they are in no window, and Tab asked them to take the keyboard all the same: GTK
+    // 4.14 complained of it each time.
+    options.bind_property("expanded", &rows, "can-focus").sync_create().build();
+    content.append(&options);
 
-    TransferSwitches { checksum, direct, direct_label, background, links_skip, links_follow }
+    TransferSwitches { checksum, direct, background, links }
 }
 
 /// A symbolic link's one option, in plain sight: the path in it relative. As it was left
 /// last time, and kept as soon as it is flipped.
-fn relative_option(parent_window: &ApplicationWindow, main_box: &gtk::Box) -> RelativeSwitch {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row.set_margin_top(4);
-    let label = gtk::Label::new(Some(&tr!("Relative path")));
-    label.set_halign(gtk::Align::Start);
-    label.set_hexpand(true);
-    let switch = Switch::new();
-    switch.set_valign(gtk::Align::Center);
-    switch.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
-    row.append(&label);
-    row.append(&switch);
-    main_box.append(&row);
+fn relative_option(parent_window: &ApplicationWindow, content: &gtk::Box) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder().title(tr!("Relative path")).build();
+    let rows = adw::PreferencesGroup::new();
+    rows.add(&row);
+    content.append(&rows);
 
     let settings = parent_window
         .downcast_ref::<AppWindow>()
         .and_then(|window| window.imp().settings.get().cloned());
     if let Some(settings) = settings {
-        settings.bind(LINK_RELATIVE_KEY, &switch, "active").build();
+        settings.bind(LINK_RELATIVE_KEY, &row, "active").build();
     }
-    RelativeSwitch { switch, label }
+    row
 }
 
 impl Dialog {
     /// Whether a symbolic link's path is to be relative, as the switch stands.
     fn relative(&self) -> bool {
-        self.relative.as_ref().is_some_and(|relative| relative.switch.is_active())
+        self.relative.as_ref().is_some_and(adw::SwitchRow::is_active)
+    }
+
+    /// Whether the dialog's button can be pressed.
+    fn may_go(&self, may: bool) {
+        if let Some(dialog) = self.dialog.upgrade() {
+            dialog.set_response_enabled(GO, may);
+        }
     }
 
     /// The text, as the panel reads it; and whether it ends in a slash, which makes it a
@@ -578,43 +525,31 @@ impl Dialog {
             });
         }
         self.say(line.as_deref(), refused);
-        self.go.set_sensitive(!refused);
+        self.may_go(!refused);
 
         if let Some(relative) = &self.relative {
             let always = matches!(verdict, Verdict::Here { always_relative: true, .. });
-            let tooltip = if always {
+            relative.set_sensitive(!always);
+            relative.set_subtitle(&if always {
                 tr!("On a server the path in a link is always relative")
             } else {
                 tr!(
                     "A relative link keeps working when the folder holding both the link and the file is moved or copied as a whole"
                 )
-            };
-            for widget in [relative.switch.upcast_ref::<gtk::Widget>(), relative.label.upcast_ref()]
-            {
-                widget.set_sensitive(!always);
-                widget.set_tooltip_text(Some(&tooltip));
-            }
+            });
         }
         let Some(switches) = &self.switches else { return };
 
-        // Greyed out, not hidden: the option is still there next time, and the tooltip
-        // says why it does nothing here. The tooltip is also the switch's accessible name.
-        // On the switch and the label themselves, not on the box that holds them: GTK
-        // greys the children out on screen either way, but AT-SPI reports a widget's own
-        // `sensitive` property, so a screen reader would call the switch usable.
+        // Greyed out, not hidden: the option is still there next time, and the line under it
+        // says why it does nothing here.
         let nothing_written = match verdict {
             Verdict::Here { nothing_written, .. } => nothing_written.clone(),
             Verdict::Server => None,
         };
-        let tooltip = nothing_written.clone().unwrap_or_else(|| {
+        switches.direct.set_sensitive(nothing_written.is_none());
+        switches.direct.set_subtitle(&nothing_written.unwrap_or_else(|| {
             tr!("Slower on a fast disk, but the speed shown is the real one, and by the end everything is written to the disk")
-        });
-        for widget in
-            [switches.direct.upcast_ref::<gtk::Widget>(), switches.direct_label.upcast_ref()]
-        {
-            widget.set_sensitive(nothing_written.is_none());
-            widget.set_tooltip_text(Some(&tooltip));
-        }
+        }));
     }
 
     /// The line under the path: what will happen, or in red why it will not.
@@ -636,13 +571,14 @@ impl Dialog {
         if self.going.replace(true) {
             return;
         }
-        self.go.set_sensitive(false);
+        self.may_go(false);
         let (target, folder_meant) = self.target();
         match target {
             None => self.stopped(Stopped::Refused(Refusal::Empty)),
             Some(Target::Local(path)) => self.go_to(path, folder_meant),
             Some(Target::Remote { uri, .. }) => {
-                let window = self.window.upgrade();
+                let window = self.dialog.upgrade().and_then(|dialog| dialog.root());
+                let window = window.and_downcast::<gtk::Window>();
                 let dialog = Rc::downgrade(self);
                 crate::remote::open(
                     &uri,
@@ -700,7 +636,7 @@ impl Dialog {
     /// button be pressed again, unless it is the path that is refused.
     fn stopped(&self, why: Stopped) {
         self.going.set(false);
-        self.go.set_sensitive(why.may_be_tried_again());
+        self.may_go(why.may_be_tried_again());
         let message = match why {
             Stopped::Refused(refusal) => refusal.message(),
             Stopped::Failed(message) => message,
@@ -717,13 +653,8 @@ impl Dialog {
             return CopyOptions::default();
         };
         let moving = transfer == Transfer::Move;
-        let symlink_mode = if switches.links_skip.is_active() {
-            SymlinkMode::Skip
-        } else if switches.links_follow.is_active() {
-            SymlinkMode::FollowFiles
-        } else {
-            SymlinkMode::Preserve
-        };
+        let symlink_mode =
+            LINKS.get(switches.links.selected() as usize).copied().unwrap_or(SymlinkMode::Preserve);
         CopyOptions {
             verify_checksums: switches.checksum.is_active() && !moving,
             symlink_mode: if moving { SymlinkMode::Preserve } else { symlink_mode },
@@ -745,8 +676,8 @@ impl Dialog {
         // and, for a small file, close it again at once. A modal window shown under
         // another one that is still up, and closed before it was ever mapped, leaves
         // Mutter dimming the main window for good (see `replace_dialog.rs`).
-        if let Some(window) = self.window.upgrade() {
-            window.close();
+        if let Some(dialog) = self.dialog.upgrade() {
+            ui::close_form(&dialog);
         }
         match self.start.take() {
             Some(Start::Transfer(start)) => start(options, arrival),

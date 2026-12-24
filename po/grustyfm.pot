@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 12:47+0300\n"
+"POT-Creation-Date: 2026-12-24 14:48+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -52,7 +52,7 @@ msgid ""
 "click away."
 msgstr ""
 
-#: src/app/administrator.rs:89 src/app/context_menu.rs:186
+#: src/app/administrator.rs:89 src/app/context_menu.rs:191
 msgid "Open as the administrator"
 msgstr ""
 
@@ -64,18 +64,18 @@ msgstr ""
 msgid "Act as the Administrator"
 msgstr ""
 
-#: src/app/app_window.blp:33 src/app/context_menu.rs:170
-#: src/app/context_menu.rs:258
+#: src/app/app_window.blp:33 src/app/context_menu.rs:175
+#: src/app/context_menu.rs:263
 msgid "Mark by Pattern…"
 msgstr ""
 
-#: src/app/app_window.blp:39 src/app/context_menu.rs:171
-#: src/app/context_menu.rs:259
+#: src/app/app_window.blp:39 src/app/context_menu.rs:176
+#: src/app/context_menu.rs:264
 msgid "Unmark by Pattern…"
 msgstr ""
 
-#: src/app/app_window.blp:45 src/app/context_menu.rs:172
-#: src/app/context_menu.rs:260
+#: src/app/app_window.blp:45 src/app/context_menu.rs:177
+#: src/app/context_menu.rs:265
 msgid "Invert Marks"
 msgstr ""
 
@@ -206,68 +206,68 @@ msgstr[1] ""
 msgid "Target directory: {}"
 msgstr ""
 
-#: src/app/checksum.rs:316
+#: src/app/checksum.rs:318
 msgid "Items copied: {}"
 msgstr ""
 
-#: src/app/checksum.rs:321
+#: src/app/checksum.rs:323
 msgid "Copy details"
 msgstr ""
 
-#: src/app/checksum.rs:377
+#: src/app/checksum.rs:380
 msgid "Files in total: {}"
 msgstr ""
 
-#: src/app/checksum.rs:378
+#: src/app/checksum.rs:381
 msgid "Verified successfully: {}"
 msgstr ""
 
-#: src/app/checksum.rs:381
+#: src/app/checksum.rs:384
 msgid "Verification failures: {}"
 msgstr ""
 
-#: src/app/checksum.rs:383
+#: src/app/checksum.rs:386
 msgid "Verification failures: none"
 msgstr ""
 
-#: src/app/checksum.rs:389
+#: src/app/checksum.rs:392
 msgid "Technical errors: {}"
 msgstr ""
 
-#: src/app/checksum.rs:391
+#: src/app/checksum.rs:394
 msgid "Technical errors: none"
 msgstr ""
 
-#: src/app/checksum.rs:398
+#: src/app/checksum.rs:401
 msgid "Stopped in the middle: {}"
 msgstr ""
 
-#: src/app/checksum.rs:410
+#: src/app/checksum.rs:413
 msgid "Statistics"
 msgstr ""
 
-#: src/app/checksum.rs:453
+#: src/app/checksum.rs:456
 msgid "Per-file verification details"
 msgstr ""
 
-#: src/app/checksum.rs:490
+#: src/app/checksum.rs:493
 msgid "The verification was stopped"
 msgstr ""
 
-#: src/app/checksum.rs:504
+#: src/app/checksum.rs:507
 msgid "✓ The checksums match"
 msgstr ""
 
-#: src/app/checksum.rs:516
+#: src/app/checksum.rs:519
 msgid "Source:"
 msgstr ""
 
-#: src/app/checksum.rs:519
+#: src/app/checksum.rs:522
 msgid "Target:"
 msgstr ""
 
-#: src/app/checksum.rs:563 src/app/permissions.rs:711
-#: src/progress_dialog.rs:415
+#: src/app/checksum.rs:566 src/app/permissions.rs:712
+#: src/progress_dialog.rs:410
 msgid "Close"
 msgstr ""
 
@@ -313,137 +313,137 @@ msgstr ""
 msgid "Save…"
 msgstr ""
 
-#: src/app/checksum_window.rs:620 src/progress_dialog.rs:486
+#: src/app/checksum_window.rs:615 src/progress_dialog.rs:481
 msgid "File {} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:622 src/app/properties.rs:407
+#: src/app/checksum_window.rs:617 src/app/properties.rs:402
 #: src/operations.rs:429
 msgid "{} of {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:637
+#: src/app/checksum_window.rs:632
 msgid ""
 "Not every file could be read, and a list without them would pass a check"
 msgstr ""
 
-#: src/app/checksum_window.rs:639
+#: src/app/checksum_window.rs:634
 msgid ""
 "Save the checksums to a file that sha256sum -c and this window can check"
 msgstr ""
 
-#: src/app/checksum_window.rs:657
+#: src/app/checksum_window.rs:652
 msgid "This is not a checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:660 src/app/checksum_window.rs:1014
+#: src/app/checksum_window.rs:655 src/app/checksum_window.rs:1009
 msgid "The checksums match"
 msgstr ""
 
-#: src/app/checksum_window.rs:662
+#: src/app/checksum_window.rs:657
 msgid "Matches \"{}\""
 msgstr ""
 
 #. A cross in Adwaita, beside its tick; a stop sign in Yaru.
-#: src/app/checksum_window.rs:668 src/app/checksum_window.rs:1017
+#: src/app/checksum_window.rs:663 src/app/checksum_window.rs:1012
 msgid "The checksums differ"
 msgstr ""
 
-#: src/app/checksum_window.rs:670
+#: src/app/checksum_window.rs:665
 msgid "Matches none of the files"
 msgstr ""
 
-#: src/app/checksum_window.rs:702
+#: src/app/checksum_window.rs:697
 msgid "The file matches"
 msgstr ""
 
-#: src/app/checksum_window.rs:704
+#: src/app/checksum_window.rs:699
 msgid "All {n} file match"
 msgid_plural "All {n} files match"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:710
+#: src/app/checksum_window.rs:705
 msgid "{n} file matches"
 msgid_plural "{n} files match"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:714
+#: src/app/checksum_window.rs:709
 msgid "{n} file does not match"
 msgid_plural "{n} files do not match"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:720
+#: src/app/checksum_window.rs:715
 msgid "{n} file is not found"
 msgid_plural "{n} files are not found"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:726
+#: src/app/checksum_window.rs:721
 msgid "{n} file could not be read"
 msgid_plural "{n} files could not be read"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:735
+#: src/app/checksum_window.rs:730
 msgid "{n} line of the list was not understood"
 msgid_plural "{n} lines of the list were not understood"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/checksum_window.rs:775
+#: src/app/checksum_window.rs:770
 msgid "The checksums are copied"
 msgstr ""
 
-#: src/app/checksum_window.rs:786
+#: src/app/checksum_window.rs:781
 msgid "Save the checksums"
 msgstr ""
 
-#: src/app/checksum_window.rs:798 src/app/checksum_window.rs:820
+#: src/app/checksum_window.rs:793 src/app/checksum_window.rs:815
 msgid "Could not save the checksums: {}"
 msgstr ""
 
-#: src/app/checksum_window.rs:817
+#: src/app/checksum_window.rs:812
 msgid "The checksums are saved to \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:904
+#: src/app/checksum_window.rs:899
 msgid "This is a folder"
 msgstr ""
 
 #. Followed and still a link: it leads nowhere.
-#: src/app/checksum_window.rs:906
+#: src/app/checksum_window.rs:901
 msgid "A link that leads nowhere"
 msgstr ""
 
-#: src/app/checksum_window.rs:907
+#: src/app/checksum_window.rs:902
 msgid "Not a regular file"
 msgstr ""
 
-#: src/app/checksum_window.rs:951
+#: src/app/checksum_window.rs:946
 msgid "Copy the checksum"
 msgstr ""
 
-#: src/app/checksum_window.rs:989
+#: src/app/checksum_window.rs:984
 msgid "Waiting"
 msgstr ""
 
-#: src/app/checksum_window.rs:993
+#: src/app/checksum_window.rs:988
 msgid "Calculating…"
 msgstr ""
 
-#: src/app/checksum_window.rs:1004
+#: src/app/checksum_window.rs:999
 msgid "Not found"
 msgstr ""
 
 #. One per row, so its name says which: a screen reader and the tests both ask.
-#: src/app/checksum_window.rs:1027
+#: src/app/checksum_window.rs:1022
 msgid "Copy the checksum of \"{}\""
 msgstr ""
 
-#: src/app/checksum_window.rs:1055
+#: src/app/checksum_window.rs:1050
 msgid "The checksum is copied"
 msgstr ""
 
@@ -541,169 +541,181 @@ msgstr ""
 msgid "Mark colour"
 msgstr ""
 
-#: src/app/column_chooser.rs:438 src/file_panel/file_panel.blp:302
+#: src/app/column_chooser.rs:440 src/file_panel/file_panel.blp:302
 msgctxt "file list column"
 msgid "Name"
 msgstr ""
 
-#: src/app/column_chooser.rs:439
+#: src/app/column_chooser.rs:441
 msgid "Always shown, always first"
 msgstr ""
 
-#: src/app/column_chooser.rs:484
+#: src/app/column_chooser.rs:486
 msgid "Move to Top"
 msgstr ""
 
-#: src/app/column_chooser.rs:485
+#: src/app/column_chooser.rs:487
 msgid "Move Up"
 msgstr ""
 
-#: src/app/column_chooser.rs:486
+#: src/app/column_chooser.rs:488
 msgid "Move Down"
 msgstr ""
 
-#: src/app/column_chooser.rs:487
+#: src/app/column_chooser.rs:489
 msgid "Move to Bottom"
 msgstr ""
 
-#: src/app/column_chooser.rs:510
+#: src/app/column_chooser.rs:512
 msgid "Move the column \"{}\""
 msgstr ""
 
-#: src/app/context_menu.rs:163
+#: src/app/context_menu.rs:168
 msgid "New folder…"
 msgstr ""
 
-#: src/app/context_menu.rs:165
+#: src/app/context_menu.rs:170
 msgid "Open a terminal here"
 msgstr ""
 
-#: src/app/context_menu.rs:166 src/app/context_menu.rs:239
-#: src/app/context_menu.rs:267 src/app/context_menu.rs:297
+#: src/app/context_menu.rs:171 src/app/context_menu.rs:244
+#: src/app/context_menu.rs:272 src/app/context_menu.rs:302
 #: src/app/shortcuts.rs:123 src/file_panel/breadcrumbs.rs:373
 msgid "Copy the path"
 msgstr ""
 
-#: src/app/context_menu.rs:168 src/app/context_menu.rs:268
+#: src/app/context_menu.rs:173 src/app/context_menu.rs:273
 #: src/app/preferences.rs:33
 msgid "Show hidden files"
 msgstr ""
 
-#: src/app/context_menu.rs:178 src/app/context_menu.rs:273
+#: src/app/context_menu.rs:183 src/app/context_menu.rs:278
+#: src/app/context_menu.rs:555
 msgid "Open"
 msgstr ""
 
-#: src/app/context_menu.rs:180 src/app/context_menu.rs:275
+#: src/app/context_menu.rs:185 src/app/context_menu.rs:280
 #: src/file_panel/breadcrumbs.rs:357
 msgid "Open in the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:183
+#: src/app/context_menu.rs:188
 msgid "Show in its folder"
 msgstr ""
 
-#: src/app/context_menu.rs:191
+#: src/app/context_menu.rs:196
 msgid "Remove from Recent"
 msgstr ""
 
-#: src/app/context_menu.rs:195 src/app/context_menu.rs:279
+#: src/app/context_menu.rs:200 src/app/context_menu.rs:284
 msgctxt "context menu item"
 msgid "View"
 msgstr ""
 
-#: src/app/context_menu.rs:196
+#: src/app/context_menu.rs:201
 msgctxt "context menu item"
 msgid "Edit"
 msgstr ""
 
-#: src/app/context_menu.rs:199
+#: src/app/context_menu.rs:204
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:206 src/app/delete_ops.rs:149
+#: src/app/context_menu.rs:211 src/app/delete_ops.rs:149
 #: src/app/delete_ops.rs:435 src/app/shortcuts.rs:108 src/app/undo.rs:425
 msgid "Delete"
 msgstr ""
 
-#: src/app/context_menu.rs:206 src/app/context_menu.rs:232
-#: src/app/context_menu.rs:286 src/app/delete_ops.rs:232
+#: src/app/context_menu.rs:211 src/app/context_menu.rs:237
+#: src/app/context_menu.rs:291 src/app/delete_ops.rs:232
 msgid "Delete permanently"
 msgstr ""
 
-#: src/app/context_menu.rs:209
+#: src/app/context_menu.rs:214
 msgid "Copy to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:211
+#: src/app/context_menu.rs:216
 msgid "Copy to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:214
+#: src/app/context_menu.rs:219
 msgid "Move to the other panel"
 msgstr ""
 
-#: src/app/context_menu.rs:216
+#: src/app/context_menu.rs:221
 msgid "Move to the other panel…"
 msgstr ""
 
-#: src/app/context_menu.rs:221
+#: src/app/context_menu.rs:226
 msgid "Make a symbolic link…"
 msgstr ""
 
-#: src/app/context_menu.rs:225
+#: src/app/context_menu.rs:230
 msgid "Make a hard link…"
 msgstr ""
 
-#: src/app/context_menu.rs:228
+#: src/app/context_menu.rs:233
 msgid "Rename…"
 msgstr ""
 
-#: src/app/context_menu.rs:241 src/app/context_menu.rs:299
+#: src/app/context_menu.rs:246 src/app/context_menu.rs:304
 msgid "Checksum…"
 msgstr ""
 
-#: src/app/context_menu.rs:244
+#: src/app/context_menu.rs:249
 msgid "Verify the checksums"
 msgstr ""
 
-#: src/app/context_menu.rs:247
+#: src/app/context_menu.rs:252
 msgid "Open in a terminal"
 msgstr ""
 
-#: src/app/context_menu.rs:265 src/file_panel/file_panel.blp:276
+#: src/app/context_menu.rs:270 src/file_panel/file_panel.blp:276
 msgid "Empty the Wastebasket…"
 msgstr ""
 
-#: src/app/context_menu.rs:291
+#: src/app/context_menu.rs:296
 msgid "Restore from the Wastebasket"
 msgstr ""
 
-#: src/app/context_menu.rs:307 src/app/shortcuts.rs:128
+#: src/app/context_menu.rs:312 src/app/shortcuts.rs:128
 msgid "Properties"
 msgstr ""
 
-#: src/app/context_menu.rs:491
+#: src/app/context_menu.rs:496
 msgid "Open with"
 msgstr ""
 
-#: src/app/context_menu.rs:559
+#: src/app/context_menu.rs:555 src/app/create_rename.rs:91
+#: src/app/delete_ops.rs:149 src/app/delete_ops.rs:234 src/app/helpers.rs:91
+#: src/app/history_window.rs:402 src/app/mark_group.rs:72
+#: src/app/merge_question.rs:142 src/app/permissions.rs:610
+#: src/app/replace_dialog.rs:104 src/app/search_dialog.rs:306
+#: src/app/transfer_dialog.rs:296 src/app/undo.rs:471
+#: src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
+#: src/file_panel/volumes.rs:1070
+msgid "Cancel"
+msgstr ""
+
+#: src/app/context_menu.rs:579
 msgid "Could not start {}"
 msgstr ""
 
-#: src/app/context_menu.rs:583
+#: src/app/context_menu.rs:603
 msgid "Could not open the file"
 msgstr ""
 
-#: src/app/context_menu.rs:636
+#: src/app/context_menu.rs:656
 msgid "Opening the terminal..."
 msgstr ""
 
-#: src/app/context_menu.rs:641 src/file_panel/directory.rs:396
+#: src/app/context_menu.rs:661 src/file_panel/directory.rs:396
 #: src/file_panel/directory.rs:521
 msgid "Could not open the folder: {}"
 msgstr ""
 
-#: src/app/context_menu.rs:695
+#: src/app/context_menu.rs:715
 msgid "Other application…"
 msgstr ""
 
@@ -815,7 +827,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:567 src/app/move_ops.rs:665
+#: src/app/copy_ops.rs:567 src/app/move_ops.rs:663
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -854,17 +866,6 @@ msgstr ""
 msgid "A name cannot contain \"/\""
 msgstr ""
 
-#: src/app/create_rename.rs:91 src/app/delete_ops.rs:149
-#: src/app/delete_ops.rs:234 src/app/helpers.rs:91
-#: src/app/history_window.rs:396 src/app/mark_group.rs:72
-#: src/app/merge_question.rs:142 src/app/permissions.rs:610
-#: src/app/replace_dialog.rs:199 src/app/search_dialog.rs:306
-#: src/app/transfer_dialog.rs:298 src/app/undo.rs:471
-#: src/file_panel/connect.rs:296 src/file_panel/dnd.rs:669
-#: src/file_panel/volumes.rs:1069
-msgid "Cancel"
-msgstr ""
-
 #: src/app/create_rename.rs:170 src/app/create_rename.rs:272
 #: src/app/create_rename.rs:366 src/links.rs:114
 msgid "\"{}\" is already in this folder"
@@ -878,7 +879,7 @@ msgstr ""
 msgid "Enter a name for the new folder:"
 msgstr ""
 
-#: src/app/create_rename.rs:229 src/app/transfer_dialog.rs:303
+#: src/app/create_rename.rs:229 src/app/transfer_dialog.rs:247
 msgid "Create"
 msgstr ""
 
@@ -1032,51 +1033,51 @@ msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:519
+#: src/app/delete_ops.rs:521
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:521
+#: src/app/delete_ops.rs:523
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:523
+#: src/app/delete_ops.rs:525
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/delete_ops.rs:606
+#: src/app/delete_ops.rs:608
 msgid "Moving \"{}\" to the wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:607
+#: src/app/delete_ops.rs:609
 msgid "Moving {n} item to the wastebasket"
 msgid_plural "Moving {n} items to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:615
+#: src/app/delete_ops.rs:617
 msgid "Deleting \"{}\""
 msgstr ""
 
-#: src/app/delete_ops.rs:616
+#: src/app/delete_ops.rs:618
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:627
+#: src/app/delete_ops.rs:629
 msgid "To confirm, type the name of the folder:"
 msgstr ""
 
-#: src/app/delete_ops.rs:628
+#: src/app/delete_ops.rs:630
 msgid "To confirm, type the name of the file:"
 msgstr ""
 
-#: src/app/delete_ops.rs:629
+#: src/app/delete_ops.rs:631
 msgid "To confirm, type how many items are deleted:"
 msgstr ""
 
@@ -1098,23 +1099,23 @@ msgstr ""
 msgid "Reading…"
 msgstr ""
 
-#: src/app/file_view_edit.rs:163
+#: src/app/file_view_edit.rs:164
 msgid "Encoding: {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:165
+#: src/app/file_view_edit.rs:166
 msgid "Encoding: UTF-8, invalid bytes replaced with �"
 msgstr ""
 
-#: src/app/file_view_edit.rs:169
+#: src/app/file_view_edit.rs:170
 msgid "The file is large, only its beginning is shown: {} of {}"
 msgstr ""
 
-#: src/app/file_view_edit.rs:176
+#: src/app/file_view_edit.rs:177
 msgid "The file is empty"
 msgstr ""
 
-#: src/app/file_view_edit.rs:178
+#: src/app/file_view_edit.rs:179
 msgid ""
 "\"{}\" is not text: {}, {}.\n"
 "\n"
@@ -1122,13 +1123,13 @@ msgid ""
 "application, or Enter to open it in the one the system has for it."
 msgstr ""
 
-#: src/app/file_view_edit.rs:184
+#: src/app/file_view_edit.rs:185
 msgid ""
 "\"{}\" is an online document or a special file: there are no contents in it "
 "to show."
 msgstr ""
 
-#: src/app/file_view_edit.rs:187
+#: src/app/file_view_edit.rs:188
 msgid "Error reading the file: {}"
 msgstr ""
 
@@ -1266,63 +1267,63 @@ msgstr ""
 msgid "Clear History…"
 msgstr ""
 
-#: src/app/history_window.rs:371
+#: src/app/history_window.rs:377
 msgid "History Is Off"
 msgstr ""
 
-#: src/app/history_window.rs:372
+#: src/app/history_window.rs:378
 msgid "Turn it on in the preferences"
 msgstr ""
 
-#: src/app/history_window.rs:375
+#: src/app/history_window.rs:381
 msgid "No History"
 msgstr ""
 
-#: src/app/history_window.rs:377
+#: src/app/history_window.rs:383
 msgid "The folders you visit and what you do with files will show up here"
 msgstr ""
 
-#: src/app/history_window.rs:381
+#: src/app/history_window.rs:387
 msgid "Nothing Found"
 msgstr ""
 
-#: src/app/history_window.rs:391
+#: src/app/history_window.rs:397
 msgid "Clear the history?"
 msgstr ""
 
-#: src/app/history_window.rs:393
+#: src/app/history_window.rs:399
 msgid ""
 "The folders visited, the searches asked for and the file operations done "
 "will be forgotten."
 msgstr ""
 
-#: src/app/history_window.rs:396
+#: src/app/history_window.rs:402
 msgid "Clear"
 msgstr ""
 
-#: src/app/history_window.rs:554
+#: src/app/history_window.rs:560
 msgid "Visited {n} time"
 msgid_plural "Visited {n} times"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/history_window.rs:557
+#: src/app/history_window.rs:563
 msgid "Remove \"{}\" from the history"
 msgstr ""
 
-#: src/app/history_window.rs:567
+#: src/app/history_window.rs:573
 msgid "Undo: {}"
 msgstr ""
 
-#: src/app/history_window.rs:574
+#: src/app/history_window.rs:580
 msgid "Remove from the history: {}"
 msgstr ""
 
-#: src/app/history_window.rs:642
+#: src/app/history_window.rs:648
 msgid "Today"
 msgstr ""
 
-#: src/app/history_window.rs:644 src/file_panel/columns.rs:226
+#: src/app/history_window.rs:650 src/file_panel/columns.rs:226
 msgid "Yesterday"
 msgstr ""
 
@@ -1589,11 +1590,11 @@ msgid "Details"
 msgstr ""
 
 #: src/app/operations_view.rs:520 src/app/operations_view.rs:636
-#: src/progress_dialog.rs:315 src/progress_dialog.rs:429
+#: src/progress_dialog.rs:315 src/progress_dialog.rs:424
 msgid "Pause"
 msgstr ""
 
-#: src/app/operations_view.rs:528 src/progress_dialog.rs:423
+#: src/app/operations_view.rs:528 src/progress_dialog.rs:418
 msgid "Start now"
 msgstr ""
 
@@ -1610,7 +1611,7 @@ msgctxt "a button and the operation it acts on"
 msgid "{}: {}"
 msgstr ""
 
-#: src/app/operations_view.rs:636 src/progress_dialog.rs:429
+#: src/app/operations_view.rs:636 src/progress_dialog.rs:424
 msgid "Resume"
 msgstr ""
 
@@ -1620,7 +1621,7 @@ msgstr ""
 
 #. Until the size is known, zero means "unknown" rather than "nothing to copy".
 #: src/app/operations_view.rs:724 src/operations.rs:405 src/operations.rs:424
-#: src/progress_dialog.rs:272 src/progress_dialog.rs:434
+#: src/progress_dialog.rs:272 src/progress_dialog.rs:429
 msgid "Preparing..."
 msgstr ""
 
@@ -1669,11 +1670,11 @@ msgctxt "preferences group"
 msgid "Ownership"
 msgstr ""
 
-#: src/app/permissions.rs:174 src/app/properties.rs:253
+#: src/app/permissions.rs:174 src/app/properties.rs:248
 msgid "Owner"
 msgstr ""
 
-#: src/app/permissions.rs:175 src/app/properties.rs:256
+#: src/app/permissions.rs:175 src/app/properties.rs:251
 msgid "Group"
 msgstr ""
 
@@ -1759,15 +1760,15 @@ msgstr ""
 msgid "Apply"
 msgstr ""
 
-#: src/app/permissions.rs:679
+#: src/app/permissions.rs:680
 msgid "Changing…"
 msgstr ""
 
-#: src/app/permissions.rs:693
+#: src/app/permissions.rs:694
 msgid "Changed so far: {}"
 msgstr ""
 
-#: src/app/permissions.rs:704
+#: src/app/permissions.rs:705
 msgid "Changed: {}. Failed: {}."
 msgstr ""
 
@@ -1872,7 +1873,7 @@ msgid ""
 "Shift or Ctrl, open the dialog"
 msgstr ""
 
-#: src/app/preferences.rs:170 src/app/transfer_dialog.rs:396
+#: src/app/preferences.rs:170 src/app/transfer_dialog.rs:367
 msgid "Copy in the background"
 msgstr ""
 
@@ -1882,7 +1883,7 @@ msgid ""
 "opened from the background operations menu"
 msgstr ""
 
-#: src/app/preferences.rs:177 src/app/transfer_dialog.rs:394
+#: src/app/preferences.rs:177 src/app/transfer_dialog.rs:367
 msgid "Move in the background"
 msgstr ""
 
@@ -1916,7 +1917,7 @@ msgid "Ctrl copies and Shift moves, whatever is chosen here"
 msgstr ""
 
 #: src/app/preferences.rs:211 src/app/shortcuts.rs:102
-#: src/app/transfer_dialog.rs:301
+#: src/app/transfer_dialog.rs:245
 msgid "Copy"
 msgstr ""
 
@@ -1928,47 +1929,47 @@ msgstr ""
 msgid "Dropping files"
 msgstr ""
 
-#: src/app/preferences.rs:233
+#: src/app/preferences.rs:234
 msgid "Ask before copying"
 msgstr ""
 
-#: src/app/preferences.rs:235
+#: src/app/preferences.rs:236
 msgid ""
 "When copying by dragging, first show the dialog to set the options and "
 "confirm"
 msgstr ""
 
-#: src/app/preferences.rs:242
+#: src/app/preferences.rs:243
 msgid "Ask before moving"
 msgstr ""
 
-#: src/app/preferences.rs:244
+#: src/app/preferences.rs:245
 msgid ""
 "When moving by dragging, first show the dialog to set the options and confirm"
 msgstr ""
 
-#: src/app/preferences.rs:260
+#: src/app/preferences.rs:261
 msgid "Started in the panel's folder. Leave it empty for the one found: {}"
 msgstr ""
 
-#: src/app/preferences.rs:262
+#: src/app/preferences.rs:263
 msgid "Started in the panel's folder. No terminal was found, so name one here."
 msgstr ""
 
-#: src/app/preferences.rs:265
+#: src/app/preferences.rs:266
 msgctxt "preferences group"
 msgid "Terminal"
 msgstr ""
 
-#: src/app/preferences.rs:268
+#: src/app/preferences.rs:269
 msgid "Terminal command"
 msgstr ""
 
-#: src/app/preferences.rs:279
+#: src/app/preferences.rs:280
 msgid "GNOME Sushi is not installed"
 msgstr ""
 
-#: src/app/preferences.rs:281
+#: src/app/preferences.rs:282
 msgid ""
 "Install the gnome-sushi package to preview files without leaving the panel."
 msgstr ""
@@ -1991,150 +1992,127 @@ msgid_plural "Properties of {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:139 src/app/properties.rs:341
+#: src/app/properties.rs:134 src/app/properties.rs:336
 #: src/file_panel/dnd.rs:708
 msgid "{n} item"
 msgid_plural "{n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/properties.rs:184
+#: src/app/properties.rs:179
 msgid "Broken link"
 msgstr ""
 
-#: src/app/properties.rs:225
+#: src/app/properties.rs:220
 msgid "Type"
 msgstr ""
 
-#: src/app/properties.rs:232 src/app/search_dialog.rs:278
+#: src/app/properties.rs:227 src/app/search_dialog.rs:278
 msgid "Size"
 msgstr ""
 
-#: src/app/properties.rs:235 src/app/properties.rs:285
+#: src/app/properties.rs:230 src/app/properties.rs:280
 msgid "Location"
 msgstr ""
 
-#: src/app/properties.rs:243 src/app/search_dialog.rs:286
+#: src/app/properties.rs:238 src/app/search_dialog.rs:286
 msgid "Modified"
 msgstr ""
 
-#: src/app/properties.rs:244
+#: src/app/properties.rs:239
 msgid "Accessed"
 msgstr ""
 
-#: src/app/properties.rs:245
+#: src/app/properties.rs:240
 msgid "Created"
 msgstr ""
 
-#: src/app/properties.rs:260
+#: src/app/properties.rs:255
 msgid "Permissions"
 msgstr ""
 
-#: src/app/properties.rs:273
+#: src/app/properties.rs:268
 msgid "Opens with"
 msgstr ""
 
-#: src/app/properties.rs:307
+#: src/app/properties.rs:302
 msgid "Contents"
 msgstr ""
 
-#: src/app/properties.rs:307
+#: src/app/properties.rs:302
 msgid "Counting…"
 msgstr ""
 
-#: src/app/properties.rs:348
+#: src/app/properties.rs:343
 msgid "{} — not every folder could be read"
 msgstr ""
 
-#: src/app/properties.rs:355
+#: src/app/properties.rs:350
 msgid "Link to"
 msgstr ""
 
-#: src/app/properties.rs:385
+#: src/app/properties.rs:380
 msgid "Free space"
 msgstr ""
 
-#: src/app/replace_dialog.rs:29
-msgid "Conflict while copying"
-msgstr ""
-
-#: src/app/replace_dialog.rs:30
-msgid "Conflict while moving"
-msgstr ""
-
-#: src/app/replace_dialog.rs:91
+#: src/app/replace_dialog.rs:82
 msgid "The folder already exists"
 msgstr ""
 
-#: src/app/replace_dialog.rs:93
+#: src/app/replace_dialog.rs:84
 msgid "The file already exists"
 msgstr ""
 
-#: src/app/replace_dialog.rs:106
-msgid ""
-"A folder named \"{}\" already exists in the target folder.\n"
-"\n"
-"What do you want to do?"
+#: src/app/replace_dialog.rs:87
+msgid "A folder named \"{}\" already exists in the target folder."
 msgstr ""
 
-#: src/app/replace_dialog.rs:111
-msgid ""
-"A file named \"{}\" already exists in the target folder.\n"
-"\n"
-"What do you want to do?"
+#: src/app/replace_dialog.rs:89
+msgid "A file named \"{}\" already exists in the target folder."
 msgstr ""
 
-#: src/app/replace_dialog.rs:122
-msgid "File details"
-msgstr ""
-
-#: src/app/replace_dialog.rs:122
-msgid "Folder details"
-msgstr ""
-
-#: src/app/replace_dialog.rs:128
-msgid "Source file:"
-msgstr ""
-
-#: src/app/replace_dialog.rs:128
-msgid "Source folder:"
-msgstr ""
-
-#: src/app/replace_dialog.rs:154
-msgid "Existing file:"
-msgstr ""
-
-#: src/app/replace_dialog.rs:154
-msgid "Existing folder:"
-msgstr ""
-
-#: src/app/replace_dialog.rs:185
+#: src/app/replace_dialog.rs:95
 msgid "The folder cannot be replaced: what is being copied is inside it."
 msgstr ""
 
-#: src/app/replace_dialog.rs:188
+#: src/app/replace_dialog.rs:98
 msgid "The folder cannot be replaced: what is being moved is inside it."
 msgstr ""
 
-#: src/app/replace_dialog.rs:200 src/app/skip_question.rs:151
-#: src/app/transfer_dialog.rs:438
+#: src/app/replace_dialog.rs:104 src/app/skip_question.rs:151
 msgid "Skip"
 msgstr ""
 
-#: src/app/replace_dialog.rs:201
-msgid "Replace"
-msgstr ""
-
-#: src/app/replace_dialog.rs:210
+#: src/app/replace_dialog.rs:108
 msgid "Merge"
 msgstr ""
 
-#: src/app/replace_dialog.rs:229
+#: src/app/replace_dialog.rs:112
+msgid "Replace"
+msgstr ""
+
+#: src/app/replace_dialog.rs:121
 msgid "Replace all files"
 msgstr ""
 
-#: src/app/replace_dialog.rs:229
+#: src/app/replace_dialog.rs:121
 msgid "Replace all folders"
+msgstr ""
+
+#: src/app/replace_dialog.rs:129
+msgid "Existing folder"
+msgstr ""
+
+#: src/app/replace_dialog.rs:129
+msgid "Source folder"
+msgstr ""
+
+#: src/app/replace_dialog.rs:131
+msgid "Existing file"
+msgstr ""
+
+#: src/app/replace_dialog.rs:131
+msgid "Source file"
 msgstr ""
 
 #: src/app/search_dialog.rs:94 src/app/search_dialog.rs:99
@@ -2220,23 +2198,23 @@ msgid "Find"
 msgstr ""
 
 #. Pinned, or it takes its name from every search in its menu, as the network button did.
-#: src/app/search_dialog.rs:575 src/app/search_dialog.rs:582
+#: src/app/search_dialog.rs:570 src/app/search_dialog.rs:577
 msgid "Past searches"
 msgstr ""
 
-#: src/app/search_dialog.rs:590
+#: src/app/search_dialog.rs:585
 msgid "match case"
 msgstr ""
 
-#: src/app/search_dialog.rs:593
+#: src/app/search_dialog.rs:588
 msgid "hidden files"
 msgstr ""
 
-#: src/app/search_dialog.rs:596
+#: src/app/search_dialog.rs:591
 msgid "size"
 msgstr ""
 
-#: src/app/search_dialog.rs:599
+#: src/app/search_dialog.rs:594
 msgid "date"
 msgstr ""
 
@@ -2540,185 +2518,175 @@ msgstr ""
 msgid "Not everything was moved"
 msgstr ""
 
-#: src/app/skip_question.rs:213 src/ui.rs:129
+#: src/app/skip_question.rs:213 src/ui.rs:185
 msgid "OK"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:194
+#: src/app/transfer_dialog.rs:196
 msgid "Copy the folder \"{}\" to:"
 msgstr ""
 
 #. A file or a folder: another program's drop does not say which.
-#: src/app/transfer_dialog.rs:198
+#: src/app/transfer_dialog.rs:200
 msgid "Copy \"{}\" to:"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:200
+#: src/app/transfer_dialog.rs:202
 msgid "Copy the file \"{}\" to:"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:202
+#: src/app/transfer_dialog.rs:204
 msgid "Copy {n} item to:"
 msgid_plural "Copy {n} items to:"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/transfer_dialog.rs:205
+#: src/app/transfer_dialog.rs:207
 msgid "Move the folder \"{}\" to:"
 msgstr ""
 
 #. A file or a folder: another program's drop does not say which.
-#: src/app/transfer_dialog.rs:209
+#: src/app/transfer_dialog.rs:211
 msgid "Move \"{}\" to:"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:211
+#: src/app/transfer_dialog.rs:213
 msgid "Move the file \"{}\" to:"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:213
+#: src/app/transfer_dialog.rs:215
 msgid "Move {n} item to:"
 msgid_plural "Move {n} items to:"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/transfer_dialog.rs:216
+#: src/app/transfer_dialog.rs:218
 msgid "Where to make a symbolic link to the folder \"{}\":"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:219
+#: src/app/transfer_dialog.rs:221
 msgid "Where to make a symbolic link to the file \"{}\":"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:222
+#: src/app/transfer_dialog.rs:224
 msgid "Where to make symbolic links to {n} item:"
 msgid_plural "Where to make symbolic links to {n} items:"
 msgstr[0] ""
 msgstr[1] ""
 
 #. Never of a folder: the menu does not offer it.
-#: src/app/transfer_dialog.rs:227
+#: src/app/transfer_dialog.rs:229
 msgid "Where to make a hard link to the file \"{}\":"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:230
+#: src/app/transfer_dialog.rs:232
 msgid "Where to make hard links to {n} file:"
 msgid_plural "Where to make hard links to {n} files:"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/transfer_dialog.rs:235
+#: src/app/transfer_dialog.rs:237
 msgid "Copy files"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:236
+#: src/app/transfer_dialog.rs:238
 msgid "Move files"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:237
+#: src/app/transfer_dialog.rs:239
 msgid "Make a symbolic link"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:238
+#: src/app/transfer_dialog.rs:240
 msgid "Make a hard link"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:266
-msgid "Files to copy"
-msgstr ""
-
-#: src/app/transfer_dialog.rs:267
-msgid "Files to move"
-msgstr ""
-
-#: src/app/transfer_dialog.rs:268
-msgid "What the links will lead to"
-msgstr ""
-
-#: src/app/transfer_dialog.rs:302
+#: src/app/transfer_dialog.rs:246
 msgctxt "button"
 msgid "Move"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:409
-msgid "Verify checksums after copying (MD5):"
+#: src/app/transfer_dialog.rs:369
+msgid "Verify checksums after copying (MD5)"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:414
-msgid "Turn on file integrity checking with MD5"
-msgstr ""
-
-#: src/app/transfer_dialog.rs:421
+#: src/app/transfer_dialog.rs:371
 msgid "Write directly to the disk, bypassing the cache"
 msgstr ""
 
-#. How symbolic links are treated
-#: src/app/transfer_dialog.rs:437
-msgid "Copy as links"
-msgstr ""
-
-#: src/app/transfer_dialog.rs:439
-msgid "Follow (files), skip (directories)"
-msgstr ""
-
-#: src/app/transfer_dialog.rs:452
+#: src/app/transfer_dialog.rs:375
 msgid "Symbolic links"
 msgstr ""
 
+#: src/app/transfer_dialog.rs:380
+msgctxt "symbolic links, in a copy's options"
+msgid "Copy as links"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:381
+msgctxt "symbolic links, in a copy's options"
+msgid "Do not copy"
+msgstr ""
+
+#: src/app/transfer_dialog.rs:383
+msgctxt "symbolic links, in a copy's options"
+msgid "Copy the files they lead to, skip links to folders"
+msgstr ""
+
 #. Folded away, every time: most transfers take the defaults.
-#: src/app/transfer_dialog.rs:456
+#: src/app/transfer_dialog.rs:401
 msgid "Copy options"
 msgstr ""
 
 #. Folded away, every time: most transfers take the defaults.
-#: src/app/transfer_dialog.rs:456
+#: src/app/transfer_dialog.rs:401
 msgid "Move options"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:470
+#: src/app/transfer_dialog.rs:415
 msgid "Relative path"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:568
+#: src/app/transfer_dialog.rs:515
 msgid "The server is connected first, when the button is pressed"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:574
+#: src/app/transfer_dialog.rs:521
 msgid "Path in the link: {}"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:586
+#: src/app/transfer_dialog.rs:534
 msgid "On a server the path in a link is always relative"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:589
+#: src/app/transfer_dialog.rs:537
 msgid ""
 "A relative link keeps working when the folder holding both the link and the "
 "file is moved or copied as a whole"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:610
+#: src/app/transfer_dialog.rs:551
 msgid ""
 "Slower on a fast disk, but the speed shown is the real one, and by the end "
 "everything is written to the disk"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:676
+#: src/app/transfer_dialog.rs:613
 msgid "Could not make the folder: {}"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:691
+#: src/app/transfer_dialog.rs:629
 msgid "The destination could not be checked"
 msgstr ""
 
-#: src/app/transfer_dialog.rs:824
+#: src/app/transfer_dialog.rs:777
 msgid ""
 "Not needed here: this location is written to directly, without the cache"
 msgstr ""
 
 #. Within one disk a move renames, and writes nothing. Merging a folder into
 #. one already there copies even so, and then through the cache.
-#: src/app/transfer_dialog.rs:828
+#: src/app/transfer_dialog.rs:781
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
@@ -2961,134 +2929,133 @@ msgstr ""
 msgid "Archive support needs the gvfs-fuse package"
 msgstr ""
 
-#: src/copy_manager.rs:126
+#: src/copy_manager.rs:127
 msgid "the server or the disk does not answer"
 msgstr ""
 
-#. `destination` is dropped on the way out, which removes what was created.
-#: src/copy_manager.rs:245 src/copy_manager.rs:284 src/copy_manager.rs:333
+#: src/copy_manager.rs:248 src/copy_manager.rs:288 src/copy_manager.rs:340
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:378 src/copy_manager.rs:618
+#: src/copy_manager.rs:389 src/copy_manager.rs:632
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:380 src/copy_manager.rs:603
+#: src/copy_manager.rs:393 src/copy_manager.rs:617
 msgid "Writing {}"
 msgstr ""
 
-#: src/copy_manager.rs:400
+#: src/copy_manager.rs:413
 msgid ""
 "The copy stopped while it was writing over \"{}\", and only a part of the "
 "new file is there now. The version before it is in the file's version "
 "history on the drive."
 msgstr ""
 
-#: src/copy_manager.rs:411
+#: src/copy_manager.rs:424
 msgid "The unfinished copy \"{}\" was not deleted: {}"
 msgstr ""
 
-#: src/copy_manager.rs:575 src/copy_manager.rs:878 src/copy_manager.rs:1816
-#: src/copy_plan.rs:278 src/copy_plan.rs:443 src/merge.rs:192
+#: src/copy_manager.rs:588 src/copy_manager.rs:894 src/copy_manager.rs:1837
+#: src/copy_plan.rs:279 src/copy_plan.rs:444 src/merge.rs:193
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:577
+#: src/copy_manager.rs:590
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:593
+#: src/copy_manager.rs:607
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:1241 src/copy_manager.rs:1363
+#: src/copy_manager.rs:1258 src/copy_manager.rs:1380
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:1387
+#: src/copy_manager.rs:1404
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:1498
+#: src/copy_manager.rs:1515
 msgid ""
 "\"{}\" was being put aside when the server or the disk stopped answering. If "
 "it is not in its place, it is beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1516
+#: src/copy_manager.rs:1533
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:1518
+#: src/copy_manager.rs:1535
 msgid "Replacing the file {}"
 msgstr ""
 
-#: src/copy_manager.rs:1537
+#: src/copy_manager.rs:1555
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1544
+#: src/copy_manager.rs:1562
 msgid ""
 "The old file \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1586
+#: src/copy_manager.rs:1604
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1592
+#: src/copy_manager.rs:1610
 msgid ""
 "The file \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1615
+#: src/copy_manager.rs:1633
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1622
+#: src/copy_manager.rs:1640
 msgid ""
 "The file \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1636
+#: src/copy_manager.rs:1654
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1648
+#: src/copy_manager.rs:1666
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1766
+#: src/copy_manager.rs:1784
 msgid ""
 "\"{}\" was being moved when the server or the disk stopped answering. Look "
 "whether it is in its old place or in the new one: \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1807
+#: src/copy_manager.rs:1826
 msgid "Moving {} to {}"
 msgstr ""
 
-#: src/copy_plan.rs:136
+#: src/copy_plan.rs:137
 msgid ""
 "\"{}\" was not copied: it is an online document or a special file, with no "
 "contents to copy"
 msgstr ""
 
-#: src/copy_plan.rs:140
+#: src/copy_plan.rs:141
 msgid ""
 "{n} item was not copied: online documents and special files have no contents "
 "to copy"
@@ -3098,13 +3065,13 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:148
+#: src/copy_plan.rs:149
 msgid ""
 "\"{}\" was not copied: the archive or the server gave it a name no file can "
 "have"
 msgstr ""
 
-#: src/copy_plan.rs:152
+#: src/copy_plan.rs:153
 msgid ""
 "{n} item was not copied: the archive or the server gave it a name no file "
 "can have"
@@ -3114,15 +3081,15 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/copy_plan.rs:460
+#: src/copy_plan.rs:461
 msgid "Reading the symbolic link {}"
 msgstr ""
 
-#: src/copy_plan.rs:481
+#: src/copy_plan.rs:482
 msgid "the link leads nowhere"
 msgstr ""
 
-#: src/copy_plan.rs:519
+#: src/copy_plan.rs:520
 msgid "Reading the directory {}"
 msgstr ""
 
@@ -3185,8 +3152,8 @@ msgstr ""
 msgid "it is not there any more"
 msgstr ""
 
-#: src/file_panel/address.rs:73 src/file_panel/address.rs:484
-#: src/file_panel/address.rs:506 src/file_panel/address.rs:541
+#: src/file_panel/address.rs:73 src/file_panel/address.rs:486
+#: src/file_panel/address.rs:511 src/file_panel/address.rs:546
 #: src/file_panel/search.rs:1172
 msgid "Not found: {}"
 msgstr ""
@@ -3301,23 +3268,27 @@ msgctxt "file list date, an earlier year"
 msgid "%b %-d %Y"
 msgstr ""
 
-#: src/file_panel/connect.rs:116
+#: src/file_panel/connect.rs:71
+msgid "Connecting to the server..."
+msgstr ""
+
+#: src/file_panel/connect.rs:178
 msgid "Connect to server…"
 msgstr ""
 
-#: src/file_panel/connect.rs:172
+#: src/file_panel/connect.rs:234
 msgid "Forget the server \"{}\""
 msgstr ""
 
-#: src/file_panel/connect.rs:261
-msgid "Connect to a server"
-msgstr ""
-
-#: src/file_panel/connect.rs:272
+#: src/file_panel/connect.rs:320
 msgid "Address of the server:"
 msgstr ""
 
-#: src/file_panel/connect.rs:297
+#: src/file_panel/connect.rs:326
+msgid "Connect to a server"
+msgstr ""
+
+#: src/file_panel/connect.rs:327
 msgid "Connect"
 msgstr ""
 
@@ -3538,43 +3509,43 @@ msgstr ""
 msgid "Filesystem root"
 msgstr ""
 
-#: src/file_panel/volumes.rs:566
+#: src/file_panel/volumes.rs:569
 msgid "\"{}\" cannot be opened: it has no folder on this computer"
 msgstr ""
 
-#: src/file_panel/volumes.rs:776
+#: src/file_panel/volumes.rs:781
 msgid "Could not mount the volume \"{}\""
 msgstr ""
 
-#: src/file_panel/volumes.rs:777 src/progress_dialog.rs:406
+#: src/file_panel/volumes.rs:782 src/progress_dialog.rs:401
 msgid "Error: {}"
 msgstr ""
 
-#: src/file_panel/volumes.rs:966
+#: src/file_panel/volumes.rs:967
 msgid "Disconnect"
 msgstr ""
 
-#: src/file_panel/volumes.rs:968
+#: src/file_panel/volumes.rs:969
 msgid "Eject"
 msgstr ""
 
-#: src/file_panel/volumes.rs:970
+#: src/file_panel/volumes.rs:971
 msgid "Unmount"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1033 src/file_panel/volumes.rs:1099
+#: src/file_panel/volumes.rs:1034 src/file_panel/volumes.rs:1100
 msgid "Could not disconnect \"{}\": {}"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1066
+#: src/file_panel/volumes.rs:1067
 msgid "The volume \"{}\" is in use by applications"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1067
+#: src/file_panel/volumes.rs:1068
 msgid "Do you want to disconnect it by force?"
 msgstr ""
 
-#: src/file_panel/volumes.rs:1069
+#: src/file_panel/volumes.rs:1070
 msgid "Disconnect by force"
 msgstr ""
 
@@ -3658,7 +3629,7 @@ msgstr ""
 msgid "No file can have this name; it was left as it was"
 msgstr ""
 
-#: src/open_with.rs:202
+#: src/open_with.rs:224
 msgid "No text editor is installed"
 msgstr ""
 
@@ -3674,11 +3645,11 @@ msgstr ""
 msgid "Cancelling..."
 msgstr ""
 
-#: src/operations.rs:419 src/progress_dialog.rs:451
+#: src/operations.rs:419 src/progress_dialog.rs:446
 msgid "Waiting for your answer"
 msgstr ""
 
-#: src/operations.rs:420 src/progress_dialog.rs:453
+#: src/operations.rs:420 src/progress_dialog.rs:448
 msgid "Paused"
 msgstr ""
 
@@ -3819,43 +3790,43 @@ msgctxt "interrupts a running operation"
 msgid "Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:411
+#: src/progress_dialog.rs:406
 msgid "Cancelled. Not everything was moved."
 msgstr ""
 
-#: src/progress_dialog.rs:412
+#: src/progress_dialog.rs:407
 msgid "Cancelled. Not everything was copied."
 msgstr ""
 
-#: src/progress_dialog.rs:449
+#: src/progress_dialog.rs:444
 msgid "Copied: {} of {}"
 msgstr ""
 
-#: src/progress_dialog.rs:505
+#: src/progress_dialog.rs:500
 msgid "Cancel the Copy"
 msgstr ""
 
-#: src/progress_dialog.rs:505
+#: src/progress_dialog.rs:500
 msgid "Cancel the copy?"
 msgstr ""
 
-#: src/progress_dialog.rs:506
+#: src/progress_dialog.rs:501
 msgid "Cancel the Move"
 msgstr ""
 
-#: src/progress_dialog.rs:506
+#: src/progress_dialog.rs:501
 msgid "Cancel the move?"
 msgstr ""
 
-#: src/progress_dialog.rs:512
+#: src/progress_dialog.rs:507
 msgid "What is done stays done; the file being written is removed."
 msgstr ""
 
-#: src/progress_dialog.rs:515
+#: src/progress_dialog.rs:510
 msgid "Do Not Cancel"
 msgstr ""
 
-#: src/progress_dialog.rs:516
+#: src/progress_dialog.rs:511
 msgid "Go On in the Background"
 msgstr ""
 
@@ -3871,84 +3842,84 @@ msgstr ""
 msgid "Not a place on this machine: {}"
 msgstr ""
 
-#: src/search.rs:49
+#: src/search.rs:56
 msgctxt "file size unit"
 msgid "kB"
 msgstr ""
 
-#: src/search.rs:50
+#: src/search.rs:57
 msgctxt "file size unit"
 msgid "MB"
 msgstr ""
 
-#: src/search.rs:51
+#: src/search.rs:58
 msgctxt "file size unit"
 msgid "GB"
 msgstr ""
 
-#: src/search.rs:82
+#: src/search.rs:92
 msgctxt "not older than"
 msgid "minute"
 msgid_plural "minutes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:83
+#: src/search.rs:93
 msgctxt "not older than"
 msgid "hour"
 msgid_plural "hours"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:84
+#: src/search.rs:94
 msgctxt "not older than"
 msgid "day"
 msgid_plural "days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:85
+#: src/search.rs:95
 msgctxt "not older than"
 msgid "week"
 msgid_plural "weeks"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:86
+#: src/search.rs:96
 msgctxt "not older than"
 msgid "month"
 msgid_plural "months"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:87
+#: src/search.rs:97
 msgctxt "not older than"
 msgid "year"
 msgid_plural "years"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/search.rs:162
+#: src/search.rs:172
 msgid "containing \"{}\""
 msgstr ""
 
-#: src/search.rs:163
+#: src/search.rs:173
 msgid "{} containing \"{}\""
 msgstr ""
 
-#: src/search.rs:164
+#: src/search.rs:174
 msgid "all files"
 msgstr ""
 
-#: src/search.rs:179
+#: src/search.rs:189
 msgid "The smallest size is larger than the largest"
 msgstr ""
 
-#: src/search.rs:186
+#: src/search.rs:196
 msgid "The date is out of range"
 msgstr ""
 
-#: src/search.rs:193
+#: src/search.rs:203
 msgid "The first date is after the last"
 msgstr ""
 

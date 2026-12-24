@@ -30,6 +30,7 @@ src/
     move_ops.rs      — move, sequential traversal of the file list
     transfer_dialog.rs — the F5 and F6 dialogs: a path to edit, judged as it is typed; options folded;
                        the links' dialog too
+    replace_dialog.rs — the question about a file or a folder of the same name there already
     link_ops.rs      — making links from the menu of files: the dialog's answer, an operation
     opening.rs       — what other programs hand over (`grustyfm <path>`): to the panels there are
     window_state.rs  — the window's size and the divider between the panels, kept between runs

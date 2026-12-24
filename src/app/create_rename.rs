@@ -205,8 +205,8 @@ impl NameQuestion {
             ),
         );
 
-        dialog.present(Some(parent));
         dialog.set_focus(Some(&entry));
+        dialog.present(Some(parent));
         entry.select_region(0, -1);
     }
 

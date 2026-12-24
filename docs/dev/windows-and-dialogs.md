@@ -12,26 +12,42 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   panels as `$GrustyFmFilePanel`, so `FilePanel::ensure_type()` must run in
   `class_init` before the template is parsed. Handlers capture the widget with
   `glib::clone!(#[weak] …)` — a strong capture would close a cycle through widgets
-  the object itself owns. `Rc` appears in one place only: the conflict dialog's `Fn`
-  callback, shared across its five button handlers and its close request
-  ([replace_dialog.rs](../../src/app/replace_dialog.rs)). It dies with the window it belongs
-  to. The progress dialog used to need two more — one per completion callback, and one
-  for its per-file widget map — and both went with the rework described below.
-- **Two kinds of dialog: a question and a form.** A question is libadwaita's
-  `AlertDialog` — an error (`ui::error_dialog`), a confirmation, and the short ones that ask
-  for a line, F2, F7 and Num+, their fields its extra child; it closes as it is answered,
-  and Escape is its close response. A form is a window of its own built with
-  [ui.rs](../../src/ui.rs)'s helpers — F5 and F6, the conflict, the progress window, connecting
-  to a server. GTK's `AlertDialog` was a third kind beside them, and went: errors and
-  confirmations looked unlike F8's question.
-- **A dialog whose callback carries an operation must answer when it is closed.** Every
-  hand-built `gtk::Window` in here is dismissed by its buttons *and* by the window
-  manager's X, and GTK reports the second through `connect_close_request`. Where the
-  callback is the only thing that continues the work, losing it loses the work in
-  silence: closing the conflict dialog used to abandon the whole copy — nothing copied,
-  no toast, not a line in the log. The rule is `ui::answer_once` plus a close request
-  that supplies the default answer; the wrapper is what stops the close firing a second
-  answer behind a button that was already pressed.
+  the object itself owns. The state several handlers of one dialog share is an `Rc`
+  (`Dialog` in [transfer_dialog.rs](../../src/app/transfer_dialog.rs)): one of them holds it,
+  the others weakly, and it dies with the dialog.
+- **What asks is libadwaita's `AlertDialog`, and what shows is a window of its own.** Asking
+  are the errors (`ui::error_dialog`), the confirmations, the conflict, and those with
+  something to fill in: F2, F7, Num+, F5, F6, the links' and the connection to a server, their
+  fields the question's extra child. Showing are the history, the viewer, the properties, the
+  search, the checksums, an operation's window. F5, F6, the conflict and the connection were
+  windows built by hand, with a title bar and small buttons in a corner, and looked like
+  another program's beside F2 and F8; GTK's `AlertDialog` was one more kind, and went before
+  them.
+
+  **A question closes as it is answered; a form stays up while its answer is carried out**
+  (`ui::form`): F5 has a server to mount and a folder to make before it knows whether it can
+  start, and what was typed has to be there still when it cannot. libadwaita has `can-close`
+  for it, alike in 1.5.0 and 1.9.1, by their sources: with it off a button gives its response
+  and the dialog stays, to be taken down by `force_close` (`ui::close_form`). Escape and the
+  window manager's X then only emit `close-attempt` — and so does a button, just before its
+  response — so an attempt no response has followed by the time the main loop is idle is
+  answered with the close response. Whatever holds paths is made 440 pixels wide
+  (`ui::widen`): by itself a question is as wide as its buttons.
+
+  What was met on the way. **An `AdwComboRow` given its list before `use-subtitle` shows no
+  choice** until another is made: the preferences and F5's options had an empty line there.
+  And 1.5 gives the keyboard to the first label that can be selected, a path in the conflict,
+  not to a button, so the conflict names the button itself. **What is to have the keyboard is
+  named before the dialog is shown** (`set_focus`): after, 1.5.0 asks after a widget which a
+  dialog in a window of its own does not have, and every F2 on Ubuntu 24.04 wrote a
+  `Gtk-CRITICAL` nobody saw until the GUI tests looked for one. So did every Tab past F5's
+  folded options: a `GtkExpander` asks its child for the focus with the child in no window, so
+  that one may take it only while unfolded.
+- **A dialog whose callback carries an operation must answer when it is closed.** It is
+  dismissed by its buttons, by Escape *and* by the window manager's X. Where the callback is
+  the only thing that continues the work, losing it loses the work in silence: closing the
+  conflict dialog used to abandon the whole copy — nothing copied, no toast, not a line in the
+  log.
 
   **libadwaita's question does not do it by itself.** Shown over a window that is no
   `AdwWindow` — the main one — it stands in a window of its own, and until 1.6.6 one closed
@@ -48,9 +64,8 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   window, and a completed copy closes that at once. Shown while the previous modal was
   still up and closed before the compositor had mapped it, it left Mutter (GNOME,
   Wayland) dimming the main window for good with nothing on top — reproduced on a live
-  session, and cured by the order alone. So the conflict dialog's buttons close the window
-  and *then* answer (the close request, told a button is on its way, stays silent), and
-  the copy dialog closes before it starts the copy. Xvfb and openbox do not show this.
+  session, and cured by the order alone. A question's button does so by itself; F5's form is
+  closed before it starts the copy (`Dialog::start`). Xvfb and openbox do not show this.
 
   An operation's window asks what its X means while the operation goes on: stop it, go on
   in the background, or neither (`ask_before_closing` in
@@ -62,10 +77,11 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   asked about a deletion that was over the next moment, and stayed. What an operation ends in
   may be a question or a message of its own — no wastebasket here, not everything copied — and
   the window waits for its answer as well (`ui::modal_up`), then closes: it used to go together
-  with the question, the file still there and nobody told. And the
-  connect dialog captures its panel **strongly**: with
-  `#[weak]`, closing it mid-mount made every upgrade fail and `glib::clone!` skipped the
-  body, navigation included, so the share mounted and the panel never went there.
+  with the question, the file still there and nobody told. And the callback of a mount begun
+  in the connect dialog captures the panel **strongly** (`connect_from` in
+  [connect.rs](../../src/file_panel/connect.rs)): with `#[weak]`, closing the dialog mid-mount
+  made every upgrade fail and `glib::clone!` skipped the body, navigation included, so the
+  share mounted and the panel never went there.
 - **GTK does not always move the focus off a widget that is removed.** It does, a frame
   later, where there is another to take it; in an open popover left with nothing focusable
   it stays on the button that is gone, and every key goes nowhere, Escape included. With

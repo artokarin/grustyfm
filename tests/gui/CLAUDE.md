@@ -463,11 +463,12 @@ share that is already mounted there) does.
   position off the picture, send a button-3 press and release there through XTEST, then
   find the places as `push button`s from `app_root()` at `POPOVER_DEPTH` and click one.
 - **A `GtkSwitch` appears as role `check box`, named by its *tooltip*** — it has no
-  label of its own. The MD5 toggle in the copy dialog is found as
-  `find("check box", "Включить проверку целостности файлов с помощью MD5")`.
-  Radio buttons in that dialog are `check box` too.
-- **An `adw::SwitchRow` is a `list item`, and it carries the state itself** — measured on
-  the preferences dialog. The row holds two `label` children (title and subtitle) and a
+  label of its own.
+- **An `adw::SwitchRow` is a `list item` on GTK 4.14 and a `check box` on 4.22, and it carries
+  the state itself** — measured on the preferences dialog. The box in it is a `check box` on
+  both, and both go by the row's title: a title asked for as a `check box` finds one that can
+  be flipped, and whether it is greyed is asked of the row (`_option` and `_flip_option` in
+  the tests, for F5's options). The row holds two `label` children (title and subtitle) and a
   `check box`, and *both* the row and the check box report `CHECKED`, while `SENSITIVE`
   is cleared on the **row**, not on the box. The same holds for any container: `set_sensitive(false)`
   on a box greys its children on screen, but each child still reports `SENSITIVE` over

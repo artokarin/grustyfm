@@ -448,6 +448,11 @@ def test_copy_selected_file_to_other_panel(app):
     )
 
 
+# The question about something of the same name there already: its heading is its window's name.
+FILE_THERE = "Файл уже существует"
+FOLDER_THERE = "Папка уже существует"
+
+
 def _confirm_move(app):
     """Answers F6's dialog with its button, as Enter would."""
     dialog = app.wait_for_dialog("Переместить файлы")
@@ -487,9 +492,9 @@ def test_shift_f5_still_asks_about_a_name_taken(app):
         handle.write("already there")
     _gamma_bound_for_subdir(app)
     app.press("F5", mods=["shift"])
-    app.wait_for_dialog("Конфликт при копировании")
-    app.close_dialog_gracefully("Конфликт при копировании")
-    app.wait_for_dialog_closed("Конфликт при копировании")
+    app.wait_for_dialog(FILE_THERE)
+    app.close_dialog_gracefully(FILE_THERE)
+    app.wait_for_dialog_closed(FILE_THERE)
     time.sleep(1)
     assert open(app.path("subdir", "gamma.log")).read() == "already there"
 
@@ -609,10 +614,9 @@ def test_a_click_on_the_button_with_a_modifier_skips_the_dialog(app, kind, modif
     assert app.exists("gamma.log") == (kind == "copy")
 
 
-# What F6's dialog shows of the switch for writing past the cache: by its tooltip, which
-# says why it is greyed where it is.
-DIRECT_WRITE = ("На быстром диске медленнее, зато скорость показывается настоящая, а к концу "
-                "всё уже записано на диск")
+# The options of the F5 and F6 dialogs, and why the second is greyed where it is.
+CHECKSUMS = "Проверить контрольные суммы после копирования (MD5)"
+DIRECT_WRITE = "Писать напрямую на диск, минуя кэш"
 RENAMED_ONLY = "Здесь не нужно: на одном диске файлы только переименовываются"
 
 
@@ -625,9 +629,10 @@ def test_f6_asks_first_and_shift_f6_moves_at_once(app):
     dialog = app.wait_for_dialog("Переместить файлы")
     assert app.find("label", 'Переместить файл "gamma.log" в:', root=dialog)
     _unfold_options(app, dialog, "Параметры перемещения")
-    switches = app.find_all("check box", root=dialog)
-    assert [switch.get_name() for switch in switches] == ["Перемещать в фоне", RENAMED_ONLY]
-    assert not _sensitive(switches[1])
+    assert _options(app, dialog) == ["Перемещать в фоне", DIRECT_WRITE]
+    assert not app.find_all("combo box", root=dialog, depth=DIALOG_DEPTH), "links are asked about"
+    assert app.find("label", RENAMED_ONLY, root=dialog, depth=DIALOG_DEPTH)
+    assert not _sensitive(_option(app, dialog, DIRECT_WRITE))
     app.click("Отмена", root=dialog)
     app.wait_for_dialog_closed("Переместить файлы")
     time.sleep(1)
@@ -646,9 +651,9 @@ def test_shift_f6_still_asks_about_a_name_taken(app):
         handle.write("already there")
     _gamma_bound_for_subdir(app)
     app.press("F6", mods=["shift"])
-    app.wait_for_dialog("Конфликт при перемещении")
-    app.close_dialog_gracefully("Конфликт при перемещении")
-    app.wait_for_dialog_closed("Конфликт при перемещении")
+    app.wait_for_dialog(FILE_THERE)
+    app.close_dialog_gracefully(FILE_THERE)
+    app.wait_for_dialog_closed(FILE_THERE)
     time.sleep(1)
     assert open(app.path("subdir", "gamma.log")).read() == "already there"
     assert app.exists("gamma.log")
@@ -692,9 +697,8 @@ def test_a_move_onto_another_disk_can_write_past_the_cache():
             app.press("F6")
             dialog = app.wait_for_dialog("Переместить файлы")
             _unfold_options(app, dialog, "Параметры перемещения")
-            switch = app.find("check box", DIRECT_WRITE, root=dialog)
-            assert _sensitive(switch)
-            switch.do_action(0)
+            assert _sensitive(_option(app, dialog, DIRECT_WRITE))
+            _flip_option(app, dialog, DIRECT_WRITE)
             app.click("Переместить", root=dialog)
             _wait_until(lambda: not os.path.exists(os.path.join(shm, "big.bin")), "the source stayed")
             with open(app.path("big.bin"), "rb") as fh:
@@ -1117,8 +1121,8 @@ def test_of_two_copies_answered_about_one_file_the_second_leaves_the_first():
             app.press("F5")
             dialog = app.wait_for_dialog("Копировать файлы")
             app.click("Копировать", root=dialog)
-            app.click("Заменить", root=app.wait_for_dialog("Конфликт при копировании"))
-            app.wait_for_dialog_closed("Конфликт при копировании")
+            app.click("Заменить", root=app.wait_for_dialog(FILE_THERE))
+            app.wait_for_dialog_closed(FILE_THERE)
             app.enter("..")
         with open(app.path("subdir", "photo.jpg")) as handle:
             assert handle.read() == "old", "a copy did not wait its turn"
@@ -1154,7 +1158,7 @@ def test_a_copy_stopped_on_the_second_folder_puts_back_only_that_one():
         app.press("F5")
         dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
-        app.click("Заменить все папки", root=app.wait_for_dialog("Конфликт при копировании"))
+        app.click("Заменить все папки", root=app.wait_for_dialog(FOLDER_THERE))
         copy = "Копирование 2 объектов"
         app.click_operation("Пауза", copy)
         _wait_until(lambda: app.exists("subdir", "big", "gamma.log"), "the second folder was not begun")
@@ -1181,13 +1185,13 @@ def test_a_move_asks_everything_first_and_then_moves(app):
     dialog = app.wait_for_dialog("Переместить файлы")
     app.click("Переместить", root=dialog)
 
-    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    conflict = app.wait_for_dialog(FILE_THERE)
     app.click("Заменить", root=conflict)
     time.sleep(1)
     assert app.exists("alpha.txt"), "the first moved before the second was asked about"
     assert open(app.path("subdir", "alpha.txt")).read() == "old"
 
-    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    conflict = app.wait_for_dialog(FILE_THERE)
     app.click("Заменить", root=conflict)
     _wait_until(
         lambda: not app.exists("alpha.txt") and not app.exists("beta.txt"),
@@ -1246,7 +1250,7 @@ def test_stopping_stays_on_a_folder_it_could_not_put_back():
         app.press("F5")
         dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
-        conflict = app.wait_for_dialog("Конфликт при копировании")
+        conflict = app.wait_for_dialog(FOLDER_THERE)
         app.click("Заменить", root=conflict)
         app.click_operation("Пауза", 'Копирование "big"')
         app.press("Escape")
@@ -1425,9 +1429,9 @@ def test_the_dialogs_switch_sends_one_copy_to_the_background():
             handle.truncate(BIG)
         dialog = _copy_gamma_into_subdir(app)
         _unfold_options(app, dialog, "Параметры копирования")
-        switch = app.find("check box", "Копировать в фоне", root=dialog)
+        switch = _option(app, dialog, "Копировать в фоне")
         assert not _has_state(switch, "CHECKED"), "the switch did not start where the setting is"
-        switch.do_action(0)
+        _flip_option(app, dialog, "Копировать в фоне")
         app.click("Копировать", root=dialog)
         app.click_operation("Пауза", GAMMA_COPY)
         time.sleep(0.7)
@@ -1441,7 +1445,7 @@ def test_the_dialogs_switch_sends_one_copy_to_the_background():
 def test_the_dialogs_switch_starts_on_where_the_setting_is_on(app):
     dialog = _copy_gamma_into_subdir(app)
     _unfold_options(app, dialog, "Параметры копирования")
-    assert _has_state(app.find("check box", "Копировать в фоне", root=dialog), "CHECKED")
+    assert _has_state(_option(app, dialog, "Копировать в фоне"), "CHECKED")
 
 
 @NEEDS_KEYBOARD
@@ -1479,8 +1483,7 @@ def test_copying_past_the_cache_produces_the_same_file(app):
 
     dialog = _copy_gamma_into_subdir(app)
     _unfold_options(app, dialog, "Параметры копирования")
-    switch = app.find("check box", DIRECT_WRITE, root=dialog)
-    switch.do_action(0)
+    _flip_option(app, dialog, DIRECT_WRITE)
     app.click("Копировать", root=dialog)
 
     _wait_for_copy_to_close_itself(app)
@@ -1591,20 +1594,45 @@ def test_move_reports_result_with_toast(app):
 def _unfold_options(app, dialog, heading):
     """Opens the options of an F5 or F6 dialog, folded away until asked for: a button named
     by its heading, with an `activate` action."""
-    app.find("push button", heading, root=dialog).do_action(0)
-    _wait_until(lambda: app.find_all("check box", root=dialog), "the options did not unfold")
+    app.find("push button", heading, root=dialog, depth=DIALOG_DEPTH).do_action(0)
+    _wait_until(lambda: _options(app, dialog), "the options did not unfold")
+
+
+def _options(app, dialog):
+    """The switches an F5, F6 or link dialog shows, by their titles."""
+    boxes = app.find_all("check box", root=dialog, depth=DIALOG_DEPTH)
+    # The row and the box in it are both one on GTK 4.22, under the same name.
+    return list(dict.fromkeys(box.get_name() for box in boxes))
+
+
+def _option(app, dialog, title):
+    """The row of one of those switches, which carries its state: greyed, it says so, and the
+    box in it does not."""
+    for role in ("list item", "check box"):
+        for row in app.find_all(role, root=dialog, depth=DIALOG_DEPTH):
+            if row.get_name() == title:
+                return row
+    raise AssertionError(f"no option {title!r} among {_options(app, dialog)}")
+
+
+def _flip_option(app, dialog, title):
+    app.find("check box", title, root=dialog, depth=DIALOG_DEPTH).do_action(0)
 
 
 def _destination_field(app, dialog):
     """The path an F5 or F6 dialog puts things in: its only text field."""
-    return app.find("text", root=dialog)
+    return app.find("text", root=dialog, depth=DIALOG_DEPTH)
 
 
 def _verdict_says(app, dialog, text):
     """Waits for the line under the path to say `text`."""
-    _wait_until(lambda: app.find_all("label", root=dialog) and any(
-        label.get_name() == text for label in app.find_all("label", root=dialog)
-    ), f"the line under the path never said {text!r}")
+    _wait_until(
+        lambda: any(
+            label.get_name() == text
+            for label in app.find_all("label", root=dialog, depth=DIALOG_DEPTH)
+        ),
+        f"the line under the path never said {text!r}",
+    )
 
 
 @NEEDS_KEYBOARD
@@ -1732,9 +1760,9 @@ def test_one_file_onto_another_is_asked_about_as_a_name_taken(app):
     app.type_into(_destination_field(app, dialog), "other.txt")
     _verdict_says(app, dialog, 'Под именем "other.txt"')
     app.click("Копировать", root=dialog)
-    app.wait_for_dialog("Конфликт при копировании")
-    app.close_dialog_gracefully("Конфликт при копировании")
-    app.wait_for_dialog_closed("Конфликт при копировании")
+    app.wait_for_dialog(FILE_THERE)
+    app.close_dialog_gracefully(FILE_THERE)
+    app.wait_for_dialog_closed(FILE_THERE)
     time.sleep(1)
     assert open(app.path("subdir", "other.txt")).read() == "already there"
 
@@ -1744,7 +1772,7 @@ def test_the_options_are_folded_away(app):
     _gamma_bound_for_subdir(app)
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
-    assert app.find_all("check box", root=dialog) == [], "the options are out"
+    assert _options(app, dialog) == [], "the options are out"
     _unfold_options(app, dialog, "Параметры копирования")
     app.click("Отмена", root=dialog)
 
@@ -1773,14 +1801,7 @@ def test_checksum_results_dialog_is_reachable(app):
     pass is the copy's last part, in the background."""
     dialog = _copy_gamma_into_subdir(app)
     _unfold_options(app, dialog, "Параметры копирования")
-
-    # A GtkSwitch shows up as a "check box" and takes its name from its tooltip
-    switch = app.find(
-        "check box",
-        "Включить проверку целостности файлов с помощью MD5",
-        root=dialog,
-    )
-    switch.do_action(0)
+    _flip_option(app, dialog, CHECKSUMS)
     app.click("Копировать", root=dialog)
 
     app.find("label", "Контрольные суммы совпали: 1 файл", timeout=30)
@@ -1817,9 +1838,7 @@ def test_the_lists_of_many_files_build_what_is_seen_and_are_one_stop_of_tab():
         app.tab_to(app.find("push button", "Отмена", root=dialog), limit=5)
 
         _unfold_options(app, dialog, "Параметры копирования")
-        app.find(
-            "check box", "Включить проверку целостности файлов с помощью MD5", root=dialog
-        ).do_action(0)
+        _flip_option(app, dialog, CHECKSUMS)
         app.click("Копировать", root=dialog)
         app.find("label", "Контрольные суммы совпали: 60 файлов", timeout=30)
         app.click("Показать", depth=POPOVER_DEPTH)
@@ -1852,7 +1871,7 @@ def test_the_md5_pass_counts_pauses_and_stops_inside_a_file(app):
         handle.truncate(200_000_000)
     dialog = _copy_gamma_into_subdir(app)
     _unfold_options(app, dialog, "Параметры копирования")
-    app.find("check box", "Включить проверку целостности файлов с помощью MD5", root=dialog).do_action(0)
+    _flip_option(app, dialog, CHECKSUMS)
     app.click("Копировать", root=dialog)
 
     app.open_operations()
@@ -2340,7 +2359,7 @@ def test_folder_conflict_offers_merging(app_with_tree):
     dialog = _copy_into_dest(app, "tree")
     app.click("Копировать", root=dialog)
 
-    conflict = app.wait_for_dialog("Конфликт при копировании")
+    conflict = app.wait_for_dialog(FOLDER_THERE)
     assert app.find("push button", "Слить", root=conflict) is not None
     assert app.find("push button", "Заменить", root=conflict) is not None
 
@@ -2359,7 +2378,7 @@ def test_an_old_folder_that_cannot_be_deleted_is_said_to_be_left_beside_the_new(
     try:
         dialog = _copy_into_dest(app, "tree")
         app.click("Копировать", root=dialog)
-        conflict = app.wait_for_dialog("Конфликт при копировании")
+        conflict = app.wait_for_dialog(FOLDER_THERE)
         app.click("Заменить", root=conflict)
         said = f'Старую папку "{app.path("dest", "tree")}" не удалось удалить: она лежит рядом с новой под именем'
         _wait_until(
@@ -2401,11 +2420,11 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
     app.press("F6")
     _confirm_move(app)
 
-    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    conflict = app.wait_for_dialog(FOLDER_THERE)
     # Merging is offered for a move now, and it is a different answer from replacing.
     assert app.find("push button", "Слить", root=conflict) is not None
     app.click("Заменить", root=conflict)
-    app.wait_for_dialog_closed("Конфликт при перемещении")
+    app.wait_for_dialog_closed(FOLDER_THERE)
     _wait_until(lambda: not app.exists("tree"), "the source folder is still where it was")
     app.wait_for_operations_done()
     assert app.exists("dest", "tree", "inner.txt"), "the moved folder did not arrive"
@@ -2432,7 +2451,7 @@ def test_copying_a_file_onto_a_folder_of_its_name_is_refused(app_with_tree):
         "Сначала удалите папку или скопируйте файл под другим именем."
     )
     assert app.find("label", reason, root=app.app_root()) is not None
-    assert "Конфликт при копировании" not in app.window_titles()
+    assert not {FILE_THERE, FOLDER_THERE} & set(app.window_titles())
     with open(app.path("dest", "alpha.txt", "precious.txt")) as handle:
         assert handle.read() == "keep"
 
@@ -2466,15 +2485,15 @@ def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
         dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
 
-        conflict = app.wait_for_dialog("Конфликт при копировании")
+        conflict = app.wait_for_dialog(FOLDER_THERE)
         app.click("Заменить все папки", root=conflict)
 
         # d2 is taken without a word; the file still gets its question.
-        about_the_file = 'Файл с именем "z.txt" уже существует в целевой папке.\n\nЧто вы хотите сделать?'
+        about_the_file = 'Файл с именем "z.txt" уже существует в целевой папке.'
         app.find("label", about_the_file, root=app.app_root())
-        conflict = app.wait_for_dialog("Конфликт при копировании")
+        conflict = app.wait_for_dialog(FILE_THERE)
         app.click("Пропустить", root=conflict)
-        app.wait_for_dialog_closed("Конфликт при копировании")
+        app.wait_for_dialog_closed(FILE_THERE)
         app.wait_for_operations_done()
 
         assert app.exists("dest", "d1", "new1.txt") and not app.exists("dest", "d1", "stale1.txt")
@@ -2488,7 +2507,7 @@ def _merge_tree_into_dest(app, operation):
     if operation == "copy":
         dialog = _copy_into_dest(app, "tree")
         app.click("Копировать", root=dialog)
-        conflict = app.wait_for_dialog("Конфликт при копировании")
+        conflict = app.wait_for_dialog(FOLDER_THERE)
     else:
         app.press("Tab")
         app.enter("dest")
@@ -2496,7 +2515,7 @@ def _merge_tree_into_dest(app, operation):
         app.focus_row("tree")
         app.press("F6")
         _confirm_move(app)
-        conflict = app.wait_for_dialog("Конфликт при перемещении")
+        conflict = app.wait_for_dialog(FOLDER_THERE)
     app.click("Слить", root=conflict)
 
 
@@ -2592,7 +2611,7 @@ def test_a_copy_keeps_its_date_and_merged_again_is_no_newer():
         app.press("F5")
         dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
-        app.click("Слить", root=app.wait_for_dialog("Конфликт при копировании"))
+        app.click("Слить", root=app.wait_for_dialog(FOLDER_THERE))
         question = app.wait_for_dialog(MERGE_QUESTION)
         assert app.find("label", "даты одинаковые", root=question, depth=DIALOG_DEPTH) is not None
         app.click("Отмена", root=question)
@@ -2694,7 +2713,7 @@ def test_ctrl_z_puts_back_what_a_move_did_not_merge(app_with_tree):
     app.mark_current_row()
     app.press("F6")
     _confirm_move(app)
-    conflict = app.wait_for_dialog("Конфликт при перемещении")
+    conflict = app.wait_for_dialog(FOLDER_THERE)
     app.click("Слить", root=conflict)
     app.wait_for_operations_done()
     _wait_until(
@@ -2725,10 +2744,10 @@ def test_a_folder_holding_what_is_moved_is_merged_and_not_replaced():
         app.focus_row("project")
         app.press("F6")
         _confirm_move(app)
-        conflict = app.wait_for_dialog("Конфликт при перемещении")
-        assert app.find(
-            "label", "Заменить папку нельзя: то, что перемещается, лежит внутри неё.", root=conflict, depth=DIALOG_DEPTH
-        )
+        conflict = app.wait_for_dialog(FOLDER_THERE)
+        said = [label.get_name() for label in app.find_all("label", root=conflict, depth=DIALOG_DEPTH)]
+        why = "Заменить папку нельзя: то, что перемещается, лежит внутри неё."
+        assert any(text.endswith(why) for text in said), said
         buttons = [b.get_name() for b in app.find_all("push button", root=conflict, depth=DIALOG_DEPTH)]
         assert "Заменить" not in buttons and "Слить" in buttons, buttons
         app.click("Слить", root=conflict)
@@ -2773,9 +2792,9 @@ def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
     dialog = _copy_into_dest(app, "tree")
     app.click("Копировать", root=dialog)
 
-    app.wait_for_dialog("Конфликт при копировании")
-    app.close_dialog_gracefully("Конфликт при копировании")
-    app.wait_for_dialog_closed("Конфликт при копировании")
+    app.wait_for_dialog(FOLDER_THERE)
+    app.close_dialog_gracefully(FOLDER_THERE)
+    app.wait_for_dialog_closed(FOLDER_THERE)
 
     # Long enough that a copy which ignored the cancellation would have finished.
     time.sleep(2)
@@ -2843,7 +2862,7 @@ def test_moving_onto_a_broken_link_asks_first(app_with_link_in_the_way):
     app.press("F6")
     _confirm_move(app)
 
-    app.wait_for_dialog("Конфликт при перемещении")
+    app.wait_for_dialog(FILE_THERE)
 
 
 # --- archives -----------------------------------------------------------------
@@ -3297,16 +3316,9 @@ def test_writing_past_the_cache_is_greyed_out_onto_a_share(app_on_a_share):
     dialog = app.wait_for_dialog("Копировать файлы")
     _unfold_options(app, dialog, "Параметры копирования")
 
-    import gi
-    gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
-
-    switch = app.find(
-        "check box",
-        "Здесь не нужно: в это место запись и так идёт напрямую, без кэша",
-        root=dialog,
-    )
-    assert not switch.get_state_set().contains(Atspi.StateType.SENSITIVE)
+    why = "Здесь не нужно: в это место запись и так идёт напрямую, без кэша"
+    assert app.find("label", why, root=dialog, depth=DIALOG_DEPTH)
+    assert not _sensitive(_option(app, dialog, DIRECT_WRITE))
 
     app.click("Отмена", root=dialog)
 
@@ -3529,7 +3541,7 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
-    conflict = app.wait_for_dialog("Конфликт при копировании")
+    conflict = app.wait_for_dialog(FILE_THERE)
     app.click("Заменить", root=conflict)
 
     for _ in range(100):
@@ -3565,7 +3577,7 @@ def test_a_replacement_on_a_share_stopped_halfway_keeps_the_old_file():
         app.press("F5")
         dialog = app.wait_for_dialog("Копировать файлы")
         app.click("Копировать", root=dialog)
-        conflict = app.wait_for_dialog("Конфликт при копировании")
+        conflict = app.wait_for_dialog(FILE_THERE)
         app.click("Заменить", root=conflict)
         app.click_operation("Пауза", GAMMA_COPY)
         app.click_operation("Отменить", GAMMA_COPY)
@@ -4567,7 +4579,7 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
     app.press("F5")
     dialog = app.wait_for_dialog("Копировать файлы")
     app.click("Копировать", root=dialog)
-    conflict = app.wait_for_dialog("Конфликт при копировании")
+    conflict = app.wait_for_dialog(FILE_THERE)
     app.click("Заменить", root=conflict)
     _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the copy never arrived")
     app.wait_for_operations_done()
@@ -5684,9 +5696,8 @@ def test_a_symbolic_link_goes_into_the_other_panel_holding_the_files_path(app):
 def test_a_relative_path_is_shown_before_the_link_is_made_and_kept_for_next_time(app):
     _right_panel_into_subdir(app)
     dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
-    relative = app.find("check box", "Относительный путь", root=dialog)
-    assert not _checked(relative)
-    relative.do_action(0)
+    assert not _checked(_option(app, dialog, "Относительный путь"))
+    _flip_option(app, dialog, "Относительный путь")
     _verdict_says(app, dialog, "Путь в ссылке: ../gamma.log")
     _wait_until(lambda: app.get_setting("link-relative") == "true", "the switch was not kept")
     app.click("Создать", root=dialog)
@@ -5697,7 +5708,7 @@ def test_a_relative_path_is_shown_before_the_link_is_made_and_kept_for_next_time
     app.press("Home")
     dialog = _link_dialog(app, "alpha.txt", SYMLINK_ITEM, SYMLINK_TITLE)
     _verdict_says(app, dialog, "Путь в ссылке: ../alpha.txt")
-    assert _checked(app.find("check box", "Относительный путь", root=dialog))
+    assert _checked(_option(app, dialog, "Относительный путь"))
     app.click("Отмена", root=dialog)
 
 
@@ -5706,7 +5717,7 @@ def test_a_hard_link_is_the_same_file_and_ctrl_z_takes_it_away(app):
     _right_panel_into_subdir(app)
     dialog = _link_dialog(app, "gamma.log", HARD_LINK_ITEM, HARD_LINK_TITLE)
     assert app.find("label", 'Где создать жёсткую ссылку на файл "gamma.log":', root=dialog)
-    assert app.find_all("check box", root=dialog) == [], "a hard link has no options"
+    assert _options(app, dialog) == [], "a hard link has no options"
     app.click("Создать", root=dialog)
     app.wait_for_dialog_closed(HARD_LINK_TITLE)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "no link was made")
