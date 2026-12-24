@@ -76,9 +76,7 @@ pub fn show_file<F>(
     // Sushi puts it on its window (`set_startup_id`), so the preview comes up in front
     // rather than behind with a "ready" notification. It is what Nautilus 50 passes too:
     // no application, no files.
-    let token = display
-        .app_launch_context()
-        .startup_notify_id(None::<&gio::AppInfo>, &[])
+    let token = crate::open_with::activation_token(display.app_launch_context().upcast_ref())
         .map(String::from)
         .unwrap_or_default();
 

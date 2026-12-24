@@ -116,8 +116,11 @@ What goes to and comes from the rest of the desktop: the previewer, the terminal
   application named, as the previewer's is: Wayland gives a token, X11's GDK none (measured
   — the test asks for it on Wayland only, `tokens_without_a_desktop_file`), which is as
   well, since a startup sequence a program does not answer keeps a busy cursor for half a
-  minute. The launches used to go with no context at all; the test applications write down
-  the token they got (`App.activation_tokens`), the fake terminal too.
+  minute. **GLib before 2.82 refuses the question with no application** — Ubuntu 24.04 has
+  2.80 — with a `CRITICAL` and no token, so `open_with::activation_token` names one there, on
+  Wayland alone, where GDK looks at none of it. The launches used to go with no context at
+  all; the test applications write down the token they got (`App.activation_tokens`), the fake
+  terminal too.
 - **The properties window asks the disk for almost nothing**
   ([properties.rs](../../src/app/properties.rs)). What it shows of a row is what the listing
   already read (`EntryData`, with the type learnt from the contents), so it comes up at

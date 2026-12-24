@@ -22,7 +22,7 @@
 //! Nautilus's launches do; a program started by its name is given one by [`InFront`].
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use tr::tr;
@@ -60,7 +60,7 @@ impl InFront {
         Self {
             context: context.clone(),
             environ: context.environment(),
-            token: context.startup_notify_id(None::<&gio::AppInfo>, &[]),
+            token: activation_token(context),
         }
     }
 
@@ -84,6 +84,28 @@ impl InFront {
             self.context.launch_failed(token);
         }
     }
+}
+
+/// An activation token from `context`, for what is started without its desktop file.
+///
+/// GLib before 2.82 — Ubuntu 24.04 has 2.80 — refuses the question with no application named,
+/// and no token ever came there: on Wayland the terminal, the editor and the previewer were
+/// left to open behind our window. So one is named to it, any: GDK looks at none of it on
+/// Wayland, and on X11, where it would, there is to be no token (see [`InFront`]).
+pub(crate) fn activation_token(context: &gio::AppLaunchContext) -> Option<glib::GString> {
+    if glib::check_version(2, 82, 0).is_none() {
+        return context.startup_notify_id(None::<&gio::AppInfo>, &[]);
+    }
+    let context = context.downcast_ref::<gdk::AppLaunchContext>()?;
+    if !GdkAppLaunchContextExt::display(context).backend().is_wayland() {
+        return None;
+    }
+    let ours = gio::AppInfo::create_from_commandline(
+        env!("CARGO_PKG_NAME"),
+        None,
+        gio::AppInfoCreateFlags::NONE,
+    );
+    context.startup_notify_id(Some(&ours.ok()?), &[])
 }
 
 /// Starts `program` on the file.
