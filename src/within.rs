@@ -147,8 +147,12 @@ impl Within {
         let (base, id) = (&self.base, *id);
         let mut open = folders.take().unwrap_or_else(|| Folders::of(base, id));
         let far = crate::mounts::is_far_itself(entry);
-        let (open, came) = gfile::reach(far, cancellable, move |_| {
-            let came = open.go_to(&folder).and_then(|folder| work(folder, &name));
+        let (open, came) = gfile::reach(far, cancellable, move |until| {
+            let came = open.go_to(&folder, until).and_then(|folder| {
+                // The way may have taken a server minutes, and nobody waits for it by now: what
+                // was not begun before the cancellation is not to be.
+                if until.is_cancelled() { Err(gfile::let_go()) } else { work(folder, &name) }
+            });
             Ok((open, came))
         })?;
         *folders = Some(open);
@@ -234,8 +238,13 @@ impl Folders {
         Self { base: base.to_path_buf(), id, top: None, names: Vec::new(), held: VecDeque::new() }
     }
 
-    /// Opens the folder that `way` leads to from the base, going on from where it stands.
-    fn go_to(&mut self, way: &[OsString]) -> io::Result<BorrowedFd<'_>> {
+    /// Opens the folder that `way` leads to from the base, going on from where it stands, and no
+    /// further once it is called off.
+    fn go_to(
+        &mut self,
+        way: &[OsString],
+        cancellable: &gio::Cancellable,
+    ) -> io::Result<BorrowedFd<'_>> {
         self.hold_base()?;
         let Some(top) = &self.top else { return Err(nowhere()) };
         let common = self.names.iter().zip(way).take_while(|(a, b)| a == b).count();
@@ -247,6 +256,9 @@ impl Folders {
             self.names.clear();
         }
         for name in &way[self.names.len()..] {
+            if cancellable.is_cancelled() {
+                return Err(gfile::let_go());
+            }
             let from = self.held.back().unwrap_or(top).as_raw_fd();
             // A link is no folder to `O_NOFOLLOW`, whatever it leads to.
             let next =
@@ -269,6 +281,8 @@ impl Folders {
     /// Opens the base, unless it is open: the one noted, if one was.
     fn hold_base(&mut self) -> io::Result<()> {
         if self.top.is_none() {
+            #[cfg(test)]
+            crate::mounts::pretended::answers(&self.base);
             let base = open(libc::AT_FDCWD, self.base.as_os_str(), 0)?;
             let id = id_of(&base)?;
             if self.id.is_some_and(|noted| noted != id) {
@@ -517,6 +531,31 @@ mod tests {
             assert!(within.delete(&trees.at(out), &never()).is_err(), "{out:?}");
         }
         assert!(trees.outside_is_whole());
+    }
+
+    /// Called off while the server says nothing, the way down ends where it is: the server back,
+    /// the file was deleted all the same, a minute after "Cancel".
+    #[test]
+    fn what_was_called_off_on_the_way_is_not_deleted_once_the_server_is_back() {
+        let trees = Trees::new();
+        let file = trees.at("base/tree/inner/file");
+        let mut within = Within::around(&file, &never()).unwrap();
+        // Closed, so that the folder is opened again, which is what is waited for.
+        within.close();
+        let silent = crate::mounts::pretended::silent_at(&trees.at("base"));
+        let until = gio::Cancellable::new();
+        let user = until.clone();
+        let cancels = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            user.cancel();
+        });
+        assert!(gfile::is_cancelled(&within.delete(&file, &until).unwrap_err()));
+        cancels.join().unwrap();
+
+        // The thread that was let go goes on now, unseen: there is nothing of it to wait for.
+        drop(silent);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(file.exists(), "deleted after it was called off");
     }
 
     /// With no folder for each level open, nor a call for each on the stack.
