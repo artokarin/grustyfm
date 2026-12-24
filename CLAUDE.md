@@ -100,7 +100,8 @@ src/
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late, 0600
   trash.rs           — the wastebasket, gvfs's trash:///: what it holds, a path's place in it,
                        putting back, deleting for good — for its panel and for undoing
-  mounts.rs          — what /proc/self/mounts says: which mount points are far away
+  mounts.rs          — what /proc/self/mounts says: which mount points are far away, and what is
+                       mounted inside a folder
   gfile.rs           — every file operation on a path, through GIO (local and gvfs alike)
   copy_plan.rs       — one walk of the source tree: what a copy will do
   transfer_look.rs   — what the questions before a copy or a move go by: one look, off the main thread
@@ -270,8 +271,10 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
   not have. See [File operations](docs/dev/file-operations.md).
 - **Nothing is written over or deleted unless the user answered about it**, and only while it
   is still what they were shown: the answer carries it (`Info::still`), and everything else is
-  made only as new. A name may be another's place too — FAT does not tell the case of letters.
-  See [File operations](docs/dev/file-operations.md).
+  made only as new. A path is not the thing: a deletion looks at it once more right before
+  (`Within::delete`, `Info::is`), and never goes by the path alone; and another disk mounted
+  inside a folder is not the folder's (`mounts::inside`). A name may be another's place too — FAT
+  does not tell the case of letters. See [File operations](docs/dev/file-operations.md).
 - **A dialog whose answer carries an operation answers when it is closed**, and a modal one
   closes before its answer runs. A question is made by `ui::question`, never by hand: the
   libadwaita of Ubuntu 24.04 says nothing of one closed by Escape. See

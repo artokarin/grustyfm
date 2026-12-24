@@ -321,8 +321,9 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   that path destroyed the last surviving copy of the data. The decision is a free
   function (`remove_moved_items`) precisely so the awkward cases are unit tests. **It
   takes away only what the copy took**: each file and link of the plan while it is still
-  what the plan found (size and time; a link still a link), then each folder of the plan,
-  deepest first, once empty. It used to delete the whole source tree — with it what a
+  what the plan found (size and time; a link leading where it did), then each folder of the plan,
+  deepest first, once empty — and while it is a folder: a file put in the place of an empty one
+  went for it. It used to delete the whole source tree — with it what a
   merge kept, what changed or turned up while the copy ran, and the special files and
   online documents the plan leaves out, none of which existed anywhere else. What stays is
   counted and said in a toast; the move counts as done.
@@ -350,6 +351,46 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   is left there is the moment between the answer and the call; closing that takes the backend.
   It is faster too, 20 000 files on a tmpfs in 0.3 s for 8 s: `g_file_delete` has gvfs look for
   its metadata of every file, and here it is told once, of the whole tree.
+- **What is deleted is the thing that was asked about, and not what is at its path by then**
+  (`deletion::Asked`, `Within::delete`). A question may stand open for an hour, and a folder that
+  had come in the place of the file it was about went whole for that file. The things are looked at
+  as the question comes up, beside it (`Looking` in
+  [delete_ops.rs](../../src/app/delete_ops.rs)): the question waits for no server, and only an
+  answer that comes before the server's does. That goes with the answer; the walk begins only at it,
+  and each entry of a tree goes only while it is what the walk saw, looked at in its open folder
+  right before.
+  - **By when it was made** (`Info::is`, `time::created`): ext4 gives a new file the number of the
+    one just deleted, so the number would not do. Written to since, a thing is still the same — a
+    log grows while its deletion is asked about — and so is a folder filled or emptied. What is to be
+    unchanged too, to be replaced or taken away by F6, goes by `Info::still`.
+  - **Most servers do not say when a thing was made.** There a file is the same if it is no shorter
+    and no older than it was, a link if nothing about it is different, and a folder if it is a
+    folder. So a longer and newer file saved in the place of another on a server is taken for it.
+  - On a server a folder is listed anew once the deletion comes to it, instead of asking about each
+    file (`Within::by_listings`): a round trip a folder. In `admin://` each entry is asked about. In
+    both the moment between the answer and the call is left, as for a link above.
+  - A copy that an undo takes away was looked at to its last file, and is looked at so again after
+    the walk: of it only what nobody has written to goes (`Info::is_unchanged`).
+  - Undoing a hard link asks the count of the file's names as well: a link to it in the place of the
+    original read as the original, and the last name of the data went.
+- **What is mounted inside a folder stays when the folder is deleted, or moved by copying**
+  (`mounts::inside`). A server mounted in a project's folder was emptied with it; and F8 took such a
+  folder to the wastebasket disk and all, which emptying the wastebasket would then have gone into.
+  Now the question names the disk and says that it stays, and its answer is "Delete everything but
+  the disk": the folder goes in pieces, all there is in it but the disk and the folders on the way to
+  it (`deletion::in_pieces`). F6 onto another disk, or merging, asks the same first; within a disk a
+  folder takes along what is mounted in it, and nothing is asked. A thing that is a mount point
+  itself is not deleted nor moved at all.
+  - One mounted since the question is known to nobody, and the item is left as it was. Below that
+    stands the kernel: each folder on the way down is to be on the mount the tree is on, by
+    `STATX_MNT_ID` — `st_dev` would not do, a folder mounted a second time (`mount --bind`) having the
+    same one. A kernel before 5.8 does not say, and gvfs has none to ask; there the table is all.
+  - An item of the wastebasket with a disk in it stays there and is named, since gvfs deletes its
+    items whole; so does a folder that "Replace" would have moved aside and deleted.
+  - Unit tests pretend a mount (`mounts::pretended`), the GUI tests too (`App(disk=…)`,
+    `GRUSTYFM_TEST_DISK`). On real ones, in a namespace of its own that needs no root and that
+    nothing outside sees: `real_disks_probe` in [deletion.rs](../../src/deletion.rs), whose comment
+    has the command.
 - **What cannot be read is asked about as it is met: skip it, skip whatever else cannot be
   read, or stop** ([unreadable.rs](../../src/unreadable.rs)). One file nobody may read stopped a
   copy of ten thousand at the hundredth. Only reading the source is asked about, and that is told
