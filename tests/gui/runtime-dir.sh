@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # shellcheck shell=bash
-# Sourced by the session wrappers, wayland-session.sh and x11-session.sh: the removal of
-# the runtime directory a run of the GUI tests was given. The wrapper hands it to the
+# Sourced by the session wrappers, wayland-session.sh and x11-session.sh: what goes into the
+# runtime directory a run of the GUI tests was given (disks_of_our_own), and the removal of
+# that directory (remove_runtime_dir). The wrapper hands it to the
 # session's command alone, not to itself, so that what carries it is the session.
 #
 # Nothing in it is wanted after the run, but it goes only once the session has ended and
@@ -16,6 +17,20 @@
 #   delete through that mount would delete whatever it serves. A mount still there once
 #   the session has ended is unmounted; one that will not go keeps the directory, which
 #   is said.
+
+# Has the bus of the session in $1 start disks.py, beside this file, where gvfs asks which
+# disks there are. The real service asks the system's bus and the kernel, so the developer's own
+# disks were in the volumes dropdown of the application under test, to be mounted by a key.
+# The bus looks in this folder before all others, and only as it starts; it takes the folder
+# only when nobody else can write there, and the file only under the service's own name.
+disks_of_our_own() {
+    local here
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    mkdir -m 700 "$1/dbus-1" "$1/dbus-1/services"
+    printf '[D-BUS Service]\nName=%s\nExec="%s" -B "%s"\n' \
+        org.gtk.vfs.UDisks2VolumeMonitor "$(command -v python3)" "$here/disks.py" \
+        > "$1/dbus-1/services/org.gtk.vfs.UDisks2VolumeMonitor.service"
+}
 
 # The processes of the session: whatever was started with $1 for its runtime directory.
 session_processes() {

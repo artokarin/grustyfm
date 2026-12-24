@@ -22,9 +22,11 @@ import urllib.parse
 
 import pytest
 
+from disks import two_sticks
 from driver import (
-    App, C_LOCALE, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, gone, gvfs_dir, has_action,
-    keyboard_supported, role_of, tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
+    App, C_LOCALE, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, TEST_DATA_HOME, gone,
+    gvfs_dir, has_action, keyboard_supported, role_of, tokens_without_a_desktop_file, trash_isolated,
+    widget_points_supported,
 )
 
 
@@ -277,6 +279,50 @@ def test_the_volumes_dropdown_names_where_the_panel_is(app):
 
     # The other panel stayed at home and its dropdown says so
     assert app.volume_label(1) == "Домашняя папка"
+
+
+# The disks are disks.py's under the wrappers alone; anywhere else a pick mounts a real one.
+NEEDS_TEST_DISKS = pytest.mark.skipif(
+    TEST_DATA_HOME is None,
+    reason="the disks here are the machine's own. Run under tests/gui/wayland-session.sh or "
+           "x11-session.sh, which put sticks of the tests' own in their place",
+)
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_DISKS
+def test_a_stick_picked_among_the_volumes_is_mounted_and_opened():
+    """Nothing tested it while the disks were the machine's own, and a change that brought the
+    application down as any disk was mounted from the dropdown passed every test there was."""
+    with two_sticks() as sticks, App(files=["alpha.txt"]) as app:
+        app.pick_volume("End", "Up")
+        _wait_until(lambda: sticks.asked() == ["one"], "the stick was never asked to be mounted")
+        assert app.panel_path(0) == app.home, "gone before there was anywhere to go"
+
+        sticks.mount("one")
+        _wait_for_path(app, sticks.folder("one"))
+        app.wait_for_file_in_panel("on-one.txt")
+        assert app.volume_label() == sticks.label
+
+
+@NEEDS_KEYBOARD
+@NEEDS_TEST_DISKS
+def test_of_two_sticks_named_alike_the_one_picked_last_is_opened():
+    """Two sticks without labels, of one size, have one name. The second, picked while the first
+    was being mounted, was taken for the first: never mounted, and the panel went to the first."""
+    with two_sticks() as sticks, App(files=["alpha.txt"]) as app:
+        app.pick_volume("End", "Up")
+        _wait_until(lambda: sticks.asked() == ["one"], "the first was never asked to be mounted")
+        app.pick_volume("End")
+        _wait_until(lambda: sticks.asked() == ["one", "two"], "the second was taken for the first")
+
+        sticks.mount("one")
+        time.sleep(0.5)
+        assert app.panel_path(0) == app.home, "the panel went to the one no longer wanted"
+        sticks.mount("two")
+        _wait_for_path(app, sticks.folder("two"))
+        app.wait_for_file_in_panel("on-two.txt")
+        assert app.volume_label() == sticks.label
 
 
 @NEEDS_KEYBOARD

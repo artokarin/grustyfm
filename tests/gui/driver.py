@@ -1603,6 +1603,41 @@ class App:
             raise AssertionError(f"panel {side} has no volumes dropdown")
         return combos[side].get_name()
 
+    def pick_volume(self, *keys):
+        """Picks in the active panel's volumes dropdown, by keys alone: its list is not in the
+        AT-SPI tree. `keys` go to the row from the one the panel stands on — End to the last,
+        where the sticks of disks.py are. Never where the disks may be real ones
+        (NEEDS_TEST_DISKS): one row off mounts one.
+        """
+        if TEST_DATA_HOME is None:
+            raise AssertionError("the volumes here are the machine's own")
+        self.press("l", mods=["ctrl"])
+        dropdown = self.find_all("combo box")[self._active_side()]
+        for _ in range(12):
+            if self._holds_focus(dropdown):
+                break
+            self.press("Tab", mods=["shift"])
+        else:
+            raise AssertionError("Shift+Tab from the path entry never came to the volumes dropdown")
+        self.press("space")
+        for _ in _deadline(ACTION_TIMEOUT):
+            if not self._holds_focus(dropdown):
+                break
+        else:
+            raise Timeout("the volumes dropdown did not open")
+        for key in keys:
+            self.press(key)
+        self.press("Return")
+
+    @staticmethod
+    def _holds_focus(node):
+        """Whether the keyboard is on `node` or on a child of its."""
+        children = [node.get_child_at_index(i) for i in range(node.get_child_count())]
+        return any(
+            each is not None and each.get_state_set().contains(Atspi.StateType.FOCUSED)
+            for each in [node, *children]
+        )
+
     # --- the path entry ---
 
     def _panel_root(self, side):

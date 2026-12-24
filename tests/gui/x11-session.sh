@@ -40,6 +40,7 @@ touch "$runtime/Xauthority"
 # (GRUSTYFM_TEST_DATA_HOME), emptied before each test. The trash's folders are there from
 # the start: gvfsd-trash, started before the first test, never noticed them made later.
 mkdir -p "$runtime/data/Trash/files" "$runtime/data/Trash/info"
+disks_of_our_own "$runtime"
 # The runtime directory for the session alone, which is how its processes are told apart
 # when they are waited for (runtime-dir.sh).
 XDG_RUNTIME_DIR=$runtime XDG_DATA_HOME=$runtime/data GRUSTYFM_TEST_DATA_HOME=$runtime/data \

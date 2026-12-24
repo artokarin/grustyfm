@@ -224,6 +224,17 @@ which `App(recent=[…])` writes before the start, the last opened first. Neithe
 wastebasket nor the recent files can be picked from the volumes dropdown over AT-SPI, so
 the tests type `trash:///` and `recent:///` into the path entry, as a user may too.
 
+**The disks are the tests' own too** ([disks.py](disks.py)). The volumes dropdown lists what
+gvfs's `gvfs-udisks2-volume-monitor` says, and that asks the *system's* bus and the kernel,
+which a session of its own does not hide: the application under test offered the developer's
+disks and network mounts, one Enter from being opened or mounted. The wrappers put a service
+file into `$runtime/dbus-1/services` (`disks_of_our_own`), the folder the bus looks in before
+all others, and disks.py is started in that service's place: no disks at all until a test
+says `with two_sticks() as sticks`, and a stick mounted when the test says `sticks.mount`.
+**`NEEDS_TEST_DISKS`** skips such a test outside the wrappers, where a pick would mount a real
+disk. With no way to test a mount, a change that crashed the application at every disk mounted
+from the dropdown had passed the whole suite.
+
 **The archive tests need `XDG_RUNTIME_DIR` set from outside, and the driver cannot do
 it.** gvfsd-fuse mounts at `$XDG_RUNTIME_DIR/gvfs`, and only one daemon can own that
 directory: under `dbus-run-session` the fresh session's copy cannot take the real one,
@@ -606,17 +617,14 @@ share that is already mounted there) does.
   the tests of a share look for its folder under `/tmp`, and those of the wastebasket fail
   there too.
 - **The volumes `DropDown` cannot be driven through AT-SPI.** It shows up as role
-  `combo box` with no actions and no child buttons, its popover contents never appear in
+  `combo box` with no actions, its popover contents never appear in
   the tree — not even after opening it with a real XTEST mouse click — and its extents
-  come back as `(0, 0)`. So mounting and eject are **not reachable by GUI tests at all**
-  and have to be checked by hand with a physical drive. Two things are reachable, though:
+  come back as `(0, 0)`. Two things are reachable:
   - **What it says.** The `GtkDropDown` template declares itself `labelled-by` the item
     on its button, so the combo box's accessible *name* is the selected volume's text —
     `App.volume_label(side)`, which is what
     `test_the_volumes_dropdown_names_where_the_panel_is` asserts.
-  - **A pick**, by a real mouse click at coordinates read off a screenshot
-    (`import -window root`, then `Atspi.generate_mouse_event(x, y, "b1c")`); the panel's
-    path entry then says where it went. That is how the popup-activation handler was
-    verified. Move the pointer to the row before clicking — the dropdown's own tooltip
-    covers the first row of the popup and swallows the click. Such a probe is not
-    committed: it depends on pixel coordinates and on whatever volumes the machine has.
+  - **A pick, by keys**: `App.pick_volume` goes to it from the path entry by Shift+Tab, opens
+    it by Space and walks the rows blind, `End` being the last. Which rows there are is known
+    only because the disks are the tests' own (below), and it refuses to run where they are not.
+    The eject buttons in the rows are still for a hand and a physical drive.
