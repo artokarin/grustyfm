@@ -203,11 +203,12 @@ enum SourceRemoval {
 }
 
 /// Takes away from the source what the copy took over: each file and link of `plan` while
-/// it is still what the plan found — the same size and time, a link still a link — then each
-/// folder of the plan, deepest first, once it is empty. Nothing else: a file a merge kept,
-/// one that changed or turned up while the copy ran, a special file the plan left out —
-/// those stay where they are, and the folders holding them. It used to delete the whole
-/// source tree, all of that with it, and none of it existed anywhere else.
+/// it is still what the plan found — the same size and time, a link leading where it did — then
+/// each folder of the plan, deepest first, once it is empty and while it is a folder. Nothing
+/// else: a file a merge kept, one that changed or turned up while the copy ran, one that took
+/// the place of an empty folder, a special file the plan left out — those stay where they are,
+/// and the folders holding them. It used to delete the whole source tree, all of that with it,
+/// and none of it existed anywhere else.
 ///
 /// Split out of the GTK callback so the awkward cases are ordinary unit tests: among them a
 /// source directory that can be emptied but not unlinked, because its *parent* is
@@ -237,29 +238,29 @@ fn remove_moved_items(
     };
 
     for item in &plan.items {
-        let unchanged = match item {
-            CopyItem::File { source, size, modified, .. } => gfile::query(source, false, until)
-                .is_ok_and(|now| {
-                    now.kind == Kind::File && now.size == *size && now.modified == *modified
-                }),
-            CopyItem::Symlink { source, .. } => {
-                gfile::query(source, false, until).is_ok_and(|now| now.kind == Kind::Symlink)
-            }
-            CopyItem::Directory { .. } => continue,
-        };
+        if matches!(item, CopyItem::Directory { .. }) {
+            continue;
+        }
         // Given up: nothing more is looked at, and nothing deleted.
         if until.is_cancelled() {
             break;
         }
-        cleanup.heard();
-        if unchanged
-            && let CopyItem::File { target, modified, .. } = item
+        if let CopyItem::File { target, modified, .. } = item
             && undated.contains(target)
+            && gfile::query(item.source(), false, until).is_ok_and(|now| as_planned(item)(&now))
         {
             dates.carry(target, *modified, cleanup.until(target));
         }
-        if unchanged && let Err(error) = around.delete(item.source(), until) {
-            first_error.get_or_insert(error);
+        if let Err(error) = around.delete(item.source(), as_planned(item), until) {
+            // Not what was copied, or gone by itself: nothing for the move to take away.
+            let stays =
+                crate::within::is_another(&error) || error.kind() == std::io::ErrorKind::NotFound;
+            if !stays {
+                first_error.get_or_insert(error);
+            }
+        }
+        if !until.is_cancelled() {
+            cleanup.heard();
         }
     }
 
@@ -268,12 +269,14 @@ fn remove_moved_items(
         if until.is_cancelled() {
             break;
         }
-        if let Err(error) = around.delete(folder, until) {
+        if let Err(error) = around.delete(folder, as_planned(item), until) {
             // Not empty is what a folder with something left in it says — each backend in
             // words of its own, so it is asked rather than read off the error. Something
             // passed over for its name counts.
-            let holds_something = gfile::holds_anything(folder, until).unwrap_or(false);
-            if !holds_something && error.kind() != std::io::ErrorKind::NotFound {
+            let stays = crate::within::is_another(&error)
+                || error.kind() == std::io::ErrorKind::NotFound
+                || gfile::holds_anything(folder, until).unwrap_or(false);
+            if !stays {
                 first_error.get_or_insert(error);
             }
         }
@@ -291,6 +294,20 @@ fn remove_moved_items(
             Some(error) => SourceRemoval::Failed(error),
             None => SourceRemoval::Left(files_under(source, cleanup)),
         },
+    }
+}
+
+/// Whether what is at the source of `item` now is what the plan found there, as it was.
+fn as_planned(item: &CopyItem) -> impl FnOnce(&Info) -> bool + Send + 'static {
+    let item = item.clone();
+    move |now| match item {
+        CopyItem::File { size, modified, .. } => {
+            now.kind == Kind::File && now.size == size && now.modified == modified
+        }
+        CopyItem::Symlink { link_target, .. } => {
+            now.kind == Kind::Symlink && now.symlink_target == Some(link_target)
+        }
+        CopyItem::Directory { .. } => now.kind == Kind::Dir,
     }
 }
 
@@ -2264,6 +2281,31 @@ mod tests {
 
         assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"written to meanwhile");
+    }
+
+    /// An empty folder of the source had been deleted while the copy ran, and a file written in its
+    /// place: it went for the folder, and nobody had copied it. So did a link that leads elsewhere
+    /// than the one that was copied.
+    #[test]
+    fn what_took_the_place_of_what_was_copied_stays() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join("d");
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
+        std::fs::write(dir.join("a.txt"), b"data").unwrap();
+        std::os::unix::fs::symlink("a.txt", dir.join("link")).unwrap();
+        std::os::unix::fs::symlink("a.txt", dir.join("same link")).unwrap();
+        let plan = plan_of(&dir);
+        std::fs::remove_dir(dir.join("tmp")).unwrap();
+        std::fs::write(dir.join("tmp"), b"written meanwhile").unwrap();
+        std::fs::remove_file(dir.join("link")).unwrap();
+        std::os::unix::fs::symlink("b.txt", dir.join("link")).unwrap();
+
+        let removal = removed(&plan, &dir);
+
+        assert!(matches!(removal, SourceRemoval::Left(2)), "{removal:?}");
+        assert_eq!(std::fs::read(dir.join("tmp")).unwrap(), b"written meanwhile");
+        assert_eq!(std::fs::read_link(dir.join("link")).unwrap(), Path::new("b.txt"));
+        assert!(!dir.join("a.txt").exists() && !dir.join("same link").is_symlink());
     }
 
     /// A file moved over another by copying it, as far as the copy goes: the plan, and what is

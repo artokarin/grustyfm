@@ -914,6 +914,7 @@ mod tests {
             fs_id: None,
             file_id: None,
             modified: None,
+            created: None,
         }
     }
 

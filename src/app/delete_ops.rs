@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::deletion::Deleted;
+use crate::aside::Latest;
+use crate::deletion::{Asked, Deleted, Item};
 use crate::file_entry::FileEntry;
 use crate::file_panel::FilePanel;
 use crate::journal::{Journalled, Kind};
@@ -12,8 +13,10 @@ use gtk::prelude::*;
 use gtk::{ApplicationWindow, gio, glib};
 use libadwaita as adw;
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
 use tr::tr;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::AppWindow;
 
@@ -26,19 +29,85 @@ pub(crate) struct Doomed {
     pub name: String,
     /// A folder, or a link to one: what the row knows, with no `stat` on the main thread.
     pub folder: bool,
-    /// What a copy that an undo takes away was like when it was looked at
-    /// ([`crate::fingerprint`]): once a question about it is answered, it is looked at again.
-    pub print: Option<u64>,
+    /// What the question about it is about: that, and nothing that has come in its place since, is
+    /// what goes. `None` until it is looked at ([`Looking`]).
+    pub asked: Option<Asked>,
 }
 
 impl Doomed {
     pub fn of(entry: &FileEntry) -> Self {
-        Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir(), print: None }
+        Doomed { path: entry.path(), name: entry.name(), folder: entry.is_dir(), asked: None }
     }
 
-    /// A copy an undo takes away, with no row behind it.
+    /// A copy an undo takes away, with no row behind it, and what it was like when it was looked
+    /// at ([`crate::fingerprint`]): once a question about it is answered, it is looked at again.
     pub fn copy(path: PathBuf, name: String, print: u64) -> Self {
-        Doomed { path, name, folder: false, print: Some(print) }
+        Doomed { path, name, folder: false, asked: Some(Asked::Copy(print)) }
+    }
+
+    /// What a copy was like: see [`Self::copy`].
+    pub fn print(&self) -> Option<u64> {
+        match self.asked {
+            Some(Asked::Copy(print)) => Some(print),
+            _ => None,
+        }
+    }
+
+    fn item(self) -> Item {
+        let asked = self.asked.unwrap_or_else(|| {
+            warn!(path = %self.path.display(), "Nobody has looked at what is to be deleted");
+            Asked::Unseen(crate::within::another_here().to_string())
+        });
+        Item { path: self.path, asked }
+    }
+}
+
+/// What a question before a deletion is about, looked at from the moment it comes up, beside it:
+/// the question waits for no server, and only an answer that comes before the server's does.
+struct Looking {
+    doomed: Vec<Doomed>,
+    found: mpsc::Receiver<Vec<Asked>>,
+    /// Calls the look off, should the answer be no.
+    latest: Latest,
+}
+
+impl Looking {
+    fn at(doomed: Vec<Doomed>) -> Self {
+        let latest = Latest::default();
+        let cancellable = latest.ask();
+        let (sender, found) = mpsc::channel();
+        let shown: Vec<_> = doomed.iter().map(|each| (each.path.clone(), each.folder)).collect();
+        crate::thread_pool::spawn_own("look", move || {
+            // Nobody waits for it any more: the question is answered, or the window gone.
+            let _ = sender.send(crate::deletion::look_as_asked(&shown, &cancellable));
+        });
+        Self { doomed, found, latest }
+    }
+
+    /// Hands `then` what is to be deleted, each with what it was as the question came up. Not
+    /// where the look is called off, or failed: nothing is deleted then.
+    fn over(self, window: &AppWindow, then: impl FnOnce(Vec<Doomed>) + 'static) {
+        let Self { doomed, found, latest } = self;
+        let with = |asked: Vec<Asked>| {
+            let doomed = doomed.into_iter().zip(asked);
+            doomed.map(|(each, asked)| Doomed { asked: Some(asked), ..each }).collect()
+        };
+        if let Ok(asked) = found.try_recv() {
+            return then(with(asked));
+        }
+        let wait = move |cancellable: &gio::Cancellable| loop {
+            match found.recv_timeout(Duration::from_millis(20)) {
+                Ok(asked) => return Some(asked),
+                Err(mpsc::RecvTimeoutError::Timeout) if !cancellable.is_cancelled() => {}
+                Err(_) => return None,
+            }
+        };
+        window.look_aside(tr!("Looking at what is to be deleted..."), wait, move |asked| {
+            drop(latest);
+            if let Some(asked) = asked.flatten() {
+                then(with(asked));
+            }
+        });
     }
 }
 
@@ -101,9 +170,12 @@ impl AppWindow {
         permanent: bool,
         source_panel: &FilePanel,
     ) {
+        let Some(window) = parent_window.downcast_ref::<AppWindow>().cloned() else {
+            warn!("No window to ask from; nothing is deleted");
+            return;
+        };
         let file_paths: Vec<PathBuf> = doomed.iter().map(|each| each.path.clone()).collect();
         let source_panel = source_panel.clone();
-        let window_for_report = parent_window.clone();
 
         // There is no wastebasket on a server: gvfs answers `trash` with "operation not
         // supported" while deleting works (measured on WebDAV). The selection comes from
@@ -121,17 +193,16 @@ impl AppWindow {
             } else {
                 Why::Asked
             };
-            let to_delete = doomed.clone();
+            let looking = Looking::at(doomed.clone());
             Self::confirm_permanent(parent_window, &doomed, why, move |yes| {
-                if yes {
-                    Self::delete_permanently(
-                        to_delete,
-                        why,
-                        &source_panel,
-                        &window_for_report,
-                        Journalled::New,
-                    );
+                if !yes {
+                    return;
                 }
+                let parent = window.clone();
+                looking.over(&window, move |doomed| {
+                    let (parent, journalled) = (parent.upcast_ref(), Journalled::New);
+                    Self::delete_permanently(doomed, why, &source_panel, parent, journalled);
+                });
             });
             return;
         }
@@ -150,12 +221,17 @@ impl AppWindow {
         dialog.set_default_response(Some("delete"));
         dialog.set_close_response("cancel");
 
+        let looking = Looking::at(doomed);
         dialog.choose(Some(parent_window), gio::Cancellable::NONE, move |answer| {
             if answer != "delete" {
                 debug!("Delete cancelled");
                 return;
             }
-            Self::move_to_wastebasket(doomed, &source_panel, &window_for_report, Journalled::New);
+            let parent = window.clone();
+            looking.over(&window, move |doomed| {
+                let (parent, journalled) = (parent.upcast_ref(), Journalled::New);
+                Self::move_to_wastebasket(doomed, &source_panel, parent, journalled);
+            });
         });
     }
 
@@ -328,17 +404,17 @@ impl AppWindow {
         parent_window: &ApplicationWindow,
         journalled: Journalled,
     ) {
-        let (listed_as, delete): (_, fn(&[PathBuf], &_) -> Deleted) = match kind {
+        let (listed_as, delete): (_, fn(&[Item], &_) -> Deleted) = match kind {
             Kind::Trash => (operations::Kind::Trash, crate::deletion::to_wastebasket),
             _ => (operations::Kind::Delete, crate::deletion::delete),
         };
-        let paths: Vec<PathBuf> = doomed.iter().map(|each| each.path.clone()).collect();
+        let items: Vec<Item> = doomed.iter().cloned().map(Doomed::item).collect();
         let source_panel = source_panel.clone();
         let began_in = parent_window.clone();
         Self::run_operation(
             listed_as,
             title,
-            move |progress| delete(&paths, progress),
+            move |progress| delete(&items, progress),
             move |id, began, deleted| {
                 let ending = Ending { kind, journalled, began, doomed, deleted };
                 Self::deletion_ended(id, ending, &source_panel, &began_in);
@@ -699,7 +775,7 @@ mod tests {
 
     fn doomed(name: &str) -> Doomed {
         let path = PathBuf::from("/tmp").join(name);
-        Doomed { path, name: name.to_owned(), folder: false, print: None }
+        Doomed { path, name: name.to_owned(), folder: false, asked: None }
     }
 
     #[test]

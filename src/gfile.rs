@@ -70,28 +70,86 @@ pub struct Info {
     pub file_id: Option<String>,
     /// When it was last changed — of a link, the link's own. Not every backend keeps it.
     pub modified: Option<Modified>,
+    /// When it was made: another thing of the same name was made at another time, and nothing
+    /// that is done to a thing changes it, a folder filled or emptied included. This machine's
+    /// disks keep it; most servers do not.
+    pub created: Option<Modified>,
 }
 
 impl Info {
-    /// Whether what is at a place now is still what was `seen` there: the same kind, and the
-    /// same date — of a file the same size too, of a link the same target. What an answer was
-    /// about may be gone by the time it is acted on, and something else be in its place.
+    /// Whether what is at a place now is still what was `seen` there, and as it was: the same
+    /// kind, made at the same time, and with the same date — of a file the same size too, of a
+    /// link the same target. What an answer was about may be gone by the time it is acted on,
+    /// and something else be in its place.
     ///
     /// Not by [`Self::file_id`]: FAT and exFAT keep no inode numbers, and the kernel makes a
-    /// new one up whenever it reads the file's entry again. A folder tells of what is right in
-    /// it alone: a file added in a folder below changes that folder's date.
+    /// new one up whenever it reads the file's entry again; and on ext4 a new file gets the
+    /// number of the one deleted a moment ago. A folder tells of what is right in it alone: a
+    /// file added in a folder below changes that folder's date.
     pub fn still(&self, seen: &Info) -> bool {
         self.kind == seen.kind
+            && one_moment(self.created, seen.created)
             && self.modified == seen.modified
             && (self.kind == Kind::Dir
                 || (self.size == seen.size && self.symlink_target == seen.symlink_target))
     }
+
+    /// Whether this is the thing that was `seen` at its place, whatever has been done to it
+    /// since: what a deletion goes by. A log grows while the question about it stands, and is
+    /// that log; a file saved anew in the place of another is not that other.
+    ///
+    /// Where nobody keeps when a thing was made, a file is the same for as long as it has only
+    /// been added to — it is no shorter and no older than it was — and a link for as long as
+    /// nothing about it is different. Of a folder there is only its kind to go by then: its
+    /// date changes with what is put into it, and with what the deletion takes out.
+    pub fn is(&self, seen: &Thing) -> bool {
+        if self.kind != seen.kind {
+            return false;
+        }
+        match (self.created, seen.created) {
+            (Some(now), Some(then)) => now == then,
+            _ => match self.kind {
+                Kind::Dir => true,
+                Kind::File => self.size >= seen.size && self.modified >= seen.modified,
+                Kind::Symlink | Kind::Other => {
+                    self.size == seen.size && self.modified == seen.modified
+                }
+            },
+        }
+    }
+
+    /// [`Self::is`], and nothing has been written to it since: what the deletion of something
+    /// that was looked at to its last file goes by. A folder's date is no sign of it.
+    pub fn is_unchanged(&self, seen: &Thing) -> bool {
+        self.is(seen)
+            && (self.kind == Kind::Dir
+                || (self.size == seen.size && self.modified == seen.modified))
+    }
+
+    pub fn thing(&self) -> Thing {
+        Thing { kind: self.kind, size: self.size, modified: self.modified, created: self.created }
+    }
 }
 
-/// When something was last changed: unix seconds, and the part of the second in nanoseconds,
-/// which is 0 where the backend keeps none (sftp). Two places are compared by the seconds
-/// ([`crate::merge`]), one file with itself by both.
+/// What tells the thing at a place from another one there later ([`Info::is`]): as little as
+/// can be, since it is kept of every entry of a tree that is to be deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Thing {
+    pub kind: Kind,
+    size: u64,
+    modified: Option<Modified>,
+    created: Option<Modified>,
+}
+
+/// Whether two moments are one, as far as both are known.
+fn one_moment(a: Option<Modified>, b: Option<Modified>) -> bool {
+    a.is_none() || b.is_none() || a == b
+}
+
+/// When something was last changed, or was made: unix seconds, and the part of the second in
+/// nanoseconds, which is 0 where the backend keeps none (sftp). Two places are compared by the
+/// seconds ([`crate::merge`]), one file with itself by both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Modified {
     pub seconds: u64,
     pub nanos: u32,
@@ -99,8 +157,9 @@ pub struct Modified {
 
 const QUERY_ATTRIBUTES: &str = "standard::type,standard::size,standard::symlink-target,\
                                 standard::is-volatile,unix::mode,unix::uid,unix::gid,\
-                                id::filesystem,id::file,time::modified,\
-                                time::modified-usec,time::modified-nsec";
+                                id::filesystem,id::file,\
+                                time::modified,time::modified-usec,time::modified-nsec,\
+                                time::created,time::created-usec,time::created-nsec";
 
 /// The file a path names: an administrator's place as its `admin://` file (see
 /// [`crate::admin`] — it has no path of its own), anything else as GIO maps the path.
@@ -396,6 +455,16 @@ fn info_of(info: &gio::FileInfo) -> Info {
         _ => Kind::Other,
     };
     let string = |name: &str| info.attribute_string(name).map(|value| value.to_string());
+    let moment = |seconds: &str, micros: &str, nanos: &str| {
+        info.has_attribute(seconds).then(|| Modified {
+            seconds: info.attribute_uint64(seconds),
+            // smb says microseconds and no nanoseconds; an attribute not there reads as 0.
+            nanos: match info.attribute_uint32(nanos) {
+                0 => info.attribute_uint32(micros).saturating_mul(1_000),
+                nanos => nanos,
+            },
+        })
+    };
 
     Info {
         kind,
@@ -412,14 +481,8 @@ fn info_of(info: &gio::FileInfo) -> Info {
             .then(|| (info.attribute_uint32("unix::uid"), info.attribute_uint32("unix::gid"))),
         fs_id: string("id::filesystem"),
         file_id: string("id::file"),
-        modified: info.has_attribute("time::modified").then(|| Modified {
-            seconds: info.attribute_uint64("time::modified"),
-            // smb says microseconds and no nanoseconds; an attribute not there reads as 0.
-            nanos: match info.attribute_uint32("time::modified-nsec") {
-                0 => info.attribute_uint32("time::modified-usec").saturating_mul(1_000),
-                nanos => nanos,
-            },
-        }),
+        modified: moment("time::modified", "time::modified-usec", "time::modified-nsec"),
+        created: moment("time::created", "time::created-usec", "time::created-nsec"),
     }
 }
 
@@ -1483,9 +1546,10 @@ pub fn trash(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
 
 /// `path` and everything under it, each folder after its contents and those by name — the
 /// order a tree is deleted in, `g_file_delete` refusing a folder that is not empty. A link
-/// is listed as a link and never walked into, wherever it points. `kind` is what `path` is,
-/// where that is known. `go_on` is asked before each entry is looked at; `false` ends the walk
-/// with an error.
+/// is listed as a link and never walked into, wherever it points. Each comes with what was seen
+/// of it, so that it is that and nothing else that goes ([`Info::is`]). `known` is what `path`
+/// is, where that is known. `go_on` is asked before each entry is looked at; `false` ends the
+/// walk with an error.
 ///
 /// What an entry is, its folder's listing says. Only a folder is asked about again, right
 /// before it is walked into: a link put in its place since would lead the walk out of the tree.
@@ -1496,40 +1560,43 @@ pub fn trash(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
 /// it was, overflowed the thread's stack in a tree some thousands of folders deep.
 pub fn contents_first(
     path: &Path,
-    kind: Option<Kind>,
+    known: Option<Thing>,
     cancellable: &gio::Cancellable,
     mut go_on: impl FnMut() -> bool,
-) -> io::Result<Vec<PathBuf>> {
+) -> io::Result<Vec<(PathBuf, Thing)>> {
     enum Visit {
         /// Not looked at yet, and what it is, where that is known.
-        First(Option<Kind>),
+        First(Option<Thing>),
         /// A folder whose contents are in the list by now.
-        Last,
+        Last(Thing),
     }
     let mut entries = Vec::new();
-    let mut stack = vec![(path.to_path_buf(), Visit::First(kind))];
+    let mut stack = vec![(path.to_path_buf(), Visit::First(known))];
     while let Some((entry, visit)) = stack.pop() {
-        let Visit::First(kind) = visit else {
-            entries.push(entry);
-            continue;
+        let known = match visit {
+            Visit::First(known) => known,
+            Visit::Last(folder) => {
+                entries.push((entry, folder));
+                continue;
+            }
         };
         if !go_on() {
             return Err(io::Error::other("cancelled"));
         }
-        let is_folder = match kind {
-            None | Some(Kind::Dir) => query(&entry, false, cancellable)?.kind == Kind::Dir,
-            Some(_) => false,
+        let thing = match known {
+            Some(known) if known.kind != Kind::Dir => known,
+            _ => query(&entry, false, cancellable)?.thing(),
         };
-        if is_folder {
+        if thing.kind == Kind::Dir {
             // What was passed over stays, and so does the folder: `g_file_delete` refuses
             // one that is not empty, and says so.
             let children = list_children(&entry, cancellable)?.entries;
-            stack.push((entry.clone(), Visit::Last));
+            stack.push((entry.clone(), Visit::Last(thing)));
             stack.extend(children.into_iter().rev().map(|child| {
-                (entry.join(&child.name), Visit::First(child.info.map(|info| info.kind)))
+                (entry.join(&child.name), Visit::First(child.info.map(|info| info.thing())))
             }));
         } else {
-            entries.push(entry);
+            entries.push((entry, thing));
         }
     }
     Ok(entries)
@@ -1800,8 +1867,51 @@ mod tests {
             contents_first(&walked, None, &never(), || true).unwrap()
         });
         assert_eq!(entries.len(), deep::DEPTH + 1);
-        assert!(entries[0].ends_with("leaf.txt"));
-        assert_eq!(entries.last(), Some(&top));
+        assert!(entries[0].0.ends_with("leaf.txt"));
+        assert_eq!(entries.last().unwrap().0, top);
+    }
+
+    /// Told apart by when they were made, whatever is written to the one that was seen; and
+    /// where nobody keeps that, by what a thing that was only added to can have become.
+    #[test]
+    fn a_thing_is_known_from_another_in_its_place() {
+        let at = |seconds| Some(Modified { seconds, nanos: 5 });
+        let info = |kind, size, modified, created| Info {
+            kind,
+            size,
+            symlink_target: None,
+            mode: None,
+            owner: None,
+            fs_id: None,
+            file_id: None,
+            modified,
+            created,
+        };
+        for kind in [Kind::File, Kind::Dir, Kind::Symlink] {
+            let seen = info(kind, 10, at(100), at(90));
+            assert!(seen.is(&seen.thing()) && seen.is_unchanged(&seen.thing()));
+            let written_to = info(kind, 3, at(200), at(90));
+            assert!(written_to.is(&seen.thing()) && !written_to.still(&seen));
+            assert_eq!(written_to.is_unchanged(&seen.thing()), kind == Kind::Dir);
+            let another = info(kind, 10, at(100), at(91));
+            assert!(!another.is(&seen.thing()) && !another.still(&seen), "{kind:?}");
+            assert!(!info(Kind::Other, 10, at(100), at(90)).is(&seen.thing()));
+        }
+
+        // As a server has it: one of the two with no birth is enough.
+        let seen = info(Kind::File, 10, at(100), None);
+        for (size, modified, is_it) in
+            [(10, at(100), true), (12, at(200), true), (9, at(200), false), (10, at(99), false)]
+        {
+            for created in [None, at(90)] {
+                let now = info(Kind::File, size, modified, created);
+                assert_eq!(now.is(&seen.thing()), is_it, "{now:?}");
+            }
+        }
+        let folder = info(Kind::Dir, 10, at(100), None);
+        assert!(info(Kind::Dir, 0, at(200), None).is(&folder.thing()));
+        let link = info(Kind::Symlink, 10, at(100), None);
+        assert!(!info(Kind::Symlink, 10, at(200), None).is(&link.thing()));
     }
 
     fn tmp() -> tempfile::TempDir {

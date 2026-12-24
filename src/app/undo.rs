@@ -321,7 +321,7 @@ impl AppWindow {
         let window = self.clone();
         let copies = copies
             .into_iter()
-            .map(|copy| Made { path: copy.path, name: copy.name, print: copy.print })
+            .map(|copy| Made { print: copy.print(), path: copy.path, name: copy.name })
             .collect();
         self.look_at_copies(copies, move |found| {
             let Some(found) = found.map(Sorted::from) else { return then(None) };
@@ -1068,7 +1068,7 @@ mod tests {
         let shown = look_at_copy(&file, None, &gfile::never());
         assert_eq!(shown, Since::Unknown(file_made.unwrap()));
         let found = Found { path: file.clone(), name: "report.txt".to_owned(), since: shown };
-        assert_eq!(Sorted::from(vec![found]).unknown[0].print, file_made);
+        assert_eq!(Sorted::from(vec![found]).unknown[0].print(), file_made);
 
         std::fs::write(folder.join("src/main.rs"), "fn main() { work(); }").unwrap();
         assert_eq!(

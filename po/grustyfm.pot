@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 19:02+0300\n"
+"POT-Creation-Date: 2026-12-24 21:24+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -136,7 +136,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:526
+#: src/app/app_window.blp:124 src/app/move_ops.rs:543
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -152,7 +152,7 @@ msgstr ""
 msgid "F8 Delete"
 msgstr ""
 
-#: src/app/app_window.blp:140 src/app/delete_ops.rs:173
+#: src/app/app_window.blp:140 src/app/delete_ops.rs:249
 msgid "Move to the wastebasket (F8)"
 msgstr ""
 
@@ -621,13 +621,13 @@ msgstr ""
 msgid "Edit as the administrator"
 msgstr ""
 
-#: src/app/context_menu.rs:211 src/app/delete_ops.rs:149
+#: src/app/context_menu.rs:211 src/app/delete_ops.rs:220
 #: src/app/shortcuts.rs:108 src/app/undo.rs:473
 msgid "Delete"
 msgstr ""
 
 #: src/app/context_menu.rs:211 src/app/context_menu.rs:237
-#: src/app/context_menu.rs:291 src/app/delete_ops.rs:232
+#: src/app/context_menu.rs:291 src/app/delete_ops.rs:308
 msgid "Delete permanently"
 msgstr ""
 
@@ -699,7 +699,7 @@ msgid ""
 msgstr ""
 
 #: src/app/context_menu.rs:555 src/app/create_rename.rs:91
-#: src/app/delete_ops.rs:149 src/app/delete_ops.rs:234 src/app/helpers.rs:91
+#: src/app/delete_ops.rs:220 src/app/delete_ops.rs:310 src/app/helpers.rs:91
 #: src/app/history_window.rs:402 src/app/mark_group.rs:72
 #: src/app/merge_question.rs:142 src/app/permissions.rs:625
 #: src/app/replace_dialog.rs:104 src/app/search_dialog.rs:306
@@ -838,7 +838,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:566 src/app/move_ops.rs:671
+#: src/app/copy_ops.rs:566 src/app/move_ops.rs:688
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -927,168 +927,172 @@ msgstr ""
 msgid "Could not rename: {}"
 msgstr ""
 
-#: src/app/delete_ops.rs:142
+#: src/app/delete_ops.rs:105
+msgid "Looking at what is to be deleted..."
+msgstr ""
+
+#: src/app/delete_ops.rs:213
 msgid "Delete the folder \"{}\"?"
 msgstr ""
 
-#: src/app/delete_ops.rs:143
+#: src/app/delete_ops.rs:214
 msgid "Delete the file \"{}\"?"
 msgstr ""
 
-#: src/app/delete_ops.rs:144
+#: src/app/delete_ops.rs:215
 msgid "Delete {n} item?"
 msgid_plural "Delete {n} items?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:148
+#: src/app/delete_ops.rs:219
 msgid "The files will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/delete_ops.rs:171
+#: src/app/delete_ops.rs:247
 msgid "Delete permanently, past the wastebasket (Shift+F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:172
+#: src/app/delete_ops.rs:248
 msgid "Delete permanently: there is no wastebasket here (F8)"
 msgstr ""
 
-#: src/app/delete_ops.rs:196
+#: src/app/delete_ops.rs:272
 msgid "Empty the wastebasket?"
 msgstr ""
 
-#: src/app/delete_ops.rs:197
+#: src/app/delete_ops.rs:273
 msgid "Delete the folder \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:198
+#: src/app/delete_ops.rs:274
 msgid "Delete the file \"{}\" permanently?"
 msgstr ""
 
-#: src/app/delete_ops.rs:200
+#: src/app/delete_ops.rs:276
 msgid "Delete {n} item permanently?"
 msgid_plural "Delete {n} items permanently?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:205
+#: src/app/delete_ops.rs:281
 msgid "What is deleted from the wastebasket cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:208
+#: src/app/delete_ops.rs:284
 msgid "{n} item will be deleted permanently, and it cannot be brought back."
 msgid_plural ""
 "All {n} items will be deleted permanently, and they cannot be brought back."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:213
+#: src/app/delete_ops.rs:289
 msgid "It will not go to the wastebasket, and it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:216
+#: src/app/delete_ops.rs:292
 msgid "They will not go to the wastebasket, and they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:219
+#: src/app/delete_ops.rs:295
 msgid "There is no wastebasket here, so it cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:222
+#: src/app/delete_ops.rs:298
 msgid "There is no wastebasket here, so they cannot be brought back."
 msgstr ""
 
-#: src/app/delete_ops.rs:230
+#: src/app/delete_ops.rs:306
 msgid "Empty the Wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:316
+#: src/app/delete_ops.rs:392
 msgid "Emptying the wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:446
+#: src/app/delete_ops.rs:522
 msgid ""
 "There is no wastebasket where the copies are, so they will be deleted "
 "permanently."
 msgstr ""
 
-#: src/app/delete_ops.rs:494
+#: src/app/delete_ops.rs:570
 msgid "Deletion stopped: {} of {} deleted"
 msgstr ""
 
-#: src/app/delete_ops.rs:496
+#: src/app/delete_ops.rs:572
 msgid "Moving to the wastebasket stopped: {} of {} moved"
 msgstr ""
 
-#: src/app/delete_ops.rs:500 src/app/history_window.rs:116
+#: src/app/delete_ops.rs:576 src/app/history_window.rs:116
 msgid "{n} item deleted permanently"
 msgid_plural "{n} items deleted permanently"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:502 src/app/history_window.rs:112
+#: src/app/delete_ops.rs:578 src/app/history_window.rs:112
 msgid "{n} item moved to the wastebasket"
 msgid_plural "{n} items moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:505
+#: src/app/delete_ops.rs:581
 msgid "Copy undone: {n} copy deleted"
 msgid_plural "Copy undone: {n} copies deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:508
+#: src/app/delete_ops.rs:584
 msgid "Copy undone: {n} copy moved to the wastebasket"
 msgid_plural "Copy undone: {n} copies moved to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:535
+#: src/app/delete_ops.rs:611
 msgid ""
 "Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:537
+#: src/app/delete_ops.rs:613
 msgid ""
 "Deleted {} of {}. Could not delete:\n"
 "{}"
 msgstr ""
 
-#: src/app/delete_ops.rs:539
+#: src/app/delete_ops.rs:615
 msgid "Deletion error"
 msgstr ""
 
-#: src/app/delete_ops.rs:622
+#: src/app/delete_ops.rs:698
 msgid "Moving \"{}\" to the wastebasket"
 msgstr ""
 
-#: src/app/delete_ops.rs:623
+#: src/app/delete_ops.rs:699
 msgid "Moving {n} item to the wastebasket"
 msgid_plural "Moving {n} items to the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:631
+#: src/app/delete_ops.rs:707
 msgid "Deleting \"{}\""
 msgstr ""
 
-#: src/app/delete_ops.rs:632
+#: src/app/delete_ops.rs:708
 msgid "Deleting {n} item"
 msgid_plural "Deleting {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/delete_ops.rs:648
+#: src/app/delete_ops.rs:724
 msgid "To confirm, type the name of the folder:"
 msgstr ""
 
-#: src/app/delete_ops.rs:649
+#: src/app/delete_ops.rs:725
 msgid "To confirm, type the name of the file:"
 msgstr ""
 
-#: src/app/delete_ops.rs:650
+#: src/app/delete_ops.rs:726
 msgid "To confirm, type how many items are deleted:"
 msgstr ""
 
@@ -1244,7 +1248,7 @@ msgstr[1] ""
 msgid "\"{}\" restored from the wastebasket"
 msgstr ""
 
-#: src/app/history_window.rs:133 src/app/wastebasket.rs:157
+#: src/app/history_window.rs:133 src/app/wastebasket.rs:158
 msgid "{n} item restored from the wastebasket"
 msgid_plural "{n} items restored from the wastebasket"
 msgstr[0] ""
@@ -1468,33 +1472,33 @@ msgstr ""
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:527
+#: src/app/move_ops.rs:544
 msgid "Move at once, without the dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:528
+#: src/app/move_ops.rs:545
 msgid "Move at once, without the dialog (F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:529
+#: src/app/move_ops.rs:546
 msgid "Open the move dialog (Shift+F6)"
 msgstr ""
 
-#: src/app/move_ops.rs:768 src/app/move_ops.rs:1202
+#: src/app/move_ops.rs:785 src/app/move_ops.rs:1219
 msgid "Move error"
 msgstr ""
 
-#: src/app/move_ops.rs:806
+#: src/app/move_ops.rs:823
 msgid "Moving \"{}\""
 msgstr ""
 
-#: src/app/move_ops.rs:809
+#: src/app/move_ops.rs:826
 msgid "Moving {n} item"
 msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1197
+#: src/app/move_ops.rs:1214
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1503,48 +1507,48 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:1213
+#: src/app/move_ops.rs:1230
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1267
+#: src/app/move_ops.rs:1284
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:1269
+#: src/app/move_ops.rs:1286
 msgid "Move undone in part"
 msgstr ""
 
-#: src/app/move_ops.rs:1271
+#: src/app/move_ops.rs:1288
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1299
+#: src/app/move_ops.rs:1316
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1305
+#: src/app/move_ops.rs:1322
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1308
+#: src/app/move_ops.rs:1325
 msgid "Moved {} of {}"
 msgstr ""
 
-#: src/app/move_ops.rs:1332
+#: src/app/move_ops.rs:1349
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 
-#: src/app/move_ops.rs:1336
+#: src/app/move_ops.rs:1353
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
@@ -2847,11 +2851,11 @@ msgid_plural "Deleting {n} links"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:524 src/app/wastebasket.rs:77
+#: src/app/undo.rs:524 src/app/wastebasket.rs:78
 msgid "Restoring \"{}\""
 msgstr ""
 
-#: src/app/undo.rs:525 src/app/wastebasket.rs:78
+#: src/app/undo.rs:525 src/app/wastebasket.rs:79
 msgid "Restoring {n} item"
 msgid_plural "Restoring {n} items"
 msgstr[0] ""
@@ -2902,19 +2906,19 @@ msgstr ""
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
-#: src/app/wastebasket.rs:147
+#: src/app/wastebasket.rs:148
 msgid "Restoring stopped: {} of {} restored"
 msgstr ""
 
-#: src/app/wastebasket.rs:166
+#: src/app/wastebasket.rs:167
 msgid "Not everything was restored"
 msgstr ""
 
-#: src/app/wastebasket.rs:187
+#: src/app/wastebasket.rs:188
 msgid "Looking through the wastebasket..."
 msgstr ""
 
-#: src/app/wastebasket.rs:192 src/file_panel/directory.rs:335
+#: src/app/wastebasket.rs:193 src/file_panel/directory.rs:335
 msgid "The wastebasket cannot be read: {}"
 msgstr ""
 
@@ -3114,8 +3118,12 @@ msgstr ""
 msgid "Reading the directory {}"
 msgstr ""
 
-#: src/deletion.rs:126
+#: src/deletion.rs:201
 msgid "It is not in the wastebasket any more"
+msgstr ""
+
+#: src/deletion.rs:332
+msgid "It has been changed since it was copied"
 msgstr ""
 
 #: src/destination.rs:150
@@ -3584,7 +3592,7 @@ msgstr[1] ""
 msgid "The folder \"{}\" is no longer there"
 msgstr ""
 
-#: src/gfile.rs:1406
+#: src/gfile.rs:1469
 msgid "\"{}\" could not be renamed, and is called \"{}\" now: {}"
 msgstr ""
 
@@ -4032,7 +4040,21 @@ msgstr ""
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/within.rs:353
+#: src/within.rs:574
+msgid "Something else is in the place of \"{}\" now, and it was not touched"
+msgstr ""
+
+#: src/within.rs:577
+msgid "Something else is in its place now, and it was not touched"
+msgstr ""
+
+#: src/within.rs:604
+msgid ""
+"Another disk or a server is connected at \"{}\", and what is on it was not "
+"touched"
+msgstr ""
+
+#: src/within.rs:614
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

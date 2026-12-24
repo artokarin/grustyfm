@@ -1698,7 +1698,7 @@ fn delete_made(
             Ok(below) if !below.as_os_str().is_empty() => place.join(below),
             _ => place.to_path_buf(),
         };
-        if let Err(error) = around.delete(&at, until).inspect(|()| cleanup.heard())
+        if let Err(error) = around.delete(&at, |_| true, until).inspect(|()| cleanup.heard())
             && error.kind() != std::io::ErrorKind::NotFound
         {
             // Not empty is said by each backend in words of its own, so it is asked.
@@ -4573,7 +4573,8 @@ pub(crate) mod tests {
                 "a folder deleted",
                 2,
                 Box::new(move |reporter| {
-                    format!("{:?}", crate::deletion::delete(&deleted, reporter))
+                    let asked = crate::deletion::asked_about(&deleted);
+                    format!("{:?}", crate::deletion::delete(&asked, reporter))
                 }),
             ),
         ];

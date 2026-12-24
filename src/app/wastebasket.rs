@@ -12,6 +12,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use tr::tr;
 
+use crate::deletion::Asked;
 use crate::file_entry::FileEntry;
 use crate::file_panel::{FilePanel, wastebasket::Ask};
 use crate::journal::{self, Item, Operation, Outcome};
@@ -219,6 +220,9 @@ impl AppWindow {
 fn named_as_it_was(item: &Path, cancellable: &gio::Cancellable) -> Doomed {
     let shown = crate::trash::display(item).unwrap_or_default();
     let name = shown.rsplit('/').next().unwrap_or_default().to_owned();
-    let folder = crate::gfile::is_dir(item, cancellable);
-    Doomed { path: item.to_path_buf(), name, folder, print: None }
+    let (folder, asked) = match crate::gfile::query(item, false, cancellable) {
+        Ok(info) => (info.kind == crate::gfile::Kind::Dir, Asked::About(info.thing())),
+        Err(error) => (false, Asked::Unseen(error.to_string())),
+    };
+    Doomed { path: item.to_path_buf(), name, folder, asked: Some(asked) }
 }

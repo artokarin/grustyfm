@@ -14,15 +14,77 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::gfile;
+use crate::gfile::{self, Thing};
 use crate::progress_dialog::{MultiFileProgressReporter, Steps};
-use crate::within::Within;
+use crate::within::{self, Within};
 use tr::tr;
+
+/// One thing to be deleted, as the user was asked about it.
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub path: PathBuf,
+    pub asked: Asked,
+}
+
+/// What the question about a deletion was about. By its path alone, a folder that had come to stand
+/// in the place of a file while the question was open went whole for that file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// What was at the path when the question came up.
+    About(Thing),
+    /// A copy that an undo takes away, looked at to its last file, and what it was like
+    /// ([`crate::fingerprint`]).
+    Copy(u64),
+    /// Nothing that could be told: it could not be looked at, and why. It stays.
+    Unseen(String),
+}
+
+impl Item {
+    /// What there is at `path` now, or why it stays: something else than was asked about.
+    fn look(
+        &self,
+        picked: &mut gfile::Picked,
+        cancellable: &gio::Cancellable,
+    ) -> std::io::Result<Thing> {
+        if let Asked::Unseen(why) = &self.asked {
+            return Err(std::io::Error::other(why.clone()));
+        }
+        let now = picked.query(&self.path, cancellable)?;
+        match &self.asked {
+            Asked::About(seen) if !now.is(seen) => Err(within::another_here()),
+            _ => Ok(now.thing()),
+        }
+    }
+}
+
+/// What the user is being asked about, looked at as the question comes up. Each path comes with
+/// whether the panel shows a folder there, or a link to one: a panel on a server may be showing what
+/// is long gone, and it is what it shows that is asked about. Blocking.
+pub fn look_as_asked(shown: &[(PathBuf, bool)], cancellable: &gio::Cancellable) -> Vec<Asked> {
+    use gfile::Kind;
+    let mut picked = gfile::Picked::new(shown.iter().map(|(path, _)| path.as_path()));
+    let look = |(path, as_folder): &(PathBuf, bool)| match picked.query(path, cancellable) {
+        Ok(info) if matches!((info.kind, as_folder), (Kind::Dir, false) | (Kind::File, true)) => {
+            Asked::Unseen(within::another_here().to_string())
+        }
+        Ok(info) => Asked::About(info.thing()),
+        Err(error) => Asked::Unseen(error.to_string()),
+    };
+    shown.iter().map(look).collect()
+}
+
+/// The things at `paths`, asked about as they are now.
+#[cfg(test)]
+pub fn asked_about(paths: &[PathBuf]) -> Vec<Item> {
+    let shown: Vec<_> = paths.iter().map(|path| (path.clone(), path.is_dir())).collect();
+    let asked = look_as_asked(&shown, &gfile::never());
+    shown.into_iter().zip(asked).map(|((path, _), asked)| Item { path, asked }).collect()
+}
 
 /// One step of a permanent deletion.
 enum Step {
-    /// A file, a link or an emptied folder, deleted where it is.
-    Entry(PathBuf),
+    /// A file, a link or an emptied folder, deleted where it is, if it is what the walk saw there.
+    Entry(PathBuf, Thing),
     /// An item of the wastebasket, deleted whole through gvfs.
     Item(crate::trash::Item),
 }
@@ -56,15 +118,22 @@ pub struct Deleted {
 /// An item the wastebasket refuses for want of one where it is — GIO's own word for it: a
 /// system mount such as `/dev/shm`, a mount marked `x-gvfs-notrash`, a disk where no trash
 /// folder can be made — is told from one it refuses for something about the item.
-pub fn to_wastebasket(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Deleted {
+///
+/// What is not the thing the user was asked about stays, and is named: here and in [`delete`].
+pub fn to_wastebasket(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
     let mut outcome = Deleted { total: items.len() as u64, ..Deleted::default() };
     let mut steps = Steps::new(progress, items.len());
+    let mut picked = gfile::Picked::new(items.iter().map(|item| item.path.as_path()));
     for item in items {
         if !steps.go_on() {
             outcome.cancelled = true;
             break;
         }
-        match gfile::trash(item, &progress.cancellable) {
+        let cancellable = &progress.cancellable;
+        let trashed =
+            item.look(&mut picked, cancellable).and_then(|_| gfile::trash(&item.path, cancellable));
+        let item = &item.path;
+        match trashed {
             Ok(()) => {
                 tracing::info!(path = %item.display(), "Moved to the wastebasket");
                 outcome.done += 1;
@@ -101,7 +170,12 @@ pub fn to_wastebasket(items: &[PathBuf], progress: &MultiFileProgressReporter) -
 /// The pause and the cancellation are looked at between entries (`progress.checkpoint()`),
 /// and the cancellation reaches the call in flight through `progress.cancellable`: a server
 /// that stopped answering is interrupted too.
-pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Deleted {
+///
+/// Each entry goes only while it is what the walk saw, and the walk begins only at what the user
+/// was asked about. A copy that an undo takes away was asked about to its last file, so it is
+/// looked at once more **after** the walk: what the walk saw is then what the copy made, and of
+/// that only what nobody has written to since goes.
+pub fn delete(items: &[Item], progress: &MultiFileProgressReporter) -> Deleted {
     let mut outcome = Deleted::default();
     // Each step with the item it is part of, by position.
     let mut plan: Vec<(usize, Step)> = Vec::new();
@@ -109,38 +183,44 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     // What the wastebasket holds, asked of gvfsd-trash once, if anything is from there.
     let in_wastebasket = items
         .iter()
-        .any(|item| crate::trash::is_item(item))
+        .any(|item| crate::trash::is_item(&item.path))
         .then(|| crate::trash::Contents::read(&progress.cancellable));
 
-    let mut picked = gfile::Picked::new(items.iter().map(PathBuf::as_path));
+    let mut picked = gfile::Picked::new(items.iter().map(|item| item.path.as_path()));
     // The folders the items are in, as they were when the walk began.
     let mut around = Around::default();
     for (index, item) in items.iter().enumerate() {
+        let path = &item.path;
         if let Some(listed) = &in_wastebasket
-            && crate::trash::is_item(item)
+            && crate::trash::is_item(path)
         {
-            match listed.as_ref().map(|listed| listed.at(item)) {
-                Ok(Some(found)) => plan.push((index, Step::Item(found.clone()))),
-                Ok(None) => outcome
-                    .failures
-                    .push((item.clone(), tr!("It is not in the wastebasket any more"))),
-                Err(error) => outcome.failures.push((item.clone(), error.to_string())),
+            let found = match listed {
+                Ok(listed) => match listed.at(path) {
+                    Some(found) => item.look(&mut picked, &progress.cancellable).map(|_| found),
+                    None => {
+                        Err(std::io::Error::other(tr!("It is not in the wastebasket any more")))
+                    }
+                },
+                Err(error) => Err(std::io::Error::other(error.to_string())),
+            };
+            match found {
+                Ok(found) => plan.push((index, Step::Item(found.clone()))),
+                Err(error) => outcome.failures.push((path.clone(), error.to_string())),
             }
             continue;
         }
-        let mut entries = Vec::new();
-        let walked = around
-            .of(item, &progress.cancellable)
-            .and_then(|_| walk(item, &mut picked, &mut entries, progress));
+        let walked =
+            around.of(path, &progress.cancellable).and_then(|_| walk(item, &mut picked, progress));
         match walked {
-            Ok(()) => plan.extend(entries.into_iter().map(|entry| (index, Step::Entry(entry)))),
+            Ok(entries) => plan
+                .extend(entries.into_iter().map(|(entry, seen)| (index, Step::Entry(entry, seen)))),
             Err(_) if progress.is_cancelled() => {
                 outcome.cancelled = true;
                 return outcome;
             }
             Err(error) => {
                 ended.insert(index);
-                outcome.failures.push((item.clone(), error.to_string()));
+                outcome.failures.push((path.clone(), error.to_string()));
             }
         }
     }
@@ -159,20 +239,25 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             outcome.cancelled = true;
             break;
         }
+        let Item { path: item, asked } = &items[*index];
         let (entry, deleted) = match step {
-            Step::Entry(entry) => {
+            Step::Entry(entry, seen) => {
+                let (seen, as_it_was) = (*seen, matches!(asked, Asked::Copy(_)));
+                let is_it = move |now: &gfile::Info| {
+                    if as_it_was { now.is_unchanged(&seen) } else { now.is(&seen) }
+                };
                 let deleted = around
-                    .of(&items[*index], &progress.cancellable)
-                    .and_then(|around| around.delete(entry, &progress.cancellable));
+                    .of(item, &progress.cancellable)
+                    .and_then(|around| around.delete(entry, is_it, &progress.cancellable));
                 (entry, deleted)
             }
-            Step::Item(item) => (&item.path, crate::trash::delete(item, &progress.cancellable)),
+            Step::Item(found) => (&found.path, crate::trash::delete(found, &progress.cancellable)),
         };
         match deleted {
             Ok(()) => {
                 outcome.done += 1;
                 steps.done();
-                if *entry == items[*index] {
+                if entry == item {
                     tracing::info!(path = %entry.display(), "Deleted permanently");
                     outcome.gone.push(entry.clone());
                     touched.remove(index);
@@ -187,12 +272,12 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             Err(error) => {
                 tracing::error!(path = %entry.display(), %error, "Failed to delete");
                 ended.insert(*index);
-                outcome.failures.push((items[*index].clone(), error.to_string()));
+                outcome.failures.push((item.clone(), error.to_string()));
             }
         }
     }
     let in_part = items.iter().enumerate().filter(|(index, _)| touched.contains(index));
-    outcome.in_part = in_part.map(|(_, item)| item.clone()).collect();
+    outcome.in_part = in_part.map(|(_, item)| item.path.clone()).collect();
     outcome
 }
 
@@ -222,25 +307,31 @@ impl<'a> Around<'a> {
         }
         match self.known.entry(folder) {
             Entry::Occupied(known) => Ok(known.into_mut()),
-            Entry::Vacant(new) => Ok(new.insert(Within::new(folder, cancellable)?)),
+            Entry::Vacant(new) => {
+                Ok(new.insert(Within::to_delete_in(folder, cancellable)?.by_listings()))
+            }
         }
     }
 }
 
-/// Puts `path` and everything under it into `entries`, each folder after its contents
-/// ([`gfile::contents_first`]), the pause and the cancellation looked at before each.
-/// Links are not followed: a link goes as a link, wherever it leads.
+/// `item` and everything under it, each folder after its contents ([`gfile::contents_first`]), the
+/// pause and the cancellation looked at before each. Links are not followed: a link goes as a
+/// link, wherever it leads.
 fn walk(
-    path: &Path,
+    item: &Item,
     picked: &mut gfile::Picked,
-    entries: &mut Vec<PathBuf>,
     progress: &MultiFileProgressReporter,
-) -> std::io::Result<()> {
+) -> std::io::Result<Vec<(PathBuf, Thing)>> {
     let cancellable = &progress.cancellable;
-    let kind = picked.query(path, cancellable)?.kind;
-    entries
-        .extend(gfile::contents_first(path, Some(kind), cancellable, || !progress.checkpoint())?);
-    Ok(())
+    let seen = item.look(picked, cancellable)?;
+    let go_on = || !progress.checkpoint();
+    let entries = gfile::contents_first(&item.path, Some(seen), cancellable, go_on)?;
+    if let Asked::Copy(made) = item.asked
+        && crate::fingerprint::of(&item.path, cancellable)?.value != made
+    {
+        return Err(std::io::Error::other(tr!("It has been changed since it was copied")));
+    }
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -266,7 +357,7 @@ mod tests {
         std::fs::write(&lone, b"x").unwrap();
         let progress = MultiFileProgressReporter::new();
 
-        let deleted = delete(&[tree.clone(), lone.clone()], &progress);
+        let deleted = delete(&asked_about(&[tree.clone(), lone.clone()]), &progress);
 
         assert!(!tree.exists() && !lone.exists());
         assert_eq!(deleted.gone, vec![tree, lone]);
@@ -284,7 +375,8 @@ mod tests {
         std::fs::create_dir(&doomed).unwrap();
         std::os::unix::fs::symlink(&kept, doomed.join("link")).unwrap();
 
-        let deleted = delete(std::slice::from_ref(&doomed), &MultiFileProgressReporter::new());
+        let deleted =
+            delete(&asked_about(std::slice::from_ref(&doomed)), &MultiFileProgressReporter::new());
 
         assert_eq!(deleted.gone, vec![doomed.clone()]);
         assert!(!doomed.exists());
@@ -303,6 +395,89 @@ mod tests {
             .unwrap();
         let said = String::from_utf8_lossy(&run.stdout);
         assert!(run.status.success() && said.contains("1 passed"), "{said}");
+    }
+
+    /// The disk's clock goes by ticks: two things made within one are not told apart.
+    fn tick() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    #[test]
+    fn what_came_in_the_place_of_what_was_asked_about_stays() {
+        let home = tempfile::tempdir().unwrap();
+        with_a_home_of_its_own("things_replaced_while_the_question_stands", home.path());
+    }
+
+    /// A question may stand open over somebody's lunch. A folder that had come in the place of a
+    /// file asked about meanwhile went whole for it.
+    #[test]
+    #[ignore = "run by the test above, with a home of its own"]
+    fn things_replaced_while_the_question_stands() {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        for deletion in [to_wastebasket, delete] {
+            let [folder_now, file_now, still] =
+                ["folder now", "file now", "still"].map(|name| home.join(name));
+            for file in [&folder_now, &file_now, &still] {
+                std::fs::write(file, b"x").unwrap();
+            }
+            let asked = asked_about(&[folder_now.clone(), file_now.clone(), still.clone()]);
+            tick();
+            std::fs::remove_file(&folder_now).unwrap();
+            tree(&folder_now);
+            std::fs::remove_file(&file_now).unwrap();
+            std::fs::write(&file_now, b"another").unwrap();
+            // Written to while the question stood, it is what it was: a log grows.
+            std::fs::write(&still, b"longer").unwrap();
+
+            let ended = deletion(&asked, &MultiFileProgressReporter::new());
+
+            assert_eq!(ended.gone, [still], "{ended:?}");
+            let kept: Vec<_> = ended.failures.iter().map(|(path, _)| path.clone()).collect();
+            assert_eq!(kept, [folder_now.clone(), file_now.clone()]);
+            assert!(ended.in_part.is_empty());
+            assert!(folder_now.join("tree/inner/c.txt").exists());
+            assert_eq!(std::fs::read(&file_now).unwrap(), b"another");
+            std::fs::remove_dir_all(folder_now).unwrap();
+        }
+    }
+
+    /// A panel on a server may be showing what is long gone.
+    #[test]
+    fn what_is_not_what_the_panel_shows_is_not_asked_about() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = tree(dir.path());
+        let (file, link) = (tree.join("a.txt"), dir.path().join("link"));
+        std::os::unix::fs::symlink(&tree, &link).unwrap();
+        let shown = [(tree.clone(), true), (file.clone(), false), (link, true)];
+        let asked = look_as_asked(&shown, &gfile::never());
+        assert!(asked.iter().all(|asked| matches!(asked, Asked::About(_))), "{asked:?}");
+
+        for (path, as_folder) in [(tree.clone(), false), (file, true), (tree.join("gone"), false)] {
+            let asked = look_as_asked(&[(path.clone(), as_folder)], &gfile::never()).remove(0);
+            assert!(matches!(asked, Asked::Unseen(_)), "{}", path.display());
+            let ended = delete(&[Item { path, asked }], &MultiFileProgressReporter::new());
+            assert!(ended.gone.is_empty() && ended.failures.len() == 1, "{ended:?}");
+        }
+        assert!(tree.join("a.txt").exists());
+    }
+
+    /// Of a copy that an undo takes away everything was looked at, and the question was about
+    /// that: what has been written into it since is somebody's work.
+    #[test]
+    fn a_copy_written_to_since_it_was_looked_at_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = tree(dir.path());
+        let print = crate::fingerprint::of(&tree, &gfile::never()).unwrap().value;
+        let copy = [Item { path: tree.clone(), asked: Asked::Copy(print) }];
+        std::fs::write(tree.join("inner/mine.txt"), b"mine").unwrap();
+
+        let ended = delete(&copy, &MultiFileProgressReporter::new());
+        assert_eq!((ended.gone.len(), ended.failures.len()), (0, 1), "{ended:?}");
+        assert!(tree.join("a.txt").exists() && tree.join("inner/mine.txt").exists());
+
+        std::fs::remove_file(tree.join("inner/mine.txt")).unwrap();
+        let ended = delete(&copy, &MultiFileProgressReporter::new());
+        assert_eq!(ended.gone, [tree], "{ended:?}");
     }
 
     #[test]
@@ -326,23 +501,65 @@ mod tests {
         for n in 0..20 {
             std::fs::write(uploads.join(format!("f{n:02}")), b"x").unwrap();
         }
-        let progress = MultiFileProgressReporter::new();
-        let deleted = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while progress.files_done.load(std::sync::atomic::Ordering::Relaxed) < 2 {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-                std::fs::rename(uploads.join("zz"), home.join("zz")).unwrap();
-                std::os::unix::fs::symlink(&etc, uploads.join("zz")).unwrap();
-            });
-            delete(std::slice::from_ref(&uploads), &progress)
+        let while_it_goes = |asked: Item, meanwhile: &(dyn Fn() + Sync)| {
+            let progress = MultiFileProgressReporter::new();
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while progress.files_done.load(std::sync::atomic::Ordering::Relaxed) < 2 {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    meanwhile();
+                });
+                delete(&[asked], &progress)
+            })
+        };
+        let in_part = |deleted: Deleted, item: &Path| {
+            assert!(deleted.gone.is_empty(), "{deleted:?}");
+            assert_eq!(deleted.in_part, [item]);
+            assert_eq!(deleted.failures.len(), 1, "{deleted:?}");
+        };
+        let asked = asked_about(std::slice::from_ref(&uploads)).remove(0);
+        let deleted = while_it_goes(asked, &|| {
+            std::fs::rename(uploads.join("zz"), home.join("zz")).unwrap();
+            std::os::unix::fs::symlink(&etc, uploads.join("zz")).unwrap();
         });
-
         assert!(etc.join("shadow").exists(), "the deletion went through the link");
-        assert!(deleted.gone.is_empty(), "{deleted:?}");
-        assert_eq!(deleted.in_part, vec![uploads.clone()]);
-        assert_eq!(deleted.failures.len(), 1, "{deleted:?}");
+        in_part(deleted, &uploads);
         assert!(uploads.join("zz").is_symlink());
+
+        // A file somebody has put there meanwhile under the name of one that was to go; and, in
+        // a copy being taken away, one written to.
+        let saved = home.join("saved");
+        let fill = || {
+            std::fs::create_dir(&saved).unwrap();
+            for n in 0..20 {
+                std::fs::write(saved.join(format!("f{n:02}")), b"x").unwrap();
+            }
+            tick();
+        };
+        // The last file to go.
+        let last = |saved: &Path| {
+            let entries = gfile::contents_first(saved, None, &gfile::never(), || true).unwrap();
+            entries[entries.len() - 2].0.clone()
+        };
+        fill();
+        let asked = asked_about(std::slice::from_ref(&saved)).remove(0);
+        let place = last(&saved);
+        let deleted = while_it_goes(asked, &|| {
+            std::fs::write(home.join("new"), b"new").unwrap();
+            std::fs::rename(home.join("new"), &place).unwrap();
+        });
+        in_part(deleted, &saved);
+        assert_eq!(std::fs::read(&place).unwrap(), b"new");
+
+        std::fs::remove_dir_all(&saved).unwrap();
+        fill();
+        let print = crate::fingerprint::of(&saved, &gfile::never()).unwrap().value;
+        let place = last(&saved);
+        let copy = Item { path: saved.clone(), asked: Asked::Copy(print) };
+        let deleted = while_it_goes(copy, &|| std::fs::write(&place, b"work").unwrap());
+        in_part(deleted, &saved);
+        assert_eq!(std::fs::read(&place).unwrap(), b"work");
     }
 
     #[test]
@@ -375,7 +592,7 @@ mod tests {
                 progress.cancel();
             }
         });
-        let stopped = to_wastebasket(&items, &progress);
+        let stopped = to_wastebasket(&asked_about(&items), &progress);
         stopper.join().unwrap();
 
         assert!(stopped.cancelled && stopped.failures.is_empty(), "{stopped:?}");
@@ -388,7 +605,10 @@ mod tests {
         assert_eq!(std::fs::read_dir(files).unwrap().count(), gone.len());
 
         // One that is not there is named, and the rest go.
-        let rest = to_wastebasket(&[&gone[..1], left].concat(), &MultiFileProgressReporter::new());
+        let rest = to_wastebasket(
+            &asked_about(&[&gone[..1], left].concat()),
+            &MultiFileProgressReporter::new(),
+        );
         assert_eq!((rest.gone.as_slice(), rest.failures.len()), (left, 1));
         assert!(!rest.cancelled && rest.refused.is_empty());
     }
@@ -402,8 +622,10 @@ mod tests {
         std::fs::write(&lone, b"x").unwrap();
         let gone = dir.path().join("gone.txt");
 
-        let ended =
-            to_wastebasket(&[lone.clone(), gone.clone()], &MultiFileProgressReporter::new());
+        let ended = to_wastebasket(
+            &asked_about(&[lone.clone(), gone.clone()]),
+            &MultiFileProgressReporter::new(),
+        );
 
         assert_eq!(ended.refused, vec![lone.clone()]);
         assert_eq!(ended.failures.iter().map(|(path, _)| path).collect::<Vec<_>>(), [&gone]);
@@ -417,7 +639,7 @@ mod tests {
         let progress = MultiFileProgressReporter::new();
         progress.cancel();
 
-        let deleted = delete(std::slice::from_ref(&tree), &progress);
+        let deleted = delete(&asked_about(std::slice::from_ref(&tree)), &progress);
 
         assert!(deleted.cancelled);
         assert!(deleted.gone.is_empty() && deleted.failures.is_empty());
@@ -436,7 +658,8 @@ mod tests {
         let lone = dir.path().join("lone.txt");
         std::fs::write(&lone, b"x").unwrap();
 
-        let deleted = delete(&[tree.clone(), lone.clone()], &MultiFileProgressReporter::new());
+        let deleted =
+            delete(&asked_about(&[tree.clone(), lone.clone()]), &MultiFileProgressReporter::new());
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         assert_eq!(deleted.gone, vec![lone]);
@@ -457,7 +680,8 @@ mod tests {
         let lone = dir.path().join("lone.txt");
         std::fs::write(&lone, b"x").unwrap();
 
-        let deleted = delete(&[tree.clone(), lone.clone()], &MultiFileProgressReporter::new());
+        let deleted =
+            delete(&asked_about(&[tree.clone(), lone.clone()]), &MultiFileProgressReporter::new());
         std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         assert_eq!(deleted.gone, vec![lone]);
