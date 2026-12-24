@@ -38,11 +38,13 @@ Places reached through gvfs: an archive as a folder, servers and Google Drive, a
     [directory.rs](../../src/file_panel/directory.rs)): the real parent is the gvfs mount
     directory, which lists every mount in the session and is not where the user came from.
   - **Paths are shown as folders**, through `utils::format_path_for_display` — the gvfs
-    mount point is a line of percent escapes that says nothing. Such a path goes back in all
-    the same: an edit of it is read against the places on the way (see "What is typed into
-    the path entry" in [navigation.md](navigation.md)), and one typed afresh mounts the archive it runs through
-    (`archive_on_the_way` in [address.rs](../../src/file_panel/address.rs)) — which is how a path
-    copied out of the entry leads back.
+    mount point is a line of percent escapes that says nothing. In messages too, the
+    engine's errors among them: forty of them gave the raw path. The log alone keeps it. Such a
+    path goes back in all the same: an edit of it is read against the places on the way (see
+    "What is typed into the path entry" in [navigation.md](navigation.md)), and one typed afresh
+    mounts the archive it runs through (`archive_on_the_way` in
+    [address.rs](../../src/file_panel/address.rs)) — which is how a path copied out of the entry
+    leads back.
   - **Writes are refused up front** with a message per case (`archive::WriteBlock`), rather
     than left to fail as "unsupported operation" halfway through. F6 *out of* an archive is
     refused too and names copying instead: the copy would succeed and the removal of the

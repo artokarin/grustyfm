@@ -509,7 +509,9 @@ impl AppWindow {
         let Deleted { gone, failures, .. } = &ending.deleted;
         let details = failures
             .iter()
-            .map(|(path, error)| format!("  {} — {}", path.display(), error))
+            .map(|(path, error)| {
+                format!("  {} — {error}", crate::utils::format_path_for_display(path))
+            })
             .collect::<Vec<_>>()
             .join("\n");
 

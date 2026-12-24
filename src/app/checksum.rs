@@ -305,8 +305,10 @@ impl AppWindow {
         if let Some((source_paths, target_dir)) = copy_info {
             let info_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
 
-            let target_label =
-                gtk::Label::new(Some(&tr!("Target directory: {}", target_dir.display())));
+            let target_label = gtk::Label::new(Some(&tr!(
+                "Target directory: {}",
+                crate::utils::format_path_for_display(target_dir)
+            )));
             target_label.add_css_class("monospace");
             target_label.set_halign(gtk::Align::Start);
             target_label.set_wrap(true);

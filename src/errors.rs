@@ -21,11 +21,11 @@ pub enum FmError {
     Cancelled,
 
     /// The file name could not be taken from the path.
-    #[error("{}", tr!("Could not take a file name from the path: {}", .0.display()))]
+    #[error("{}", tr!("Could not take a file name from the path: {}", crate::utils::format_path_for_display(.0)))]
     NoFileName(PathBuf),
 
     /// Source and target are one and the same filesystem object.
-    #[error("{}", tr!("Source and target are the same file: {}", .0.display()))]
+    #[error("{}", tr!("Source and target are the same file: {}", crate::utils::format_path_for_display(.0)))]
     SameFile(PathBuf),
 }
 

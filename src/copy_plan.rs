@@ -22,6 +22,7 @@ use crate::errors::{FmError, FmResult, IoContext};
 use crate::gfile::{self, Kind, Modified, Picked};
 use crate::progress_dialog::MultiFileProgressReporter;
 use crate::unreadable::Unread;
+use crate::utils::format_path_for_display;
 
 /// How symbolic links are treated while copying.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -275,7 +276,7 @@ pub fn build_copy_plan_named(
         };
         let looked = picked
             .query_titled(source, cancellable)
-            .read_ctx(|| tr!("Metadata of {}", source.display()));
+            .read_ctx(|| tr!("Metadata of {}", format_path_for_display(source)));
         let (info, titles) = match looked {
             Ok(looked) => looked,
             Err(error) => {
@@ -440,7 +441,7 @@ impl Walk<'_> {
     /// Adds one entry to the plan; a folder's contents go onto `stack`, the first on top.
     fn add_entry(&mut self, entry: Pending, stack: &mut Vec<Pending>) -> FmResult<()> {
         let Pending { source, target, display_name, title, info } = entry;
-        let looking = || tr!("Metadata of {}", source.display());
+        let looking = || tr!("Metadata of {}", format_path_for_display(&source));
         let info = match info
             .map_or_else(|| gfile::query(&source, false, self.cancellable).read_ctx(looking), Ok)
         {
@@ -457,7 +458,7 @@ impl Walk<'_> {
                     let Some(link_target) = info.symlink_target else {
                         let error = FmError::unreadable(
                             std::io::Error::other("no target"),
-                            tr!("Reading the symbolic link {}", source.display()),
+                            tr!("Reading the symbolic link {}", format_path_for_display(&source)),
                         );
                         let name = skipped_label(&display_name, &title);
                         return self.go_on_without(&source, &name, false, error);
@@ -516,7 +517,7 @@ impl Walk<'_> {
             // Sorted, so a plan over one tree is always the same list: the progress dialog
             // shows it, and the tests compare against it.
             let children = gfile::list_children(&source, self.cancellable)
-                .read_ctx(|| tr!("Reading the directory {}", source.display()));
+                .read_ctx(|| tr!("Reading the directory {}", format_path_for_display(&source)));
             let children = match children {
                 Ok(children) => children,
                 // Not even what of it could be listed: a folder copied in part, with nothing in

@@ -3528,6 +3528,29 @@ def test_the_refresh_button_shows_what_changed_on_a_share(app_on_a_share):
 
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
+def test_the_md5_results_name_a_folder_on_a_share_by_its_address(app_on_a_share):
+    """As the panel does: they gave the path of gvfs's mount, which says nothing to anyone."""
+    app = app_on_a_share
+    with open(app.path("local.txt"), "w") as f:
+        f.write("content")
+    _share_subdir_on_the_left(app)
+    app.wait_for_file_in_panel("local.txt", side=1)
+    app.focus_row("local.txt")
+    app.press("F5")
+    dialog = app.wait_for_dialog("Копировать файлы")
+    _unfold_options(app, dialog, "Параметры копирования")
+    _flip_option(app, dialog, CHECKSUMS)
+    app.click("Копировать", root=dialog)
+
+    app.find("label", "Контрольные суммы совпали: 1 файл", timeout=30)
+    app.click("Показать", depth=POPOVER_DEPTH)
+    results = app.wait_for_dialog("Результат проверки контрольных сумм")
+    address = "/".join([SHARE, os.path.basename(app.home), "subdir"])
+    assert app.find("label", f"Целевая директория: {address}", root=results, depth=DIALOG_DEPTH)
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
 def test_renaming_on_a_share(app_on_a_share):
     """F2 on a gvfs location is g_file_set_display_name.
 

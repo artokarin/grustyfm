@@ -565,7 +565,7 @@ impl AppWindow {
             if item.source_info.is_none() {
                 resolution.refuse(tr!(
                     "The file or directory does not exist:\n{}",
-                    source_path.display()
+                    crate::utils::format_path_for_display(&source_path)
                 ));
                 continue;
             }

@@ -13,6 +13,7 @@ use crate::merge::{self, Clash, Mismatch, Settled};
 use crate::modes::{self, Carry};
 use crate::progress_dialog::{MultiFileProgressReporter, Wait};
 use crate::unreadable::Unread;
+use crate::utils::format_path_for_display;
 use crate::within::{self, Within};
 use gio::prelude::*;
 use gtk::glib;
@@ -242,7 +243,10 @@ impl<'a> Destination<'a> {
                 {
                     return Ok(beside);
                 }
-                return Err(FmError::io(refused, tr!("Creating {}", path.display())));
+                return Err(FmError::io(
+                    refused,
+                    tr!("Creating {}", format_path_for_display(path)),
+                ));
             }
         };
         let mut over = Self::opened(path, writer, false, mode, cleanup)?;
@@ -281,7 +285,7 @@ impl<'a> Destination<'a> {
         cleanup: &'a Cleanup,
         cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
-        let context = || tr!("Creating {}", path.display());
+        let context = || tr!("Creating {}", format_path_for_display(path));
         let until = cleanup.until(path);
         let (writer, created) = match gfile::create(path, cancellable, until) {
             Ok(writer) => (writer, true),
@@ -330,7 +334,12 @@ impl<'a> Destination<'a> {
                     destination.sync_each_block = true;
                 }
                 // `destination` is dropped on the way out, which removes what was created.
-                Err(error) => return Err(FmError::io(error, tr!("Creating {}", path.display()))),
+                Err(error) => {
+                    return Err(FmError::io(
+                        error,
+                        tr!("Creating {}", format_path_for_display(path)),
+                    ));
+                }
             }
         }
 
@@ -375,9 +384,13 @@ impl<'a> Destination<'a> {
         // On the disk before it takes the old one's place, as `g_file_replace` has it: a power
         // cut would leave the name with an empty file otherwise.
         if self.place.is_some() && self.fd.is_some() && !self.waits_for_the_disk {
-            self.writer.sync(false).io_ctx(|| tr!("Flushing the buffer of {}", place.display()))?;
+            self.writer
+                .sync(false)
+                .io_ctx(|| tr!("Flushing the buffer of {}", format_path_for_display(place)))?;
         }
-        self.writer.close(cancellable).io_ctx(|| tr!("Writing {}", place.display()))?;
+        self.writer
+            .close(cancellable)
+            .io_ctx(|| tr!("Writing {}", format_path_for_display(place)))?;
         if let Some((place, seen)) = &self.place {
             put_in_place(&self.path, place, seen, self.cleanup)?;
         }
@@ -398,7 +411,7 @@ impl Drop for Destination<'_> {
         if self.over_a_version {
             self.cleanup.say(tr!(
                 "The copy stopped while it was writing over \"{}\", and only a part of the new file is there now. The version before it is in the file's version history on the drive.",
-                self.path.display()
+                format_path_for_display(&self.path)
             ));
         }
         if !self.created {
@@ -409,7 +422,7 @@ impl Drop for Destination<'_> {
                 warn!(path = %self.path.display(), %error, "Failed to remove the incomplete copy");
                 self.cleanup.say(tr!(
                     "The unfinished copy \"{}\" was not deleted: {}",
-                    self.path.display(),
+                    format_path_for_display(&self.path),
                     why(&error)
                 ));
             }
@@ -572,9 +585,9 @@ fn copy_file(
     // Followed, as opening the file follows: a link copied as a file takes the mode of
     // what it points at.
     let source_info = gfile::query(source_path, true, cancellable)
-        .read_ctx(|| tr!("Metadata of {}", source_path.display()))?;
+        .read_ctx(|| tr!("Metadata of {}", format_path_for_display(source_path)))?;
     let mut reader = gfile::read(source_path, cancellable)
-        .read_ctx(|| tr!("Opening {}", source_path.display()))?;
+        .read_ctx(|| tr!("Opening {}", format_path_for_display(source_path)))?;
 
     let mut destination = Destination::open(target_path, mode, over, cleanup, cancellable)?;
     let mut pace = test_pace().map(Pace::new);
@@ -590,7 +603,8 @@ fn copy_file(
         on_wait(Some(Wait::Reading));
         let bytes_read = read_full(&mut reader, buffer);
         on_wait(None);
-        let bytes_read = bytes_read.read_ctx(|| tr!("Reading {}", source_path.display()))?;
+        let bytes_read =
+            bytes_read.read_ctx(|| tr!("Reading {}", format_path_for_display(source_path)))?;
         if bytes_read == 0 {
             break;
         }
@@ -600,7 +614,7 @@ fn copy_file(
         on_wait(Some(Wait::Writing));
         let written = destination.write_block(&buffer[..bytes_read], cancellable);
         on_wait(None);
-        written.io_ctx(|| tr!("Writing {}", target_path.display()))?;
+        written.io_ctx(|| tr!("Writing {}", format_path_for_display(target_path)))?;
         on_bytes_copied(bytes_read as u64);
         if let Some(pace) = pace.as_mut()
             && !pace.wait(bytes_read as u64, &is_cancelled)
@@ -615,7 +629,7 @@ fn copy_file(
         on_wait(Some(Wait::Flushing));
         let synced = destination.sync();
         on_wait(None);
-        synced.io_ctx(|| tr!("Flushing the buffer of {}", target_path.display()))?;
+        synced.io_ctx(|| tr!("Flushing the buffer of {}", format_path_for_display(target_path)))?;
     }
 
     // A wait of the kind the window calls flushing: the camera's upload happens here.
@@ -875,7 +889,10 @@ impl Places {
         let there = match gfile::query(target, false, cancellable) {
             Ok(there) => there,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Way::New),
-            Err(error) => return Err(error).io_ctx(|| tr!("Metadata of {}", target.display())),
+            Err(error) => {
+                return Err(error)
+                    .io_ctx(|| tr!("Metadata of {}", format_path_for_display(target)));
+            }
         };
         if !there.still(seen) {
             return Ok(Way::LeftOut(Clash::Changed));
@@ -1238,7 +1255,7 @@ impl<'a> Execution<'a> {
         let new = match item {
             CopyItem::Directory { target, .. } if into => make_directory(target, cancellable),
             CopyItem::Directory { target, .. } => gfile::make_dir(target, cancellable)
-                .io_ctx(|| tr!("Creating the directory {}", target.display()))
+                .io_ctx(|| tr!("Creating the directory {}", format_path_for_display(target)))
                 .map(|()| true),
             CopyItem::Symlink { target, link_target, modified, .. } => {
                 let seen = self.places.over.get(target).filter(|_| over);
@@ -1360,7 +1377,7 @@ impl<'a> Execution<'a> {
 /// outside the folder copied into. A merge leaves such a place out beforehand
 /// ([`crate::merge::settle`]); this holds for anything that turned up in between.
 fn make_directory(target: &Path, cancellable: &gio::Cancellable) -> FmResult<bool> {
-    let context = || tr!("Creating the directory {}", target.display());
+    let context = || tr!("Creating the directory {}", format_path_for_display(target));
     match gfile::query(target, false, cancellable) {
         Ok(info) if info.kind == Kind::Dir => Ok(false),
         Ok(_) => Err(FmError::io(std::io::ErrorKind::AlreadyExists.into(), context())),
@@ -1384,7 +1401,7 @@ fn create_symlink(
     cleanup: &Cleanup,
     cancellable: &gio::Cancellable,
 ) -> FmResult<()> {
-    let context = || tr!("Creating the symbolic link {}", target.display());
+    let context = || tr!("Creating the symbolic link {}", format_path_for_display(target));
 
     let Some(seen) = over else {
         return gfile::make_symlink(target, link_target, cancellable).io_ctx(context);
@@ -1496,7 +1513,7 @@ impl<'a> Displaced<'a> {
         if gfile::is_cancelled(&error) {
             cleanup.say(tr!(
                 "\"{}\" was being put aside when the server or the disk stopped answering. If it is not in its place, it is beside it, under the name \"{}\".",
-                target.display(),
+                format_path_for_display(target),
                 name_of(&aside)
             ));
         } else if gfile::absent(target, until) && gfile::exists(&aside, until) {
@@ -1513,9 +1530,9 @@ impl<'a> Displaced<'a> {
         Err(FmError::io(
             error,
             if folder {
-                tr!("Replacing the folder {}", target.display())
+                tr!("Replacing the folder {}", format_path_for_display(target))
             } else {
-                tr!("Replacing the file {}", target.display())
+                tr!("Replacing the file {}", format_path_for_display(target))
             },
         ))
     }
@@ -1531,7 +1548,8 @@ impl<'a> Displaced<'a> {
                 %error,
                 "Failed to remove what was replaced"
             );
-            let (original, aside) = (self.original.display(), name_of(&aside));
+            let original = format_path_for_display(&self.original);
+            let aside = name_of(&aside);
             self.cleanup.say(if self.folder {
                 tr!(
                     "The old folder \"{}\" could not be deleted: it is beside the new one, under the name \"{}\" ({})",
@@ -1584,13 +1602,13 @@ impl<'a> Displaced<'a> {
                 self.cleanup.say(if self.folder {
                     tr!(
                         "The folder \"{}\" was not put back: something else is in its place now, and the old one is beside it, under the name \"{}\"",
-                        original.display(),
+                        format_path_for_display(original),
                         name_of(&aside)
                     )
                 } else {
                     tr!(
                         "The file \"{}\" was not put back: something else is in its place now, and the old one is beside it, under the name \"{}\"",
-                        original.display(),
+                        format_path_for_display(original),
                         name_of(&aside)
                     )
                 });
@@ -1613,14 +1631,14 @@ impl<'a> Displaced<'a> {
             self.cleanup.say(if self.folder {
                 tr!(
                     "The folder \"{}\" could not be put back: the old one is beside it, under the name \"{}\" ({})",
-                    original.display(),
+                    format_path_for_display(original),
                     name_of(&aside),
                     why(&error)
                 )
             } else {
                 tr!(
                     "The file \"{}\" could not be put back: the old one is beside it, under the name \"{}\" ({})",
-                    original.display(),
+                    format_path_for_display(original),
                     name_of(&aside),
                     why(&error)
                 )
@@ -1634,7 +1652,7 @@ impl<'a> Displaced<'a> {
                 warn!(path = %unfinished.display(), "Files of others were in an unfinished copy");
                 self.cleanup.say(tr!(
                     "While the folder \"{}\" was being copied, other files turned up in it. They are beside it, under the name \"{}\".",
-                    original.display(),
+                    format_path_for_display(original),
                     name_of(&unfinished)
                 ));
             }
@@ -1646,7 +1664,7 @@ impl<'a> Displaced<'a> {
                 );
                 self.cleanup.say(tr!(
                     "The unfinished copy of \"{}\" could not be deleted: it is beside it, under the name \"{}\" ({})",
-                    original.display(),
+                    format_path_for_display(original),
                     name_of(&unfinished),
                     why(&error)
                 ));
@@ -1764,8 +1782,8 @@ pub(crate) fn rename_over(
     if moved.as_ref().is_err_and(FmError::is_cancelled) && until.is_cancelled() {
         cleanup.say(tr!(
             "\"{}\" was being moved when the server or the disk stopped answering. Look whether it is in its old place or in the new one: \"{}\".",
-            source.display(),
-            target.display()
+            format_path_for_display(source),
+            format_path_for_display(target)
         ));
     }
     moved
@@ -1804,7 +1822,8 @@ fn rename_over_with(
     cancellable: &gio::Cancellable,
     move_: impl Fn(&Path, &Path, bool) -> std::io::Result<()>,
 ) -> FmResult<()> {
-    let context = || tr!("Moving {} to {}", source.display(), target.display());
+    let context =
+        || tr!("Moving {} to {}", format_path_for_display(source), format_path_for_display(target));
     let there = match over {
         None => None,
         Some(seen) => match gfile::query(target, false, cancellable) {
@@ -1813,7 +1832,10 @@ fn rename_over_with(
                 return Err(FmError::io(std::io::ErrorKind::AlreadyExists.into(), context()));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error).io_ctx(|| tr!("Metadata of {}", target.display())),
+            Err(error) => {
+                return Err(error)
+                    .io_ctx(|| tr!("Metadata of {}", format_path_for_display(target)));
+            }
         },
     };
     if cancellable.is_cancelled() {

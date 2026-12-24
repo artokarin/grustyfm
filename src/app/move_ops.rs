@@ -659,10 +659,10 @@ impl AppWindow {
             let (source, arrival) = (item.source.clone(), item.arrival.clone());
             index += 1;
             if item.source_info.is_none() {
-                asking
-                    .decisions
-                    .messages
-                    .push(tr!("The file or directory does not exist:\n{}", source.display()));
+                asking.decisions.messages.push(tr!(
+                    "The file or directory does not exist:\n{}",
+                    crate::utils::format_path_for_display(&source)
+                ));
                 continue;
             }
             // No name only for the root and for paths ending in ".."; there is nowhere to
@@ -1184,7 +1184,7 @@ impl AppWindow {
         for (source, error) in &run.left_behind {
             let message = tr!(
                 "The data was copied, but the original \"{}\" could not be removed:\n\n{}\n\nBoth copies are still on disk.",
-                source.display(),
+                crate::utils::format_path_for_display(source),
                 error
             );
             if let Some(app_window) = app_window {

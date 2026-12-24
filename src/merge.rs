@@ -189,7 +189,9 @@ pub fn look(
                 continue;
             }
             Err(error) => {
-                return Err(error).io_ctx(|| tr!("Metadata of {}", target.display()));
+                return Err(error).io_ctx(|| {
+                    tr!("Metadata of {}", crate::utils::format_path_for_display(target))
+                });
             }
         };
         if let Some(clash) = Clash::of_kinds(folder, there.kind) {

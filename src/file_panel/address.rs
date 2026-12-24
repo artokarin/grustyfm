@@ -481,7 +481,12 @@ impl FilePanel {
                 let (probe, cancellable) = (path.clone(), panel.imp().address_asks.ask());
                 let found = gio::spawn_blocking(move || what_is_at(&probe, &cancellable))
                     .await
-                    .unwrap_or_else(|_| Found::Missing(tr!("Not found: {}", path.display())));
+                    .unwrap_or_else(|_| {
+                        Found::Missing(tr!(
+                            "Not found: {}",
+                            crate::utils::format_path_for_display(&path)
+                        ))
+                    });
                 answered.set(true);
 
                 // Gone elsewhere meanwhile: that navigation has the spinner now.
