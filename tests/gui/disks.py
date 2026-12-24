@@ -106,7 +106,7 @@ class Sticks:
 @contextlib.contextmanager
 def two_sticks():
     """Two sticks with no labels and of one size, `one` and `two`: gvfs names both alike."""
-    sticks = Sticks(["one", "two"], label="Том 16 ГБ")
+    sticks = Sticks(["one", "two"], label="16 GB Volume")
     try:
         yield sticks
     finally:

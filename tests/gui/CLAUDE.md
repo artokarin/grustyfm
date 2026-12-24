@@ -31,11 +31,11 @@ shell, whose trap `wait`s for the shell it started, spun there at full CPU for e
 
 ```python
 with App(files=["a.txt"], dirs=["sub"], links={"broken.link": "/nowhere"}) as app:
-    app.click("F7 Папка")                 # or app.press("F7")
-    dialog = app.wait_for_dialog("Создать новую папку")
-    app.type_into(app.find("text", root=dialog), "новая")
-    app.click("Создать", root=dialog)
-    assert app.exists("новая")
+    app.click("F7 Folder")                # or app.press("F7")
+    dialog = app.wait_for_dialog("Create a new folder")
+    app.type_into(app.find("text", root=dialog), "fresh")
+    app.click("Create", root=dialog)
+    assert app.exists("fresh")
 ```
 
 **A test waits for what it expects, never for a time** — `_wait_until`, `App.enter` (Enter
@@ -291,15 +291,17 @@ mapped, override-redirect, and found before the main window: with the completion
 up, the close went to the list and nothing closed. Override-redirect windows are skipped,
 as a window manager would never send them the message.
 
-**The locale is pinned, not inherited.** Tests look widgets up by their visible label,
-so `App` starts the application in `ru_RU.UTF-8` and the labels above are Russian. That
-locale has to be generated on the machine (`sudo locale-gen ru_RU.UTF-8`); the driver
-says so outright rather than letting the app fall back to English and the lookups fail
-as "widget not found". `App(lang=C_LOCALE)` gives the untranslated interface, which is
-what `test_interface_is_translated_not_hardcoded` uses to prove the Russian really comes
-from the catalogue and is not baked into the binary. **Sizes come from GLib's catalogue**,
-not ours ("5 байт", "1,5 КБ"), which on Ubuntu is in `language-pack-gnome-ru-base`: without
-it the tests of sizes read English units.
+**The locale is pinned, not inherited, and it is no language's.** Tests look widgets up by
+their visible label, so `App` starts the application in `C.UTF-8`, where the labels are the
+msgids, the English in the sources: it comes with glibc, so there is nothing to generate or
+to install, and a translator's change of wording breaks no test. They ran in `ru_RU.UTF-8`
+until 2026-12-24, which asked for `sudo locale-gen` and a language pack, and would have asked
+for more with every translation. **A test takes no locale from the machine**: the two that
+are about what one brings — the order of the letters, and every catalogue in `po/LINGUAS`
+reaching the screen — get `a_real_locale`, which `localedef` builds in a folder of the
+tests' own, found through `LOCPATH`; `App(real_locale=…, language="ru")` is then the
+interface in Russian. What to expect of a translation is read from its `.po`, never written
+in a test.
 
 **Why the X11 invocation is that baroque** ([x11-session.sh](x11-session.sh)) —
 every part was measured, do not simplify it:
@@ -363,7 +365,7 @@ share that is already mounted there) does.
   made with `App.mark_current_row()` (Insert: mark, and down a row), the keys a test is
   about, or `App.mouse_click(point, button, mods=["ctrl"])`, and read with
   `App.marked_rows(side)` — the name cell's **description**, which the
-  application sets on the name's label (`помечен`) and GTK hands on to the `table cell`. Not
+  application sets on the name's label (`marked`) and GTK hands on to the `table cell`. Not
   the cell's own `accessible-description` nor the box around the label: GTK 4.14 carries
   neither over to AT-SPI (measured). `focus_row` walks up or down, whichever way the row is
   in the list the keyboard is in — a row not on screen yet counts as below. It used to walk
@@ -373,7 +375,7 @@ share that is already mounted there) does.
   **`press(key, mods=…)` lets the modifiers go after every key**; `App.press_holding(
   ["shift"], "Down", "Down", "Up")` holds them throughout, as a hand does — the marks'
   Shift is tested both ways.
-- **`App.selection_active()` is not "is anything marked".** It reads the `F3 Просмотр`
+- **`App.selection_active()` is not "is anything marked".** It reads the `F3 View`
   button, which `update_button_states` disables when the row under the cursor is a
   directory or "..". To check that the app really takes what a test meant, press `F5` and
   assert the copy dialog opens — but first move one panel elsewhere: both panels start in
@@ -381,7 +383,7 @@ share that is already mounted there) does.
   with a toast, so F5 opens nothing. It reads `SENSITIVE`: until the quick search it read
   `ENABLED`, which GTK 4 never sets, so it answered False whatever was selected.
 - **A file-list row's accessible name is every cell's text run together** —
-  `'a.txt text 5 байт 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
+  `'a.txt text 5 bytes 12:02 -rw-r--r--'` — so names are read off a row's first `table cell`,
   which is the name's (`_cells` in the driver; `focused_row` too). The header is a
   `table row` as well, of `filler`s named by the titles rather than column headers, and
   with no action: a header cannot be clicked over AT-SPI. A hidden column is not in it.
@@ -438,7 +440,7 @@ share that is already mounted there) does.
   the driver's gets that decorator, unless it presses something: a press is not to be made
   twice. **GTK 4.14
   says code 0 of every node in a window that is closing**: a search from `app_root()` begun
-  at once after the F5 dialog's "Копировать" went into that dialog, every time on 24.04 —
+  at once after the F5 dialog's "Copy" went into that dialog, every time on 24.04 —
   two tests failed so in their first CI run. Below a walk's root code 0 is therefore skipped
   too; at the root it is still raised, and a polling search meets a crash there at its next
   look.
@@ -455,7 +457,7 @@ share that is already mounted there) does.
   each network-menu row in a box to hold its forget button pushed every server one level
   down, and the menu then read back as empty rather than as an error.
 - **A `GtkMenuButton` with no label takes its accessible name from what its popover
-  holds.** The network button came out called "Подключиться к серверу…", and with servers
+  holds.** The network button came out called "Connect to server…", and with servers
   remembered, all of them run together — which a screen reader would read out as the
   button's name, and which made a test's own lookup match the button instead of the item
   inside it. Fixed by pinning the name in the markup (`accessibility { label: … }`);
@@ -512,7 +514,7 @@ share that is already mounted there) does.
   `/io/github/artokarin/GrustyFM`: `App.activate_action(name)`.
 - **A `GtkCheckButton` offers no action over AT-SPI in GTK 4.14** ("No action with index
   0"), unlike a `GtkSwitch`; it reports `CHECKED`, and `INDETERMINATE` when half-set. An
-  `AdwEntryRow` is a `list item` named by its title twice ("Числом Числом") holding a
+  `AdwEntryRow` is a `list item` named by its title twice ("As a number As a number") holding a
   `text`, and its apply button shows only for text *typed* into it — text set over AT-SPI
   does not count. Both are reached the way the preferences' page tab is: `App.tab_to(node)`
   presses Tab until the node is `FOCUSED`, then Space ticks a box and keys type. An
@@ -526,13 +528,13 @@ share that is already mounted there) does.
   tests of that press letters (`KEY` holds all of them). Latin ones only: Xvfb's keymap is
   US, and XTEST has no key to send for a Cyrillic keysym, so the quick search's case
   folding of Cyrillic is the unit tests'.
-- **The quick search's field is a `text` as well**, named «Быстрый поиск» — the path
+- **The quick search's field is a `text` as well**, named "Quick search" — the path
   entries have no name, and `App.path_entry` leaves it out by that. While hidden it is not
   in the tree at all; `App.quick_search()` reads it as `(text, found)`, nothing found being
   `INVALID_ENTRY`, which the field sets along with its red.
 - **A modifier held while the test looks is `App.hold(["shift"])`**, a `with` block: down
   before it, let go after it whatever happened inside. That is how the context menu's
-  "Удалить безвозвратно" and the F8 button's tooltip are read — a tooltip is the widget's
+  "Delete permanently" and the F8 button's tooltip are read — a tooltip is the widget's
   AT-SPI *description*, and GTK keeps it in step while it changes.
 - **A widget's place on the screen is `App.widget_point(node)`, on Wayland only**
   (`widget_points_supported()`): the shell gives the window's frame, AT-SPI the widget's
@@ -541,8 +543,8 @@ share that is already mounted there) does.
   toolbar button with the mouse — Shift+click on F8, Shift+click and Ctrl+click on F5
   and F6 — are skipped there, and were checked by hand on X11 with that offset added.
 - **libadwaita's `AlertDialog` is a window named by its heading** when its parent is no
-  `AdwWindow`, as the main window is not: `wait_for_dialog('Удалить файл "a.txt"
-  безвозвратно?')` finds it. Over an `AdwWindow` it is a sheet inside it, no window at all.
+  `AdwWindow`, as the main window is not: `wait_for_dialog('Delete the file
+  "a.txt" permanently?')` finds it. Over an `AdwWindow` it is a sheet inside it, no window at all.
   GTK's `AlertDialog`, which had no title either way, is no longer used.
 - **An AT-SPI `click` answers before the click is carried out.** The checksum window's copy
   button, clicked so and followed at once by Ctrl+V, pasted what the clipboard held before:
@@ -582,15 +584,15 @@ share that is already mounted there) does.
   by its title with a `spin button` inside that takes `Value.set_current_value`. The
   units' `DropDown`s and the calendar are not driven: the defaults (megabytes, days) do,
   and "between dates" is the unit tests'. The results' line is a `label` holding
-  "Найдено:", in the tree only while a panel shows results (`search_statuses`). The
+  "Found:", in the tree only while a panel shows results (`search_statuses`). The
   calendar was checked by hand: a click on the day already selected — today — emits no
   `day-selected`, and is caught by its cell on the press.
 - **A copy or a move is waited for through the header bar's button**, not a window: it
-  opens none. The button ("Операции с файлами") is in the tree only while shown — half a
-  second into an operation, and for three seconds after the last with "Все операции
-  завершены" as its description — so `App.wait_for_operations_done()` takes either that
+  opens none. The button ("File operations") is in the tree only while shown — half a
+  second into an operation, and for three seconds after the last with "All operations
+  are done" as its description — so `App.wait_for_operations_done()` takes either that
   description or the button staying away long enough that one still going would have
-  brought it up. The list's buttons are named "<action>: <operation>" ("Пауза: Копирование
+  brought it up. The list's buttons are named "<action>: <operation>" ("Pause: Copying
   "gamma.log""), pressed by `App.click_operation(action, operation)`; pressed again, the
   header's button would close an open list, so `open_operations` presses it only while it
   is not `PRESSED` — the state it reports with the list open, its parent `EXPANDED`

@@ -101,12 +101,12 @@ DEFAULT_SETTINGS = {
     "move-in-background": "true",
 }
 
-# The locale the application is started in. It has to be an actual, generated locale:
-# glibc treats C.UTF-8 as the C locale and then ignores LANGUAGE entirely, so
-# "LC_ALL=C.UTF-8 LANGUAGE=ru" yields untranslated text. Measured, not assumed.
-RUSSIAN_LOCALE = "ru_RU.UTF-8"
-# The untranslated interface, i.e. the msgids themselves.
+# The locale the application is started in: the untranslated interface, the msgids in the
+# sources themselves. It comes with glibc, so there is nothing to generate or to install,
+# whatever languages there are translations into.
 C_LOCALE = "C.UTF-8"
+# The one a test about languages builds for itself; see `build_real_locale`.
+REAL_LOCALE = "en_US.UTF-8"
 
 # A fresh D-Bus session starts gvfs and the portals from scratch — that takes ~30 s
 STARTUP_TIMEOUT = 90.0
@@ -126,23 +126,23 @@ MENU_DEPTH = 40
 # What a menu's items are called, by kind: a plain item, a check item (a setting's switch).
 MENU_ITEM_ROLES = ("menu item", "check menu item", "radio menu item")
 # The accessible name of the field under a list that shows what a quick search has typed.
-QUICK_SEARCH = "Быстрый поиск"
+QUICK_SEARCH = "Quick search"
 # What a marked row's name cell says of itself, as its description.
-MARKED = "помечен"
+MARKED = "marked"
 # The search of the tree: its dialog's title, and what the line under the results says
 # while it runs and once it has found something.
-SEARCH_DIALOG = "Поиск файлов"
-SEARCH_BUTTON = "Найти файлы"
-SEARCH_FOUND = "Найдено:"
-SEARCH_RUNNING = "ищу"
+SEARCH_DIALOG = "Find Files"
+SEARCH_BUTTON = "Find files"
+SEARCH_FOUND = "Found:"
+SEARCH_RUNNING = "searching"
 # How deep the search dialog's rows are: a box, a group, a list, the row and its boxes —
 # and an expander's rows are a list deeper again.
 DIALOG_DEPTH = 30
 # The lock button on each panel's top row: the folder as the administrator. A toggle button,
 # named in the markup. No test presses it — pkexec would ask the developer's own desktop.
-ADMIN_BUTTON = "От имени администратора"
+ADMIN_BUTTON = "As the administrator"
 # The button between the history's and the path on each panel: the folder read again.
-REFRESH_BUTTON = "Обновить"
+REFRESH_BUTTON = "Refresh"
 
 # The X11 keysyms for press(). F7 = 0xFFC4 was confirmed by experiment.
 KEY = {
@@ -165,7 +165,6 @@ KEY.update({char: ord(char) for char in "abcdefghijklmnopqrstuvwxyz0123456789"})
 MODIFIER = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9}
 
 _atspi_ready = False
-_checked_locales = set()
 
 
 def _ensure_atspi():
@@ -175,26 +174,22 @@ def _ensure_atspi():
         _atspi_ready = True
 
 
-def _ensure_locale(lang):
-    """Fails early, and legibly, when the locale a test asks for is not generated.
+def build_real_locale(folder):
+    """Builds a locale in `folder` for `App(real_locale=folder)`, and says whether it could.
 
-    Without this the application would silently fall back to the C locale and show the
-    untranslated interface, and every lookup by a Russian label would fail as a plain
-    "widget not found" — a symptom that says nothing about the real cause.
-    """
-    if lang in _checked_locales:
-        return
-
-    wanted = lang.replace("-", "").replace("_", "").replace(".", "").lower()
-    available = subprocess.run(
-        ["locale", "-a"], capture_output=True, text=True, check=False
-    ).stdout.split()
-    if not any(wanted == n.replace("-", "").replace("_", "").replace(".", "").lower() for n in available):
-        raise RuntimeError(
-            f"the {lang} locale is not generated, so the application cannot be started "
-            f"in it. Generate it with: sudo locale-gen {lang} && sudo update-locale"
+    `localedef` needs no rights for it and nothing generated on the machine, only the
+    sources of the locales, which on Ubuntu are in the package `locales`. English stands
+    for them all: the order of the letters is the same table's in nearly every one, and
+    `App(language=…)` puts the interface into any language there is a catalogue for."""
+    built = os.path.join(folder, REAL_LOCALE)
+    try:
+        subprocess.run(
+            ["localedef", "-i", "en_US", "-f", "UTF-8", built], capture_output=True, timeout=60, check=False
         )
-    _checked_locales.add(lang)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    # Its exit status is not zero for a mere warning too.
+    return os.path.exists(os.path.join(built, "LC_COLLATE"))
 
 
 def _schema_dir():
@@ -441,7 +436,8 @@ class App:
         dirs=(),
         links=None,
         archives=None,
-        lang=RUSSIAN_LOCALE,
+        real_locale=None,
+        language=None,
         settings=None,
         history=(),
         journal=None,
@@ -462,9 +458,11 @@ class App:
         standard library — the archive tests need no external tool. A member path with
         slashes in it creates the folders inside the archive.
 
-        lang pins the application's locale. It has to be pinned: the tests look widgets
-        up by their visible label, so an inherited locale would make them pass or fail
-        depending on the machine. Pass C_LOCALE to get the untranslated msgids.
+        real_locale is a folder `build_real_locale` has built one in, for the few tests about
+        what a locale brings: the order of the letters, a translation — of the language
+        `language` names, "ru" say, and the msgids without it. The others run in C_LOCALE,
+        and look widgets up by the English in the sources: the machine's own locale would
+        make them pass or fail by the machine, and a translator's by the wording.
 
         settings is {key: value} of GSettings to seed, merged over DEFAULT_SETTINGS.
         Values are in the syntax ``gsettings set`` takes, i.e. "true"/"false"; None leaves
@@ -516,7 +514,6 @@ class App:
         (`_fresh_data_home`): under the wrappers the run's own, which gvfsd-trash looks in.
         """
         _ensure_atspi()
-        _ensure_locale(lang)
         self.home = tempfile.mkdtemp(prefix="grustyfm-test-")
         # The history goes to $XDG_STATE_HOME. Outside HOME, so that the folder it creates
         # does not turn up in the panels; and set at all, so that a developer's own
@@ -574,11 +571,15 @@ class App:
         )
         if env["GDK_BACKEND"] == "x11":
             env.pop("WAYLAND_DISPLAY", None)
-        # LANGUAGE would be ignored anyway whenever the locale is C or C.UTF-8, so the
-        # locale itself is what gets set. It is cleared so that a LANGUAGE inherited
-        # from the developer's session cannot override the locale asked for here.
-        env.update(LC_ALL=lang, LANG=lang)
-        env.pop("LANGUAGE", None)
+        # Pinned, all of it: glibc ignores LANGUAGE while the locale is C.UTF-8, but not in
+        # a real one, where the developer's own would choose the translation.
+        locale = REAL_LOCALE if real_locale else C_LOCALE
+        env.update(LC_ALL=locale, LANG=locale)
+        for name, value in (("LOCPATH", real_locale), ("LANGUAGE", language)):
+            if value:
+                env[name] = value
+            else:
+                env.pop(name, None)
         env.pop("GRUSTYFM_TEST_COPY_MBPS", None)
         if copy_limit:
             env["GRUSTYFM_TEST_COPY_MBPS"] = str(copy_limit)
@@ -1094,13 +1095,13 @@ class App:
     # --- the file operations going on in the background ---
     #
     # A copy or a move runs in the background, shown by a button in the header bar
-    # ("Операции с файлами") that comes up only once one has been going for half a second,
+    # ("File operations") that comes up only once one has been going for half a second,
     # and shows a tick for three seconds after the last is done. Its description says
-    # which: "Готово на 40%", "Все операции завершены", "Операция не удалась". A hidden
+    # which: "40% done", "All operations are done", "An operation failed". A hidden
     # button is not in the tree at all.
 
-    OPERATIONS = "Операции с файлами"
-    OPERATIONS_DONE = "Все операции завершены"
+    OPERATIONS = "File operations"
+    OPERATIONS_DONE = "All operations are done"
 
     def operations_button(self):
         """The header bar's button of the operations, or None while it is hidden."""
@@ -1138,7 +1139,7 @@ class App:
 
     def open_operations(self):
         """Opens the operations' list and hands back the names of its buttons — each is
-        the action and the operation it acts on: "Пауза: Копирование "a.txt""."""
+        the action and the operation it acts on: "Pause: Copying "a.txt""."""
         # Its rows are no sign of its being open: read while they were being built again, the
         # open list held none, and was closed so.
         self._open_menu_of(self.find("toggle button", self.OPERATIONS))
@@ -1166,8 +1167,8 @@ class App:
         return None
 
     def click_operation(self, action, operation=None):
-        """Presses the button `action` ("Пауза", "Продолжить", "Отменить", "Подробнее",
-        "Начать сейчас", "Убрать из списка") of an operation in the list — of the one
+        """Presses the button `action` ("Pause", "Resume", "Cancel the operation", "Details",
+        "Start now", "Remove from the list") of an operation in the list — of the one
         whose title is `operation`, or of the only one there."""
         self.open_operations()
         for _ in _deadline(ACTION_TIMEOUT):
@@ -1572,7 +1573,7 @@ class App:
 
     @_read_whole
     def selection_active(self):
-        """Whether the "F3 Просмотр" button is enabled.
+        """Whether the "F3 View" button is enabled.
 
         This is not "is anything marked" but "is the row under the cursor viewable": F3
         views that row, marks or none, and update_button_states (app/helpers.rs) greys the
@@ -1580,7 +1581,7 @@ class App:
         GTK 4 reports a greyed widget by the absence of ``SENSITIVE``; ``ENABLED``, which
         this used to read, it never sets — so this answered False whatever was selected.
         """
-        button = self.find("push button", "F3 Просмотр")
+        button = self.find("push button", "F3 View")
         return button.get_state_set().contains(Atspi.StateType.SENSITIVE)
 
     # --- panel contents ---
@@ -1590,7 +1591,7 @@ class App:
         0 is the left panel, 1 the right.
 
         Read cell by cell because a row's own accessible name is every cell's text run
-        together — ``'a.txt text 5 байт 12:02 -rw-r--r--'``. The header is a row too, of
+        together — ``'a.txt text 5 bytes 12:02 -rw-r--r--'``. The header is a row too, of
         column headers rather than cells, and is left out.
         """
         for _ in _deadline(timeout):
@@ -1828,15 +1829,15 @@ class App:
         """
         dialog = dialog if dialog is not None else self.open_search()
         if look_in is not None:
-            self.type_into(self.search_field(dialog, "Искать в"), look_in)
-        self.type_into(self.search_field(dialog, "Имя"), names)
+            self.type_into(self.search_field(dialog, "Look in"), look_in)
+        self.type_into(self.search_field(dialog, "Name"), names)
         if text is not None:
-            self.type_into(self.search_field(dialog, "Текст внутри"), text)
+            self.type_into(self.search_field(dialog, "Text inside"), text)
         for title in switches:
             self.search_switch(dialog, title).do_action(0)
         for title, value in (numbers or {}).items():
             self.set_search_number(dialog, title, value)
-        self.click("Найти", root=dialog, depth=DIALOG_DEPTH)
+        self.click("Find", root=dialog, depth=DIALOG_DEPTH)
         self.wait_for_dialog_closed(SEARCH_DIALOG)
         return self.wait_for_search()
 
@@ -1884,7 +1885,7 @@ class App:
 
     # --- the bookmarks ---
 
-    BOOKMARKS_BUTTON = "Закладки"
+    BOOKMARKS_BUTTON = "Bookmarks"
 
     def write_bookmarks(self, bookmarks):
         """Writes GTK's bookmarks file in the temporary config home: `(uri, name)` each, a
@@ -1924,9 +1925,9 @@ class App:
 
     # --- the network menu ---
 
-    NETWORK_BUTTON = "Сетевые ресурсы"
-    CONNECT_ITEM = "Подключиться к серверу…"
-    FORGET_ITEM = 'Забыть сервер "{}"'
+    NETWORK_BUTTON = "Network locations"
+    CONNECT_ITEM = "Connect to server…"
+    FORGET_ITEM = 'Forget the server "{}"'
 
     @_read_whole
     def admin_buttons(self):
@@ -2122,7 +2123,7 @@ def gone(error, below_root=False):
 
     "The application no longer exists" is that too for a node `below_root` of a walk: a
     window closing while it is walked. GTK 4.14 says so of every node in it, and a search
-    begun at once after the F5 dialog's "Копировать" went into that dialog — on 24.04 every
+    begun at once after the F5 dialog's "Copy" went into that dialog — on 24.04 every
     time, failing two tests in CI. The root of a walk saying it is the application gone, a
     crash, and is left to the caller; a search that polls meets it there at its next look."""
     if error.domain != "atspi_error":

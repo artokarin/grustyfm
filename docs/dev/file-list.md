@@ -78,7 +78,7 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
   outweighed a number in GLib's key, and `File3` came after `file10` (measured in ru_RU).
   A search's results compare their folders the same way, the folders' keys kept, since a
   path's takes ~3 µs to make. The order of a language is the locale's, so the unit tests,
-  in C, hold what every locale shares, and a GUI test the "ё". The worker sorts the
+  in C, hold what every locale shares, and a GUI test the "é". The worker sorts the
   listing by the same function first, so the model's TimSort finds it in order —
   measured on 10 000 files, the listing lands in
   ~90 ms instead of ~180 ms; re-sorting them takes ~11 ms. GTK keeps the cursor on its

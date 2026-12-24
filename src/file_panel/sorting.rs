@@ -567,8 +567,9 @@ mod tests {
         );
     }
 
-    // The order of a language is the locale's, and the tests run in C: that "ё" comes
-    // between "е" and "ж" is a GUI test's, in ru_RU. What holds in every locale is here.
+    // The order of a language is the locale's, and the tests run in C: that "é" comes
+    // between "e" and "f" is a GUI test's, in a locale it builds. What holds in every one
+    // is here.
     #[test]
     fn a_capital_does_not_outweigh_a_number() {
         let entries = ["file10", "File3", "file2"].iter().map(|name| named(name)).collect();

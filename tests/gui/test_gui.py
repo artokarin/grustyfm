@@ -12,6 +12,8 @@ the time it would have taken.
 """
 
 import contextlib
+import gettext
+import io
 import os
 import shutil
 import signal
@@ -24,9 +26,9 @@ import pytest
 
 from disks import two_sticks
 from driver import (
-    App, C_LOCALE, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, TEST_DATA_HOME, complaints,
-    gone, gvfs_dir, has_action, keyboard_supported, role_of, tokens_without_a_desktop_file, trash_isolated,
-    widget_points_supported,
+    App, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, REPO_ROOT, SEARCH_RUNNING, TEST_DATA_HOME,
+    build_real_locale, complaints, gone, gvfs_dir, has_action, keyboard_supported, role_of,
+    tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
 )
 
 
@@ -105,6 +107,31 @@ def app_with_link():
         instance.close()
 
 
+def _languages():
+    """The languages there are catalogues for, by po/LINGUAS."""
+    with open(os.path.join(REPO_ROOT, "po", "LINGUAS")) as listed:
+        lines = [line.partition("#")[0].strip() for line in listed]
+    return [line for line in lines if line]
+
+
+def _catalogue(language):
+    """What po/<language>.po says, compiled as the build compiles it."""
+    compiled = subprocess.run(
+        ["msgfmt", "--output-file=-", os.path.join(REPO_ROOT, "po", f"{language}.po")],
+        capture_output=True, check=True,
+    ).stdout
+    return gettext.GNUTranslations(io.BytesIO(compiled))
+
+
+@pytest.fixture(scope="session")
+def a_real_locale(tmp_path_factory):
+    """A folder with a locale of the tests' own in it, for `App(real_locale=…)`."""
+    folder = str(tmp_path_factory.mktemp("locale"))
+    if not build_real_locale(folder):
+        pytest.skip("no locale could be built: on Ubuntu their sources are in the package `locales`")
+    return folder
+
+
 def test_window_opens(app):
     assert len(app.window_titles()) == 1
 
@@ -120,73 +147,74 @@ def test_both_panels_start_in_home(app):
 
 def test_toolbar_buttons_present(app):
     for label in [
-        "F2 Переименовать",
-        "F3 Просмотр",
-        "F4 Править",
-        "F5 Копия",
-        "F6 Переместить",
-        "F7 Папка",
-        "F8 Удалить",
+        "F2 Rename",
+        "F3 View",
+        "F4 Edit",
+        "F5 Copy",
+        "F6 Move",
+        "F7 Folder",
+        "F8 Delete",
     ]:
         assert app.find("push button", label) is not None
 
 
 def test_create_directory(app):
     """The whole path: button -> dialog -> typing -> a result on disk."""
-    app.click("F7 Папка")
-    dialog = app.wait_for_dialog("Создать новую папку")
+    app.click("F7 Folder")
+    dialog = app.wait_for_dialog("Create a new folder")
 
+    # A name past ASCII, as most of the world's are.
     app.type_into(app.find("text", root=dialog), "новая_папка")
-    app.click("Создать", root=dialog)
+    app.click("Create", root=dialog)
 
-    app.wait_for_dialog_closed("Создать новую папку")
+    app.wait_for_dialog_closed("Create a new folder")
     assert app.exists("новая_папка"), "the folder never reached the disk"
     app.wait_for_file_in_panel("новая_папка")
 
 
 def test_create_directory_cancel_does_nothing(app):
-    app.click("F7 Папка")
-    dialog = app.wait_for_dialog("Создать новую папку")
+    app.click("F7 Folder")
+    dialog = app.wait_for_dialog("Create a new folder")
 
-    app.type_into(app.find("text", root=dialog), "не_должна_появиться")
-    app.click("Отмена", root=dialog)
+    app.type_into(app.find("text", root=dialog), "must_not_appear")
+    app.click("Cancel", root=dialog)
 
-    app.wait_for_dialog_closed("Создать новую папку")
-    assert not app.exists("не_должна_появиться")
+    app.wait_for_dialog_closed("Create a new folder")
+    assert not app.exists("must_not_appear")
 
 
 def test_empty_name_keeps_dialog_open(app):
     """An empty name greys Create and says why, and nothing is created — in particular not
-    under the name the field came filled with, "Новая папка", which clicking straight
+    under the name the field came filled with, "New folder", which clicking straight
     through once created."""
-    app.click("F7 Папка")
-    dialog = app.wait_for_dialog("Создать новую папку")
+    app.click("F7 Folder")
+    dialog = app.wait_for_dialog("Create a new folder")
     app.type_into(app.find("text", root=dialog), "")
-    _verdict_says(app, dialog, "Имя не может быть пустым")
-    assert not _sensitive(app.find("push button", "Создать", root=dialog))
+    _verdict_says(app, dialog, "The name cannot be empty")
+    assert not _sensitive(app.find("push button", "Create", root=dialog))
 
-    assert "Создать новую папку" in app.window_titles()
+    assert "Create a new folder" in app.window_titles()
     assert app.proc.poll() is None, "the application crashed"
-    assert not app.exists("Новая папка")
+    assert not app.exists("New folder")
 
 
 def test_a_name_taken_greys_f7_and_the_line_under_it_says_so():
     """The folder has the name already: the line under the field says so as it comes up —
     the name offered first is taken here — and Create is grey, until another is typed. It
     used to be a second dialog, after the button."""
-    with App(dirs=["Новая папка"]) as app:
-        app.click("F7 Папка")
-        dialog = app.wait_for_dialog("Создать новую папку")
-        _verdict_says(app, dialog, 'В этой папке уже есть "Новая папка"')
-        assert not _sensitive(app.find("push button", "Создать", root=dialog))
+    with App(dirs=["New folder"]) as app:
+        app.click("F7 Folder")
+        dialog = app.wait_for_dialog("Create a new folder")
+        _verdict_says(app, dialog, '"New folder" is already in this folder')
+        assert not _sensitive(app.find("push button", "Create", root=dialog))
 
-        app.type_into(app.find("text", root=dialog), "другая")
+        app.type_into(app.find("text", root=dialog), "another")
         _wait_until(
-            lambda: _sensitive(app.find("push button", "Создать", root=dialog)),
+            lambda: _sensitive(app.find("push button", "Create", root=dialog)),
             "a free name left Create grey",
         )
-        app.click("Создать", root=dialog)
-        _wait_until(lambda: app.exists("другая"), "the folder was never created")
+        app.click("Create", root=dialog)
+        _wait_until(lambda: app.exists("another"), "the folder was never created")
 
 
 @NEEDS_KEYBOARD
@@ -194,19 +222,19 @@ def test_a_name_taken_greys_f2_but_its_own_name_does_not():
     with App(files=["a.txt", "b.txt"]) as app:
         app.focus_row("a.txt")
         app.press("F2")
-        dialog = app.wait_for_dialog("Переименовать файл")
+        dialog = app.wait_for_dialog("Rename the file")
         field = app.find("text", root=dialog)
         app.type_into(field, "b.txt")
-        _verdict_says(app, dialog, 'В этой папке уже есть "b.txt"')
-        assert not _sensitive(app.find("push button", "Переименовать", root=dialog))
+        _verdict_says(app, dialog, '"b.txt" is already in this folder')
+        assert not _sensitive(app.find("push button", "Rename", root=dialog))
 
         app.type_into(field, "a.txt")
         _wait_until(
-            lambda: _sensitive(app.find("push button", "Переименовать", root=dialog)),
+            lambda: _sensitive(app.find("push button", "Rename", root=dialog)),
             "its own name greyed Rename",
         )
         app.press("Escape")
-        app.wait_for_dialog_closed("Переименовать файл")
+        app.wait_for_dialog_closed("Rename the file")
         assert app.exists("a.txt") and app.exists("b.txt")
 
 
@@ -214,7 +242,7 @@ def test_a_name_taken_greys_f2_but_its_own_name_does_not():
 def test_hotkey_opens_create_dialog(app):
     """F7 must do what the toolbar button does."""
     app.press("F7")
-    app.wait_for_dialog("Создать новую папку")
+    app.wait_for_dialog("Create a new folder")
 
 
 @NEEDS_KEYBOARD
@@ -268,17 +296,17 @@ def test_the_volumes_dropdown_names_where_the_panel_is(app):
     own: `is_system_mount` drops everything under /tmp, so the answer there is the
     filesystem root on any machine.
     """
-    assert app.volume_label() == "Домашняя папка"
+    assert app.volume_label() == "Home folder"
 
     app.enter("subdir")
-    assert app.volume_label() == "Домашняя папка", "a subdirectory is on the same volume"
+    assert app.volume_label() == "Home folder", "a subdirectory is on the same volume"
 
     for _ in range(2):
         app.enter("..")
-    assert app.volume_label() == "Корень файловой системы"
+    assert app.volume_label() == "Filesystem root"
 
     # The other panel stayed at home and its dropdown says so
-    assert app.volume_label(1) == "Домашняя папка"
+    assert app.volume_label(1) == "Home folder"
 
 
 # The disks are disks.py's under the wrappers alone; anywhere else a pick mounts a real one.
@@ -337,22 +365,22 @@ def test_ctrl_h_toggles_hidden_files(app):
 def test_f10_opens_the_main_menu_and_escape_gives_the_keyboard_back(app):
     """GNOME's key for it, and Total Commander's; the button said nothing of itself, and a
     screen reader called it by nothing."""
-    button = app.find("toggle button", "Главное меню")
-    assert button.get_description() == "Главное меню (F10)"
+    button = app.find("toggle button", "Main menu")
+    assert button.get_description() == "Main menu (F10)"
     app.focus_row("beta.txt")
     assert app.menu_texts() == []
     app.press("F10")
-    _wait_until(lambda: "О приложении" in app.menu_texts(), "F10 opened no menu")
+    _wait_until(lambda: "About GrustyFM" in app.menu_texts(), "F10 opened no menu")
     app.press("Escape")
     _wait_until(lambda: app.menu_texts() == [], "the menu stayed")
     _wait_until(lambda: app.focused_row() == "beta.txt", "the keyboard stayed on the button")
 
     # A dialog opened from the menu keeps the keyboard, and the list has it after.
     app.press("F10")
-    _wait_until(lambda: "О приложении" in app.menu_texts(), "F10 opened no menu")
+    _wait_until(lambda: "About GrustyFM" in app.menu_texts(), "F10 opened no menu")
     app.press("Down", times=2)
     app.press("Return")
-    dialog = app.wait_for_dialog("Пометить по шаблону")
+    dialog = app.wait_for_dialog("Mark by Pattern")
     field = app.find("text", root=dialog)
     app.press("a")
     _wait_until(lambda: app.field_text(field).endswith("a"), f"in the field: {app.field_text(field)!r}")
@@ -363,10 +391,10 @@ def test_f10_opens_the_main_menu_and_escape_gives_the_keyboard_back(app):
 @NEEDS_KEYBOARD
 def test_a_panels_menu_closed_gives_the_keyboard_back_to_its_list():
     """It stayed on the menu's button, and the arrows went from button to button."""
-    with App(files=["alpha.txt", "beta.txt"], bookmarks=[("file:///usr", "Программы")]) as app:
+    with App(files=["alpha.txt", "beta.txt"], bookmarks=[("file:///usr", "Programs")]) as app:
         for opened in (
             lambda: app.CONNECT_ITEM in app.open_network_menu(),
-            lambda: app.open_bookmarks_menu("Программы"),
+            lambda: app.open_bookmarks_menu("Programs"),
         ):
             app.focus_row("beta.txt")
             assert opened()
@@ -397,16 +425,16 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
     _wait_until(lambda: app.secondary_window_labels(), "the shortcuts window never opened")
     labels = app.secondary_window_labels()
 
-    assert "Операции с файлами" in labels, f"the groups never arrived: {labels}"
-    assert "Навигация" in labels
+    assert "File operations" in labels, f"the groups never arrived: {labels}"
+    assert "Navigation" in labels
     for key in ("F2", "F5", "F8", "Tab"):
         assert key in labels, f"{key} is missing from the window: {labels}"
-    assert "В противоположную панель; с Shift — сразу, без окна" in labels
-    assert "Сортировка" in labels and "По дате, по размеру" in labels
-    assert "Поиск" in labels and "Найти файлы" in labels
-    assert "Пометки" in labels and "Пометить всё, снять пометки" in labels
-    assert "Пометить по шаблону, снять, обратить" in labels
-    assert "Главное меню, горячие клавиши" in labels
+    assert "To the opposite panel; with Shift, at once, without the dialog" in labels
+    assert "Sorting" in labels and "By date, by size" in labels
+    assert "Search" in labels and "Find files" in labels
+    assert "Marks" in labels and "Mark all, unmark all" in labels
+    assert "Mark by pattern, unmark, invert" in labels
+    assert "Main menu, shortcuts" in labels
     # One page: the switcher of pages shows its numbers as labels.
     assert "2" not in labels, "the window has a second page"
     # GTK renders the accelerators itself, and only if it could parse them
@@ -417,7 +445,7 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
 
     app.press("question", mods=["ctrl", "shift"])
     _wait_until(
-        lambda: "Навигация" in app.secondary_window_labels(), "the window did not open again"
+        lambda: "Navigation" in app.secondary_window_labels(), "the window did not open again"
     )
     app.press("Escape")
     _wait_until(
@@ -449,15 +477,15 @@ def test_escape_closes_every_window():
             app.press("F5", mods=["shift"])
 
         for what, opened, title in [
-            ("F5's dialog", lambda: app.press("F5"), "Копировать файлы"),
-            ("F6's dialog", lambda: app.press("F6"), "Переместить файлы"),
+            ("F5's dialog", lambda: app.press("F5"), "Copy files"),
+            ("F6's dialog", lambda: app.press("F6"), "Move files"),
             ("a symbolic link's dialog", lambda: by_menu(SYMLINK_ITEM), SYMLINK_TITLE),
             ("a hard link's dialog", lambda: by_menu(HARD_LINK_ITEM), HARD_LINK_TITLE),
             ("the question about a name taken", copied, FILE_THERE),
-            ("the connection to a server", by_network_menu, "Подключение к серверу"),
-            ("the viewer", lambda: app.press("F3"), f"Просмотр - {app.path('a.txt')}"),
-            ("the history", lambda: app.activate_action("history"), "История"),
-            ("the preferences", lambda: app.activate_action("preferences"), "Настройки"),
+            ("the connection to a server", by_network_menu, "Connect to a server"),
+            ("the viewer", lambda: app.press("F3"), f"View - {app.path('a.txt')}"),
+            ("the history", lambda: app.activate_action("history"), "History"),
+            ("the preferences", lambda: app.activate_action("preferences"), "Preferences"),
             # Its title is GTK's own, by the version.
             ("the window about the program", lambda: app.activate_action("about"), None),
         ]:
@@ -489,9 +517,9 @@ def test_copy_selected_file_to_other_panel(app):
     app.focus_row("gamma.log")
 
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
-    app.wait_for_dialog_closed("Копировать файлы")
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
+    app.wait_for_dialog_closed("Copy files")
 
     _wait_until(
         lambda: os.listdir(app.path("subdir")) == ["gamma.log"],
@@ -500,15 +528,15 @@ def test_copy_selected_file_to_other_panel(app):
 
 
 # The question about something of the same name there already: its heading is its window's name.
-FILE_THERE = "Файл уже существует"
-FOLDER_THERE = "Папка уже существует"
+FILE_THERE = "The file already exists"
+FOLDER_THERE = "The folder already exists"
 
 
 def _confirm_move(app):
     """Answers F6's dialog with its button, as Enter would."""
-    dialog = app.wait_for_dialog("Переместить файлы")
-    app.click("Переместить", root=dialog)
-    app.wait_for_dialog_closed("Переместить файлы")
+    dialog = app.wait_for_dialog("Move files")
+    app.click("Move", root=dialog)
+    app.wait_for_dialog_closed("Move files")
 
 
 def _gamma_bound_for_subdir(app):
@@ -523,7 +551,7 @@ def _copy_gamma_into_subdir(app):
     """Sets up copying gamma.log from the left panel into the right one's subdir."""
     _gamma_bound_for_subdir(app)
     app.press("F5")
-    return app.wait_for_dialog("Копировать файлы")
+    return app.wait_for_dialog("Copy files")
 
 
 @NEEDS_KEYBOARD
@@ -532,7 +560,7 @@ def test_shift_f5_copies_without_the_dialog(app):
     _gamma_bound_for_subdir(app)
     app.press("F5", mods=["shift"])
     _wait_for_copy_to_close_itself(app)
-    assert "Копировать файлы" not in app.window_titles()
+    assert "Copy files" not in app.window_titles()
     _wait_until(lambda: app.panel_files(1) == ["..", "gamma.log"], f"the panel has {app.panel_files(1)}")
 
 
@@ -560,14 +588,14 @@ def test_with_the_setting_f5_copies_at_once_and_shift_f5_opens_the_dialog():
         _gamma_bound_for_subdir(app)
         app.press("F5")
         _wait_for_copy_to_close_itself(app)
-        assert "Копировать файлы" not in app.window_titles()
+        assert "Copy files" not in app.window_titles()
 
         app.press("Home")
         app.focus_row("beta.txt")
         app.press("F5", mods=["shift"])
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Отмена", root=dialog)
-        app.wait_for_dialog_closed("Копировать файлы")
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Cancel", root=dialog)
+        app.wait_for_dialog_closed("Copy files")
         assert not app.exists("subdir", "beta.txt")
 
 
@@ -575,24 +603,24 @@ def test_with_the_setting_f5_copies_at_once_and_shift_f5_opens_the_dialog():
 # turn that round, and what says so.
 TRANSFERS = {
     "copy": {
-        "button": "F5 Копия",
+        "button": "F5 Copy",
         "key": "F5",
         "setting": "copy-at-once",
-        "dialog": "Копировать файлы",
-        "menu": "Копировать в другую панель",
-        "plain": "Копировать файл (F5)",
-        "verb": "Копировать",
-        "noun": "копирования",
+        "dialog": "Copy files",
+        "menu": "Copy to the other panel",
+        "plain": "Copy the file (F5)",
+        "verb": "Copy",
+        "noun": "copy",
     },
     "move": {
-        "button": "F6 Переместить",
+        "button": "F6 Move",
         "key": "F6",
         "setting": "move-at-once",
-        "dialog": "Переместить файлы",
-        "menu": "Переместить в другую панель",
-        "plain": "Переместить файл (F6)",
-        "verb": "Переместить",
-        "noun": "перемещения",
+        "dialog": "Move files",
+        "menu": "Move to the other panel",
+        "plain": "Move the file (F6)",
+        "verb": "Move",
+        "noun": "move",
     },
 }
 
@@ -628,19 +656,19 @@ def test_the_buttons_tooltip_says_what_shift_does_and_follows_the_setting(app, k
     assert button.get_description() == transfer["plain"]
     with app.hold(["shift"]):
         _wait_until(
-            lambda: button.get_description() == f"{verb} сразу, без окна (Shift+{key})",
+            lambda: button.get_description() == f"{verb} at once, without the dialog (Shift+{key})",
             "the tooltip did not follow Shift",
         )
     _wait_until(lambda: button.get_description() == transfer["plain"], "the tooltip stayed")
 
     app.set_setting(transfer["setting"], "true")
     _wait_until(
-        lambda: button.get_description() == f"{verb} сразу, без окна ({key})",
+        lambda: button.get_description() == f"{verb} at once, without the dialog ({key})",
         f"the tooltip did not follow the setting: {button.get_description()!r}",
     )
     with app.hold(["shift"]):
         _wait_until(
-            lambda: button.get_description() == f"Открыть окно {transfer['noun']} (Shift+{key})",
+            lambda: button.get_description() == f"Open the {transfer['noun']} dialog (Shift+{key})",
             "the tooltip did not follow Shift with the setting on",
         )
 
@@ -655,7 +683,7 @@ def test_a_click_on_the_button_with_a_modifier_skips_the_dialog(app, kind, modif
     point = app.widget_point(app.find("push button", transfer["button"]))
     app.mouse_click(point)
     dialog = app.wait_for_dialog(transfer["dialog"])
-    app.click("Отмена", root=dialog)
+    app.click("Cancel", root=dialog)
     app.wait_for_dialog_closed(transfer["dialog"])
     assert not app.exists("subdir", "gamma.log")
 
@@ -666,9 +694,9 @@ def test_a_click_on_the_button_with_a_modifier_skips_the_dialog(app, kind, modif
 
 
 # The options of the F5 and F6 dialogs, and why the second is greyed where it is.
-CHECKSUMS = "Проверить контрольные суммы после копирования (MD5)"
-DIRECT_WRITE = "Писать напрямую на диск, минуя кэш"
-RENAMED_ONLY = "Здесь не нужно: на одном диске файлы только переименовываются"
+CHECKSUMS = "Verify checksums after copying (MD5)"
+DIRECT_WRITE = "Write directly to the disk, bypassing the cache"
+RENAMED_ONLY = "Not needed here: on one disk the files are only renamed"
 
 
 @NEEDS_KEYBOARD
@@ -677,23 +705,23 @@ def test_f6_asks_first_and_shift_f6_moves_at_once(app):
     and on one disk, where a move only renames, writing past the cache greyed."""
     _gamma_bound_for_subdir(app)
     app.press("F6")
-    dialog = app.wait_for_dialog("Переместить файлы")
-    assert app.find("label", 'Переместить файл "gamma.log" в:', root=dialog)
-    _unfold_options(app, dialog, "Параметры перемещения")
-    assert _options(app, dialog) == ["Перемещать в фоне", DIRECT_WRITE]
+    dialog = app.wait_for_dialog("Move files")
+    assert app.find("label", 'Move the file "gamma.log" to:', root=dialog)
+    _unfold_options(app, dialog, "Move options")
+    assert _options(app, dialog) == ["Move in the background", DIRECT_WRITE]
     assert not app.find_all("combo box", root=dialog, depth=DIALOG_DEPTH), "links are asked about"
     assert app.find("label", RENAMED_ONLY, root=dialog, depth=DIALOG_DEPTH)
     assert not _sensitive(_option(app, dialog, DIRECT_WRITE))
-    app.click("Отмена", root=dialog)
-    app.wait_for_dialog_closed("Переместить файлы")
+    app.click("Cancel", root=dialog)
+    app.wait_for_dialog_closed("Move files")
     time.sleep(1)
     assert app.exists("gamma.log") and not app.exists("subdir", "gamma.log")
 
     app.press("F6", mods=["shift"])
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "Shift+F6 moved nothing")
     assert not app.exists("gamma.log")
-    assert "Переместить файлы" not in app.window_titles()
-    assert app.find("label", "Перемещён 1 элемент")
+    assert "Move files" not in app.window_titles()
+    assert app.find("label", "1 item moved")
 
 
 @NEEDS_KEYBOARD
@@ -720,14 +748,14 @@ def test_with_the_setting_f6_moves_at_once_and_shift_f6_opens_the_dialog():
         _gamma_bound_for_subdir(app)
         app.press("F6")
         _wait_until(lambda: app.exists("subdir", "gamma.log"), "F6 moved nothing")
-        assert "Переместить файлы" not in app.window_titles()
+        assert "Move files" not in app.window_titles()
 
         app.press("Home")
         app.focus_row("beta.txt")
         app.press("F6", mods=["shift"])
-        dialog = app.wait_for_dialog("Переместить файлы")
-        app.click("Отмена", root=dialog)
-        app.wait_for_dialog_closed("Переместить файлы")
+        dialog = app.wait_for_dialog("Move files")
+        app.click("Cancel", root=dialog)
+        app.wait_for_dialog_closed("Move files")
         assert app.exists("beta.txt")
 
 
@@ -746,11 +774,11 @@ def test_a_move_onto_another_disk_can_write_past_the_cache():
             app.wait_for_file_in_panel("big.bin")
             app.focus_row("big.bin")
             app.press("F6")
-            dialog = app.wait_for_dialog("Переместить файлы")
-            _unfold_options(app, dialog, "Параметры перемещения")
+            dialog = app.wait_for_dialog("Move files")
+            _unfold_options(app, dialog, "Move options")
             assert _sensitive(_option(app, dialog, DIRECT_WRITE))
             _flip_option(app, dialog, DIRECT_WRITE)
-            app.click("Переместить", root=dialog)
+            app.click("Move", root=dialog)
             _wait_until(lambda: not os.path.exists(os.path.join(shm, "big.bin")), "the source stayed")
             with open(app.path("big.bin"), "rb") as fh:
                 assert fh.read() == content
@@ -761,7 +789,7 @@ def test_a_move_onto_another_disk_can_write_past_the_cache():
 @NEEDS_KEYBOARD
 @pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
 def test_a_move_cancelled_says_not_everything_was_moved():
-    """A move onto another disk copies, and stopped its window said "Скопировано не всё" —
+    """A move onto another disk copies, and stopped its window said "Not everything was copied" —
     the copy's words. A sparse 3 GB file costs nothing in /dev/shm, and the pace keeps the
     move going until it is stopped."""
     shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
@@ -773,17 +801,17 @@ def test_a_move_cancelled_says_not_everything_was_moved():
             app.wait_for_file_in_panel("big.bin")
             app.focus_row("big.bin")
             app.press("F6")
-            dialog = app.wait_for_dialog("Переместить файлы")
+            dialog = app.wait_for_dialog("Move files")
             app.type_into(_destination_field(app, dialog), app.home)
-            app.click("Переместить", root=dialog)
-            title = 'Перемещение "big.bin"'
+            app.click("Move", root=dialog)
+            title = 'Moving "big.bin"'
             window = app.wait_for_dialog(title)
-            app.click("Пауза", root=window)
+            app.click("Pause", root=window)
             app.close_dialog_gracefully(title)
-            question = app.wait_for_dialog("Отменить перемещение?")
-            app.click("Отменить перемещение", root=question)
+            question = app.wait_for_dialog("Cancel the move?")
+            app.click("Cancel the Move", root=question)
             window = app.wait_for_dialog(title)
-            app.find("label", "Отменено. Перемещено не всё.", root=window, timeout=15)
+            app.find("label", "Cancelled. Not everything was moved.", root=window, timeout=15)
             app.close_dialog_gracefully(title)
             app.wait_for_dialog_closed(title)
             assert os.path.exists(os.path.join(shm, "big.bin")), "the source went"
@@ -806,13 +834,12 @@ def test_what_a_cancelled_move_has_copied_is_said_and_undone():
             app.wait_for_file_in_panel("photos")
             app.focus_row("photos")
             app.press("F6")
-            dialog = app.wait_for_dialog("Переместить файлы")
+            dialog = app.wait_for_dialog("Move files")
             app.type_into(_destination_field(app, dialog), app.home)
-            app.click("Переместить", root=dialog)
-            app.click_operation("Пауза", 'Перемещение "photos"')
-            app.click_operation("Отменить", 'Перемещение "photos"')
-            said = ('Перемещение "photos" не закончено: скопирована только часть, '
-                    'оригинал на месте')
+            app.click("Move", root=dialog)
+            app.click_operation("Pause", 'Moving "photos"')
+            app.click_operation("Cancel the operation", 'Moving "photos"')
+            said = ('"photos" was not moved: only a part of it was copied, and the original is untouched')
             app.find("label", said)
             assert os.path.isdir(app.path("photos"))
             app.press("z", mods=["ctrl"])
@@ -826,7 +853,7 @@ def test_what_a_cancelled_move_has_copied_is_said_and_undone():
 
 CLOSED = {"files": ["tree/a.txt", "tree/closed.txt", "tree/z.txt", "zz.txt"], "dirs": ["to"],
           "modes": {"tree/closed.txt": 0o000}}
-CLOSED_QUESTION = 'Не удалось прочитать "closed.txt"'
+CLOSED_QUESTION = '"closed.txt" could not be read'
 
 
 def _bound_for_to(app, *names):
@@ -850,18 +877,18 @@ def test_a_file_that_cannot_be_read_is_skipped_and_listed_at_the_end():
     with App(**CLOSED) as app:
         _bound_for_to(app, "tree", "zz.txt")
         app.press("F5")
-        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.click("Copy", root=app.wait_for_dialog("Copy files"))
         question = app.wait_for_dialog(CLOSED_QUESTION)
         said = "\n".join(_texts(app, question))
-        assert f"{app.path('tree', 'closed.txt')}: нет прав на чтение" in said, said
-        app.click("Пропустить", root=question)
+        assert f"{app.path('tree', 'closed.txt')}: no permission to read it" in said, said
+        app.click("Skip", root=question)
 
-        listed = app.wait_for_dialog("Не всё скопировано")
+        listed = app.wait_for_dialog("Not everything was copied")
         said = _texts(app, listed)
-        assert "Пропущен 1 элемент: его не удалось прочитать." in said, said
-        assert {"tree/closed.txt", "нет прав на чтение"} <= set(said), said
+        assert "1 item was skipped: it could not be read." in said, said
+        assert {"tree/closed.txt", "no permission to read it"} <= set(said), said
         app.press("Escape")
-        app.wait_for_dialog_closed("Не всё скопировано")
+        app.wait_for_dialog_closed("Not everything was copied")
         assert sorted(os.listdir(app.path("to", "tree"))) == ["a.txt", "z.txt"]
         assert app.exists("to", "zz.txt")
         # What came whole comes off the marks, and the folder does not.
@@ -874,7 +901,7 @@ def test_escape_at_what_cannot_be_read_stops_the_copy():
     with App(**CLOSED) as app:
         _bound_for_to(app, "tree", "zz.txt")
         app.press("F5")
-        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.click("Copy", root=app.wait_for_dialog("Copy files"))
         app.wait_for_dialog(CLOSED_QUESTION)
         app.press("Escape")
         app.wait_for_dialog_closed(CLOSED_QUESTION)
@@ -901,14 +928,14 @@ def test_what_a_move_cannot_read_stays_where_it_was():
             app.wait_for_file_in_panel("photos")
             app.focus_row("photos")
             app.press("F6")
-            dialog = app.wait_for_dialog("Переместить файлы")
+            dialog = app.wait_for_dialog("Move files")
             app.type_into(_destination_field(app, dialog), app.home)
-            app.click("Переместить", root=dialog)
-            question = app.wait_for_dialog('Не удалось прочитать "a.jpg"')
-            app.click("Пропускать все", root=question)
-            listed = app.wait_for_dialog("Не всё перемещено")
+            app.click("Move", root=dialog)
+            question = app.wait_for_dialog('"a.jpg" could not be read')
+            app.click("Skip All", root=question)
+            listed = app.wait_for_dialog("Not everything was moved")
             said = _texts(app, listed)
-            assert "Пропущены и остались на месте 2 элемента: их не удалось прочитать." in said, said
+            assert "2 items were skipped and stay where they were: they could not be read." in said, said
             assert {"photos/a.jpg", "photos/c.jpg"} <= set(said), said
             assert sorted(os.listdir(os.path.join(shm, "photos"))) == ["a.jpg", "c.jpg"]
             assert os.listdir(app.path("photos")) == ["b.jpg"]
@@ -926,11 +953,11 @@ def test_the_question_waits_for_another_dialog_to_close():
             handle.truncate(size)
         _bound_for_to(app, "tree")
         app.press("F5")
-        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
-        app.wait_for_dialog_closed("Копировать файлы")
+        app.click("Copy", root=app.wait_for_dialog("Copy files"))
+        app.wait_for_dialog_closed("Copy files")
         _wait_until(lambda: app.focused_row() is not None, "the list has no keyboard")
         app.press("F7")
-        dialog = app.wait_for_dialog("Создать новую папку")
+        dialog = app.wait_for_dialog("Create a new folder")
         _wait_until(lambda: app.exists("to", "tree", "a.txt")
                     and os.path.getsize(app.path("to", "tree", "a.txt")) == size,
                     "the first file was not copied", timeout=20)
@@ -940,8 +967,8 @@ def test_the_question_waits_for_another_dialog_to_close():
         app.type_into(app.find("text", root=dialog), "made meanwhile")
         app.press("Return")
         _wait_until(lambda: app.exists("made meanwhile"), "F7 made nothing")
-        app.click("Пропустить", root=app.wait_for_dialog(CLOSED_QUESTION))
-        app.wait_for_dialog("Не всё скопировано")
+        app.click("Skip", root=app.wait_for_dialog(CLOSED_QUESTION))
+        app.wait_for_dialog("Not everything was copied")
         assert app.exists("to", "tree", "z.txt")
 
 
@@ -953,14 +980,14 @@ def test_the_question_comes_over_the_operations_own_window():
             handle.truncate(3 * 1024 ** 2)
         _bound_for_to(app, "tree")
         app.press("F5")
-        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
-        window = app.wait_for_dialog('Копирование "tree"')
+        app.click("Copy", root=app.wait_for_dialog("Copy files"))
+        window = app.wait_for_dialog('Copying "tree"')
         app.wait_for_dialog(CLOSED_QUESTION)
-        app.find("label", "Ожидание вашего ответа", root=window)
+        app.find("label", "Waiting for your answer", root=window)
         app.press("Return")
         app.wait_for_dialog_closed(CLOSED_QUESTION)
-        app.wait_for_dialog_closed('Копирование "tree"')
-        app.wait_for_dialog("Не всё скопировано")
+        app.wait_for_dialog_closed('Copying "tree"')
+        app.wait_for_dialog("Not everything was copied")
         assert app.exists("to", "tree", "z.txt")
 
 
@@ -990,7 +1017,7 @@ def _wait_for_copy_to_close_itself(app, timeout=30):
 def test_a_copy_in_the_background_opens_no_window(app):
     """When it is done nothing stands between the user and the next keystroke."""
     dialog = _copy_gamma_into_subdir(app)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     _wait_for_copy_to_close_itself(app)
     assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
@@ -1003,7 +1030,7 @@ def test_the_window_of_a_copy_goes_by_itself_when_it_is_done():
     with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=50) as app:
         with open(app.path("gamma.log"), "wb") as handle:
             handle.truncate(150_000_000)
-        app.click("Копировать", root=_copy_gamma_into_subdir(app))
+        app.click("Copy", root=_copy_gamma_into_subdir(app))
         app.wait_for_dialog(GAMMA_COPY)
         app.wait_for_dialog_closed(GAMMA_COPY, timeout=20)
         assert os.path.getsize(app.path("subdir", "gamma.log")) == 150_000_000
@@ -1040,7 +1067,7 @@ def _bytes_written(app):
 @NEEDS_KEYBOARD
 @copies_slowly
 def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
-    """"Пауза" really stops the worker, and "Продолжить" lets it finish.
+    """"Pause" really stops the worker, and "Resume" lets it finish.
 
     The source is sparse, so it costs no disk to make and reads as fast as memory; 3 GB
     at COPY_LIMIT is what keeps the copy running long enough for the click to land in the
@@ -1052,9 +1079,9 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
         f.truncate(size)
 
     dialog = _copy_gamma_into_subdir(app)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
     # The list's button comes up half a second into the copy.
-    app.click_operation("Пауза", 'Копирование "gamma.log"')
+    app.click_operation("Pause", 'Copying "gamma.log"')
 
     # One block may still be on its way when the click lands.
     time.sleep(0.5)
@@ -1062,9 +1089,9 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
     time.sleep(1.0)
     assert _bytes_written(app) == before, "the copy kept writing while paused"
     assert before < size, "the copy was over before the pause landed"
-    assert app.operations_button().get_description().startswith("Готово на")
+    assert app.operations_button().get_description().endswith("% done")
 
-    app.click_operation("Продолжить", 'Копирование "gamma.log"')
+    app.click_operation("Resume", 'Copying "gamma.log"')
     # The file has been there since the first byte, so it is the operations that say when
     # the copy is over — and 3 GB take a while on a disk that is busy with something else.
     app.wait_for_operations_done(timeout=90)
@@ -1078,8 +1105,8 @@ def test_pausing_a_copy_holds_it_and_resuming_finishes_it(app):
 # paused at once, so that it stays going and writes little.
 
 BIG = 3 * 1024 ** 3
-GAMMA_COPY = 'Копирование "gamma.log"'
-GAMMA_MOVE = 'Перемещение "gamma.log"'
+GAMMA_COPY = 'Copying "gamma.log"'
+GAMMA_MOVE = 'Moving "gamma.log"'
 
 
 def _big_copy_paused(app):
@@ -1088,14 +1115,14 @@ def _big_copy_paused(app):
     with open(app.path("gamma.log"), "wb") as handle:
         handle.truncate(BIG)
     dialog = _copy_gamma_into_subdir(app)
-    app.click("Копировать", root=dialog)
-    app.click_operation("Пауза", GAMMA_COPY)
+    app.click("Copy", root=dialog)
+    app.click_operation("Pause", GAMMA_COPY)
     app.press("Escape")
     _wait_until(lambda: app.focused_row() is not None, "the keyboard did not come back to the list")
 
 
 def _finish_big_copy(app):
-    app.click_operation("Продолжить", GAMMA_COPY)
+    app.click_operation("Resume", GAMMA_COPY)
     app.press("Escape")
     app.wait_for_operations_done(timeout=90)
     assert os.path.getsize(app.path("subdir", "gamma.log")) == BIG
@@ -1110,9 +1137,9 @@ def test_a_copy_goes_on_in_the_background_and_the_panels_stay_usable(app):
     assert app.window_titles() == [""], f"a window opened: {app.window_titles()}"
     app.press("Tab")
     app.press("F7")
-    dialog = app.wait_for_dialog("Создать новую папку")
+    dialog = app.wait_for_dialog("Create a new folder")
     app.type_into(app.find("text", root=dialog), "made meanwhile")
-    app.click("Создать", root=dialog)
+    app.click("Create", root=dialog)
     _wait_until(lambda: app.exists("subdir", "made meanwhile"), "F7 did nothing while the copy went on")
     _finish_big_copy(app)
 
@@ -1120,22 +1147,22 @@ def test_a_copy_goes_on_in_the_background_and_the_panels_stay_usable(app):
 @NEEDS_KEYBOARD
 @copies_slowly
 def test_details_bring_the_copy_back_in_front(app):
-    """"Подробнее" brings the copy back in front, in the very window it has there: with
+    """"Details" brings the copy back in front, in the very window it has there: with
     the button that sends it to the background again, and an X that asks. It was two
     windows once, which behaved two ways."""
     _big_copy_paused(app)
-    app.click_operation("Подробнее", GAMMA_COPY)
+    app.click_operation("Details", GAMMA_COPY)
     window = app.wait_for_dialog(GAMMA_COPY)
-    assert app.find("push button", "Продолжить", root=window)
-    assert app.find("push button", "Копировать в фоне", root=window)
+    assert app.find("push button", "Resume", root=window)
+    assert app.find("push button", "Copy in the Background", root=window)
     app.close_dialog_gracefully(GAMMA_COPY)
-    question = app.wait_for_dialog("Отменить копирование?")
-    app.click("Продолжить в фоне", root=question)
+    question = app.wait_for_dialog("Cancel the copy?")
+    app.click("Go On in the Background", root=question)
     app.wait_for_dialog_closed(GAMMA_COPY)
 
-    app.click_operation("Подробнее", GAMMA_COPY)
+    app.click_operation("Details", GAMMA_COPY)
     window = app.wait_for_dialog(GAMMA_COPY)
-    app.click("Копировать в фоне", root=window)
+    app.click("Copy in the Background", root=window)
     app.wait_for_dialog_closed(GAMMA_COPY)
     _finish_big_copy(app)
 
@@ -1143,25 +1170,25 @@ def test_details_bring_the_copy_back_in_front(app):
 @NEEDS_KEYBOARD
 @copies_slowly
 def test_a_second_copy_onto_the_same_disk_waits_its_turn(app):
-    """Copies onto one disk take turns, and "Начать сейчас" starts one out of turn."""
+    """Copies onto one disk take turns, and "Start now" starts one out of turn."""
     _big_copy_paused(app)
     app.press("Home")
     app.focus_row("alpha.txt")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
 
-    alpha = 'Копирование "alpha.txt"'
+    alpha = 'Copying "alpha.txt"'
     app.open_operations()
     _wait_until(
-        lambda: f"Начать сейчас: {alpha}" in app.operation_buttons(),
+        lambda: f"Start now: {alpha}" in app.operation_buttons(),
         f"the second copy is not waiting: {app.operation_buttons()}",
     )
-    assert app.find("label", "В очереди: диск занят", root=app.app_root(), depth=POPOVER_DEPTH)
+    assert app.find("label", "Waiting: the disk is busy", root=app.app_root(), depth=POPOVER_DEPTH)
     time.sleep(1)
     assert not app.exists("subdir", "alpha.txt"), "the second copy did not wait"
 
-    app.click_operation("Начать сейчас", alpha)
+    app.click_operation("Start now", alpha)
     _wait_until(lambda: app.exists("subdir", "alpha.txt"), "Start now started nothing")
     _finish_big_copy(app)
 
@@ -1169,7 +1196,7 @@ def test_a_second_copy_onto_the_same_disk_waits_its_turn(app):
 @NEEDS_KEYBOARD
 def test_of_two_copies_answered_about_one_file_the_second_leaves_the_first():
     """Two cards copied one after the other onto a busy disk, each holding a photo.jpg, and
-    "Заменить" answered twice about the one there. The answers are about that file: the
+    "Replace" answered twice about the one there. The answers are about that file: the
     first replaces it, and the second, finding the first one's photo in its place, leaves it
     alone and says so. The second used to go over it, whatever it was."""
     files = {
@@ -1184,18 +1211,18 @@ def test_of_two_copies_answered_about_one_file_the_second_leaves_the_first():
             app.enter(card)
             app.focus_row("photo.jpg")
             app.press("F5")
-            dialog = app.wait_for_dialog("Копировать файлы")
-            app.click("Копировать", root=dialog)
-            app.click("Заменить", root=app.wait_for_dialog(FILE_THERE))
+            dialog = app.wait_for_dialog("Copy files")
+            app.click("Copy", root=dialog)
+            app.click("Replace", root=app.wait_for_dialog(FILE_THERE))
             app.wait_for_dialog_closed(FILE_THERE)
             app.enter("..")
         with open(app.path("subdir", "photo.jpg")) as handle:
             assert handle.read() == "old", "a copy did not wait its turn"
 
         _finish_big_copy(app)
-        said = app.wait_for_dialog("Не всё скопировано")
+        said = app.wait_for_dialog("Not everything was copied")
         assert any(
-            (label.get_name() or "").startswith('"photo.jpg" в папке назначения изменилось')
+            (label.get_name() or "").startswith('"photo.jpg" in the target folder changed after the question')
             for label in app.find_all("label", root=said, depth=DIALOG_DEPTH)
         ), "nothing said why the second photo was not copied"
         with open(app.path("subdir", "photo.jpg")) as handle:
@@ -1204,7 +1231,7 @@ def test_of_two_copies_answered_about_one_file_the_second_leaves_the_first():
 
 @NEEDS_KEYBOARD
 def test_a_copy_stopped_on_the_second_folder_puts_back_only_that_one():
-    """F5 of two folders with "Заменить" for both, stopped on the second: the first is the
+    """F5 of two folders with "Replace" for both, stopped on the second: the first is the
     new one, whole, and the second the old one. Both used to be moved aside at the start,
     and both put back at a stop, over whatever was in their places by then."""
     files = {
@@ -1221,13 +1248,13 @@ def test_a_copy_stopped_on_the_second_folder_puts_back_only_that_one():
         app.mark_current_row()
         app.mark_current_row()
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
-        app.click("Заменить все папки", root=app.wait_for_dialog(FOLDER_THERE))
-        copy = "Копирование 2 объектов"
-        app.click_operation("Пауза", copy)
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
+        app.click("Replace all folders", root=app.wait_for_dialog(FOLDER_THERE))
+        copy = "Copying 2 items"
+        app.click_operation("Pause", copy)
         _wait_until(lambda: app.exists("subdir", "big", "gamma.log"), "the second folder was not begun")
-        app.click_operation("Отменить", copy)
+        app.click_operation("Cancel the operation", copy)
         app.wait_for_operations_done()
 
         assert sorted(os.listdir(app.path("subdir"))) == ["a", "big"], "something was left beside"
@@ -1247,34 +1274,34 @@ def test_a_move_asks_everything_first_and_then_moves(app):
     app.mark_current_row()
     app.mark_current_row()
     app.press("F6")
-    dialog = app.wait_for_dialog("Переместить файлы")
-    app.click("Переместить", root=dialog)
+    dialog = app.wait_for_dialog("Move files")
+    app.click("Move", root=dialog)
 
     conflict = app.wait_for_dialog(FILE_THERE)
-    app.click("Заменить", root=conflict)
+    app.click("Replace", root=conflict)
     time.sleep(1)
     assert app.exists("alpha.txt"), "the first moved before the second was asked about"
     assert open(app.path("subdir", "alpha.txt")).read() == "old"
 
     conflict = app.wait_for_dialog(FILE_THERE)
-    app.click("Заменить", root=conflict)
+    app.click("Replace", root=conflict)
     _wait_until(
         lambda: not app.exists("alpha.txt") and not app.exists("beta.txt"),
         "the move never happened",
     )
     assert open(app.path("subdir", "alpha.txt")).read() != "old"
-    assert app.find("label", "Перемещено 2 элемента")
+    assert app.find("label", "2 items moved")
 
 
 @NEEDS_KEYBOARD
 @copies_slowly
 def test_closing_the_window_while_a_copy_goes_on_asks_first(app):
-    """"Не закрывать" keeps the window, and the copy."""
+    """"Do Not Close" keeps the window, and the copy."""
     _big_copy_paused(app)
     app.request_close()
-    question = app.wait_for_dialog("Операции с файлами ещё идут")
-    app.click("Не закрывать", root=question)
-    app.wait_for_dialog_closed("Операции с файлами ещё идут")
+    question = app.wait_for_dialog("File operations are still going on")
+    app.click("Do Not Close", root=question)
+    app.wait_for_dialog_closed("File operations are still going on")
     time.sleep(0.5)
     assert app.proc.poll() is None, "the application went"
     _finish_big_copy(app)
@@ -1283,12 +1310,12 @@ def test_closing_the_window_while_a_copy_goes_on_asks_first(app):
 @NEEDS_KEYBOARD
 @copies_slowly
 def test_stopping_the_operations_closes_the_window_cleanly(app):
-    """"Прервать и закрыть" stops the copy, lets it take away what it was writing, and only
+    """"Stop and Close" stops the copy, lets it take away what it was writing, and only
     then lets the window go — quietly, as a plain close does."""
     _big_copy_paused(app)
     app.request_close()
-    question = app.wait_for_dialog("Операции с файлами ещё идут")
-    app.click("Прервать и закрыть", root=question)
+    question = app.wait_for_dialog("File operations are still going on")
+    app.click("Stop and Close", root=question)
     code, output = app.wait_for_exit()
     assert code == 0, f"the application exited with {code}:\n{output}"
     leftovers = os.listdir(app.path("subdir"))
@@ -1299,7 +1326,7 @@ def test_stopping_the_operations_closes_the_window_cleanly(app):
 
 @NEEDS_KEYBOARD
 def test_stopping_stays_on_a_folder_it_could_not_put_back():
-    """"Прервать и закрыть" waits for each operation to clean up, and closes once they all
+    """"Stop and Close" waits for each operation to clean up, and closes once they all
     have — unless one could not put back the folder it was replacing: then the window
     stays, the list saying where the folder is. It used to close after five seconds
     whatever was left, the old folder hidden under a name of ours and nothing said."""
@@ -1313,11 +1340,11 @@ def test_stopping_stays_on_a_folder_it_could_not_put_back():
         app.press("Tab")
         app.focus_row("big")
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
         conflict = app.wait_for_dialog(FOLDER_THERE)
-        app.click("Заменить", root=conflict)
-        app.click_operation("Пауза", 'Копирование "big"')
+        app.click("Replace", root=conflict)
+        app.click_operation("Pause", 'Copying "big"')
         app.press("Escape")
         _wait_until(lambda: app.focused_row() is not None, "the keyboard did not come back to the list")
 
@@ -1326,17 +1353,17 @@ def test_stopping_stays_on_a_folder_it_could_not_put_back():
         os.chmod(app.path("subdir"), 0o555)
         try:
             app.request_close()
-            question = app.wait_for_dialog("Операции с файлами ещё идут")
-            app.click("Прервать и закрыть", root=question)
+            question = app.wait_for_dialog("File operations are still going on")
+            app.click("Stop and Close", root=question)
             _wait_until(
                 lambda: app.operations_button() is not None
-                and app.operations_button().get_description() == "Операция не удалась",
+                and app.operations_button().get_description() == "An operation failed",
                 "the stopped copy did not say it could not put the folder back",
             )
             time.sleep(1)
             assert app.proc.poll() is None, "the window closed over a folder it could not put back"
             assert any(
-                (label.get_name() or "").startswith(f'Папку "{app.path("subdir", "big")}" не удалось вернуть на место')
+                (label.get_name() or "").startswith(f'The folder "{app.path("subdir", "big")}" could not be put back')
                 for label in app.find_all("label", root=app.app_root(), depth=POPOVER_DEPTH)
             ), "nothing said where the old folder is"
         finally:
@@ -1354,22 +1381,22 @@ def test_a_failed_copy_stays_in_the_list_until_removed(app):
     os.chmod(app.path("subdir"), 0o555)
     try:
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
         app.find("label", root=app.main_window(), timeout=10)
         _wait_until(
             lambda: any(
-                (label.get_name() or "").startswith("Копирование не удалось")
+                (label.get_name() or "").startswith("Copying failed")
                 for label in app.find_all("label", depth=POPOVER_DEPTH)
             ),
             "no toast said the copy failed",
         )
         _wait_until(
             lambda: (app.operations_button() is not None
-                     and app.operations_button().get_description() == "Операция не удалась"),
+                     and app.operations_button().get_description() == "An operation failed"),
             "the button does not say an operation failed",
         )
-        app.click_operation("Убрать из списка", GAMMA_COPY)
+        app.click_operation("Remove from the list", GAMMA_COPY)
         _wait_until(lambda: app.operations_button() is None, "the button stayed after the failure went")
     finally:
         os.chmod(app.path("subdir"), 0o755)
@@ -1428,19 +1455,19 @@ def _big_copy_in_front(app):
     with open(app.path("gamma.log"), "wb") as handle:
         handle.truncate(BIG)
     dialog = _copy_gamma_into_subdir(app)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
     window = app.wait_for_dialog(GAMMA_COPY)
-    app.click("Пауза", root=window)
+    app.click("Pause", root=window)
     return window
 
 
 @NEEDS_KEYBOARD
 def test_a_copy_shows_its_window_and_goes_to_the_background_from_it():
-    """By default a copy has its window, as it always had; "Копировать в фоне" lets the
+    """By default a copy has its window, as it always had; "Copy in the background" lets the
     window go and the copy on, in the operations' list."""
     with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         window = _big_copy_in_front(app)
-        app.click("Копировать в фоне", root=window)
+        app.click("Copy in the Background", root=window)
         app.wait_for_dialog_closed(GAMMA_COPY)
         assert app.operations_button() is not None, "the copy is nowhere to be seen"
         _finish_big_copy(app)
@@ -1448,37 +1475,37 @@ def test_a_copy_shows_its_window_and_goes_to_the_background_from_it():
 
 @NEEDS_KEYBOARD
 def test_closing_the_window_in_front_asks_what_is_meant():
-    """Its X asks: "Не отменять" keeps the window and the copy, "Продолжить в фоне" lets
+    """Its X asks: "Do Not Cancel" keeps the window and the copy, "Go On in the Background" lets
     the window go and the copy on."""
     with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         _big_copy_in_front(app)
         app.close_dialog_gracefully(GAMMA_COPY)
-        question = app.wait_for_dialog("Отменить копирование?")
-        app.click("Не отменять", root=question)
-        app.wait_for_dialog_closed("Отменить копирование?")
+        question = app.wait_for_dialog("Cancel the copy?")
+        app.click("Do Not Cancel", root=question)
+        app.wait_for_dialog_closed("Cancel the copy?")
         assert GAMMA_COPY in app.window_titles(), "the window went with the question"
 
         app.close_dialog_gracefully(GAMMA_COPY)
-        question = app.wait_for_dialog("Отменить копирование?")
-        app.click("Продолжить в фоне", root=question)
+        question = app.wait_for_dialog("Cancel the copy?")
+        app.click("Go On in the Background", root=question)
         app.wait_for_dialog_closed(GAMMA_COPY)
         _finish_big_copy(app)
 
 
 @NEEDS_KEYBOARD
 def test_cancelling_from_the_question_stops_the_copy():
-    """"Отменить копирование" stops it; the window stays to say so, and nothing is left in
+    """"Cancel the Copy" stops it; the window stays to say so, and nothing is left in
     the destination."""
     with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=COPY_LIMIT) as app:
         _big_copy_in_front(app)
         app.close_dialog_gracefully(GAMMA_COPY)
-        question = app.wait_for_dialog("Отменить копирование?")
-        app.click("Отменить копирование", root=question)
+        question = app.wait_for_dialog("Cancel the copy?")
+        app.click("Cancel the Copy", root=question)
         window = app.wait_for_dialog(GAMMA_COPY)
         # Waited for before closing: stopped, the window closes without asking. Not by
-        # its "Закрыть" — on Wayland the window draws its own title bar, whose X is named so
+        # its "Close" — on Wayland the window draws its own title bar, whose X is named so
         # too, there from the start.
-        app.find("label", "Отменено. Скопировано не всё.", root=window, timeout=15)
+        app.find("label", "Cancelled. Not everything was copied.", root=window, timeout=15)
         app.close_dialog_gracefully(GAMMA_COPY)
         app.wait_for_dialog_closed(GAMMA_COPY)
         leftovers = os.listdir(app.path("subdir"))
@@ -1493,12 +1520,12 @@ def test_the_dialogs_switch_sends_one_copy_to_the_background():
         with open(app.path("gamma.log"), "wb") as handle:
             handle.truncate(BIG)
         dialog = _copy_gamma_into_subdir(app)
-        _unfold_options(app, dialog, "Параметры копирования")
-        switch = _option(app, dialog, "Копировать в фоне")
+        _unfold_options(app, dialog, "Copy options")
+        switch = _option(app, dialog, "Copy in the background")
         assert not _has_state(switch, "CHECKED"), "the switch did not start where the setting is"
-        _flip_option(app, dialog, "Копировать в фоне")
-        app.click("Копировать", root=dialog)
-        app.click_operation("Пауза", GAMMA_COPY)
+        _flip_option(app, dialog, "Copy in the background")
+        app.click("Copy", root=dialog)
+        app.click_operation("Pause", GAMMA_COPY)
         time.sleep(0.7)
         assert GAMMA_COPY not in app.window_titles(), "the copy showed its window"
         assert app.get_setting("copy-in-background") == "false"
@@ -1509,8 +1536,8 @@ def test_the_dialogs_switch_sends_one_copy_to_the_background():
 @NEEDS_KEYBOARD
 def test_the_dialogs_switch_starts_on_where_the_setting_is_on(app):
     dialog = _copy_gamma_into_subdir(app)
-    _unfold_options(app, dialog, "Параметры копирования")
-    assert _has_state(_option(app, dialog, "Копировать в фоне"), "CHECKED")
+    _unfold_options(app, dialog, "Copy options")
+    assert _has_state(_option(app, dialog, "Copy in the background"), "CHECKED")
 
 
 @NEEDS_KEYBOARD
@@ -1535,20 +1562,21 @@ def test_the_preferences_say_what_is_chosen():
     was made, on both libadwaitas."""
     with App(files=["a.txt"]) as app:
         app.activate_action("preferences")
-        assert _property(app, "Настройки", "При перетаскивании") == "Копировать"
+        assert _property(app, "Preferences", "Dropping files") == "Copy"
         app.press("Escape")
-        app.wait_for_dialog_closed("Настройки")
+        app.wait_for_dialog_closed("Preferences")
         _open_list_preferences(app)
-        picking = _property(app, "Настройки", "Выбор файлов")
-        assert picking == "Пометки, как в Total Commander и Midnight Commander"
+        picking = _property(app, "Preferences", "Picking files")
+        assert picking == "Marks, as in Total Commander and Midnight Commander"
 
 
 @NEEDS_KEYBOARD
 def test_the_preferences_choose_whether_operations_run_in_the_background():
     with App(files=["a.txt"], settings=IN_FRONT) as app:
         app.activate_action("preferences")
-        window = app.wait_for_dialog("Настройки")
-        for title, key in (("Копировать в фоне", "copy-in-background"), ("Перемещать в фоне", "move-in-background")):
+        window = app.wait_for_dialog("Preferences")
+        switches = {"Copy in the background": "copy-in-background", "Move in the background": "move-in-background"}
+        for title, key in switches.items():
             app.find("check box", title, root=window, depth=40).do_action(0)
             _wait_until(lambda: app.get_setting(key) == "true", f"{key} did not follow its switch")
 
@@ -1566,9 +1594,9 @@ def test_copying_past_the_cache_produces_the_same_file(app):
         f.write(content)
 
     dialog = _copy_gamma_into_subdir(app)
-    _unfold_options(app, dialog, "Параметры копирования")
+    _unfold_options(app, dialog, "Copy options")
     _flip_option(app, dialog, DIRECT_WRITE)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     _wait_for_copy_to_close_itself(app)
     with open(app.path("subdir", "gamma.log"), "rb") as f:
@@ -1595,32 +1623,32 @@ def test_toolbar_buttons_are_wired(app):
     app.focus_row("gamma.log")
 
     for label, title in [
-        ("F2 Переименовать", "Переименовать файл"),
-        ("F5 Копия", "Копировать файлы"),
-        ("F7 Папка", "Создать новую папку"),
+        ("F2 Rename", "Rename the file"),
+        ("F5 Copy", "Copy files"),
+        ("F7 Folder", "Create a new folder"),
     ]:
         app.click(label)
-        app.click("Отмена", root=app.wait_for_dialog(title))
+        app.click("Cancel", root=app.wait_for_dialog(title))
         app.wait_for_dialog_closed(title)
 
     # F8 is an AlertDialog with no title; cancel it
-    app.click("F8 Удалить")
-    app.click("Отмена", root=app.app_root())
+    app.click("F8 Delete")
+    app.click("Cancel", root=app.app_root())
     time.sleep(1)
     assert app.exists("gamma.log"), "the deletion was cancelled — the file must survive"
 
     # F6 carries the file away, so it comes after the dialogs
-    app.click("F6 Переместить")
+    app.click("F6 Move")
     _confirm_move(app)
-    assert app.find("label", "Перемещён 1 элемент") is not None
+    assert app.find("label", "1 item moved") is not None
     assert app.exists("subdir", "gamma.log")
 
     # F3 opens the viewer window, whose title holds the full path.
     app.focus_row("beta.txt")
-    app.click("F3 Просмотр")
+    app.click("F3 View")
     for _ in range(20):
         time.sleep(0.25)
-        if any(t.startswith("Просмотр") for t in app.window_titles()):
+        if any(t.startswith("View") for t in app.window_titles()):
             break
     else:
         raise AssertionError(f"F3 opened no viewer: {app.window_titles()}")
@@ -1669,7 +1697,7 @@ def test_move_reports_result_with_toast(app):
     # find waits for it to appear, so no separate pause is needed.
     # The count is part of the text: the toast goes through ngettext, and Russian
     # picks a different form for 1, for 2-4 and for the rest.
-    assert app.find("label", "Перемещён 1 элемент") is not None
+    assert app.find("label", "1 item moved") is not None
 
     assert app.exists("subdir", "gamma.log")
     assert not app.exists("gamma.log")
@@ -1728,14 +1756,14 @@ def test_copy_into_same_folder_waits_for_another_name(app):
 
     app.focus_row("gamma.log")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    _verdict_says(app, dialog, "Источник и приёмник — одна и та же папка")
-    assert not _sensitive(app.find("push button", "Копировать", root=dialog))
+    dialog = app.wait_for_dialog("Copy files")
+    _verdict_says(app, dialog, "The source and the target are the same folder")
+    assert not _sensitive(app.find("push button", "Copy", root=dialog))
 
     app.type_into(_destination_field(app, dialog), app.path("gamma-copy.log"))
-    _verdict_says(app, dialog, 'Под именем "gamma-copy.log"')
-    _wait_until(lambda: _sensitive(app.find("push button", "Копировать", root=dialog)), "still greyed")
-    app.click("Копировать", root=dialog)
+    _verdict_says(app, dialog, 'Under the name "gamma-copy.log"')
+    _wait_until(lambda: _sensitive(app.find("push button", "Copy", root=dialog)), "still greyed")
+    app.click("Copy", root=dialog)
 
     _wait_until(lambda: app.exists("gamma-copy.log"), "no copy beside it")
     app.wait_for_operations_done()
@@ -1750,19 +1778,19 @@ def test_a_copy_that_could_not_begin_can_be_tried_again():
     with App(files=["gamma.log"], dirs=["locked"], modes={"locked": 0o555}) as app:
         app.focus_row("gamma.log")
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
+        dialog = app.wait_for_dialog("Copy files")
         app.type_into(_destination_field(app, dialog), app.path("locked", "new") + "/")
-        button = app.find("push button", "Копировать", root=dialog)
+        button = app.find("push button", "Copy", root=dialog)
         _wait_until(lambda: _sensitive(button), "the folder still to be made was refused")
-        app.click("Копировать", root=dialog)
+        app.click("Copy", root=dialog)
         _wait_until(lambda: any(
-            (label.get_name() or "").startswith("Не удалось создать папку")
+            (label.get_name() or "").startswith("Could not make the folder")
             for label in app.find_all("label", root=dialog)
         ), "nothing said that the folder was not made")
 
         os.chmod(app.path("locked"), 0o755)
         _wait_until(lambda: _sensitive(button), "the button stayed grey")
-        app.click("Копировать", root=dialog)
+        app.click("Copy", root=dialog)
         _wait_until(lambda: app.exists("locked", "new", "gamma.log"), "no copy the second time")
 
 
@@ -1771,7 +1799,7 @@ def test_shift_f5_into_the_same_folder_is_refused_with_a_toast(app):
     """Without the dialog there is no path to put right: the old toast says why."""
     app.focus_row("gamma.log")
     app.press("F5", mods=["shift"])
-    assert app.find("label", "Источник и приёмник — одна и та же папка")
+    assert app.find("label", "The source and the target are the same folder")
     assert app.window_titles() == [""], f"a window opened that should not have: {app.window_titles()}"
 
 
@@ -1780,14 +1808,14 @@ def test_move_into_same_folder_renames_it_once_named(app):
     """For F6 the same: refused as it stands, a rename in place under a new name."""
     app.focus_row("gamma.log")
     app.press("F6")
-    dialog = app.wait_for_dialog("Переместить файлы")
-    _verdict_says(app, dialog, "Источник и приёмник — одна и та же папка")
-    assert not _sensitive(app.find("push button", "Переместить", root=dialog))
+    dialog = app.wait_for_dialog("Move files")
+    _verdict_says(app, dialog, "The source and the target are the same folder")
+    assert not _sensitive(app.find("push button", "Move", root=dialog))
 
     app.type_into(_destination_field(app, dialog), app.path("gamma-2.log"))
-    _verdict_says(app, dialog, 'Под именем "gamma-2.log"')
-    _wait_until(lambda: _sensitive(app.find("push button", "Переместить", root=dialog)), "still greyed")
-    app.click("Переместить", root=dialog)
+    _verdict_says(app, dialog, 'Under the name "gamma-2.log"')
+    _wait_until(lambda: _sensitive(app.find("push button", "Move", root=dialog)), "still greyed")
+    app.click("Move", root=dialog)
 
     _wait_until(lambda: app.exists("gamma-2.log"), "nothing was renamed")
     assert not app.exists("gamma.log")
@@ -1798,10 +1826,10 @@ def test_a_folder_typed_with_a_slash_is_made_and_copied_into(app):
     """Relative to the panel the files go to, as its path entry reads it."""
     _gamma_bound_for_subdir(app)
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
+    dialog = app.wait_for_dialog("Copy files")
     app.type_into(_destination_field(app, dialog), "new/deeper/")
-    _verdict_says(app, dialog, f'Будет создана папка "{app.path("subdir", "new", "deeper")}"')
-    app.click("Копировать", root=dialog)
+    _verdict_says(app, dialog, f'The folder "{app.path("subdir", "new", "deeper")}" will be made')
+    app.click("Copy", root=dialog)
     _wait_until(lambda: app.exists("subdir", "new", "deeper", "gamma.log"), "nothing arrived")
 
 
@@ -1809,12 +1837,12 @@ def test_a_folder_typed_with_a_slash_is_made_and_copied_into(app):
 def test_a_new_name_in_a_folder_still_to_be_made(app):
     _gamma_bound_for_subdir(app)
     app.press("F6")
-    dialog = app.wait_for_dialog("Переместить файлы")
+    dialog = app.wait_for_dialog("Move files")
     app.type_into(_destination_field(app, dialog), "logs/today.log")
     _verdict_says(
-        app, dialog, f'Под именем "today.log", в новой папке "{app.path("subdir", "logs")}"'
+        app, dialog, f'Under the name "today.log", in the folder "{app.path("subdir", "logs")}" made for it'
     )
-    app.click("Переместить", root=dialog)
+    app.click("Move", root=dialog)
     _wait_until(lambda: app.exists("subdir", "logs", "today.log"), "nothing arrived")
     assert not app.exists("gamma.log")
 
@@ -1828,10 +1856,10 @@ def test_several_cannot_go_onto_a_file(app):
     app.mark_current_row()
     app.mark_current_row()
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
+    dialog = app.wait_for_dialog("Copy files")
     app.type_into(_destination_field(app, dialog), app.path("gamma.log"))
-    _verdict_says(app, dialog, '"gamma.log" — это файл, а не папка')
-    assert not _sensitive(app.find("push button", "Копировать", root=dialog))
+    _verdict_says(app, dialog, '"gamma.log" is a file, not a folder')
+    assert not _sensitive(app.find("push button", "Copy", root=dialog))
 
 
 @NEEDS_KEYBOARD
@@ -1840,10 +1868,10 @@ def test_one_file_onto_another_is_asked_about_as_a_name_taken(app):
         handle.write("already there")
     _gamma_bound_for_subdir(app)
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
+    dialog = app.wait_for_dialog("Copy files")
     app.type_into(_destination_field(app, dialog), "other.txt")
-    _verdict_says(app, dialog, 'Под именем "other.txt"')
-    app.click("Копировать", root=dialog)
+    _verdict_says(app, dialog, 'Under the name "other.txt"')
+    app.click("Copy", root=dialog)
     app.wait_for_dialog(FILE_THERE)
     app.close_dialog_gracefully(FILE_THERE)
     app.wait_for_dialog_closed(FILE_THERE)
@@ -1855,24 +1883,24 @@ def test_one_file_onto_another_is_asked_about_as_a_name_taken(app):
 def test_the_options_are_folded_away(app):
     _gamma_bound_for_subdir(app)
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
+    dialog = app.wait_for_dialog("Copy files")
     assert _options(app, dialog) == [], "the options are out"
-    _unfold_options(app, dialog, "Параметры копирования")
-    app.click("Отмена", root=dialog)
+    _unfold_options(app, dialog, "Copy options")
+    app.click("Cancel", root=dialog)
 
 
 @NEEDS_KEYBOARD
 def test_copy_empty_file_completes(app):
     """An empty file: a size of zero is not "the size is not counted yet".
 
-    The dialog used to stay in "Подготовка..." forever, because completion was decided
-    by `copied > 0` and there was nothing to copy; the button stayed "Отменить". Now a
+    The dialog used to stay in "Preparing..." forever, because completion was decided
+    by `copied > 0` and there was nothing to copy; the button stayed "Cancel". Now a
     completed copy closes the window, so one that never closes is that bug.
     """
     os.truncate(app.path("gamma.log"), 0)
 
     dialog = _copy_gamma_into_subdir(app)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     _wait_for_copy_to_close_itself(app)
 
@@ -1884,15 +1912,15 @@ def test_checksum_results_dialog_is_reachable(app):
     """Everything matching is said in a toast, whose button shows the results — the MD5
     pass is the copy's last part, in the background."""
     dialog = _copy_gamma_into_subdir(app)
-    _unfold_options(app, dialog, "Параметры копирования")
+    _unfold_options(app, dialog, "Copy options")
     _flip_option(app, dialog, CHECKSUMS)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
-    app.find("label", "Контрольные суммы совпали: 1 файл", timeout=30)
-    app.click("Показать", depth=POPOVER_DEPTH)
-    results = app.wait_for_dialog("Результат проверки контрольных сумм")
-    app.click("Закрыть", root=results)
-    app.wait_for_dialog_closed("Результат проверки контрольных сумм")
+    app.find("label", "Checksums match: 1 file", timeout=30)
+    app.click("Show", depth=POPOVER_DEPTH)
+    results = app.wait_for_dialog("Checksum verification result")
+    app.click("Close", root=results)
+    app.wait_for_dialog_closed("Checksum verification result")
 
 
 def _labels_built(app, dialog):
@@ -1915,23 +1943,23 @@ def test_the_lists_of_many_files_build_what_is_seen_and_are_one_stop_of_tab():
         app.press_holding(["shift"], "End")
 
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
+        dialog = app.wait_for_dialog("Copy files")
         assert app.find("label", "file00.txt", root=dialog, depth=DIALOG_DEPTH)
         assert _labels_built(app, dialog) < 40, "a row was built for every file"
         # The field, the list, the options, and the button.
-        app.tab_to(app.find("push button", "Отмена", root=dialog), limit=5)
+        app.tab_to(app.find("push button", "Cancel", root=dialog), limit=5)
 
-        _unfold_options(app, dialog, "Параметры копирования")
+        _unfold_options(app, dialog, "Copy options")
         _flip_option(app, dialog, CHECKSUMS)
-        app.click("Копировать", root=dialog)
+        app.click("Copy", root=dialog)
         # The toast's button at once, not its text first: a slow machine looks for each for a
         # second or more, and the toast is gone in five.
-        app.click("Показать", depth=POPOVER_DEPTH, timeout=30)
-        results = app.wait_for_dialog("Результат проверки контрольных сумм")
+        app.click("Show", depth=POPOVER_DEPTH, timeout=30)
+        results = app.wait_for_dialog("Checksum verification result")
         assert app.find("label", "file00.txt", root=results, depth=DIALOG_DEPTH)
         assert _labels_built(app, results) < 100, "a row was built for every file"
         app.press("Escape")
-        app.wait_for_dialog_closed("Результат проверки контрольных сумм")
+        app.wait_for_dialog_closed("Checksum verification result")
 
 
 def _md5_held_to(test):
@@ -1944,39 +1972,39 @@ def _md5_held_to(test):
 @NEEDS_KEYBOARD
 @_md5_held_to
 def test_the_md5_pass_counts_pauses_and_stops_inside_a_file(app):
-    """The MD5 pass after a copy goes by what it reads of both copies — "Проверка
-    контрольных сумм: … из …" — is held by "Пауза" inside a file, and stopped by
-    "Отменить" at once; the file it was in is said as stopped, in the results' window.
+    """The MD5 pass after a copy goes by what it reads of both copies — "Verifying
+    checksums: … of …" — is held by "Pause" inside a file, and stopped by
+    "Cancel" at once; the file it was in is said as stopped, in the results' window.
 
     It looked at the pause and the cancellation between files only, handed GIO no
-    cancellable, and its bar stood at the end: a 60 GB image held "Отмена..." for tens of
+    cancellable, and its bar stood at the end: a 60 GB image held "Cancelling..." for tens of
     minutes, and on a server that stopped answering for ever.
     """
     with open(app.path("gamma.log"), "wb") as handle:
         handle.truncate(200_000_000)
     dialog = _copy_gamma_into_subdir(app)
-    _unfold_options(app, dialog, "Параметры копирования")
+    _unfold_options(app, dialog, "Copy options")
     _flip_option(app, dialog, CHECKSUMS)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     app.open_operations()
     _wait_until(
-        lambda: any(text.startswith("Проверка контрольных сумм: ") and " из " in text
+        lambda: any(text.startswith("Verifying checksums: ") and " of " in text
                     for text in _labels_in_the_list(app)),
         "the list does not count what the MD5 pass has read",
         timeout=30,
     )
-    app.click_operation("Пауза", GAMMA_COPY)
+    app.click_operation("Pause", GAMMA_COPY)
     # Longer than what was left of the pass: held, it is still there.
     time.sleep(9)
-    assert "Отменить: " + GAMMA_COPY in app.open_operations(), "the pass went on through the pause"
+    assert "Cancel the operation: " + GAMMA_COPY in app.open_operations(), "the pass went on through the pause"
 
     stopped_at = time.monotonic()
-    app.click_operation("Отменить", GAMMA_COPY)
+    app.click_operation("Cancel the operation", GAMMA_COPY)
     app.wait_for_operations_done()
     assert time.monotonic() - stopped_at < 4, "the cancellation waited for the file's end"
-    results = app.wait_for_dialog("Проверка контрольных сумм прервана")
-    assert app.find("label", "Проверка прервана", root=results, depth=DIALOG_DEPTH)
+    results = app.wait_for_dialog("Checksum verification was interrupted")
+    assert app.find("label", "The verification was stopped", root=results, depth=DIALOG_DEPTH)
 
 
 def test_broken_symlink_is_listed(app_with_link):
@@ -1988,7 +2016,7 @@ def test_broken_symlink_is_listed(app_with_link):
 @NEEDS_KEYBOARD
 def test_enter_on_a_broken_link_says_where_it_leads(app_with_link):
     app = app_with_link
-    said = 'Ссылка "broken.link" никуда не ведёт: "/nonexistent_target_12345" не найдено'
+    said = 'The link "broken.link" leads nowhere: "/nonexistent_target_12345" is not found'
     app.focus_row("broken.link")
     app.press("Return")
     assert app.find("label", said)
@@ -2005,7 +2033,7 @@ def test_broken_symlink_can_be_deleted(app_with_link):
     app.focus_row("broken.link")
 
     app.press("F8")
-    app.click("Удалить", root=app.app_root())
+    app.click("Delete", root=app.app_root())
 
     _wait_until(lambda: not app.lexists("broken.link"), "the broken link is still on disk")
 
@@ -2013,14 +2041,14 @@ def test_broken_symlink_can_be_deleted(app_with_link):
 def _view_the_only_file(app):
     """Selects the single regular file in the panel and asks for it to be viewed."""
     app.focus_row("beta.txt")
-    app.click("F3 Просмотр")
+    app.click("F3 View")
 
 
 def _built_in_viewer_opened(app, timeout=5.0):
     """Whether the built-in viewer's window came up. Its title carries the path."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        if any(title.startswith("Просмотр") for title in app.window_titles()):
+        if any(title.startswith("View") for title in app.window_titles()):
             return True
         time.sleep(0.25)
     return False
@@ -2049,7 +2077,7 @@ def test_the_built_in_viewer_shows_what_the_file_holds():
 
     with App(files={"beta.txt": "what the file holds\n"}) as app:
         _view_the_only_file(app)
-        viewer = app.wait_for_dialog(f"Просмотр - {app.path('beta.txt')}")
+        viewer = app.wait_for_dialog(f"View - {app.path('beta.txt')}")
         text = app.find("text", root=viewer)
         _wait_until(
             lambda: Atspi.Text.get_text(text, 0, -1) == "what the file holds\n",
@@ -2075,23 +2103,25 @@ def _view(app, name):
 
     app.wait_for_file_in_panel(name)
     app.focus_row(name)
-    app.click("F3 Просмотр")
-    viewer = app.wait_for_dialog(f"Просмотр - {app.path(name)}")
+    app.click("F3 View")
+    viewer = app.wait_for_dialog(f"View - {app.path(name)}")
     text = app.find("text", root=viewer)
     _wait_until(
-        lambda: Atspi.Text.get_text(text, 0, 40) != "Чтение…", "the reading never came in"
+        lambda: Atspi.Text.get_text(text, 0, 40) != "Reading…", "the reading never came in"
     )
     return viewer, Atspi.Text.get_text(text, 0, -1)
 
 
 @NEEDS_KEYBOARD
 def test_the_built_in_viewer_reads_text_not_in_utf8_in_the_languages_encoding():
-    """A Russian file from Windows is in Windows-1251; read as UTF-8 it came out as
-    replacement characters. The encoding it was read in is said under the title."""
+    """An old file from Windows is in the encoding its language had there — Windows-1252 for
+    English, 1251 for Russian; read as UTF-8 it came out as replacement characters. The
+    encoding it was read in is said under the title. Which language has which is the unit
+    tests' (src/decoding.rs)."""
     with App() as app:
-        viewer, text = _viewed(app, "old.txt", "Привет, мир\n".encode("cp1251"))
-        assert text == "Привет, мир\n"
-        assert app.find("label", "Кодировка: Windows-1251", root=viewer, depth=DIALOG_DEPTH)
+        viewer, text = _viewed(app, "old.txt", "café, naïve\n".encode("cp1252"))
+        assert text == "café, naïve\n"
+        assert app.find("label", "Encoding: Windows-1252", root=viewer, depth=DIALOG_DEPTH)
 
 
 @NEEDS_KEYBOARD
@@ -2102,7 +2132,7 @@ def test_the_built_in_viewer_reads_utf8_with_a_stray_byte_as_utf8():
     with App() as app:
         viewer, text = _viewed(app, "log.txt", "Привет, мир\n".encode() + b"\xa9 example-server\n")
         assert text == "Привет, мир\n\ufffd example-server\n"
-        mended = "Кодировка: UTF-8, неверные байты заменены знаком \ufffd"
+        mended = "Encoding: UTF-8, invalid bytes replaced with \ufffd"
         assert app.find("label", mended, root=viewer, depth=DIALOG_DEPTH)
 
 
@@ -2115,7 +2145,7 @@ def test_the_built_in_viewer_shows_the_beginning_of_a_large_file_and_says_so():
         viewer, text = _viewed(app, "big.log", line * (2 * 1024 * 1024 // len(line) + 1))
         assert text.startswith("0123456789 abcdefghij\n") and text.endswith("\n")
         assert 1_000_000 < len(text) <= 1024 * 1024
-        banner = "Файл большой, показано только начало: 1,0\xa0МБ из 2,1\xa0МБ"
+        banner = "The file is large, only its beginning is shown: 1.0\xa0MB of 2.1\xa0MB"
         assert app.find("label", banner, root=viewer, depth=DIALOG_DEPTH)
 
 
@@ -2127,7 +2157,7 @@ def test_the_built_in_viewer_tells_what_is_not_text_by_its_bytes_and_names_its_t
     with App() as app:
         png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + bytes(range(256)) * 8
         _, text = _viewed(app, "picture", png)
-        assert text.startswith('"picture" — не текст: '), text
+        assert text.startswith('"picture" is not text: '), text
         assert "PNG" in text, text
         assert "F4" in text
 
@@ -2139,7 +2169,7 @@ def test_the_built_in_viewer_says_a_pipe_has_nothing_to_show():
     with App() as app:
         os.mkfifo(app.path("pipe"))
         _, text = _view(app, "pipe")
-        assert text == '"pipe" — онлайн-документ или специальный файл: показывать в нём нечего.'
+        assert text == '"pipe" is an online document or a special file: there are no contents in it to show.'
 
 
 @NEEDS_KEYBOARD
@@ -2179,27 +2209,27 @@ def test_view_button_disabled_on_the_parent_row(app):
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi
 
-    for label in ("F3 Просмотр", "F4 Править"):
+    for label in ("F3 View", "F4 Edit"):
         button = app.find("push button", label)
         states = button.get_state_set()
         assert not states.contains(Atspi.StateType.SENSITIVE), f"{label} is enabled on \"..\""
 
 
-def test_interface_is_translated_not_hardcoded():
-    """The Russian interface comes from the catalogue, not from the source.
+@pytest.mark.parametrize("language", _languages())
+def test_the_interface_comes_translated(language, a_real_locale):
+    """Every language in po/LINGUAS reaches the screen: a button's label from the markup, which
+    GtkBuilder translates, and a column's title made in Rust, through `tr!`.
 
-    Started in the C locale the application must show the msgids, which are English.
-    Without this, a catalogue that never loads would go unnoticed: every other test
-    looks for Russian labels and would keep passing on text baked into the binary.
-    """
-    with App(files=["alpha.txt"], lang=C_LOCALE) as english:
-        names = {node.name for node in english.find_all("push button") if node.name}
-        assert "F7 Folder" in names, f"the msgids never surfaced: {sorted(names)}"
-        assert "F7 Папка" not in names, "Russian text appeared in the C locale"
-
-    with App(files=["alpha.txt"]) as russian:
-        names = {node.name for node in russian.find_all("push button") if node.name}
-        assert "F7 Папка" in names, f"the catalogue was not applied: {sorted(names)}"
+    The rest of the tests run untranslated and look for the msgids, so a catalogue that is
+    never bound would go unnoticed. What to expect is read from the catalogue itself: a
+    translator's change breaks nothing here, and a new language is a line in LINGUAS."""
+    catalogue = _catalogue(language)
+    button, column = catalogue.gettext("F5 Copy"), catalogue.pgettext("file list column", "Modified")
+    if button == "F5 Copy" or column == "Modified":
+        pytest.skip(f"po/{language}.po says these two as the sources do, so there is nothing to see")
+    with App(files=["alpha.txt"], real_locale=a_real_locale, language=language) as app:
+        assert app.find("push button", button) is not None
+        assert column in app.panel_columns()
 
 
 def test_closing_the_window_is_clean():
@@ -2289,7 +2319,7 @@ def test_a_maximized_window_comes_back_maximized_and_keeps_its_own_size():
     """What is kept of a maximized window is the size it comes back to when restored."""
     with App(files=["alpha.txt"], settings=WINDOW_SIZED) as app:
         _wait_for_window(app, lambda size: size == (1250, 700), "the window is not 1250×700")
-        app.click("Развернуть")
+        app.click("Maximize")
         _wait_for_window(app, lambda size: size[1] > 700, "the window was never maximized")
         app.close_window_gracefully()
         assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1250", "700", "true"]
@@ -2314,8 +2344,8 @@ def test_the_divider_comes_back_where_it_was_unless_the_preferences_say_not_to()
     with App(files=["alpha.txt"], settings={**WINDOW_SIZED, "panel-split": "0.4"}) as app:
         _wait_until(lambda: _left_share(app) < 0.45, f"the lists are {app.panel_widths()}")
         app.activate_action("preferences")
-        window = app.wait_for_dialog("Настройки")
-        app.find("check box", "Запоминать положение разделителя панелей", root=window, depth=40).do_action(0)
+        window = app.wait_for_dialog("Preferences")
+        app.find("check box", "Remember where the panels are divided", root=window, depth=40).do_action(0)
         _wait_until(lambda: app.get_setting("remember-panel-split") == "false", "the switch was not kept")
         _wait_until(lambda: abs(_left_share(app) - 0.5) < 0.01, f"the lists are {app.panel_widths()}")
 
@@ -2378,20 +2408,20 @@ def _copy_into_dest(app, name):
     app.press("Tab")
     app.focus_row(name)
     app.press("F5")
-    return app.wait_for_dialog("Копировать файлы")
+    return app.wait_for_dialog("Copy files")
 
 
 @NEEDS_KEYBOARD
 def test_copying_an_empty_folder_creates_it(app_with_tree):
     """F5 on an empty folder must produce that folder at the destination.
 
-    It used to report "готово" and create nothing whatsoever: an empty directory adds
+    It used to report "done" and create nothing whatsoever: an empty directory adds
     no files to a file-only list, so there was nothing for the copy to do.
     """
     app = app_with_tree
 
     dialog = _copy_into_dest(app, "empty")
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
     _wait_until(
         lambda: os.path.isdir(app.path("dest", "empty")),
         f"dest holds {os.listdir(app.path('dest'))}",
@@ -2404,7 +2434,7 @@ def test_copying_a_folder_keeps_links_and_empty_subfolders(app_with_tree):
     app = app_with_tree
 
     dialog = _copy_into_dest(app, "tree")
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
     _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "the ordinary file did not arrive")
     app.wait_for_operations_done()
     assert os.path.isdir(app.path("dest", "tree", "hollow")), \
@@ -2417,23 +2447,23 @@ def test_copying_a_folder_keeps_links_and_empty_subfolders(app_with_tree):
 def test_folder_conflict_offers_merging(app_with_tree):
     """A folder over a folder is a choice, not a foregone conclusion.
 
-    "Заменить" used to mean merging silently, so there was no way to ask for the
+    "Replace" used to mean merging silently, so there was no way to ask for the
     destination folder to actually be replaced — or to know that it would not be.
     """
     app = app_with_tree
     os.mkdir(app.path("dest", "tree"))
 
     dialog = _copy_into_dest(app, "tree")
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     conflict = app.wait_for_dialog(FOLDER_THERE)
-    assert app.find("push button", "Слить", root=conflict) is not None
-    assert app.find("push button", "Заменить", root=conflict) is not None
+    assert app.find("push button", "Merge", root=conflict) is not None
+    assert app.find("push button", "Replace", root=conflict) is not None
 
 
 @NEEDS_KEYBOARD
 def test_an_old_folder_that_cannot_be_deleted_is_said_to_be_left_beside_the_new(app_with_tree):
-    """"Заменить" on a folder moves the old one aside, and deletes it once the copy is done.
+    """"Replace" on a folder moves the old one aside, and deletes it once the copy is done.
     A deletion that failed went to the log alone: the old folder stayed under a name of
     ours, and nothing said so."""
     app = app_with_tree
@@ -2444,10 +2474,13 @@ def test_an_old_folder_that_cannot_be_deleted_is_said_to_be_left_beside_the_new(
     os.chmod(locked, 0o555)
     try:
         dialog = _copy_into_dest(app, "tree")
-        app.click("Копировать", root=dialog)
+        app.click("Copy", root=dialog)
         conflict = app.wait_for_dialog(FOLDER_THERE)
-        app.click("Заменить", root=conflict)
-        said = f'Старую папку "{app.path("dest", "tree")}" не удалось удалить: она лежит рядом с новой под именем'
+        app.click("Replace", root=conflict)
+        said = (
+            f'The old folder "{app.path("dest", "tree")}" could not be deleted: '
+            "it is beside the new one, under the name"
+        )
         _wait_until(
             lambda: any(
                 (label.get_name() or "").startswith(said)
@@ -2465,14 +2498,14 @@ def test_an_old_folder_that_cannot_be_deleted_is_said_to_be_left_beside_the_new(
 
 @NEEDS_KEYBOARD
 def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
-    """F6 + "Заменить" on a folder has to take the old one away.
+    """F6 + "Replace" on a folder has to take the old one away.
 
     Within one volume the move went through a bare `fs::rename`, which refuses a
     destination directory that is not empty — so the answer the user gave was reported
-    back as "Ничего не перемещено" with no reason. The old folder is now moved aside
+    back as "Nothing was moved" with no reason. The old folder is now moved aside
     first and thrown away once the source has arrived, which is what F5 has always done.
 
-    "Слить" is offered here too now, and the two must not be the same thing: this asserts
+    "Merge" is offered here too now, and the two must not be the same thing: this asserts
     that what was in the destination is gone, not merged into.
     """
     app = app_with_tree
@@ -2489,8 +2522,8 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
 
     conflict = app.wait_for_dialog(FOLDER_THERE)
     # Merging is offered for a move now, and it is a different answer from replacing.
-    assert app.find("push button", "Слить", root=conflict) is not None
-    app.click("Заменить", root=conflict)
+    assert app.find("push button", "Merge", root=conflict) is not None
+    app.click("Replace", root=conflict)
     app.wait_for_dialog_closed(FOLDER_THERE)
     _wait_until(lambda: not app.exists("tree"), "the source folder is still where it was")
     app.wait_for_operations_done()
@@ -2502,7 +2535,7 @@ def test_moving_a_folder_with_replace_really_replaces_it(app_with_tree):
 def test_copying_a_file_onto_a_folder_of_its_name_is_refused(app_with_tree):
     """F5 of a file onto a folder of its name is refused before any question, as F6 is.
 
-    The conflict dialog used to call that folder a file, and "Заменить" took the whole
+    The conflict dialog used to call that folder a file, and "Replace" took the whole
     folder away: moved aside, then deleted once the one file had arrived.
     """
     app = app_with_tree
@@ -2511,11 +2544,11 @@ def test_copying_a_file_onto_a_folder_of_its_name_is_refused(app_with_tree):
         handle.write("keep")
 
     dialog = _copy_into_dest(app, "alpha.txt")
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     reason = (
-        '"alpha.txt" в папке назначения — это папка, и файл не может занять её место. '
-        "Сначала удалите папку или скопируйте файл под другим именем."
+        '"alpha.txt" in the target folder is a folder, and a file cannot take its place. Remove the folder '
+        'first, or copy the file under another name.'
     )
     assert app.find("label", reason, root=app.app_root()) is not None
     assert not {FILE_THERE, FOLDER_THERE} & set(app.window_titles())
@@ -2525,9 +2558,9 @@ def test_copying_a_file_onto_a_folder_of_its_name_is_refused(app_with_tree):
 
 @NEEDS_KEYBOARD
 def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
-    """"Заменить все папки" answers for the folders further down the list, and for them only.
+    """"Replace all folders" answers for the folders further down the list, and for them only.
 
-    Pressed on a file, "Заменить все" used to sweep up the folders after it as well, and a
+    Pressed on a file, "Replace all" used to sweep up the folders after it as well, and a
     whole folder went for good with no question about it.
     """
     with App(
@@ -2549,17 +2582,17 @@ def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
         app.focus_row("z.txt")
         app.mark_current_row()
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
 
         conflict = app.wait_for_dialog(FOLDER_THERE)
-        app.click("Заменить все папки", root=conflict)
+        app.click("Replace all folders", root=conflict)
 
         # d2 is taken without a word; the file still gets its question.
-        about_the_file = 'Файл с именем "z.txt" уже существует в целевой папке.'
+        about_the_file = 'A file named "z.txt" already exists in the target folder.'
         app.find("label", about_the_file, root=app.app_root())
         conflict = app.wait_for_dialog(FILE_THERE)
-        app.click("Пропустить", root=conflict)
+        app.click("Skip", root=conflict)
         app.wait_for_dialog_closed(FILE_THERE)
         app.wait_for_operations_done()
 
@@ -2570,10 +2603,10 @@ def test_replace_all_on_a_folder_leaves_files_to_their_own_question():
 
 
 def _merge_tree_into_dest(app, operation):
-    """F5 or F6 of "tree" into dest, where a "tree" is already: "Слить" answered."""
+    """F5 or F6 of "tree" into dest, where a "tree" is already: "Merge" answered."""
     if operation == "copy":
         dialog = _copy_into_dest(app, "tree")
-        app.click("Копировать", root=dialog)
+        app.click("Copy", root=dialog)
         conflict = app.wait_for_dialog(FOLDER_THERE)
     else:
         app.press("Tab")
@@ -2583,15 +2616,15 @@ def _merge_tree_into_dest(app, operation):
         app.press("F6")
         _confirm_move(app)
         conflict = app.wait_for_dialog(FOLDER_THERE)
-    app.click("Слить", root=conflict)
+    app.click("Merge", root=conflict)
 
 
-MERGE_QUESTION = 'В папке "tree" уже есть такие файлы'
+MERGE_QUESTION = 'Some of these files are in "tree" already'
 
 
 @NEEDS_KEYBOARD
 def test_merging_asks_once_about_the_files_already_there(app_with_tree):
-    """"Слить" used to overwrite every file of the same name inside, in silence. The files
+    """"Merge" used to overwrite every file of the same name inside, in silence. The files
     already there are now listed in one question before the copy, and kept if so answered;
     the rest of the folder is copied as ever."""
     app = app_with_tree
@@ -2602,7 +2635,7 @@ def test_merging_asks_once_about_the_files_already_there(app_with_tree):
     _merge_tree_into_dest(app, "copy")
     question = app.wait_for_dialog(MERGE_QUESTION)
     assert app.find("label", "inner.txt", root=question, depth=DIALOG_DEPTH) is not None
-    app.click("Оставить", root=question)
+    app.click("Keep", root=question)
     app.wait_for_dialog_closed(MERGE_QUESTION)
     app.wait_for_operations_done()
 
@@ -2610,7 +2643,8 @@ def test_merging_asks_once_about_the_files_already_there(app_with_tree):
         assert handle.read() == "there", "the file already there was replaced"
     assert os.path.isdir(app.path("dest", "tree", "hollow")), "the rest of the folder was not copied"
     assert os.path.islink(app.path("dest", "tree", "link.txt"))
-    assert app.find("label", "1 файл не заменён: он уже был в папке назначения", timeout=20, depth=POPOVER_DEPTH)
+    kept = "1 file was not replaced: it was in the target folder already"
+    assert app.find("label", kept, timeout=20, depth=POPOVER_DEPTH)
 
 
 @NEEDS_KEYBOARD
@@ -2622,7 +2656,7 @@ def test_merging_can_replace_every_file_already_there(app_with_tree):
 
     _merge_tree_into_dest(app, "copy")
     question = app.wait_for_dialog(MERGE_QUESTION)
-    app.click("Заменить все", root=question)
+    app.click("Replace all", root=question)
     app.wait_for_dialog_closed(MERGE_QUESTION)
     app.wait_for_operations_done()
 
@@ -2649,9 +2683,9 @@ def test_merging_replaces_only_the_older_files_when_asked_to():
     ) as app:
         _merge_tree_into_dest(app, "copy")
         question = app.wait_for_dialog(MERGE_QUESTION)
-        assert app.find("label", "в источнике новее", root=question, depth=DIALOG_DEPTH) is not None
-        assert app.find("label", "в источнике старше", root=question, depth=DIALOG_DEPTH) is not None
-        app.click("Заменить более старые", root=question)
+        assert app.find("label", "newer in the source", root=question, depth=DIALOG_DEPTH) is not None
+        assert app.find("label", "older in the source", root=question, depth=DIALOG_DEPTH) is not None
+        app.click("Replace older", root=question)
         app.wait_for_dialog_closed(MERGE_QUESTION)
         app.wait_for_operations_done()
 
@@ -2664,24 +2698,24 @@ def test_merging_replaces_only_the_older_files_when_asked_to():
 @NEEDS_KEYBOARD
 def test_a_copy_keeps_its_date_and_merged_again_is_no_newer():
     """A copy had the day it was made. The question before a merge then called the copy of
-    an old file newer than work done since, and "Заменить более старые" replaced the work
+    an old file newer than work done since, and "Replace older" replaced the work
     with the old contents. The same folder copied twice: its file has the same date there."""
     long_ago = 1_500_000_000
     with App(files={"tree/inner.txt": "inner"}, dirs=["dest"], mtimes={"tree/inner.txt": long_ago}) as app:
         dialog = _copy_into_dest(app, "tree")
-        app.click("Копировать", root=dialog)
+        app.click("Copy", root=dialog)
         _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "tree was never copied into dest")
         app.wait_for_operations_done()
         assert os.path.getmtime(app.path("dest", "tree", "inner.txt")) == long_ago
 
         app.focus_row("tree")
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
-        app.click("Слить", root=app.wait_for_dialog(FOLDER_THERE))
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
+        app.click("Merge", root=app.wait_for_dialog(FOLDER_THERE))
         question = app.wait_for_dialog(MERGE_QUESTION)
-        assert app.find("label", "даты одинаковые", root=question, depth=DIALOG_DEPTH) is not None
-        app.click("Отмена", root=question)
+        assert app.find("label", "the same date", root=question, depth=DIALOG_DEPTH) is not None
+        app.click("Cancel", root=question)
         app.wait_for_dialog_closed(MERGE_QUESTION)
 
 
@@ -2723,7 +2757,7 @@ def test_a_merging_move_leaves_in_the_source_what_it_kept(app_with_tree):
 
     _merge_tree_into_dest(app, "move")
     question = app.wait_for_dialog(MERGE_QUESTION)
-    app.click("Оставить", root=question)
+    app.click("Keep", root=question)
     app.wait_for_dialog_closed(MERGE_QUESTION)
     app.wait_for_operations_done()
 
@@ -2734,7 +2768,7 @@ def test_a_merging_move_leaves_in_the_source_what_it_kept(app_with_tree):
     assert not app.lexists("tree", "link.txt"), "the link was not moved"
     assert os.path.islink(app.path("dest", "tree", "link.txt"))
     assert not app.exists("tree", "hollow"), "the empty folder was not moved"
-    assert app.find("label", '1 файл остался в "tree"', timeout=20, depth=POPOVER_DEPTH)
+    assert app.find("label", '1 file stayed in "tree"', timeout=20, depth=POPOVER_DEPTH)
 
 
 @NEEDS_KEYBOARD
@@ -2752,7 +2786,7 @@ def test_ctrl_z_does_not_take_back_a_folder_a_move_merged_into(app_with_tree):
 
     _undo(app)
     assert app.find(
-        "label", "Это не отменить: перемещение слилось с тем, что там было", timeout=20, depth=POPOVER_DEPTH
+        "label", "It cannot be undone: the move merged into what was there", timeout=20, depth=POPOVER_DEPTH
     )
     time.sleep(1)
     assert app.exists("dest", "tree", "old.txt"), "what was there before went with the undo"
@@ -2781,7 +2815,7 @@ def test_ctrl_z_puts_back_what_a_move_did_not_merge(app_with_tree):
     app.press("F6")
     _confirm_move(app)
     conflict = app.wait_for_dialog(FOLDER_THERE)
-    app.click("Слить", root=conflict)
+    app.click("Merge", root=conflict)
     app.wait_for_operations_done()
     _wait_until(
         lambda: app.exists("dest", "alpha.txt") and app.exists("dest", "tree", "inner.txt"),
@@ -2792,7 +2826,7 @@ def test_ctrl_z_puts_back_what_a_move_did_not_merge(app_with_tree):
     _wait_until(lambda: app.exists("alpha.txt"), "alpha.txt was never put back")
     assert app.find(
         "label",
-        'Папка "tree" остаётся на месте: перемещение слило её с той, что там уже была',
+        'The folder "tree" stays where it is: the move merged it into the one that was there',
         timeout=20,
         depth=POPOVER_DEPTH,
     )
@@ -2804,8 +2838,8 @@ def test_ctrl_z_puts_back_what_a_move_did_not_merge(app_with_tree):
 
 @NEEDS_KEYBOARD
 def test_a_folder_holding_what_is_moved_is_merged_and_not_replaced():
-    """project/project taken a level up, as an archive unpacks: "Заменить" would take the
-    outer folder away with the inner one in it, and is not offered; "Слить" is."""
+    """project/project taken a level up, as an archive unpacks: "Replace" would take the
+    outer folder away with the inner one in it, and is not offered; "Merge" is."""
     with App(files={"project/project/inner.txt": "inner", "project/outer.txt": "outer"}) as app:
         app.enter("project")
         app.focus_row("project")
@@ -2813,11 +2847,11 @@ def test_a_folder_holding_what_is_moved_is_merged_and_not_replaced():
         _confirm_move(app)
         conflict = app.wait_for_dialog(FOLDER_THERE)
         said = [label.get_name() for label in app.find_all("label", root=conflict, depth=DIALOG_DEPTH)]
-        why = "Заменить папку нельзя: то, что перемещается, лежит внутри неё."
+        why = "The folder cannot be replaced: what is being moved is inside it."
         assert any(text.endswith(why) for text in said), said
         buttons = [b.get_name() for b in app.find_all("push button", root=conflict, depth=DIALOG_DEPTH)]
-        assert "Заменить" not in buttons and "Слить" in buttons, buttons
-        app.click("Слить", root=conflict)
+        assert "Replace" not in buttons and "Merge" in buttons, buttons
+        app.click("Merge", root=conflict)
         app.wait_for_operations_done()
         _wait_until(lambda: app.exists("project", "inner.txt"), "the inner folder was never merged")
         assert app.exists("project", "outer.txt") and not app.exists("project", "project")
@@ -2832,7 +2866,7 @@ def test_calling_the_merge_question_off_copies_nothing(app_with_tree):
 
     _merge_tree_into_dest(app, "copy")
     question = app.wait_for_dialog(MERGE_QUESTION)
-    app.click("Отмена", root=question)
+    app.click("Cancel", root=question)
     app.wait_for_dialog_closed(MERGE_QUESTION)
     time.sleep(1.5)
 
@@ -2843,7 +2877,7 @@ def test_calling_the_merge_question_off_copies_nothing(app_with_tree):
 
 @NEEDS_KEYBOARD
 def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
-    """Shutting the question down with the window's own X button must mean "Отмена".
+    """Shutting the question down with the window's own X button must mean "Cancel".
 
     Every answer used to arrive through one of the five buttons, so closing the window
     called nothing at all: the callback carrying the rest of the walk — the remaining
@@ -2857,7 +2891,7 @@ def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
         handle.write("still here")
 
     dialog = _copy_into_dest(app, "tree")
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
     app.wait_for_dialog(FOLDER_THERE)
     app.close_dialog_gracefully(FOLDER_THERE)
@@ -2873,7 +2907,7 @@ def test_closing_the_conflict_dialog_cancels_the_copy(app_with_tree):
 @NEEDS_KEYBOARD
 @copies_slowly
 def test_cancelling_from_the_operations_list_stops_the_copy(app):
-    """"Отменить" in the list stops the copy, and what it was writing goes with it; what
+    """"Cancel" in the list stops the copy, and what it was writing goes with it; what
     was not copied stays marked, for another go.
 
     The cancellation once reached only one of its two ways in — a flag set by a button and
@@ -2884,10 +2918,10 @@ def test_cancelling_from_the_operations_list_stops_the_copy(app):
     _gamma_bound_for_subdir(app)
     app.mark_current_row()
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
-    app.click_operation("Пауза", GAMMA_COPY)
-    app.click_operation("Отменить", GAMMA_COPY)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
+    app.click_operation("Pause", GAMMA_COPY)
+    app.click_operation("Cancel the operation", GAMMA_COPY)
     app.wait_for_operations_done()
 
     # Long enough that a copy which ignored the cancellation would have gone on.
@@ -3047,8 +3081,8 @@ def test_creating_a_folder_inside_an_archive_is_refused(app_with_archive):
 
     app.press("F7")
 
-    assert app.find("label", "Нельзя создать папку внутри архива") is not None
-    assert "Создать новую папку" not in app.window_titles()
+    assert app.find("label", "A folder cannot be created inside an archive") is not None
+    assert "Create a new folder" not in app.window_titles()
 
 
 @NEEDS_KEYBOARD
@@ -3065,8 +3099,8 @@ def test_copying_a_file_out_of_an_archive(app_with_archive):
     app.focus_row("top.txt")
     app.press("F5")
 
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
     _wait_until(lambda: app.exists("top.txt"), "the file never came out of the archive")
     app.wait_for_operations_done()
     with open(app.path("top.txt")) as fh:
@@ -3088,7 +3122,7 @@ def test_moving_a_file_out_of_an_archive_is_refused(app_with_archive):
     app.focus_row("top.txt")
     app.press("F6")
 
-    assert app.find("label", "Файл из архива можно только скопировать, но не переместить")
+    assert app.find("label", "A file cannot be moved out of an archive, only copied")
     assert not app.exists("top.txt"), "the file was moved out despite the refusal"
 
 
@@ -3145,10 +3179,10 @@ def test_copying_a_folder_whose_archive_lists_dot_dot_ends(app_with_a_crafted_ar
 
     app.focus_row("dir")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
 
-    said = '"dir/.." не скопировано: архив или сервер дал ему имя, какого у файла быть не может'
+    said = '"dir/.." was not copied: the archive or the server gave it a name no file can have'
     _wait_until(lambda: app.find("label", said) is not None, "nothing named what was left out")
     app.wait_for_operations_done()
     assert sorted(os.listdir(app.path("dir"))) == ["a.txt"]
@@ -3209,10 +3243,10 @@ def test_an_address_typed_as_the_destination_is_mounted_and_copied_onto():
     with App(files=["alpha.txt"], dirs=["subdir"]) as app:
         app.focus_row("alpha.txt")
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
+        dialog = app.wait_for_dialog("Copy files")
         app.type_into(_destination_field(app, dialog), f"localtest://{app.home}/subdir/")
-        _verdict_says(app, dialog, "Сначала подключится сервер — по нажатию кнопки")
-        app.click("Копировать", root=dialog)
+        _verdict_says(app, dialog, "The server is connected first, when the button is pressed")
+        app.click("Copy", root=dialog)
         _wait_until(lambda: app.exists("subdir", "alpha.txt"), "nothing reached the share", timeout=30)
 
 
@@ -3273,9 +3307,9 @@ def test_a_bookmark_on_a_share_not_mounted_is_shown_and_mounts_it():
     """A bookmark whose address has no path yet — the share is not mounted — is in the menu
     under the name it was given, and picking it mounts the share and goes there. It used
     to be left out without a word."""
-    with App(bookmarks=[(f"localtest://{tempfile.gettempdir()}", "Общая")]) as app:
-        assert "Общая" in app.open_bookmarks_menu("Общая")
-        app.click_bookmark("Общая")
+    with App(bookmarks=[(f"localtest://{tempfile.gettempdir()}", "Shared")]) as app:
+        assert "Shared" in app.open_bookmarks_menu("Shared")
+        app.click_bookmark("Shared")
         _wait_until(
             lambda: app.panel_path(0).startswith("localtest://"),
             f"the share was never reached: {app.panel_path(0)!r}",
@@ -3289,14 +3323,14 @@ def test_a_bookmark_opens_its_folder_and_one_gone_says_so():
     all when picked; it says so now, as a path typed into the entry does."""
     with App(dirs=["work"]) as app:
         work, gone = app.path("work"), app.path("gone")
-        app.write_bookmarks([(f"file://{work}", "Работа"), (f"file://{gone}", None)])
-        assert app.open_bookmarks_menu("gone")[-2:] == ["Работа", "gone"]
-        app.click_bookmark("Работа")
+        app.write_bookmarks([(f"file://{work}", "Work"), (f"file://{gone}", None)])
+        assert app.open_bookmarks_menu("gone")[-2:] == ["Work", "gone"]
+        app.click_bookmark("Work")
         _wait_for_path(app, work)
 
         app.open_bookmarks_menu("gone")
         app.click_bookmark("gone")
-        assert app.find("label", "Не найдено: " + gone) is not None
+        assert app.find("label", "Not found: " + gone) is not None
         assert app.panel_files(0, timeout=1), "the panel was emptied"
 
 
@@ -3307,10 +3341,10 @@ def test_the_bookmarks_menu_follows_the_file():
         app.write_bookmarks([(f"file://{app.path('first')}", None)])
         assert "first" in app.open_bookmarks_menu("first")
         app.write_bookmarks(
-            [(f"file://{app.path('first')}", None), (f"file://{app.path('second')}", "Второй")]
+            [(f"file://{app.path('first')}", None), (f"file://{app.path('second')}", "Second")]
         )
         _wait_until(
-            lambda: "Второй" in app.open_bookmarks_menu("first"),
+            lambda: "Second" in app.open_bookmarks_menu("first"),
             "the bookmark added was never shown",
         )
 
@@ -3382,14 +3416,14 @@ def test_writing_past_the_cache_is_greyed_out_onto_a_share(app_on_a_share):
         except AssertionError:
             app.press("Tab")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    _unfold_options(app, dialog, "Параметры копирования")
+    dialog = app.wait_for_dialog("Copy files")
+    _unfold_options(app, dialog, "Copy options")
 
-    why = "Здесь не нужно: в это место запись и так идёт напрямую, без кэша"
+    why = "Not needed here: this location is written to directly, without the cache"
     assert app.find("label", why, root=dialog, depth=DIALOG_DEPTH)
     assert not _sensitive(_option(app, dialog, DIRECT_WRITE))
 
-    app.click("Отмена", root=dialog)
+    app.click("Cancel", root=dialog)
 
 
 @NEEDS_GVFS
@@ -3437,10 +3471,10 @@ def test_deleting_on_a_server_warns_that_it_is_permanent(app_on_a_share):
     app.press("F8")
 
     # libadwaita's alert, a window named by its heading.
-    dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
-    assert app.find("label", "Корзины здесь нет: вернуть не получится.", root=dialog)
+    dialog = app.wait_for_dialog('Delete the file "alpha.txt" permanently?')
+    assert app.find("label", "There is no wastebasket here, so it cannot be brought back.", root=dialog)
 
-    app.click("Отмена", root=dialog)
+    app.click("Cancel", root=dialog)
     assert app.exists("alpha.txt"), "the file went away despite the cancellation"
 
 
@@ -3499,12 +3533,12 @@ def test_creating_a_folder_on_a_share(app_on_a_share):
     _share_subdir_on_the_left(app, then_switch=False)
 
     app.press("F7")
-    dialog = app.wait_for_dialog("Создать новую папку")
-    app.type_into(app.find("text", root=dialog), "с сервера")
-    app.click("Создать", root=dialog)
+    dialog = app.wait_for_dialog("Create a new folder")
+    app.type_into(app.find("text", root=dialog), "from the server")
+    app.click("Create", root=dialog)
 
-    _wait_until(lambda: os.path.isdir(app.path("subdir", "с сервера")), "the folder never appeared")
-    app.wait_for_dialog_closed("Создать новую папку")
+    _wait_until(lambda: os.path.isdir(app.path("subdir", "from the server")), "the folder never appeared")
+    app.wait_for_dialog_closed("Create a new folder")
 
 
 @NEEDS_GVFS
@@ -3541,16 +3575,16 @@ def test_the_md5_results_name_a_folder_on_a_share_by_its_address(app_on_a_share)
     app.wait_for_file_in_panel("local.txt", side=1)
     app.focus_row("local.txt")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    _unfold_options(app, dialog, "Параметры копирования")
+    dialog = app.wait_for_dialog("Copy files")
+    _unfold_options(app, dialog, "Copy options")
     _flip_option(app, dialog, CHECKSUMS)
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
 
-    app.find("label", "Контрольные суммы совпали: 1 файл", timeout=30)
-    app.click("Показать", depth=POPOVER_DEPTH)
-    results = app.wait_for_dialog("Результат проверки контрольных сумм")
+    app.find("label", "Checksums match: 1 file", timeout=30)
+    app.click("Show", depth=POPOVER_DEPTH)
+    results = app.wait_for_dialog("Checksum verification result")
     address = "/".join([SHARE, os.path.basename(app.home), "subdir"])
-    assert app.find("label", f"Целевая директория: {address}", root=results, depth=DIALOG_DEPTH)
+    assert app.find("label", f"Target directory: {address}", root=results, depth=DIALOG_DEPTH)
 
 
 @NEEDS_GVFS
@@ -3568,9 +3602,9 @@ def test_renaming_on_a_share(app_on_a_share):
 
     app.focus_row("old.txt")
     app.press("F2")
-    dialog = app.wait_for_dialog("Переименовать файл")
+    dialog = app.wait_for_dialog("Rename the file")
     app.type_into(app.find("text", root=dialog), "new.txt")
-    app.click("Переименовать", root=dialog)
+    app.click("Rename", root=dialog)
 
     _wait_until(lambda: app.exists("subdir", "new.txt"), "the file was never renamed")
     assert not app.exists("subdir", "old.txt")
@@ -3590,8 +3624,8 @@ def test_deleting_on_a_share_really_deletes(app_on_a_share):
 
     app.focus_row("doomed")
     app.press("F8")
-    dialog = app.wait_for_dialog('Удалить папку "doomed" безвозвратно?')
-    app.click("Удалить безвозвратно", root=dialog)
+    dialog = app.wait_for_dialog('Delete the folder "doomed" permanently?')
+    app.click("Delete permanently", root=dialog)
 
     _wait_until(lambda: not app.exists("subdir", "doomed"), "the folder is still there")
 
@@ -3611,8 +3645,8 @@ def test_copying_onto_a_share_goes_through_its_backend(app_on_a_share):
 
     app.focus_row("beta.txt")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
 
     _wait_for_copy_to_close_itself_as(app, "beta.txt")
     with open(app.path("subdir", "beta.txt")) as f:
@@ -3623,7 +3657,7 @@ def test_copying_onto_a_share_goes_through_its_backend(app_on_a_share):
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
 def test_replacing_a_file_on_a_share(app_on_a_share):
-    """"Заменить" onto a gvfs location: the old content goes, nothing is left beside it."""
+    """"Replace" onto a gvfs location: the old content goes, nothing is left beside it."""
     app = app_on_a_share
     with open(app.path("subdir", "beta.txt"), "w") as f:
         f.write("old content")
@@ -3631,10 +3665,10 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
 
     app.focus_row("beta.txt")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
     conflict = app.wait_for_dialog(FILE_THERE)
-    app.click("Заменить", root=conflict)
+    app.click("Replace", root=conflict)
 
     # For a moment there is none: the old one is put aside, and the new one not in its place yet.
     _wait_until(
@@ -3648,7 +3682,7 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
 def test_a_replacement_on_a_share_stopped_halfway_keeps_the_old_file():
-    """"Заменить" on a share, cancelled in the middle of the file.
+    """"Replace" on a share, cancelled in the middle of the file.
 
     A gvfs backend completes a file whatever is done about its stream: the copy left a
     piece of the new file in the place, and nothing of the old one.
@@ -3665,12 +3699,12 @@ def test_a_replacement_on_a_share_stopped_halfway_keeps_the_old_file():
 
         app.focus_row("gamma.log")
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
         conflict = app.wait_for_dialog(FILE_THERE)
-        app.click("Заменить", root=conflict)
-        app.click_operation("Пауза", GAMMA_COPY)
-        app.click_operation("Отменить", GAMMA_COPY)
+        app.click("Replace", root=conflict)
+        app.click_operation("Pause", GAMMA_COPY)
+        app.click_operation("Cancel the operation", GAMMA_COPY)
         app.wait_for_operations_done()
 
         with open(app.path("subdir", "gamma.log")) as f:
@@ -3775,10 +3809,10 @@ def test_the_network_menu_offers_connecting_when_nothing_is_remembered(app):
 
     Needs no gvfs: nothing is mounted here. It earns its place by what it caught — the
     menu button took its accessible name from the items inside it, so a screen reader
-    announced the button as "Подключиться к серверу…", and with servers in the list as
+    announced the button as "Connect to server…", and with servers in the list as
     all of them run together. The name is pinned in the markup now.
     """
-    assert app.open_network_menu(0) == ["Подключиться к серверу…"]
+    assert app.open_network_menu(0) == ["Connect to server…"]
 
     buttons = [
         button
@@ -3795,8 +3829,8 @@ def test_the_connect_dialog_opens_from_the_menu(app_on_a_share):
     app.open_network_menu(0)
     app.click_network_item(app.CONNECT_ITEM)
 
-    dialog = app.wait_for_dialog("Подключение к серверу")
-    app.click("Отмена", root=dialog)
+    dialog = app.wait_for_dialog("Connect to a server")
+    app.click("Cancel", root=dialog)
 
 
 # --- the path entry ------------------------------------------------------------
@@ -3856,7 +3890,7 @@ def test_a_typed_path_that_leads_nowhere_stays_and_says_so(app):
     ignoring Enter.
     """
     app.go_to("nope")
-    assert app.find("label", "Не найдено: " + os.path.join(app.home, "nope")) is not None
+    assert app.find("label", "Not found: " + os.path.join(app.home, "nope")) is not None
     assert app.panel_path(0) == "nope"
 
     app.press("Escape")
@@ -4093,7 +4127,7 @@ def test_a_history_left_behind_while_it_was_off_is_erased_at_startup():
 def _open_history(app):
     """Opens the history window through its action: menu items have no accessible name."""
     app.activate_action("history")
-    return app.wait_for_dialog("История")
+    return app.wait_for_dialog("History")
 
 
 def _wait_for_labels(app, window, check, complaint):
@@ -4119,7 +4153,7 @@ def test_the_history_window_lists_and_forgets_places():
         )
 
         # Each row's button is named after its place, as the network menu's are.
-        app.click('Убрать "visited" из истории', root=window, depth=POPOVER_DEPTH)
+        app.click('Remove "visited" from the history', root=window, depth=POPOVER_DEPTH)
         _wait_for_labels(
             app, window,
             lambda labels: "visited" not in labels and "other" in labels,
@@ -4134,19 +4168,19 @@ def test_the_history_window_opens_a_place_in_the_panel():
         window = _open_history(app)
         app.type_into(app.find("entry", root=window, depth=POPOVER_DEPTH), "targ")
         app.press("Return")
-        app.wait_for_dialog_closed("История")
+        app.wait_for_dialog_closed("History")
         app.wait_for_file_in_panel("inside.txt")
 
 
 def test_clearing_the_history_asks_first():
     with App(history=["/somewhere/visited"]) as app:
         window = _open_history(app)
-        app.click("Очистить историю…", root=window, depth=POPOVER_DEPTH)
+        app.click("Clear History…", root=window, depth=POPOVER_DEPTH)
         # The question is drawn inside the history window, an AdwWindow: it has no window
         # of its own there, and is found from the application.
-        app.click("Очистить", root=app.app_root(), depth=POPOVER_DEPTH)
+        app.click("Clear", root=app.app_root(), depth=POPOVER_DEPTH)
         _wait_for_labels(
-            app, window, lambda labels: "История пуста" in labels, "the history is still there"
+            app, window, lambda labels: "No History" in labels, "the history is still there"
         )
         _wait_for_no_history_file(app)
 
@@ -4155,7 +4189,7 @@ def test_the_history_window_says_when_the_history_is_off():
     with App(settings={"save-history": "false"}) as app:
         window = _open_history(app)
         _wait_for_labels(
-            app, window, lambda labels: "История выключена" in labels, "nothing says it is off"
+            app, window, lambda labels: "History Is Off" in labels, "nothing says it is off"
         )
 
 
@@ -4163,7 +4197,7 @@ def test_the_history_window_says_when_the_history_is_off():
 def test_ctrl_shift_h_opens_the_history_and_leaves_the_hidden_files_alone(app):
     """Ctrl+H toggles the hidden files, and must not take Ctrl+Shift+H for itself."""
     app.press("h", mods=["ctrl", "shift"])
-    app.wait_for_dialog("История")
+    app.wait_for_dialog("History")
     assert ".hidden" not in app.panel_files(0)
 
 
@@ -4252,13 +4286,13 @@ def test_escape_after_the_arrows_puts_back_what_was_typed(app):
 
 def _do_the_four_operations(app):
     """F7, F2, F6 and F8 into the wastebasket, one after another, in the `app` fixture."""
-    _create_folder(app, "новая")
+    _create_folder(app, "fresh")
 
     app.focus_row("beta.txt")
     app.press("F2")
-    dialog = app.wait_for_dialog("Переименовать файл")
+    dialog = app.wait_for_dialog("Rename the file")
     app.type_into(app.find("text", root=dialog), "beta2.txt")
-    app.click("Переименовать", root=dialog)
+    app.click("Rename", root=dialog)
     _wait_until(lambda: app.exists("beta2.txt"), "the file was never renamed")
 
     # The right panel into subdir, so that F6 has somewhere to go.
@@ -4274,7 +4308,7 @@ def _do_the_four_operations(app):
     app.press("Home")
     app.focus_row("alpha.txt")
     app.press("F8")
-    app.click("Удалить", root=app.app_root())
+    app.click("Delete", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
     # Gone, and the operation not over yet: the window, closed now, may ask about it.
     app.wait_for_operations_done()
@@ -4322,19 +4356,19 @@ def _undo(app):
 def _rename(app, old, new):
     app.focus_row(old)
     app.press("F2")
-    dialog = app.wait_for_dialog("Переименовать файл")
+    dialog = app.wait_for_dialog("Rename the file")
     app.type_into(app.find("text", root=dialog), new)
-    app.click("Переименовать", root=dialog)
+    app.click("Rename", root=dialog)
     _wait_until(lambda: app.exists(new), "the file was never renamed")
 
 
 def _create_folder(app, name):
     """F7 through the toolbar, and the keyboard back in the left list afterwards."""
-    app.click("F7 Папка")
-    dialog = app.wait_for_dialog("Создать новую папку")
+    app.click("F7 Folder")
+    dialog = app.wait_for_dialog("Create a new folder")
     app.type_into(app.find("text", root=dialog), name)
-    app.click("Создать", root=dialog)
-    app.wait_for_dialog_closed("Создать новую папку")
+    app.click("Create", root=dialog)
+    app.wait_for_dialog_closed("Create a new folder")
     _wait_until(lambda: app.exists(name), "the folder was never created")
     app.wait_for_file_in_panel(name)
     # The dialog was opened by a click over AT-SPI, and when it goes the list does not
@@ -4370,7 +4404,7 @@ def test_ctrl_z_goes_past_a_move_that_moved_nothing(app):
     try:
         app.press("F6")
         _confirm_move(app)
-        assert app.find("label", "Ничего не перемещено") is not None
+        assert app.find("label", "Nothing was moved") is not None
         assert app.exists("gamma.log")
         # Not `_undo`: a move that failed stays in the operations' list, and the toast comes
         # after the journal.
@@ -4387,16 +4421,16 @@ def test_f2_left_alone_renames_nothing_and_an_edit_loses_the_spaces_at_its_ends(
     with App(files=["report ", "other.txt"]) as app:
         app.focus_row("report ")
         app.press("F2")
-        dialog = app.wait_for_dialog("Переименовать файл")
+        dialog = app.wait_for_dialog("Rename the file")
         app.press("Return")
-        app.wait_for_dialog_closed("Переименовать файл")
+        app.wait_for_dialog_closed("Rename the file")
         time.sleep(1)
         assert app.exists("report "), "the name left alone was trimmed"
         assert not app.exists("report")
 
         app.focus_row("other.txt")
         app.press("F2")
-        dialog = app.wait_for_dialog("Переименовать файл")
+        dialog = app.wait_for_dialog("Rename the file")
         app.type_into(app.find("text", root=dialog), " notes.txt ")
         app.press("Return")
         _wait_until(lambda: app.exists("notes.txt"), "the edited name never arrived trimmed")
@@ -4404,16 +4438,16 @@ def test_f2_left_alone_renames_nothing_and_an_edit_loses_the_spaces_at_its_ends(
 
 @NEEDS_KEYBOARD
 def test_ctrl_z_removes_a_new_folder_only_while_it_is_empty(app):
-    _create_folder(app, "пустая")
+    _create_folder(app, "empty")
     _undo(app)
-    _wait_until(lambda: not app.exists("пустая"), "the new folder was never removed")
+    _wait_until(lambda: not app.exists("empty"), "the new folder was never removed")
 
-    _create_folder(app, "полная")
-    with open(app.path("полная", "inside.txt"), "w") as fh:
+    _create_folder(app, "full")
+    with open(app.path("full", "inside.txt"), "w") as fh:
         fh.write("keep me")
     _undo(app)
     time.sleep(2)
-    assert app.exists("полная", "inside.txt"), "undoing took a folder with something in it"
+    assert app.exists("full", "inside.txt"), "undoing took a folder with something in it"
 
 
 @NEEDS_KEYBOARD
@@ -4472,8 +4506,8 @@ def test_the_preferences_make_it_the_file_manager_and_give_that_back():
     with App(file_manager="installed") as app:
         assert app.bus_name_owner(FILE_MANAGER) is None
         app.activate_action("preferences")
-        window = app.wait_for_dialog("Настройки")
-        switch = app.find("check box", "Файловый менеджер по умолчанию", root=window, depth=40)
+        window = app.wait_for_dialog("Preferences")
+        switch = app.find("check box", "Default file manager", root=window, depth=40)
         switch.do_action(0)
         _wait_until(app.folders_open_in_it, "folders do not open in it")
         _wait_until(lambda: os.path.exists(app.file_manager_service()), "no service file")
@@ -4511,20 +4545,20 @@ def test_the_file_managers_show_folders_and_properties_are_served():
         app.file_manager_call("ShowFolders", [app.path("inner")])
         _wait_until(lambda: app.panel_path(0) == app.path("inner"), "the panel stayed home")
         app.file_manager_call("ShowItemProperties", [app.path("inner", "a.txt")])
-        app.wait_for_dialog("Свойства «a.txt»")
+        app.wait_for_dialog('Properties of "a.txt"')
 
 
 @NEEDS_KEYBOARD
 def test_ctrl_z_leaves_a_file_that_took_the_new_folders_place(app):
     """Undoing a new folder deletes a folder and nothing else: `g_file_delete` took a file
     that had come to stand under its name since, and for good."""
-    _create_folder(app, "новая")
-    os.rmdir(app.path("новая"))
-    with open(app.path("новая"), "w") as handle:
+    _create_folder(app, "fresh")
+    os.rmdir(app.path("fresh"))
+    with open(app.path("fresh"), "w") as handle:
         handle.write("somebody's file")
     _undo(app)
-    assert app.find("label", '"новая" уже не папка', root=app.app_root()) is not None
-    with open(app.path("новая")) as handle:
+    assert app.find("label", '"fresh" is not a folder any more', root=app.app_root()) is not None
+    with open(app.path("fresh")) as handle:
         assert handle.read() == "somebody's file"
 
 
@@ -4547,11 +4581,11 @@ def test_ctrl_z_puts_a_renamed_move_back_under_its_name(app):
     it had — it used to come back under the new one."""
     app.focus_row("gamma.log")
     app.press("F6")
-    dialog = app.wait_for_dialog("Переместить файлы")
+    dialog = app.wait_for_dialog("Move files")
     app.type_into(_destination_field(app, dialog), app.path("subdir", "renamed.log"))
-    _verdict_says(app, dialog, 'Под именем "renamed.log"')
-    _wait_until(lambda: _sensitive(app.find("push button", "Переместить", root=dialog)), "still greyed")
-    app.click("Переместить", root=dialog)
+    _verdict_says(app, dialog, 'Under the name "renamed.log"')
+    _wait_until(lambda: _sensitive(app.find("push button", "Move", root=dialog)), "still greyed")
+    app.click("Move", root=dialog)
     _wait_until(lambda: app.exists("subdir", "renamed.log"), "the file was never moved")
 
     _undo(app)
@@ -4605,7 +4639,7 @@ def _one_name_from_the_results(app, key, button, title):
     app.press(key)
     dialog = app.wait_for_dialog(title)
     app.click(button, root=dialog)
-    return app.wait_for_dialog("Ошибка перемещения" if key == "F6" else "Ошибка копирования")
+    return app.wait_for_dialog("Move error" if key == "F6" else "Copy error")
 
 
 def _read(app, *parts):
@@ -4623,11 +4657,11 @@ def test_two_files_of_one_name_out_of_the_results_are_not_moved_one_over_the_oth
     the first, and the first was gone for good. The first goes, the other stays, and the
     window of refusals says why before the move."""
     with App(files={"one/a.txt": "one", "two/a.txt": "two"}, dirs=["dest"]) as app:
-        refusal = _one_name_from_the_results(app, "F6", "Переместить", "Переместить файлы")
+        refusal = _one_name_from_the_results(app, "F6", "Move", "Move files")
         reason = (
-            'Несколько выбранных элементов называются "a.txt", а в папке назначения может '
-            "быть только один с таким именем: перемещается первый из них, остальные "
-            "остаются на месте. Сначала переименуйте их или переместите в другую папку."
+            'Several of the items are called "a.txt", and the target folder can hold only one of that name: '
+            'the first of them is moved, the others stay where they are. Rename them first, or move them '
+            'into another folder.'
         )
         assert app.find("label", reason, root=refusal) is not None
 
@@ -4643,11 +4677,11 @@ def test_two_files_of_one_name_out_of_the_results_are_not_copied_one_over_the_ot
     """The same with F5: the copy of the second went over the copy of the first, and the
     journal counted both."""
     with App(files={"one/a.txt": "one", "two/a.txt": "two"}, dirs=["dest"]) as app:
-        refusal = _one_name_from_the_results(app, "F5", "Копировать", "Копировать файлы")
+        refusal = _one_name_from_the_results(app, "F5", "Copy", "Copy files")
         reason = (
-            'Несколько выбранных элементов называются "a.txt", а в папке назначения может '
-            "быть только один с таким именем: копируется первый из них, остальные — нет. "
-            "Сначала переименуйте их или скопируйте в другую папку."
+            'Several of the items are called "a.txt", and the target folder can hold only one of that name: '
+            'the first of them is copied, the others are not. Rename them first, or copy them into another '
+            'folder.'
         )
         assert app.find("label", reason, root=refusal) is not None
 
@@ -4667,10 +4701,10 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
     app.mark_current_row()
     app.mark_current_row()
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
     conflict = app.wait_for_dialog(FILE_THERE)
-    app.click("Заменить", root=conflict)
+    app.click("Replace", root=conflict)
     _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the copy never arrived")
     app.wait_for_operations_done()
 
@@ -4681,12 +4715,12 @@ def test_ctrl_z_takes_back_a_copy_but_not_what_it_replaced(app):
     assert app.exists("alpha.txt"), "undoing touched the source"
 
     # One was not brought back, and that is said, there and in the history.
-    stays = '"beta.txt" остаётся: копия заменила то, что там было, или слилась с ним'
+    stays = '"beta.txt" stays as it is: the copy replaced what was there, or merged into it'
     _wait_until(lambda: app.find("label", stays) is not None, "nothing said what was left as it was")
     app.press("h", mods=["ctrl", "shift"])
-    history = app.wait_for_dialog("История")
+    history = app.wait_for_dialog("History")
     _wait_until(
-        lambda: any("Отменено частично" in (label.get_name() or "") for label in app.find_all("label", root=history)),
+        lambda: any("Undone in part" in (label.get_name() or "") for label in app.find_all("label", root=history)),
         "the history calls it undone altogether",
     )
 
@@ -4697,14 +4731,14 @@ def test_ctrl_z_keeps_a_copied_folder_worked_on_since(app_with_tree):
     and says so. It used to go, a week's work in it."""
     app = app_with_tree
     dialog = _copy_into_dest(app, "tree")
-    app.click("Копировать", root=dialog)
+    app.click("Copy", root=dialog)
     _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "the copy never arrived")
     app.wait_for_operations_done()
     with open(app.path("dest", "tree", "inner.txt"), "a") as fh:
         fh.write(", worked on")
 
     _undo(app)
-    kept = 'Папка "tree" оставлена: в ней что-то изменилось после копирования'
+    kept = 'The folder "tree" is kept: something in it has been changed since it was copied'
     _wait_until(lambda: app.find("label", kept) is not None, "nothing said the copy was kept")
     assert _read(app, "dest", "tree", "inner.txt") == "inner, worked on"
     assert app.lexists("dest", "tree", "link.txt"), "undoing took part of the copy away"
@@ -4715,7 +4749,7 @@ def test_ctrl_z_keeps_a_copied_folder_worked_on_since(app_with_tree):
 def test_ctrl_z_puts_back_from_the_wastebasket(app):
     app.focus_row("alpha.txt")
     app.press("F8")
-    app.click("Удалить", root=app.app_root())
+    app.click("Delete", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
 
     _undo(app)
@@ -4729,10 +4763,10 @@ def test_ctrl_z_puts_back_from_the_wastebasket(app):
 def test_the_toast_after_a_deletion_undoes_it(app):
     app.focus_row("alpha.txt")
     app.press("F8")
-    app.click("Удалить", root=app.app_root())
+    app.click("Delete", root=app.app_root())
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
 
-    app.click("Отменить", depth=POPOVER_DEPTH)
+    app.click("Undo", depth=POPOVER_DEPTH)
     _wait_until(lambda: app.exists("alpha.txt"), "the toast's button put nothing back")
 
 
@@ -4750,21 +4784,21 @@ SIXTY = [f"f{number:02}.txt" for number in range(60)]
 def _all_sixty_into_the_wastebasket(app):
     app.press("a", mods=["ctrl"])
     app.press("F8")
-    app.click("Удалить", root=app.wait_for_dialog("Удалить 60 элементов?"))
+    app.click("Delete", root=app.wait_for_dialog("Delete 60 items?"))
 
 
-def _counted(app, starts):
-    """The list says how many of the sixty it has done, in a line that starts so."""
+def _counted(app, says):
+    """The list says how many of the sixty it has done, in a line that holds `says`."""
     _wait_until(
-        lambda: any(text.startswith(starts) and " из 60" in text for text in _labels_in_the_list(app)),
-        f"the list has no line {starts!r}",
+        lambda: any(says in text and " of 60" in text for text in _labels_in_the_list(app)),
+        f"the list has no line with {says!r}",
     )
 
 
 @NEEDS_KEYBOARD
 @NEEDS_TEST_TRASH
 def test_f8_is_an_operation_that_pauses_and_stops_and_ctrl_z_puts_back_what_went():
-    """F8 goes in the operations' list: counted, held by "Пауза", stopped by "Отменить". What
+    """F8 goes in the operations' list: counted, held by "Pause", stopped by "Cancel". What
     went by then is in the wastebasket and in the journal, and Ctrl+Z brings back just that —
     an operation of its own, called what it does.
 
@@ -4772,34 +4806,34 @@ def test_f8_is_an_operation_that_pauses_and_stops_and_ctrl_z_puts_back_what_went
     the last file had gone."""
     with App(files=SIXTY, entry_pace=2) as app:
         _all_sixty_into_the_wastebasket(app)
-        title = "Перемещение в корзину 60 элементов"
+        title = "Moving 60 items to the wastebasket"
         buttons = app.open_operations()
-        assert f"Отменить: {title}" in buttons, buttons
-        assert not any(name.startswith("Подробнее:") for name in buttons), buttons
-        _counted(app, "В корзине ")
+        assert f"Cancel the operation: {title}" in buttons, buttons
+        assert not any(name.startswith("Details:") for name in buttons), buttons
+        _counted(app, " in the wastebasket")
 
         # Eight, for the undoing of them to last until the list is looked at.
         _wait_until(lambda: len(_trashed(app)) >= 8, "the files are not going")
-        app.click_operation("Пауза", title)
+        app.click_operation("Pause", title)
         time.sleep(0.7)
         held = len(_trashed(app))
         time.sleep(1.5)
         assert held < 60, "the deletion was over before the pause"
         assert len(_trashed(app)) == held, "the deletion went on through the pause"
 
-        app.click_operation("Отменить", title)
+        app.click_operation("Cancel the operation", title)
         app.wait_for_operations_done()
         gone = _trashed(app)
         assert len(gone) < 60, "nothing was left to stop"
         assert sorted(gone + [name for name in SIXTY if app.exists(name)]) == SIXTY
-        said = f"Перемещение в корзину остановлено: перемещено {len(gone)} из 60"
+        said = f"Moving to the wastebasket stopped: {len(gone)} of 60 moved"
         _wait_until(lambda: said in _labels_in_the_list(app), "no toast said how far it got")
 
         # Open, the list takes the keys; it goes a moment after the last operation.
         _wait_until(lambda: app.operations_button() is None, "the operations' list never went")
         app.press("z", mods=["ctrl"])
         buttons = app.open_operations()
-        assert any(name.startswith("Отменить: Восстановление ") for name in buttons), buttons
+        assert any(name.startswith("Cancel the operation: Restoring ") for name in buttons), buttons
         _wait_until(lambda: all(app.exists(name) for name in SIXTY), "not all came back", timeout=60)
         assert _trashed(app) == []
 
@@ -4813,8 +4847,8 @@ def test_closing_the_window_in_the_middle_of_f8_asks_and_keeps_what_went_in_the_
         _all_sixty_into_the_wastebasket(app)
         _wait_until(lambda: len(_trashed(app)) >= 2, "nothing went into the wastebasket")
         app.request_close()
-        question = app.wait_for_dialog("Операции с файлами ещё идут")
-        app.click("Прервать и закрыть", root=question)
+        question = app.wait_for_dialog("File operations are still going on")
+        app.click("Stop and Close", root=question)
         code, output = app.wait_for_exit()
         assert code == 0, f"the application exited with {code}:\n{output}"
         gone = _trashed(app)
@@ -4834,7 +4868,7 @@ def test_closing_the_window_right_after_f8_waits_for_it_and_asks_nothing():
     with App(files=["a.txt", "b.txt"], entry_pace=4) as app:
         app.press("a", mods=["ctrl"])
         app.press("F8")
-        app.click("Удалить", root=app.wait_for_dialog("Удалить 2 элемента?"))
+        app.click("Delete", root=app.wait_for_dialog("Delete 2 items?"))
         _wait_until(lambda: _trashed(app), "nothing went into the wastebasket")
         code, output = app.close_window_gracefully()
         assert code == 0, f"the application exited with {code}:\n{output}"
@@ -4855,9 +4889,9 @@ def test_what_f8_could_not_take_is_said_and_then_done_with():
         try:
             app.focus_row("a.txt")
             app.press("F8")
-            app.click("Удалить", root=app.wait_for_dialog('Удалить файл "a.txt"?'))
-            app.click("ОК", root=app.wait_for_dialog("Ошибка удаления"))
-            app.wait_for_dialog_closed("Ошибка удаления")
+            app.click("Delete", root=app.wait_for_dialog('Delete the file "a.txt"?'))
+            app.click("OK", root=app.wait_for_dialog("Deletion error"))
+            app.wait_for_dialog_closed("Deletion error")
             _wait_until(lambda: app.operations_button() is None, "the failure stayed in the header bar")
             assert app.exists("held", "a.txt")
         finally:
@@ -4868,13 +4902,13 @@ def test_what_f8_could_not_take_is_said_and_then_done_with():
 def test_shift_f8_deletes_past_the_wastebasket(app):
     app.focus_row("alpha.txt")
     app.press("F8", mods=["shift"])
-    dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
-    assert app.find("label", "Мимо корзины: вернуть не получится.", root=dialog)
-    app.click("Удалить безвозвратно", root=dialog)
+    dialog = app.wait_for_dialog('Delete the file "alpha.txt" permanently?')
+    assert app.find("label", "It will not go to the wastebasket, and it cannot be brought back.", root=dialog)
+    app.click("Delete permanently", root=dialog)
 
     _wait_until(lambda: not app.exists("alpha.txt"), "the file was never deleted")
     assert _trashed(app) == [], "the file went to the wastebasket"
-    assert app.find("label", "Безвозвратно удалён 1 элемент")
+    assert app.find("label", "1 item deleted permanently")
 
 
 def _sensitive(node):
@@ -4899,9 +4933,9 @@ def test_deleting_permanently_can_wait_for_the_name():
     with App(files=["alpha.txt", "beta.txt"], settings=TYPED) as app:
         app.focus_row("alpha.txt")
         app.press("F8", mods=["shift"])
-        dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
-        button = app.find("push button", "Удалить безвозвратно", root=dialog)
-        field = app.find("text", "Чтобы подтвердить, введите имя файла:", root=dialog, depth=DIALOG_DEPTH)
+        dialog = app.wait_for_dialog('Delete the file "alpha.txt" permanently?')
+        button = app.find("push button", "Delete permanently", root=dialog)
+        field = app.find("text", "To confirm, type the name of the file:", root=dialog, depth=DIALOG_DEPTH)
         assert not _sensitive(button), "the deletion may go ahead with nothing typed"
 
         app.type_into(field, "alpha")
@@ -4929,17 +4963,17 @@ def test_deleting_several_permanently_can_wait_for_their_number():
         for _ in range(3):
             app.mark_current_row()
         app.press("Delete", mods=["shift"])
-        dialog = app.wait_for_dialog("Удалить безвозвратно 3 элемента?")
-        button = app.find("push button", "Удалить безвозвратно", root=dialog)
+        dialog = app.wait_for_dialog("Delete 3 items permanently?")
+        button = app.find("push button", "Delete permanently", root=dialog)
         field = app.find(
-            "text", "Чтобы подтвердить, введите, сколько элементов удаляется:", root=dialog, depth=DIALOG_DEPTH
+            "text", "To confirm, type how many items are deleted:", root=dialog, depth=DIALOG_DEPTH
         )
         app.type_into(field, "4")
         time.sleep(0.3)
         assert not _sensitive(button), "a wrong number lets the deletion go ahead"
         app.type_into(field, "3")
         _wait_until(lambda: _sensitive(button), "the number typed did not let the deletion go ahead")
-        app.click("Удалить безвозвратно", root=dialog)
+        app.click("Delete permanently", root=dialog)
         _wait_until(
             lambda: not any(app.exists(name) for name in ("alpha.txt", "beta.txt", "delta.txt")),
             "the files were never deleted",
@@ -4954,7 +4988,7 @@ def test_enter_on_the_question_of_deleting_permanently_deletes_nothing(app):
     for good. Deleting is the answer's button, picked on purpose."""
     app.focus_row("alpha.txt")
     app.press("F8", mods=["shift"])
-    title = 'Удалить файл "alpha.txt" безвозвратно?'
+    title = 'Delete the file "alpha.txt" permanently?'
     app.wait_for_dialog(title)
     app.press("Return")
     app.wait_for_dialog_closed(title)
@@ -4967,15 +5001,15 @@ def test_enter_on_the_question_of_deleting_permanently_deletes_nothing(app):
 def test_without_the_setting_nothing_is_typed(app):
     app.focus_row("alpha.txt")
     app.press("F8", mods=["shift"])
-    dialog = app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
-    assert _sensitive(app.find("push button", "Удалить безвозвратно", root=dialog))
+    dialog = app.wait_for_dialog('Delete the file "alpha.txt" permanently?')
+    assert _sensitive(app.find("push button", "Delete permanently", root=dialog))
     assert not app.find_all("text", root=dialog, depth=DIALOG_DEPTH), "a field to type into"
     app.press("Escape")
 
 
 def _deleting(app):
     """The deletion items the open menu shows."""
-    return [item.text for item in app.menu_items() if item.text.startswith("Удалить")]
+    return [item.text for item in app.menu_items() if item.text.startswith("Delete")]
 
 
 @NEEDS_KEYBOARD
@@ -4984,46 +5018,46 @@ def test_shift_turns_the_menus_delete_into_delete_permanently(app):
     passes Shift on."""
     app.focus_row("alpha.txt")
     app.open_context_menu()
-    assert _deleting(app) == ["Удалить"]
+    assert _deleting(app) == ["Delete"]
     with app.hold(["shift"]):
-        _wait_until(lambda: _deleting(app) == ["Удалить безвозвратно"], "Shift left the menu as it was")
-    _wait_until(lambda: _deleting(app) == ["Удалить"], "the menu still says permanently, Shift let go")
+        _wait_until(lambda: _deleting(app) == ["Delete permanently"], "Shift left the menu as it was")
+    _wait_until(lambda: _deleting(app) == ["Delete"], "the menu still says permanently, Shift let go")
 
     with app.hold(["shift"]):
-        _wait_until(lambda: _deleting(app) == ["Удалить безвозвратно"], "Shift left the menu as it was")
-        app.click_menu_item("Удалить безвозвратно")
-    app.wait_for_dialog('Удалить файл "alpha.txt" безвозвратно?')
+        _wait_until(lambda: _deleting(app) == ["Delete permanently"], "Shift left the menu as it was")
+        app.click_menu_item("Delete permanently")
+    app.wait_for_dialog('Delete the file "alpha.txt" permanently?')
     app.press("Escape")
-    app.wait_for_dialog_closed('Удалить файл "alpha.txt" безвозвратно?')
+    app.wait_for_dialog_closed('Delete the file "alpha.txt" permanently?')
     assert app.exists("alpha.txt")
 
 
 @NEEDS_KEYBOARD
 def test_the_f8_buttons_tooltip_says_what_shift_does(app):
     """GTK hands a tooltip on to AT-SPI as the widget's description."""
-    button = app.find("push button", "F8 Удалить")
-    assert button.get_description() == "Удалить в корзину (F8)"
+    button = app.find("push button", "F8 Delete")
+    assert button.get_description() == "Move to the wastebasket (F8)"
     with app.hold(["shift"]):
         _wait_until(
-            lambda: button.get_description() == "Удалить безвозвратно, мимо корзины (Shift+F8)",
+            lambda: button.get_description() == "Delete permanently, past the wastebasket (Shift+F8)",
             "the tooltip did not follow Shift",
         )
-    _wait_until(lambda: button.get_description() == "Удалить в корзину (F8)", "the tooltip stayed")
+    _wait_until(lambda: button.get_description() == "Move to the wastebasket (F8)", "the tooltip stayed")
 
 
 @NEEDS_KEYBOARD
 @pytest.mark.skipif(not widget_points_supported(), reason="a button's place on the screen is not known here")
 def test_shift_click_on_the_f8_button_deletes_permanently(app):
     app.focus_row("alpha.txt")
-    point = app.widget_point(app.find("push button", "F8 Удалить"))
+    point = app.widget_point(app.find("push button", "F8 Delete"))
     app.mouse_click(point, mods=["shift"])
-    title = 'Удалить файл "alpha.txt" безвозвратно?'
+    title = 'Delete the file "alpha.txt" permanently?'
     app.wait_for_dialog(title)
     app.press("Escape")
     app.wait_for_dialog_closed(title)
 
     app.mouse_click(point)
-    assert app.find("label", "Файлы будут перемещены в корзину.", root=app.app_root())
+    assert app.find("label", "The files will be moved to the wastebasket.", root=app.app_root())
     assert title not in app.window_titles(), "a plain click deleted past the wastebasket"
     app.press("Escape")
 
@@ -5043,14 +5077,14 @@ def test_where_the_wastebasket_refuses_f8_offers_to_delete_permanently():
             app.wait_for_file_in_panel("a.txt")
             app.focus_row("a.txt")
             app.press("F8")
-            app.click("Удалить", root=app.app_root())
+            app.click("Delete", root=app.app_root())
 
-            dialog = app.wait_for_dialog('Удалить файл "a.txt" безвозвратно?')
-            assert app.find("label", "Корзины здесь нет: вернуть не получится.", root=dialog)
-            app.click("Удалить безвозвратно", root=dialog)
+            dialog = app.wait_for_dialog('Delete the file "a.txt" permanently?')
+            assert app.find("label", "There is no wastebasket here, so it cannot be brought back.", root=dialog)
+            app.click("Delete permanently", root=dialog)
             _wait_until(lambda: not os.path.exists(os.path.join(shm, "a.txt")), "the file was never deleted")
             assert os.path.exists(os.path.join(shm, "b.txt"))
-            assert app.find("label", "Безвозвратно удалён 1 элемент")
+            assert app.find("label", "1 item deleted permanently")
     finally:
         shutil.rmtree(shm, ignore_errors=True)
 
@@ -5071,10 +5105,10 @@ def test_a_window_closed_right_after_f8_waits_for_the_answer_about_no_wastebaske
             app.wait_for_file_in_panel("a.txt")
             app.press("a", mods=["ctrl"])
             app.press("F8")
-            app.click("Удалить", root=app.wait_for_dialog("Удалить 2 элемента?"))
+            app.click("Delete", root=app.wait_for_dialog("Delete 2 items?"))
             # Asked for all the way from one question to the other: under a question it is
             # nothing to the window.
-            asked_next = "Удалить безвозвратно 2 элемента?"
+            asked_next = "Delete 2 items permanently?"
             end = time.monotonic() + 10
             while asked_next not in app.window_titles():
                 assert time.monotonic() < end, "nothing was asked"
@@ -5084,7 +5118,7 @@ def test_a_window_closed_right_after_f8_waits_for_the_answer_about_no_wastebaske
             dialog = app.wait_for_dialog(asked_next)
             time.sleep(0.5)
             assert app.proc.poll() is None, "the window closed over the question"
-            app.click("Удалить безвозвратно", root=dialog)
+            app.click("Delete permanently", root=dialog)
             code, _ = app.wait_for_exit()
             assert code == 0
             assert os.listdir(shm) == [], "closed before they were deleted"
@@ -5103,39 +5137,41 @@ def test_undoing_a_copy_made_where_there_is_no_wastebasket_asks_to_delete_it():
         with App(files=["a.txt"]) as app:
             app.focus_row("a.txt")
             app.press("F2")
-            app.type_into(app.find("text", root=app.wait_for_dialog("Переименовать файл")), "b.txt")
+            app.type_into(app.find("text", root=app.wait_for_dialog("Rename the file")), "b.txt")
             app.press("Return")
             _wait_until(lambda: app.exists("b.txt"), "the file was never renamed")
             app.wait_for_file_in_panel("b.txt")
 
             app.focus_row("b.txt")
             app.press("F5")
-            dialog = app.wait_for_dialog("Копировать файлы")
+            dialog = app.wait_for_dialog("Copy files")
             app.type_into(_destination_field(app, dialog), copy)
             # Judged first: the button is grey until the disk has answered.
-            button = app.find("push button", "Копировать", root=dialog)
+            button = app.find("push button", "Copy", root=dialog)
             _wait_until(lambda: _sensitive(button), "the path was never let through")
-            app.click("Копировать", root=dialog)
+            app.click("Copy", root=dialog)
             _wait_until(lambda: os.path.exists(copy), "the file was never copied")
-            app.wait_for_dialog_closed("Копировать файлы")
+            app.wait_for_dialog_closed("Copy files")
 
             app.press("z", mods=["ctrl"])
-            question = app.wait_for_dialog("Отменить копирование?")
+            question = app.wait_for_dialog("Undo the copy?")
             assert app.find(
-                "label", "Там, где лежат копии, корзины нет: они будут удалены безвозвратно.", root=question
+                "label",
+                "There is no wastebasket where the copies are, so they will be deleted permanently.",
+                root=question,
             ), "the question does not say why it is asked"
             app.press("Escape")
-            app.wait_for_dialog_closed("Отменить копирование?")
+            app.wait_for_dialog_closed("Undo the copy?")
             assert os.path.exists(copy), "the copy went without a yes"
 
             app.press("z", mods=["ctrl"])
-            question = app.wait_for_dialog("Отменить копирование?")
-            app.click("Удалить", root=question)
+            question = app.wait_for_dialog("Undo the copy?")
+            app.click("Delete", root=question)
             _wait_until(lambda: not os.path.exists(copy), "the copy was never deleted")
 
             # ...and Ctrl+Z goes on to what was done before it.
-            app.wait_for_dialog_closed("Отменить копирование?")
-            assert app.find("label", "Копирование отменено: удалена 1 копия")
+            app.wait_for_dialog_closed("Undo the copy?")
+            assert app.find("label", "Copy undone: 1 copy deleted")
             app.press("z", mods=["ctrl"])
             _wait_until(lambda: app.exists("a.txt"), "Ctrl+Z went no further than the copy")
     finally:
@@ -5146,26 +5182,26 @@ def test_undoing_a_copy_made_where_there_is_no_wastebasket_asks_to_delete_it():
 @pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
 def test_a_copy_changed_while_its_deletion_is_asked_about_is_kept():
     """The question about undoing a copy may stand open for an hour: what was changed in the
-    copy meanwhile was deleted for good with the "Удалить" pressed after it."""
+    copy meanwhile was deleted for good with the "Delete" pressed after it."""
     shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
     copy = os.path.join(shm, "a.txt")
     try:
         with App(files=["a.txt"]) as app:
             app.focus_row("a.txt")
             app.press("F5")
-            dialog = app.wait_for_dialog("Копировать файлы")
+            dialog = app.wait_for_dialog("Copy files")
             app.type_into(_destination_field(app, dialog), copy)
-            button = app.find("push button", "Копировать", root=dialog)
+            button = app.find("push button", "Copy", root=dialog)
             _wait_until(lambda: _sensitive(button), "the path was never let through")
-            app.click("Копировать", root=dialog)
+            app.click("Copy", root=dialog)
             _wait_until(lambda: os.path.exists(copy), "the file was never copied")
             app.wait_for_operations_done()
             app.press("z", mods=["ctrl"])
-            question = app.wait_for_dialog("Отменить копирование?")
+            question = app.wait_for_dialog("Undo the copy?")
             with open(copy, "w") as handle:
                 handle.write("worked on since")
-            app.click("Удалить", root=question)
-            assert app.find("label", 'Копия "a.txt" оставлена: её изменили после копирования')
+            app.click("Delete", root=question)
+            assert app.find("label", 'The copy "a.txt" is kept: it has been changed since it was made')
             with open(copy) as handle:
                 assert handle.read() == "worked on since"
     finally:
@@ -5177,13 +5213,13 @@ def test_delete_is_f8_and_shift_delete_is_shift_f8(app):
     """Total Commander's and Nautilus's: Delete into the wastebasket, Shift+Delete past it."""
     app.focus_row("alpha.txt")
     app.press("Delete")
-    app.click("Удалить", root=app.app_root())
+    app.click("Delete", root=app.app_root())
     _wait_until(lambda: _trashed(app) == ["alpha.txt"], "Delete moved nothing to the wastebasket")
 
     app.press("Home")
     app.focus_row("beta.txt")
     app.press("Delete", mods=["shift"])
-    title = 'Удалить файл "beta.txt" безвозвратно?'
+    title = 'Delete the file "beta.txt" permanently?'
     app.wait_for_dialog(title)
     app.press("Escape")
     app.wait_for_dialog_closed(title)
@@ -5196,10 +5232,10 @@ def test_several_deleted_past_the_wastebasket_are_listed(app):
     app.mark_current_row()
     app.mark_current_row()
     app.press("F8", mods=["shift"])
-    dialog = app.wait_for_dialog("Удалить безвозвратно 2 элемента?")
+    dialog = app.wait_for_dialog("Delete 2 items permanently?")
     assert app.find("label", "alpha.txt", root=dialog, depth=DIALOG_DEPTH)
     assert app.find("label", "beta.txt", root=dialog, depth=DIALOG_DEPTH)
-    app.click("Удалить безвозвратно", root=dialog)
+    app.click("Delete permanently", root=dialog)
 
     _wait_until(
         lambda: not app.exists("alpha.txt") and not app.exists("beta.txt"),
@@ -5216,8 +5252,8 @@ def _labels_in_the_list(app):
 
 def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
     """Shift+F8 deletes in the operations' list, as a copy copies: counted by the entry
-    while it goes, held by "Пауза", stopped by "Отменить" — and what it did not reach
-    stays, a toast saying how far it got. A deletion has no window, so no "Подробнее".
+    while it goes, held by "Pause", stopped by "Cancel" — and what it did not reach
+    stays, a toast saying how far it got. A deletion has no window, so no "Details".
 
     It used to run on the shared pool with nothing on screen and no way to stop it: a tree
     on a server took minutes, and a few such left no thread to read a folder with.
@@ -5228,30 +5264,30 @@ def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
         heap = app.path("heap")
         app.focus_row("heap")
         app.press("F8", mods=["shift"])
-        dialog = app.wait_for_dialog('Удалить папку "heap" безвозвратно?')
-        app.click("Удалить безвозвратно", root=dialog)
+        dialog = app.wait_for_dialog('Delete the folder "heap" permanently?')
+        app.click("Delete permanently", root=dialog)
 
         buttons = app.open_operations()
-        assert 'Отменить: Удаление "heap"' in buttons, buttons
-        assert not any(name.startswith("Подробнее:") for name in buttons), buttons
+        assert 'Cancel the operation: Deleting "heap"' in buttons, buttons
+        assert not any(name.startswith("Details:") for name in buttons), buttons
         _wait_until(
-            lambda: any(text.startswith("Удалено ") and " из 301" in text for text in _labels_in_the_list(app)),
+            lambda: any(text.startswith("Deleted ") and " of 301" in text for text in _labels_in_the_list(app)),
             "the list does not count what is deleted",
         )
 
-        app.click_operation("Пауза", 'Удаление "heap"')
+        app.click_operation("Pause", 'Deleting "heap"')
         time.sleep(0.5)
         held = len(os.listdir(heap))
         time.sleep(1.5)
         assert held > 0, "the deletion was over before the pause"
         assert len(os.listdir(heap)) == held, "the deletion went on through the pause"
 
-        app.click_operation("Отменить", 'Удаление "heap"')
+        app.click_operation("Cancel the operation", 'Deleting "heap"')
         app.wait_for_operations_done()
         left = len(os.listdir(heap))
         assert 0 < left < 300, f"{left} of the 300 files are left"
         _wait_until(
-            lambda: any(text.startswith("Удаление остановлено: удалено ") for text in _labels_in_the_list(app)),
+            lambda: any(text.startswith("Deletion stopped: ") for text in _labels_in_the_list(app)),
             "no toast said how far the deletion got",
         )
 
@@ -5261,7 +5297,7 @@ def test_a_permanent_deletion_is_an_operation_that_pauses_and_stops():
         _wait_until(lambda: app.operations_button() is None, "the operations' list never went")
         app.press("z", mods=["ctrl"])
         _wait_until(
-            lambda: "Это не отменить: файлы удалены безвозвратно" in _labels_in_the_list(app),
+            lambda: "It cannot be undone: the files were deleted permanently" in _labels_in_the_list(app),
             "Ctrl+Z went past a deletion stopped halfway",
         )
 
@@ -5281,12 +5317,12 @@ def test_delete_in_the_path_entry_is_the_entrys(app):
 
 @NEEDS_KEYBOARD
 def test_ctrl_z_in_the_path_entry_is_the_entrys(app):
-    _create_folder(app, "новая")
+    _create_folder(app, "fresh")
     app.press("l", mods=["ctrl"])
     app.press("a")
     _undo(app)
     time.sleep(1.5)
-    assert app.exists("новая"), "Ctrl+Z in the path entry undid a file operation"
+    assert app.exists("fresh"), "Ctrl+Z in the path entry undid a file operation"
 
 
 @NEEDS_KEYBOARD
@@ -5302,16 +5338,16 @@ def test_ctrl_z_works_with_the_history_off():
 
 @NEEDS_KEYBOARD
 def test_the_history_window_shows_todays_operations(app):
-    _create_folder(app, "новая")
+    _create_folder(app, "fresh")
     _rename(app, "beta.txt", "beta2.txt")
 
     window = _open_history(app)
     _wait_for_labels(
         app, window,
         lambda labels: {
-            "Сегодня",
-            'Создана папка "новая"',
-            'Переименовано: "beta.txt" → "beta2.txt"',
+            "Today",
+            'Folder "fresh" created',
+            '"beta.txt" renamed to "beta2.txt"',
         } <= set(labels),
         "the operations are not in the history",
     )
@@ -5339,8 +5375,8 @@ def test_an_earlier_operation_is_undone_from_the_history_window():
     """Ctrl+Z is this session's; an operation from before is undone by its button."""
     with _earlier_rename(["new.txt"]) as app:
         window = _open_history(app)
-        app.click('Отменить: Переименовано: "old.txt" → "new.txt"', root=window, depth=POPOVER_DEPTH)
-        app.wait_for_dialog_closed("История")
+        app.click('Undo: "old.txt" renamed to "new.txt"', root=window, depth=POPOVER_DEPTH)
+        app.wait_for_dialog_closed("History")
         _wait_until(lambda: app.exists("old.txt"), "the rename was never undone")
         assert not app.exists("new.txt")
 
@@ -5351,7 +5387,7 @@ def test_an_operation_in_the_history_window_shows_where_it_left_things():
         window = _open_history(app)
         app.type_into(app.find("entry", root=window, depth=POPOVER_DEPTH), "old")
         app.press("Return")
-        app.wait_for_dialog_closed("История")
+        app.wait_for_dialog_closed("History")
         _wait_until(lambda: app.focused_row() == "new.txt", "the cursor is not on the result")
 
 
@@ -5369,16 +5405,16 @@ def test_an_earlier_copy_nothing_was_noted_of_is_asked_about():
     journal = _EARLIER_COPY.replace("{now} - 3600", str(int(time.time()) - 3600))
     with App(files=["orig.txt", "copy.txt"], journal=journal) as app:
         window = _open_history(app)
-        app.click('Отменить: Скопировано: "orig.txt"', root=window, depth=POPOVER_DEPTH)
-        app.wait_for_dialog_closed("История")
-        dialog = app.wait_for_dialog("Отменить копирование?")
+        app.click('Undo: Copied "orig.txt"', root=window, depth=POPOVER_DEPTH)
+        app.wait_for_dialog_closed("History")
+        dialog = app.wait_for_dialog("Undo the copy?")
         assert app.find(
             "label",
-            "Неизвестно, меняли ли копии после копирования: о том, какими они были, ничего не "
-            "записано. Они будут перемещены в корзину.",
+            "Whether the copies have been changed since they were made is not known: nothing was noted of "
+            "them then. They will be moved to the wastebasket.",
             root=dialog,
         ), "the question does not say why it is asked"
-        app.click("В корзину", root=dialog)
+        app.click("Move to Wastebasket", root=dialog)
         _wait_until(lambda: not app.exists("copy.txt"), "the copy was never taken away")
         assert app.exists("orig.txt"), "undoing touched the source"
 
@@ -5404,12 +5440,12 @@ def test_the_file_list_shows_type_size_date_and_permissions():
         mtimes={"notes.pdf": long_ago},
         modes={"notes.pdf": 0o640, "src": 0o750},
     ) as app:
-        assert app.panel_columns() == ["Имя", "Тип", "Размер", "Изменён", "Права"]
+        assert app.panel_columns() == ["Name", "Type", "Size", "Modified", "Permissions"]
         assert app.row_cells("notes.pdf") == [
             "notes.pdf",
             "pdf",
-            "2,0\xa0КБ",
-            "2 авг 2024",
+            "2.0\xa0kB",
+            "Aug 2 2024",
             "-rw-r-----",
         ]
         _name, kind, size, _today, permissions = app.row_cells("src")
@@ -5423,10 +5459,10 @@ def test_the_columns_follow_the_settings_as_they_change():
 
     with App(files=["a.txt"]) as app:
         app.set_setting("visible-columns", "['size', 'owner']")
-        _wait_for_columns(app, ["Имя", "Размер", "Владелец"])
+        _wait_for_columns(app, ["Name", "Size", "Owner"])
         app.set_setting("column-order", "['owner', 'size']")
-        _wait_for_columns(app, ["Имя", "Владелец", "Размер"])
-        assert app.panel_columns(1) == ["Имя", "Владелец", "Размер"]
+        _wait_for_columns(app, ["Name", "Owner", "Size"])
+        assert app.panel_columns(1) == ["Name", "Owner", "Size"]
         assert app.row_cells("a.txt")[1] == pwd.getpwuid(os.getuid()).pw_name
 
 
@@ -5481,15 +5517,15 @@ def test_ctrl_f4_sorts_by_type_and_ctrl_f3_by_name_without_viewing():
         app.press("F3", mods=["ctrl"])
         _wait_for_files(app, ["..", "a.rs", "b.pdf", "c.txt"])
         time.sleep(1)
-        assert not any(t.startswith("Просмотр") for t in app.window_titles())
+        assert not any(t.startswith("View") for t in app.window_titles())
 
 
-def test_names_sort_in_the_order_of_the_language():
-    """In ru_RU "ё" is a letter between "е" and "ж", as in a dictionary, not the code point
-    after "я"; and a capital does not outweigh a number."""
-    names = ["яблоко", "ёлка", "жук", "дом", "file10", "File3", "file2"]
-    with App(files=names) as app:
-        _wait_for_files(app, ["..", "file2", "File3", "file10", "дом", "ёлка", "жук", "яблоко"])
+def test_names_sort_in_the_order_of_the_language(a_real_locale):
+    """An "é" goes with "e", as in a dictionary, and not by its code point after "z"; and a
+    capital does not outweigh a number."""
+    names = ["zebra", "éclair", "fig", "east", "file10", "File3", "file2"]
+    with App(files=names, real_locale=a_real_locale) as app:
+        _wait_for_files(app, ["..", "east", "éclair", "fig", "file2", "File3", "file10", "zebra"])
 
 
 def test_each_panel_starts_in_the_order_it_was_left_in():
@@ -5515,8 +5551,8 @@ def _open_list_preferences(app):
     from gi.repository import Atspi
 
     app.activate_action("preferences")
-    window = app.wait_for_dialog("Настройки")
-    tab = app.find("page tab", "Список файлов", root=window, depth=30)
+    window = app.wait_for_dialog("Preferences")
+    tab = app.find("page tab", "File List", root=window, depth=30)
     if has_action(tab):
         tab.do_action(0)
     else:
@@ -5527,7 +5563,7 @@ def _open_list_preferences(app):
         else:
             raise AssertionError("the page's tab never took the focus")
         app.press("space")
-    app.find("check box", "Владелец", root=window, depth=40)
+    app.find("check box", "Owner", root=window, depth=40)
     return window
 
 
@@ -5536,9 +5572,9 @@ def test_a_switch_in_the_preferences_shows_a_column_in_both_panels():
     """A switch row's check box is named after the row: the column's title."""
     with App(files=["a.txt"]) as app:
         window = _open_list_preferences(app)
-        app.find("check box", "Владелец", root=window, depth=40).do_action(0)
-        _wait_for_columns(app, ["Имя", "Тип", "Размер", "Изменён", "Права", "Владелец"])
-        _wait_for_columns(app, ["Имя", "Тип", "Размер", "Изменён", "Права", "Владелец"], side=1)
+        app.find("check box", "Owner", root=window, depth=40).do_action(0)
+        _wait_for_columns(app, ["Name", "Type", "Size", "Modified", "Permissions", "Owner"])
+        _wait_for_columns(app, ["Name", "Type", "Size", "Modified", "Permissions", "Owner"], side=1)
         assert app.get_setting("visible-columns") == (
             "['type', 'size', 'modified', 'permissions', 'owner']"
         )
@@ -5550,16 +5586,16 @@ def test_a_column_is_moved_from_its_menu_and_put_back_by_the_defaults():
     test can reach it, and so can a screen reader."""
     with App(files=["a.txt"]) as app:
         window = _open_list_preferences(app)
-        menu = app.find("toggle button", "Переместить столбец «Права»", root=window, depth=40)
+        menu = app.find("toggle button", 'Move the column "Permissions"', root=window, depth=40)
         # With GTK 4.22, activating a button below the fold scrolls the page to it, and
         # the popover opened meanwhile closes again: on screen and in the tree, nothing.
         # Brought into view by the keyboard first, it opens at the first click.
         app.tab_to(menu)
         menu.do_action(0)
-        app.click("В начало", root=app.app_root(), depth=40)
-        _wait_for_columns(app, ["Имя", "Права", "Тип", "Размер", "Изменён"])
-        app.click("По умолчанию", root=window, depth=40)
-        _wait_for_columns(app, ["Имя", "Тип", "Размер", "Изменён", "Права"])
+        app.click("Move to Top", root=app.app_root(), depth=40)
+        _wait_for_columns(app, ["Name", "Permissions", "Type", "Size", "Modified"])
+        app.click("Restore Defaults", root=window, depth=40)
+        _wait_for_columns(app, ["Name", "Type", "Size", "Modified", "Permissions"])
 
 
 @NEEDS_KEYBOARD
@@ -5567,7 +5603,7 @@ def test_numeric_permissions_are_switched_on_in_the_preferences():
     with App(files=["a.txt"], modes={"a.txt": 0o640}) as app:
         assert app.row_cells("a.txt")[4] == "-rw-r-----"
         window = _open_list_preferences(app)
-        app.find("check box", "Права числами", root=window, depth=40).do_action(0)
+        app.find("check box", "Numeric permissions", root=window, depth=40).do_action(0)
         for _ in range(40):
             if app.row_cells("a.txt")[4] == "640":
                 break
@@ -5581,28 +5617,28 @@ def test_sizes_are_counted_by_1000_or_by_1024_as_the_preferences_say():
     """By 1000 as GNOME counts, with the language's decimal comma, and in the properties to
     the byte as well; by 1024 with the switch. The units are GLib's, from its catalogue."""
     with App(files={"a.bin": "x" * 1536}) as app:
-        assert app.row_cells("a.bin")[2] == "1,5\xa0КБ"
+        assert app.row_cells("a.bin")[2] == "1.5\xa0kB"
         app.focus_row("a.bin")
         app.press("Return", mods=["alt"])
-        title = "Свойства «a.bin»"
-        assert _property(app, title, "Размер") == "1,5\xa0КБ (1\u202f536 байт)"
+        title = 'Properties of "a.bin"'
+        assert _property(app, title, "Size") == "1.5\xa0kB (1536 bytes)"
         app.press("Escape")
         app.wait_for_dialog_closed(title)
         window = _open_list_preferences(app)
-        switch = app.find("check box", "Размеры в двоичных единицах", root=window, depth=40)
+        switch = app.find("check box", "Sizes in binary units", root=window, depth=40)
         switch.do_action(0)
-        _wait_until(lambda: app.row_cells("a.bin")[2] == "1,5\xa0КиБ", "the size kept its units")
+        _wait_until(lambda: app.row_cells("a.bin")[2] == "1.5\xa0KiB", "the size kept its units")
 
 
 @NEEDS_KEYBOARD
 def test_full_dates_are_switched_on_in_the_preferences():
     long_ago = int(time.mktime((2024, 8, 2, 12, 0, 0, 0, 0, -1)))
     with App(files=["a.txt"], mtimes={"a.txt": long_ago}) as app:
-        assert app.row_cells("a.txt")[3] == "2 авг 2024"
+        assert app.row_cells("a.txt")[3] == "Aug 2 2024"
         window = _open_list_preferences(app)
-        app.find("check box", "Полные даты", root=window, depth=40).do_action(0)
+        app.find("check box", "Full dates", root=window, depth=40).do_action(0)
         for _ in range(40):
-            if app.row_cells("a.txt")[3] == "02.08.2024 12:00":
+            if app.row_cells("a.txt")[3] == "2024-08-02 12:00":
                 break
             time.sleep(0.25)
         else:
@@ -5633,30 +5669,30 @@ ADMIN_INSTALLED = any(
 # What the menu of one file offers, in order. The keys beside the items are not part of
 # their text.
 FILE_MENU = [
-    "Открыть",
-    "Открыть с помощью",
-    "Просмотреть",
-    "Править",
-    *(["Изменить как администратор"] if ADMIN_INSTALLED else []),
-    "Копировать в другую панель…",
-    "Переместить в другую панель…",
-    "Создать символическую ссылку…",
-    "Создать жёсткую ссылку…",
-    "Переименовать…",
-    "Удалить",
-    "Копировать путь",
-    "Контрольная сумма…",
-    "Свойства",
+    "Open",
+    "Open with",
+    "View",
+    "Edit",
+    *(["Edit as the administrator"] if ADMIN_INSTALLED else []),
+    "Copy to the other panel…",
+    "Move to the other panel…",
+    "Make a symbolic link…",
+    "Make a hard link…",
+    "Rename…",
+    "Delete",
+    "Copy the path",
+    "Checksum…",
+    "Properties",
 ]
 FOLDER_MENU = [
-    "Новая папка…",
-    "Открыть терминал здесь",
-    "Копировать путь",
-    "Показывать скрытые файлы",
-    "Пометить по шаблону…",
-    "Снять пометки по шаблону…",
-    "Обратить пометки",
-    "Свойства",
+    "New folder…",
+    "Open a terminal here",
+    "Copy the path",
+    "Show hidden files",
+    "Mark by Pattern…",
+    "Unmark by Pattern…",
+    "Invert Marks",
+    "Properties",
 ]
 
 # An application of the test's own, which opens text and writes down what it was given.
@@ -5685,17 +5721,17 @@ def test_the_menu_key_and_shift_f10_open_the_menu_of_the_file_under_the_cursor(a
     app.press("Tab")
     app.focus_row("alpha.txt")
     app.open_context_menu()
-    app.click_menu_item("Копировать в другую панель…")
-    app.click("Отмена", root=app.wait_for_dialog("Копировать файлы"))
+    app.click_menu_item("Copy to the other panel…")
+    app.click("Cancel", root=app.wait_for_dialog("Copy files"))
 
 
 @NEEDS_KEYBOARD
 def test_a_folders_menu_opens_it_in_the_other_panel_and_does_not_view_it(app):
     texts = [item.text for item in _open_menu_on(app, "subdir")]
-    assert "Открыть в другой панели" in texts
-    assert "Открыть в терминале" in texts
-    assert "Просмотреть" not in texts and "Править" not in texts
-    app.click_menu_item("Открыть в другой панели")
+    assert "Open in the other panel" in texts
+    assert "Open in a terminal" in texts
+    assert "View" not in texts and "Edit" not in texts
+    app.click_menu_item("Open in the other panel")
     _wait_until(lambda: app.panel_path(1).endswith("/subdir"), "the right panel never moved")
     assert not app.panel_path(0).endswith("/subdir")
 
@@ -5709,7 +5745,7 @@ def test_with_nothing_selected_the_menu_is_the_folders_and_shows_hidden_files(ap
     assert [item.text for item in items] == FOLDER_MENU
     assert not items[3].checked
     assert ".hidden" not in app.panel_files()
-    app.click_menu_item("Показывать скрытые файлы")
+    app.click_menu_item("Show hidden files")
     app.wait_for_file_in_panel(".hidden")
     assert app.get_setting("show-hidden-files") == "true"
     app.press("Home")
@@ -5722,38 +5758,38 @@ def test_the_menus_items_are_wired(app):
     handler, or none, would only show when someone used it."""
     _right_panel_into_subdir(app)
     for item, title in [
-        ("Переименовать…", "Переименовать файл"),
-        ("Копировать в другую панель…", "Копировать файлы"),
+        ("Rename…", "Rename the file"),
+        ("Copy to the other panel…", "Copy files"),
     ]:
         _open_menu_on(app, "gamma.log")
         app.click_menu_item(item)
-        app.click("Отмена", root=app.wait_for_dialog(title))
+        app.click("Cancel", root=app.wait_for_dialog(title))
         app.wait_for_dialog_closed(title)
 
     app.press("Home")
     app.open_context_menu()
-    app.click_menu_item("Новая папка…")
-    app.click("Отмена", root=app.wait_for_dialog("Создать новую папку"))
-    app.wait_for_dialog_closed("Создать новую папку")
+    app.click_menu_item("New folder…")
+    app.click("Cancel", root=app.wait_for_dialog("Create a new folder"))
+    app.wait_for_dialog_closed("Create a new folder")
 
     _open_menu_on(app, "gamma.log")
-    app.click_menu_item("Удалить")
-    app.click("Отмена", root=app.app_root())
+    app.click_menu_item("Delete")
+    app.click("Cancel", root=app.app_root())
     time.sleep(1)
     assert app.exists("gamma.log"), "the deletion was cancelled — the file must survive"
 
     _open_menu_on(app, "gamma.log")
-    app.click_menu_item("Переместить в другую панель…")
+    app.click_menu_item("Move to the other panel…")
     _confirm_move(app)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "the file was never moved")
 
 
 # --- links ------------------------------------------------------------------------
 
-SYMLINK_ITEM = "Создать символическую ссылку…"
-HARD_LINK_ITEM = "Создать жёсткую ссылку…"
-SYMLINK_TITLE = "Создать символическую ссылку"
-HARD_LINK_TITLE = "Создать жёсткую ссылку"
+SYMLINK_ITEM = "Make a symbolic link…"
+HARD_LINK_ITEM = "Make a hard link…"
+SYMLINK_TITLE = "Make a symbolic link"
+HARD_LINK_TITLE = "Make a hard link"
 
 
 def _link_dialog(app, name, item, title):
@@ -5764,7 +5800,7 @@ def _link_dialog(app, name, item, title):
 
 
 def _create_button(app, dialog):
-    return app.find("push button", "Создать", root=dialog)
+    return app.find("push button", "Create", root=dialog)
 
 
 @NEEDS_KEYBOARD
@@ -5773,9 +5809,9 @@ def test_a_symbolic_link_goes_into_the_other_panel_holding_the_files_path(app):
     the link will hold; made, the link holds just that."""
     _right_panel_into_subdir(app)
     dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
-    assert app.find("label", 'Где создать символическую ссылку на файл "gamma.log":', root=dialog)
-    _verdict_says(app, dialog, f"Путь в ссылке: {app.path('gamma.log')}")
-    app.click("Создать", root=dialog)
+    assert app.find("label", 'Where to make a symbolic link to the file "gamma.log":', root=dialog)
+    _verdict_says(app, dialog, f"Path in the link: {app.path('gamma.log')}")
+    app.click("Create", root=dialog)
     app.wait_for_dialog_closed(SYMLINK_TITLE)
     _wait_until(lambda: app.lexists("subdir", "gamma.log"), "no link was made")
     assert os.readlink(app.path("subdir", "gamma.log")) == app.path("gamma.log")
@@ -5786,29 +5822,29 @@ def test_a_symbolic_link_goes_into_the_other_panel_holding_the_files_path(app):
 def test_a_relative_path_is_shown_before_the_link_is_made_and_kept_for_next_time(app):
     _right_panel_into_subdir(app)
     dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
-    assert not _checked(_option(app, dialog, "Относительный путь"))
-    _flip_option(app, dialog, "Относительный путь")
-    _verdict_says(app, dialog, "Путь в ссылке: ../gamma.log")
+    assert not _checked(_option(app, dialog, "Relative path"))
+    _flip_option(app, dialog, "Relative path")
+    _verdict_says(app, dialog, "Path in the link: ../gamma.log")
     _wait_until(lambda: app.get_setting("link-relative") == "true", "the switch was not kept")
-    app.click("Создать", root=dialog)
+    app.click("Create", root=dialog)
     app.wait_for_dialog_closed(SYMLINK_TITLE)
     _wait_until(lambda: app.lexists("subdir", "gamma.log"), "no link was made")
     assert os.readlink(app.path("subdir", "gamma.log")) == "../gamma.log"
 
     app.press("Home")
     dialog = _link_dialog(app, "alpha.txt", SYMLINK_ITEM, SYMLINK_TITLE)
-    _verdict_says(app, dialog, "Путь в ссылке: ../alpha.txt")
-    assert _checked(_option(app, dialog, "Относительный путь"))
-    app.click("Отмена", root=dialog)
+    _verdict_says(app, dialog, "Path in the link: ../alpha.txt")
+    assert _checked(_option(app, dialog, "Relative path"))
+    app.click("Cancel", root=dialog)
 
 
 @NEEDS_KEYBOARD
 def test_a_hard_link_is_the_same_file_and_ctrl_z_takes_it_away(app):
     _right_panel_into_subdir(app)
     dialog = _link_dialog(app, "gamma.log", HARD_LINK_ITEM, HARD_LINK_TITLE)
-    assert app.find("label", 'Где создать жёсткую ссылку на файл "gamma.log":', root=dialog)
+    assert app.find("label", 'Where to make a hard link to the file "gamma.log":', root=dialog)
     assert _options(app, dialog) == [], "a hard link has no options"
-    app.click("Создать", root=dialog)
+    app.click("Create", root=dialog)
     app.wait_for_dialog_closed(HARD_LINK_TITLE)
     _wait_until(lambda: app.exists("subdir", "gamma.log"), "no link was made")
     assert os.stat(app.path("subdir", "gamma.log")).st_ino == os.stat(app.path("gamma.log")).st_ino
@@ -5816,7 +5852,7 @@ def test_a_hard_link_is_the_same_file_and_ctrl_z_takes_it_away(app):
     _undo(app)
     _wait_until(lambda: not app.lexists("subdir", "gamma.log"), "Ctrl+Z left the link")
     assert app.exists("gamma.log")
-    assert app.find("label", "Удалена 1 ссылка")
+    assert app.find("label", "1 link removed")
 
 
 @NEEDS_KEYBOARD
@@ -5835,29 +5871,29 @@ def test_links_are_made_as_an_operation_and_stopped_halfway_are_taken_away():
         dialog = app.wait_for_dialog(SYMLINK_TITLE)
         button = _create_button(app, dialog)
         _wait_until(lambda: _sensitive(button), "the links were never let through")
-        app.click("Создать", root=dialog)
+        app.click("Create", root=dialog)
 
         def made():
             return sorted(name for name in os.listdir(app.path("subdir")) if name != "inside.txt")
 
         buttons = app.open_operations()
-        title = "Создание 60 ссылок"
-        assert f"Отменить: {title}" in buttons, buttons
-        _counted(app, "Создано ")
+        title = "Making 60 links"
+        assert f"Cancel the operation: {title}" in buttons, buttons
+        _counted(app, "Made ")
         # Eight, for the undoing of them to last until the list is looked at.
         _wait_until(lambda: len(made()) >= 8, "the links are not being made")
-        app.click_operation("Отменить", title)
+        app.click_operation("Cancel the operation", title)
         app.wait_for_operations_done()
         links = made()
         assert 8 <= len(links) < 60, f"{len(links)} links were made"
         assert all(os.path.islink(app.path("subdir", name)) for name in links)
-        said = f"Создание ссылок остановлено: создано {len(links)} из 60"
+        said = f"Making the links stopped: {len(links)} of 60 made"
         _wait_until(lambda: said in _labels_in_the_list(app), "no toast said how far it got")
 
         _wait_until(lambda: app.operations_button() is None, "the operations' list never went")
         app.press("z", mods=["ctrl"])
         buttons = app.open_operations()
-        assert any(name.startswith("Отменить: Удаление ") and name.endswith((" ссылок", " ссылки"))
+        assert any(name.startswith("Cancel the operation: Deleting ") and name.endswith((" links", " link"))
                    for name in buttons), buttons
         _wait_until(lambda: made() == [], "not all the links were taken away", timeout=60)
         assert sorted(os.listdir(app.path("heap"))) == SIXTY
@@ -5871,20 +5907,20 @@ def test_a_name_taken_or_another_disk_refuses_the_link(app):
         handle.write("already there")
     _right_panel_into_subdir(app)
     dialog = _link_dialog(app, "gamma.log", SYMLINK_ITEM, SYMLINK_TITLE)
-    _verdict_says(app, dialog, 'В этой папке уже есть "gamma.log"')
+    _verdict_says(app, dialog, '"gamma.log" is already in this folder')
     assert not _sensitive(_create_button(app, dialog))
     app.type_into(_destination_field(app, dialog), "gamma-link.log")
-    _verdict_says(app, dialog, f'Под именем "gamma-link.log"\nПуть в ссылке: {app.path("gamma.log")}')
+    _verdict_says(app, dialog, f'Under the name "gamma-link.log"\nPath in the link: {app.path("gamma.log")}')
     _wait_until(lambda: _sensitive(_create_button(app, dialog)), "still greyed")
-    app.click("Отмена", root=dialog)
+    app.click("Cancel", root=dialog)
     app.wait_for_dialog_closed(SYMLINK_TITLE)
     assert open(app.path("subdir", "gamma.log")).read() == "already there"
 
     dialog = _link_dialog(app, "gamma.log", HARD_LINK_ITEM, HARD_LINK_TITLE)
     app.type_into(_destination_field(app, dialog), "/dev/shm")
-    _verdict_says(app, dialog, "Жёсткую ссылку можно создать только на том же диске, где лежит файл")
+    _verdict_says(app, dialog, "A hard link can only be made on the same disk as the file")
     assert not _sensitive(_create_button(app, dialog))
-    app.click("Отмена", root=dialog)
+    app.click("Cancel", root=dialog)
 
 
 @NEEDS_KEYBOARD
@@ -5894,11 +5930,11 @@ def test_a_folder_gets_a_symbolic_link_beside_it_and_no_hard_one(app):
     assert SYMLINK_ITEM in texts and HARD_LINK_ITEM not in texts
     app.click_menu_item(SYMLINK_ITEM)
     dialog = app.wait_for_dialog(SYMLINK_TITLE)
-    assert app.find("label", 'Где создать символическую ссылку на папку "subdir":', root=dialog)
-    _verdict_says(app, dialog, "Источник и приёмник — одна и та же папка")
+    assert app.find("label", 'Where to make a symbolic link to the folder "subdir":', root=dialog)
+    _verdict_says(app, dialog, "The source and the target are the same folder")
     app.type_into(_destination_field(app, dialog), "subdir-link")
-    _verdict_says(app, dialog, f'Под именем "subdir-link"\nПуть в ссылке: {app.path("subdir")}')
-    app.click("Создать", root=dialog)
+    _verdict_says(app, dialog, f'Under the name "subdir-link"\nPath in the link: {app.path("subdir")}')
+    app.click("Create", root=dialog)
     _wait_until(lambda: app.lexists("subdir-link"), "no link was made")
     assert os.readlink(app.path("subdir-link")) == app.path("subdir")
 
@@ -5922,13 +5958,13 @@ def test_an_application_started_from_here_is_handed_an_activation_token():
 def test_open_and_open_with_hand_the_file_to_an_application():
     with App(files=["a.txt"], apps=FAKE_VIEWER) as app:
         _open_menu_on(app, "a.txt")
-        app.click_menu_item("Открыть")
+        app.click_menu_item("Open")
         assert app.wait_for_opened("fake") == [app.path("a.txt")]
 
         _open_menu_on(app, "a.txt")
-        app.click_menu_item("Открыть с помощью")
+        app.click_menu_item("Open with")
         _wait_until(lambda: "Fake Viewer" in app.menu_texts(), "the submenu never opened")
-        assert "Другое приложение…" in app.menu_texts()
+        assert "Other application…" in app.menu_texts()
         app.click_menu_item("Fake Viewer")
         _wait_until(
             lambda: app.wait_for_opened("fake") == [app.path("a.txt")] * 2,
@@ -5945,23 +5981,23 @@ def test_open_asks_before_it_opens_many_files():
         app.focus_row("1.txt")
         app.press("a", mods=["ctrl"])
         app.open_context_menu()
-        app.click_menu_item("Открыть")
-        app.wait_for_dialog("Открыть 6 файлов?")
+        app.click_menu_item("Open")
+        app.wait_for_dialog("Open 6 files?")
         app.press("Escape")
-        app.wait_for_dialog_closed("Открыть 6 файлов?")
+        app.wait_for_dialog_closed("Open 6 files?")
         time.sleep(1)
         assert not os.path.exists(app.opened("fake")), "Escape opened them"
 
         app.open_context_menu()
-        app.click_menu_item("Открыть")
-        app.click("Открыть", root=app.wait_for_dialog("Открыть 6 файлов?"))
+        app.click_menu_item("Open")
+        app.click("Open", root=app.wait_for_dialog("Open 6 files?"))
         every = [app.path(name) for name in names]
         _wait_until(lambda: sorted(app.wait_for_opened("fake")) == every, "not all of the six were opened")
 
         app.focus_row("6.txt")
         app.mark_current_row()
         app.open_context_menu()
-        app.click_menu_item("Открыть")
+        app.click_menu_item("Open")
         _wait_until(lambda: sorted(app.wait_for_opened("fake")) == sorted(every + every[:5]), "the five were not opened")
         assert app.window_titles() == [""], f"five were asked about: {app.window_titles()}"
 
@@ -5980,7 +6016,7 @@ def test_copying_the_path_puts_it_on_the_clipboard(app):
 
     app.press("Home")
     app.open_context_menu()
-    app.click_menu_item("Копировать путь")
+    app.click_menu_item("Copy the path")
     app.wait_for_menu_closed()
     app.press("l", mods=["ctrl"])
     app.press("v", mods=["ctrl"])
@@ -5995,10 +6031,10 @@ def test_inside_an_archive_the_items_that_write_are_greyed_out(app_with_archive)
     app = app_with_archive
     _enter_the_archive(app)
     sensitive = {item.text: item.sensitive for item in _open_menu_on(app, "top.txt")}
-    assert not sensitive["Переименовать…"]
-    assert not sensitive["Удалить"]
-    assert not sensitive["Переместить в другую панель…"]
-    assert sensitive["Копировать в другую панель…"]
+    assert not sensitive["Rename…"]
+    assert not sensitive["Delete"]
+    assert not sensitive["Move to the other panel…"]
+    assert sensitive["Copy to the other panel…"]
 
 
 def _fake_terminal(tmp_path):
@@ -6026,7 +6062,7 @@ def test_f9_and_the_menu_open_a_terminal_in_the_folder(tmp_path):
         app.press("F9")
         _wait_until(ran_in.exists, "the terminal never ran")
         _open_menu_on(app, "sub")
-        app.click_menu_item("Открыть в терминале")
+        app.click_menu_item("Open in a terminal")
         _wait_until(
             lambda: ran_in.read_text().splitlines() == [app.home, app.path("sub")],
             f"the terminal ran in {ran_in.read_text().splitlines()}",
@@ -6045,7 +6081,7 @@ def test_a_terminal_that_cannot_start_is_reported():
         app.press("F9")
         _wait_until(
             lambda: any(
-                label.get_name().startswith("Не удалось запустить терминал: ")
+                label.get_name().startswith("Could not start the terminal: ")
                 for label in app.find_all("label")
             ),
             "no toast said the terminal would not start",
@@ -6071,18 +6107,18 @@ def test_alt_enter_shows_the_properties_of_a_file():
     with App(files={"a.txt": "hello"}, modes={"a.txt": 0o640}) as app:
         app.focus_row("a.txt")
         app.press("Return", mods=["alt"])
-        title = "Свойства «a.txt»"
-        assert _property(app, title, "Размер") == "5 байт"
-        assert _property(app, title, "Тип").endswith("(text/plain)")
+        title = 'Properties of "a.txt"'
+        assert _property(app, title, "Size") == "5 bytes"
+        assert _property(app, title, "Type").endswith("(text/plain)")
         # The permissions are the editor's, which shows them as a number too.
         import gi
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi
 
         window = app.wait_for_dialog(title)
-        number = app.find("text", root=app.find("list item", "Числом Числом", root=window, depth=40))
+        number = app.find("text", root=app.find("list item", "As a number As a number", root=window, depth=40))
         _wait_until(lambda: Atspi.Text.get_text(number, 0, -1) == "640", "the number is not 640")
-        assert _property(app, title, "Расположение") == app.home
+        assert _property(app, title, "Location") == app.home
         app.press("Escape")
         app.wait_for_dialog_closed(title)
 
@@ -6093,11 +6129,11 @@ def test_a_folders_properties_count_what_is_in_it():
     the background while the window is up."""
     with App(files={"box/a": "12", "box/b": "345", "box/inner/c": "6"}) as app:
         _open_menu_on(app, "box")
-        app.click_menu_item("Свойства")
-        title = "Свойства «box»"
+        app.click_menu_item("Properties")
+        title = 'Properties of "box"'
         _wait_until(
-            lambda: _property(app, title, "Содержимое") == "4 объекта, 6 байт",
-            f"the count reads {_property(app, title, 'Содержимое')!r}",
+            lambda: _property(app, title, "Contents") == "4 items, 6 bytes",
+            f"the count reads {_property(app, title, "Contents")!r}",
         )
 
 
@@ -6110,10 +6146,10 @@ def test_with_nothing_selected_the_properties_are_the_folders():
         app.wait_for_file_in_panel("a.txt")
         app.press("Home")
         app.open_context_menu()
-        app.click_menu_item("Свойства")
-        title = "Свойства «box»"
+        app.click_menu_item("Properties")
+        title = 'Properties of "box"'
         _wait_until(
-            lambda: _property(app, title, "Содержимое") == "1 объект, 5 байт",
+            lambda: _property(app, title, "Contents") == "1 item, 5 bytes",
             "the folder's own contents were not counted",
         )
 
@@ -6138,14 +6174,14 @@ def test_the_properties_change_permissions_by_box_and_by_number():
     with App(files=["a.txt"], modes={"a.txt": 0o640}) as app:
         app.focus_row("a.txt")
         app.press("Return", mods=["alt"])
-        window = app.wait_for_dialog("Свойства «a.txt»")
+        window = app.wait_for_dialog('Properties of "a.txt"')
 
-        app.tab_to(_permission_box(app, window, "Для группы", "Запись"))
+        app.tab_to(_permission_box(app, window, "For the group", "Write"))
         app.press("space")
         _wait_until(lambda: _mode(app, "a.txt") == 0o660, f"the mode is {oct(_mode(app, 'a.txt'))}")
         _wait_until(lambda: app.row_cells("a.txt")[4] == "-rw-rw----", "the panel did not follow")
 
-        number = app.find("text", root=app.find("list item", "Числом Числом", root=window, depth=40))
+        number = app.find("text", root=app.find("list item", "As a number As a number", root=window, depth=40))
         app.tab_to(number)
         app.press("BackSpace", times=3)
         for digit in "600":
@@ -6165,9 +6201,9 @@ def test_a_bit_two_files_differ_in_is_half_set_and_one_click_evens_it_out():
         app.mark_current_row()
         app.mark_current_row()
         app.press("Return", mods=["alt"])
-        window = app.wait_for_dialog("Свойства: 2 объекта")
-        assert _property(app, "Свойства: 2 объекта", "Расположение") == app.home
-        box = _permission_box(app, window, "Для группы", "Запись")
+        window = app.wait_for_dialog("Properties of 2 items")
+        assert _property(app, "Properties of 2 items", "Location") == app.home
+        box = _permission_box(app, window, "For the group", "Write")
         _wait_until(
             lambda: box.get_state_set().contains(Atspi.StateType.INDETERMINATE),
             "the box is not half-set",
@@ -6186,14 +6222,14 @@ def _contents_box(app, dialog, group, row, label):
     folders' first."""
     rows = [node for node in app.find_all("list item", root=dialog, depth=40) if node.get_name() == row]
     assert len(rows) == 2, f"rows named {row!r}: {len(rows)}"
-    kind = ["Вложенные папки", "Вложенные файлы"].index(group)
+    kind = ["Folders inside", "Files inside"].index(group)
     return app.find("check box", label, root=rows[kind], depth=6)
 
 
 @NEEDS_KEYBOARD
 def test_a_folders_contents_change_only_in_the_boxes_set_or_cleared():
     """Every box starts with a dash, which leaves each one as it was — a program inside
-    keeps its running, which one mode for every file took away — and "Применить" does
+    keeps its running, which one mode for every file took away — and "Apply" does
     nothing until a box is set or cleared. A box goes round: set, cleared, the dash again.
     The folder itself keeps its own."""
     with App(
@@ -6201,21 +6237,21 @@ def test_a_folders_contents_change_only_in_the_boxes_set_or_cleared():
         modes={"box": 0o750, "box/inner": 0o700, "box/f": 0o600, "box/run.sh": 0o700, "box/inner/g": 0o600},
     ) as app:
         _open_menu_on(app, "box")
-        app.click_menu_item("Свойства")
-        window = app.wait_for_dialog("Свойства «box»")
-        app.click("К содержимому…", root=window, depth=40)
-        dialog = app.wait_for_dialog("Права содержимого «box»")
-        apply = app.find("push button", "Применить", root=dialog, depth=20)
+        app.click_menu_item("Properties")
+        window = app.wait_for_dialog('Properties of "box"')
+        app.click("To the contents…", root=window, depth=40)
+        dialog = app.wait_for_dialog('Permissions of the contents of "box"')
+        apply = app.find("push button", "Apply", root=dialog, depth=20)
         assert not _sensitive(apply), "there is something to apply before a box is touched"
 
-        for group, label in [("Вложенные папки", "Чтение"), ("Вложенные папки", "Вход"), ("Вложенные файлы", "Чтение")]:
-            box = _contents_box(app, dialog, group, "Для группы", label)
+        for group, label in [("Folders inside", "Read"), ("Folders inside", "Enter"), ("Files inside", "Read")]:
+            box = _contents_box(app, dialog, group, "For the group", label)
             assert _has_state(box, "INDETERMINATE"), f"{group}: {label} does not start with its dash"
             app.tab_to(box)
             app.press("space")
             _wait_until(lambda: _has_state(box, "CHECKED"), f"{group}: {label} was not set")
 
-        round_trip = _contents_box(app, dialog, "Вложенные файлы", "Для остальных", "Запись")
+        round_trip = _contents_box(app, dialog, "Files inside", "For others", "Write")
         app.tab_to(round_trip)
         app.press("space")
         _wait_until(lambda: _has_state(round_trip, "CHECKED"), "the first press did not set the box")
@@ -6228,9 +6264,9 @@ def test_a_folders_contents_change_only_in_the_boxes_set_or_cleared():
         _wait_until(lambda: _has_state(round_trip, "INDETERMINATE"), "the third press did not bring the dash back")
 
         assert _sensitive(apply)
-        app.click("Применить", root=dialog, depth=20)
+        app.click("Apply", root=dialog, depth=20)
         _wait_until(
-            lambda: "Изменено: 4. Не удалось: 0." in app.secondary_window_labels(depth=40),
+            lambda: "Changed: 4. Failed: 0." in app.secondary_window_labels(depth=40),
             f"the dialog says {app.secondary_window_labels(depth=40)}",
         )
         assert _mode(app, "box") == 0o750
@@ -6239,8 +6275,8 @@ def test_a_folders_contents_change_only_in_the_boxes_set_or_cleared():
         assert _mode(app, "box", "run.sh") == 0o740, "the program lost its running"
         assert _mode(app, "box", "inner", "g") == 0o640
         app.press("Escape")
-        app.wait_for_dialog_closed("Права содержимого «box»")
-        assert "Свойства «box»" in app.window_titles(), "Escape closed the properties behind it too"
+        app.wait_for_dialog_closed('Permissions of the contents of "box"')
+        assert 'Properties of "box"' in app.window_titles(), "Escape closed the properties behind it too"
 
 
 # --- checksums ----------------------------------------------------------------------
@@ -6257,7 +6293,7 @@ def _open_checksums(app, title, name=None):
         app.open_context_menu()
     else:
         _open_menu_on(app, name)
-    app.click_menu_item("Контрольная сумма…")
+    app.click_menu_item("Checksum…")
     return app.wait_for_dialog(title)
 
 
@@ -6273,7 +6309,7 @@ def _wait_for_text(app, text, what):
 def test_the_checksum_of_a_file_is_shown_in_the_algorithm_chosen_last():
     """SHA-256 at first; MD5 once its toggle is pressed, which the next window starts in."""
     with App(files={"abc.txt": "abc"}) as app:
-        title = "Контрольная сумма «abc.txt»"
+        title = 'Checksum of "abc.txt"'
         window = _open_checksums(app, title, "abc.txt")
         _wait_for_text(app, SHA256_ABC, "no SHA-256")
         app.find("toggle button", "MD5", root=window, depth=DIALOG_DEPTH).do_action(0)
@@ -6298,10 +6334,10 @@ def test_the_checksums_of_the_marks_say_what_could_not_be_read():
         for _ in range(3):
             app.mark_current_row()
         assert app.marked_rows() == ["abc.txt", "broken.link", "pipe"]
-        _open_checksums(app, "Контрольные суммы 3 файлов")
+        _open_checksums(app, "Checksums of 3 files")
         _wait_for_text(app, SHA256_ABC, "no digest of the file")
-        _wait_for_text(app, "Ссылка, которая никуда не ведёт", "the link said nothing")
-        _wait_for_text(app, "Это не обычный файл", "the FIFO said nothing")
+        _wait_for_text(app, "A link that leads nowhere", "the link said nothing")
+        _wait_for_text(app, "Not a regular file", "the FIFO said nothing")
 
 
 
@@ -6320,16 +6356,16 @@ def test_a_checksum_copied_by_its_button_matches_when_pasted_to_compare():
     """The copy button puts the digest on the clipboard, Ctrl+V in the field below puts it
     back, and the window says the two are one."""
     with App(files={"abc.txt": "abc"}) as app:
-        window = _open_checksums(app, "Контрольная сумма «abc.txt»", "abc.txt")
+        window = _open_checksums(app, 'Checksum of "abc.txt"', "abc.txt")
         _wait_for_text(app, SHA256_ABC, "no SHA-256")
-        copy = app.find("push button", "Скопировать контрольную сумму «abc.txt»", root=window, depth=DIALOG_DEPTH)
+        copy = app.find("push button", 'Copy the checksum of "abc.txt"', root=window, depth=DIALOG_DEPTH)
         assert copy.do_action(0)
         # The click is carried out a moment after AT-SPI answers; pasted before that, the
         # clipboard held nothing yet.
-        _wait_for_text(app, "Контрольная сумма скопирована", "no word that it was copied")
-        app.tab_to(app.find("text", "Сравнить с", root=window, depth=DIALOG_DEPTH))
+        _wait_for_text(app, "The checksum is copied", "no word that it was copied")
+        app.tab_to(app.find("text", "Compare with", root=window, depth=DIALOG_DEPTH))
         app.press("v", mods=["ctrl"])
-        _wait_for_text(app, "Контрольные суммы совпадают", "the pasted digest did not match")
+        _wait_for_text(app, "The checksums match", "the pasted digest did not match")
 
 
 @NEEDS_KEYBOARD
@@ -6337,17 +6373,17 @@ def test_a_digest_pasted_to_compare_picks_its_algorithm():
     """An MD5 pasted while the window reads SHA-256 switches it to MD5, toggle and all, and
     is remembered; a digest that is not the file's, or text that is no digest, says so."""
     with App(files={"abc.txt": "abc"}) as app:
-        window = _open_checksums(app, "Контрольная сумма «abc.txt»", "abc.txt")
-        field = app.find("text", "Сравнить с", root=window, depth=DIALOG_DEPTH)
+        window = _open_checksums(app, 'Checksum of "abc.txt"', "abc.txt")
+        field = app.find("text", "Compare with", root=window, depth=DIALOG_DEPTH)
         app.type_into(field, f"{MD5_ABC.upper()}  abc.txt")
-        _wait_for_text(app, "Контрольные суммы совпадают", "the MD5 did not match")
+        _wait_for_text(app, "The checksums match", "the MD5 did not match")
         assert _pressed_algorithm(app, window) == ["MD5"]
         assert app.get_setting("checksum-algorithm") == "'md5'"
 
         app.type_into(field, MD5_ABC[:-1] + "0")
-        _wait_for_text(app, "Контрольные суммы не совпадают", "a wrong digest matched")
+        _wait_for_text(app, "The checksums differ", "a wrong digest matched")
         app.type_into(field, "not a digest")
-        _wait_for_text(app, "Это не контрольная сумма", "text that is no digest was taken for one")
+        _wait_for_text(app, "This is not a checksum", "text that is no digest was taken for one")
 
 
 @NEEDS_KEYBOARD
@@ -6356,12 +6392,12 @@ def test_of_several_files_the_one_a_pasted_digest_is_of_is_named():
         app.focus_row("abc.txt")
         app.mark_current_row()
         app.mark_current_row()
-        window = _open_checksums(app, "Контрольные суммы 2 файлов")
-        field = app.find("text", "Сравнить с", root=window, depth=DIALOG_DEPTH)
+        window = _open_checksums(app, "Checksums of 2 files")
+        field = app.find("text", "Compare with", root=window, depth=DIALOG_DEPTH)
         app.type_into(field, SHA256_ABC)
-        _wait_for_text(app, "Совпадает с «abc.txt»", "the file was not named")
+        _wait_for_text(app, 'Matches "abc.txt"', "the file was not named")
         app.type_into(field, SHA256_ABC[:-1] + "0")
-        _wait_for_text(app, "Не совпадает ни с одним файлом", "a wrong digest matched a file")
+        _wait_for_text(app, "Matches none of the files", "a wrong digest matched a file")
 
 
 @NEEDS_KEYBOARD
@@ -6382,15 +6418,15 @@ def test_the_checksums_are_saved_as_sha256sum_writes_them(monkeypatch):
         app.press("Return")
         app.wait_for_file_in_panel("abc.txt")
         app.press("a", mods=["ctrl"])
-        window = _open_checksums(app, "Контрольные суммы 2 файлов")
+        window = _open_checksums(app, "Checksums of 2 files")
         _wait_for_text(app, SHA256_ABC, "no SHA-256")
-        app.click("Сохранить…", root=window, depth=DIALOG_DEPTH)
-        chooser = app.wait_for_dialog("Сохранить контрольные суммы")
+        app.click("Save…", root=window, depth=DIALOG_DEPTH)
+        chooser = app.wait_for_dialog("Save the checksums")
         app.press("Return")
-        app.wait_for_dialog_closed("Сохранить контрольные суммы")
+        app.wait_for_dialog_closed("Save the checksums")
         saved = app.path("box", "box.sha256")
         # Said once it is written: the file is there, and empty, a moment before.
-        _wait_for_text(app, f"Контрольные суммы сохранены в «{saved}»", "no word of where")
+        _wait_for_text(app, f'The checksums are saved to "{saved}"', "no word of where")
         with open(saved) as text:
             assert text.read().splitlines()[0] == f"{SHA256_ABC}  abc.txt"
         if shutil.which("sha256sum"):
@@ -6399,15 +6435,15 @@ def test_the_checksums_are_saved_as_sha256sum_writes_them(monkeypatch):
 
         # And the window checks by what it saved. Closed as its X closes it: on Wayland
         # the keyboard comes back to it a moment after the chooser has gone.
-        app.close_dialog_gracefully("Контрольные суммы 2 файлов")
-        app.wait_for_dialog_closed("Контрольные суммы 2 файлов")
+        app.close_dialog_gracefully("Checksums of 2 files")
+        app.wait_for_dialog_closed("Checksums of 2 files")
         app.wait_for_file_in_panel("box.sha256")
         # The menu key's menu is the marks' while there are any.
         app.press("a", mods=["ctrl", "shift"])
         _open_menu_on(app, "box.sha256")
-        app.click_menu_item("Проверить контрольные суммы")
-        app.wait_for_dialog("Проверка по «box.sha256»")
-        _wait_for_text(app, "Все 2 файла совпадают", "the saved list did not check")
+        app.click_menu_item("Verify the checksums")
+        app.wait_for_dialog('Checking by "box.sha256"')
+        _wait_for_text(app, "All 2 files match", "the saved list did not check")
 
 
 @NEEDS_KEYBOARD
@@ -6422,22 +6458,22 @@ def test_the_files_a_list_names_are_checked_against_it():
     )
     with App(files={"abc.txt": "abc", "changed.txt": "abd", "SHA256SUMS": listing}) as app:
         _open_menu_on(app, "abc.txt")
-        assert "Проверить контрольные суммы" not in app.menu_texts()
+        assert "Verify the checksums" not in app.menu_texts()
         app.press("Escape")
         app.wait_for_menu_closed()
 
         _open_menu_on(app, "SHA256SUMS")
-        app.click_menu_item("Проверить контрольные суммы")
-        app.wait_for_dialog("Проверка по «SHA256SUMS»")
+        app.click_menu_item("Verify the checksums")
+        app.wait_for_dialog('Checking by "SHA256SUMS"')
         for line in [
-            "1 файл совпадает",
-            "1 файл не совпадает",
-            "1 файл не найден",
-            "1 строку списка не удалось разобрать",
+            "1 file matches",
+            "1 file does not match",
+            "1 file is not found",
+            "1 line of the list was not understood",
         ]:
             _wait_for_text(app, line, f"the summary does not say {line!r}")
         texts = app.secondary_window_labels(depth=DIALOG_DEPTH)
-        assert "sub/gone.txt" in texts and "Не найден" in texts
+        assert "sub/gone.txt" in texts and "Not found" in texts
 
 # --- quick search -------------------------------------------------------------------
 
@@ -6593,14 +6629,14 @@ def test_the_keyboard_comes_back_to_a_list_that_changed_behind_a_window(behind, 
                 _open_history(app)
             else:
                 app.press("F8")
-                app.find("push button", "Отмена", root=app.app_root())
+                app.find("push button", "Cancel", root=app.app_root())
             change()
             _wait_until(expected, "the list did not follow the change")
             if behind == "history":
-                app.close_dialog_gracefully("История")
-                app.wait_for_dialog_closed("История")
+                app.close_dialog_gracefully("History")
+                app.wait_for_dialog_closed("History")
             else:
-                app.click("Отмена", root=app.app_root())
+                app.click("Cancel", root=app.app_root())
 
         def grow():
             with open(app.path("b.txt"), "a") as file:
@@ -6626,7 +6662,7 @@ def test_a_folder_deleted_under_the_panel_leads_up_to_where_it_was():
         _wait_for_path(app, os.path.join(app.home, "sub"))
         shutil.rmtree(os.path.join(app.home, "sub"))
         _wait_for_path(app, app.home)
-        assert app.find("label", 'Папки "sub" больше нет') is not None
+        assert app.find("label", 'The folder "sub" is no longer there') is not None
 
 
 @NEEDS_KEYBOARD
@@ -6640,14 +6676,14 @@ def test_a_toast_and_the_properties_show_a_name_that_looks_like_markup():
         _wait_for_path(app, app.path(folder))
         app.focus_row("a.txt")
         app.press("Return", mods=["alt"])
-        title = "Свойства «a.txt»"
-        assert _property(app, title, "Расположение") == app.path(folder)
+        title = 'Properties of "a.txt"'
+        assert _property(app, title, "Location") == app.path(folder)
         app.press("Escape")
         app.wait_for_dialog_closed(title)
 
         shutil.rmtree(app.path(folder))
         _wait_for_path(app, app.home)
-        assert app.find("label", f'Папки "{folder}" больше нет') is not None
+        assert app.find("label", f'The folder "{folder}" is no longer there') is not None
 
 
 # --- drag and drop ------------------------------------------------------------------
@@ -6726,8 +6762,8 @@ def test_the_setting_asks_before_moving_as_f6_does():
     with App(**DND_LISTING, settings={"drop-move-asks": "true"}) as app:
         geometry = _measure_and_open_dest(app)
         app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1), mods=["shift"])
-        dialog = app.wait_for_dialog("Переместить файлы")
-        app.click("Переместить", root=dialog)
+        dialog = app.wait_for_dialog("Move files")
+        app.click("Move", root=dialog)
         _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
         assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
 
@@ -6742,9 +6778,9 @@ def test_the_setting_asks_before_copying_as_f5_does():
     with App(**DND_LISTING, settings={"drop-asks": "true"}) as app:
         geometry = _measure_and_open_dest(app)
         app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Отмена", root=dialog)
-        app.wait_for_dialog_closed("Копировать файлы")
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Cancel", root=dialog)
+        app.wait_for_dialog_closed("Copy files")
         assert not _in_dest(app, "alpha.txt")
 
 
@@ -6788,7 +6824,7 @@ def test_an_archive_takes_no_drop_and_gives_copies():
             app.row_point(geometry, "top.txt", side=1), app.empty_point(geometry, side=0), button=3
         )
         assert [(item.text, item.sensitive) for item in app.menu_items()] == DROP_MENU_OUT_OF_ARCHIVE
-        app.click_menu_item("Отмена")
+        app.click_menu_item("Cancel")
         app.wait_for_menu_closed()
         assert not os.path.exists(os.path.join(app.home, "top.txt"))
 
@@ -6798,8 +6834,8 @@ def test_an_archive_takes_no_drop_and_gives_copies():
         )
 
 
-DROP_MENU = [("Копировать сюда", True), ("Переместить сюда", True), ("Отмена", True)]
-DROP_MENU_OUT_OF_ARCHIVE = [("Копировать сюда", True), ("Переместить сюда", False), ("Отмена", True)]
+DROP_MENU = [("Copy here", True), ("Move here", True), ("Cancel", True)]
+DROP_MENU_OUT_OF_ARCHIVE = [("Copy here", True), ("Move here", False), ("Cancel", True)]
 
 
 @NEEDS_KEYBOARD
@@ -6822,7 +6858,7 @@ def test_a_right_click_with_shift_offers_delete_permanently():
         geometry = app.row_geometry("box", "alpha.txt")
         with app.hold(["shift"]):
             app.mouse_click(app.row_point(geometry, "gamma.log"), button=3)
-            assert _deleting(app) == ["Удалить безвозвратно"]
+            assert _deleting(app) == ["Delete permanently"]
         app.press("Escape")
         app.wait_for_menu_closed()
 
@@ -6833,7 +6869,7 @@ def test_a_right_button_drag_asks_what_to_do():
         geometry = _measure_and_open_dest(app)
         app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1), button=3)
         assert [(item.text, item.sensitive) for item in app.menu_items()] == DROP_MENU
-        app.click_menu_item("Переместить сюда")
+        app.click_menu_item("Move here")
         _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
         assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
 
@@ -6917,8 +6953,8 @@ def test_ctrl_a_marks_everything_and_ctrl_shift_a_nothing(app):
 
 # Marking a group by its names: Num+, Num− and Num*, as in Total Commander. The rows, in
 # the panel's order: the folder, then the files, case aside.
-MARK_GROUP = "Пометить по шаблону"
-UNMARK_GROUP = "Снять пометки по шаблону"
+MARK_GROUP = "Mark by Pattern"
+UNMARK_GROUP = "Unmark by Pattern"
 GROUP_FILES = ["alpha.txt", "beta.txt", "a1", "a2.log", "Notes.TXT"]
 GROUP_DIRS = ["docs.txt"]
 EVERY_ROW = ["docs.txt", "a1", "a2.log", "alpha.txt", "beta.txt", "Notes.TXT"]
@@ -6955,14 +6991,14 @@ def test_num_plus_marks_the_names_that_fit_the_masks():
         app.mark_current_row()
         dialog, field = _group_dialog(app)
         app.type_into(field, "*")
-        _verdict_says(app, dialog, "Подходят 6 имён")
+        _verdict_says(app, dialog, "6 names fit")
         app.type_into(field, "*.txt")
-        _verdict_says(app, dialog, "Подходят 4 имени")
+        _verdict_says(app, dialog, "4 names fit")
         app.type_into(field, "*.md")
-        _verdict_says(app, dialog, "Ничего не подходит")
-        assert not _sensitive(app.find("push button", "Пометить", root=dialog))
+        _verdict_says(app, dialog, "No name fits")
+        assert not _sensitive(app.find("push button", "Mark", root=dialog))
         app.type_into(field, "*.txt; *.log")
-        _verdict_says(app, dialog, "Подходят 5 имён")
+        _verdict_says(app, dialog, "5 names fit")
         app.press("Return")
         app.wait_for_dialog_closed(MARK_GROUP)
         _marked_are(app, EVERY_ROW)
@@ -6975,24 +7011,24 @@ def test_num_plus_takes_a_regular_expression_and_says_what_is_wrong_with_one():
     the next time."""
     with App(files=GROUP_FILES, dirs=GROUP_DIRS) as app:
         dialog, field = _group_dialog(app)
-        _flip(app, dialog, "Регулярное выражение")
+        _flip(app, dialog, "Regular expression")
         app.type_into(field, "a(")
-        _verdict_says(app, dialog, "Ошибка в регулярном выражении: unclosed group")
-        assert not _sensitive(app.find("push button", "Пометить", root=dialog))
+        _verdict_says(app, dialog, "Not a valid regular expression: unclosed group")
+        assert not _sensitive(app.find("push button", "Mark", root=dialog))
         app.type_into(field, r"^a\d")
-        _verdict_says(app, dialog, "Подходят 2 имени")
-        app.click("Пометить", root=dialog)
+        _verdict_says(app, dialog, "2 names fit")
+        app.click("Mark", root=dialog)
         app.wait_for_dialog_closed(MARK_GROUP)
         _marked_are(app, ["a1", "a2.log"])
         assert app.get_setting("mark-pattern-regex") == "true"
 
         dialog, field = _group_dialog(app)
-        regex = app.find("check box", "Регулярное выражение", root=dialog, depth=DIALOG_DEPTH)
+        regex = app.find("check box", "Regular expression", root=dialog, depth=DIALOG_DEPTH)
         assert _has_state(regex, "CHECKED")
         assert app.field_text(field) == r"^a\d"
-        _flip(app, dialog, "Учитывать регистр")
+        _flip(app, dialog, "Match case")
         app.type_into(field, "TXT$")
-        _verdict_says(app, dialog, "Подходит 1 имя")
+        _verdict_says(app, dialog, "1 name fits")
         app.press("Return")
         _marked_are(app, ["a1", "a2.log", "Notes.TXT"])
 
@@ -7006,7 +7042,7 @@ def test_num_minus_unmarks_the_group_and_num_star_turns_the_marks_over():
         _marked_are(app, EVERY_ROW)
         dialog, field = _group_dialog(app, "KP_Subtract", UNMARK_GROUP)
         app.type_into(field, "*.txt")
-        app.click("Снять пометки", root=dialog)
+        app.click("Unmark", root=dialog)
         app.wait_for_dialog_closed(UNMARK_GROUP)
         _marked_are(app, ["a1", "a2.log"])
 
@@ -7014,8 +7050,8 @@ def test_num_minus_unmarks_the_group_and_num_star_turns_the_marks_over():
         _marked_are(app, ["docs.txt", "alpha.txt", "beta.txt", "Notes.TXT"])
 
         dialog, field = _group_dialog(app, "KP_Subtract", UNMARK_GROUP)
-        _flip(app, dialog, "Только файлы")
-        _verdict_says(app, dialog, "Подходят 3 имени")
+        _flip(app, dialog, "Files only")
+        _verdict_says(app, dialog, "3 names fit")
         app.press("Return")
         _marked_are(app, ["docs.txt"])
         assert app.get_setting("mark-pattern-files-only") == "true"
@@ -7031,13 +7067,13 @@ def test_the_folders_menu_marks_by_pattern_too():
     with App(files=GROUP_FILES, dirs=GROUP_DIRS) as app:
         app.press("Home")
         app.open_context_menu()
-        app.click_menu_item("Обратить пометки")
+        app.click_menu_item("Invert Marks")
         _marked_are(app, EVERY_ROW)
         app.press("a", mods=["ctrl", "shift"])
         _marked_are(app, [])
 
         app.open_context_menu()
-        app.click_menu_item("Пометить по шаблону…")
+        app.click_menu_item("Mark by Pattern…")
         dialog = app.wait_for_dialog(MARK_GROUP)
         app.type_into(app.find("text", root=dialog), "a*")
         app.press("Return")
@@ -7059,8 +7095,8 @@ def test_num_plus_adds_to_nautilus_s_selection():
         app.press("Return")
         app.wait_for_dialog_closed(MARK_GROUP)
         app.press("F5")
-        copy = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=copy)
+        copy = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=copy)
         _wait_until(
             lambda: sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "beta.txt", "gamma.log"],
             f"copied: {sorted(os.listdir(app.path('subdir')))}",
@@ -7087,8 +7123,8 @@ def test_f5_takes_the_marks_and_f3_the_row_under_the_cursor(app):
     app.mark_current_row()
     app.focus_row("gamma.log")
     app.press("F5")
-    dialog = app.wait_for_dialog("Копировать файлы")
-    app.click("Копировать", root=dialog)
+    dialog = app.wait_for_dialog("Copy files")
+    app.click("Copy", root=dialog)
     _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the marked file was not copied")
     app.wait_for_operations_done()
     assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt"]
@@ -7100,7 +7136,7 @@ def test_f5_takes_the_marks_and_f3_the_row_under_the_cursor(app):
     assert app.focused_row() == "gamma.log"
     app.press("F3")
     _wait_until(
-        lambda: any(t.startswith("Просмотр") and "gamma.log" in t for t in app.window_titles()),
+        lambda: any(t.startswith("View") and "gamma.log" in t for t in app.window_titles()),
         f"the viewer did not show gamma.log: {app.window_titles()}",
     )
 
@@ -7147,7 +7183,7 @@ def test_a_row_right_clicked_beside_the_marks_is_the_menus_alone():
         assert app.marked_rows(0) == ["gamma.log"]
 
         app.mouse_click(app.row_point(geometry, "alpha.txt"), button=3)
-        app.click_menu_item("Копировать путь")
+        app.click_menu_item("Copy the path")
         app.wait_for_menu_closed()
         app.press("l", mods=["ctrl"])
         app.press("v", mods=["ctrl"])
@@ -7214,8 +7250,8 @@ def test_nautilus_s_way_selects_with_the_cursor_and_insert_adds_to_it():
         app.press("Insert")
         _wait_until(lambda: app.focused_row() == "gamma.log", f"the keyboard is on {app.focused_row()}")
         app.press("F5")
-        dialog = app.wait_for_dialog("Копировать файлы")
-        app.click("Копировать", root=dialog)
+        dialog = app.wait_for_dialog("Copy files")
+        app.click("Copy", root=dialog)
         _wait_until(lambda: app.exists("subdir", "beta.txt"), "the selection was not copied")
         app.wait_for_operations_done()
         assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "beta.txt"]
@@ -7239,7 +7275,7 @@ def test_the_marks_rows_are_greyed_in_nautilus_s_way():
     with App(files=["a.txt"]) as app:
         window = _open_list_preferences(app)
         rows = []
-        for role, name in [("check box", "Щелчок снимает пометки"), ("toggle button", "Акцент")]:
+        for role, name in [("check box", "A click takes the marks off"), ("toggle button", "Accent")]:
             row = app.find(role, name, root=window, depth=40)
             while row is not None and role_of(row) != "list item":
                 row = row.get_parent()
@@ -7274,18 +7310,18 @@ def test_the_marks_colour_is_picked_from_swatches():
 
     with App(files=["a.txt"]) as app:
         window = _open_list_preferences(app)
-        _wait_until(lambda: pressed() == {"Акцент"}, f"pressed: {pressed()}")
-        assert "Синий" in shown() and "Свой цвет" not in shown()
+        _wait_until(lambda: pressed() == {"Accent"}, f"pressed: {pressed()}")
+        assert "Blue" in shown() and "Custom colour" not in shown()
 
-        assert app.find("toggle button", "Синий", root=window, depth=40).do_action(0)
+        assert app.find("toggle button", "Blue", root=window, depth=40).do_action(0)
         _wait_until(lambda: app.get_setting("mark-color") == "'#3584e4'", app.get_setting("mark-color"))
-        _wait_until(lambda: pressed() == {"Синий"}, f"pressed: {pressed()}")
+        _wait_until(lambda: pressed() == {"Blue"}, f"pressed: {pressed()}")
 
         app.set_setting("mark-color", "'#123456'")
-        _wait_until(lambda: pressed() == {"Свой цвет"}, f"pressed: {pressed()}")
+        _wait_until(lambda: pressed() == {"Custom colour"}, f"pressed: {pressed()}")
         app.set_setting("mark-color", "'accent'")
         _wait_until(
-            lambda: pressed() == {"Акцент"} and "Свой цвет" not in shown(),
+            lambda: pressed() == {"Accent"} and "Custom colour" not in shown(),
             f"pressed: {pressed()}, shown: {shown()}",
         )
 
@@ -7326,15 +7362,15 @@ def _pick(app, typed):
 def test_ctrl_f_and_alt_f7_open_the_search_in_the_panels_folder():
     with App(**SEARCH_TREE) as app:
         dialog = app.open_search()
-        assert app.field_text(app.search_field(dialog, "Искать в")) == app.home
-        app.click("Отмена", root=dialog, depth=DIALOG_DEPTH)
-        app.wait_for_dialog_closed("Поиск файлов")
+        assert app.field_text(app.search_field(dialog, "Look in")) == app.home
+        app.click("Cancel", root=dialog, depth=DIALOG_DEPTH)
+        app.wait_for_dialog_closed("Find Files")
         # Under openbox nothing keeps Alt+F7; GNOME's window manager does, to move a
         # window, and the Wayland run's shell has it freed (wayland-session.sh).
         dialog = app.open_search("F7", ("alt",))
         app.press("Escape")
-        app.wait_for_dialog_closed("Поиск файлов")
-        assert "Папка" not in app.panel_columns(0)
+        app.wait_for_dialog_closed("Find Files")
+        assert "Folder" not in app.panel_columns(0)
 
 
 @NEEDS_KEYBOARD
@@ -7342,14 +7378,14 @@ def test_names_are_found_below_and_the_folder_column_says_where():
     with App(**SEARCH_TREE) as app:
         status = app.search("*.txt")
         # It says where the search began, the path being out of sight.
-        assert status.startswith(f"*.txt в {app.home} · Найдено: 3"), status
-        assert app.panel_columns(0)[:2] == ["Имя", "Папка"]
+        assert status.startswith(f"*.txt in {app.home} · Found: 3"), status
+        assert app.panel_columns(0)[:2] == ["Name", "Folder"]
         assert _names(app) == ["..", "notes.txt", "old.txt", "top.txt"]
         assert app.row_cells("notes.txt")[1] == "src/app"
         assert app.row_cells("old.txt")[1] == "src/deep/er"
         assert app.row_cells("top.txt")[1] == ""
         # The other panel is a folder still.
-        assert "Папка" not in app.panel_columns(1)
+        assert "Folder" not in app.panel_columns(1)
 
 
 @NEEDS_KEYBOARD
@@ -7359,9 +7395,9 @@ def test_the_properties_of_results_from_many_folders_name_none_of_them():
         app.search("*.txt")
         app.press("a", mods=["ctrl"])
         app.press("Return", mods=["alt"])
-        window = app.wait_for_dialog("Свойства: 3 объекта")
+        window = app.wait_for_dialog("Properties of 3 items")
         rows = [row.get_name() for row in app.find_all("list item", root=window, depth=DIALOG_DEPTH)]
-        assert "Содержимое" in rows and "Расположение" not in rows, rows
+        assert "Contents" in rows and "Location" not in rows, rows
 
 
 @NEEDS_KEYBOARD
@@ -7370,18 +7406,18 @@ def test_text_inside_finds_the_files_that_hold_it_case_aside_unless_asked():
         app.search("", text="needle")
         assert _names(app) == ["..", "notes.md", "notes.txt"]
         dialog = app.open_search()
-        app.search("", text="needle", switches=["Учитывать регистр в тексте"], dialog=dialog)
+        app.search("", text="needle", switches=["Match case in the text"], dialog=dialog)
         _wait_until(lambda: _names(app) == ["..", "notes.md"], f"the panel has {_names(app)}")
 
 
 @NEEDS_KEYBOARD
 def test_the_size_and_the_date_narrow_the_search():
     with App(files={**SEARCH_TREE["files"], "big.bin": "x" * (2 << 20)}, mtimes=SEARCH_TREE["mtimes"]) as app:
-        app.search("*.txt", switches=["Изменён"])
+        app.search("*.txt", switches=["Modified"])
         # A month-old file is not of the last 7 days.
         assert _names(app) == ["..", "notes.txt", "top.txt"], _names(app)
         dialog = app.open_search()
-        app.search("", switches=["Изменён", "Размер"], numbers={"Не меньше": 1}, dialog=dialog)
+        app.search("", switches=["Modified", "Size"], numbers={"At least": 1}, dialog=dialog)
         _wait_until(lambda: _names(app) == ["..", "big.bin"], f"the panel has {_names(app)}")
 
 
@@ -7392,25 +7428,25 @@ def test_a_panels_own_button_searches_in_that_panel():
         app.press("s")
         app.press("Return")
         _wait_for_path(app, os.path.join(app.home, "src"), side=1)
-        buttons = [b for b in app.find_all("push button") if b.get_name() == "Найти файлы"]
+        buttons = [b for b in app.find_all("push button") if b.get_name() == "Find files"]
         assert len(buttons) == 2
         buttons[1].do_action(0)
-        dialog = app.wait_for_dialog("Поиск файлов")
-        assert app.field_text(app.search_field(dialog, "Искать в")) == os.path.join(app.home, "src")
+        dialog = app.wait_for_dialog("Find Files")
+        assert app.field_text(app.search_field(dialog, "Look in")) == os.path.join(app.home, "src")
         app.search("*.rs", dialog=dialog)
         assert _names(app, side=1) == ["..", "mod.rs"]
         assert app.row_cells("mod.rs", side=1)[1] == "app"
-        assert "Папка" not in app.panel_columns(0)
+        assert "Folder" not in app.panel_columns(0)
 
 
 @NEEDS_KEYBOARD
 def test_a_folder_that_is_not_there_keeps_the_dialog_up():
     with App(**SEARCH_TREE) as app:
         dialog = app.open_search()
-        app.type_into(app.search_field(dialog, "Искать в"), os.path.join(app.home, "nowhere"))
-        app.click("Найти", root=dialog, depth=DIALOG_DEPTH)
-        assert app.find("label", f"Не найдено: {os.path.join(app.home, 'nowhere')}", root=dialog, depth=DIALOG_DEPTH)
-        assert "Поиск файлов" in app.window_titles()
+        app.type_into(app.search_field(dialog, "Look in"), os.path.join(app.home, "nowhere"))
+        app.click("Find", root=dialog, depth=DIALOG_DEPTH)
+        assert app.find("label", f"Not found: {os.path.join(app.home, 'nowhere')}", root=dialog, depth=DIALOG_DEPTH)
+        assert "Find Files" in app.window_titles()
 
 
 @NEEDS_KEYBOARD
@@ -7420,10 +7456,10 @@ def test_dot_dot_and_the_close_button_lead_back_to_the_folder():
         app.focus_row("..")
         app.press("Return")
         _wait_until(lambda: "src" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
-        assert "Папка" not in app.panel_columns(0)
+        assert "Folder" not in app.panel_columns(0)
         assert app.search_statuses() == []
         app.search("*.txt")
-        app.click("Закрыть результаты")
+        app.click("Close the results")
         _wait_until(lambda: "src" in app.panel_files(0), f"the panel has {app.panel_files(0)}")
         assert app.search_statuses() == []
 
@@ -7434,11 +7470,11 @@ def test_what_is_deleted_from_the_results_leaves_them():
         app.search("*.txt")
         _pick(app, "note")
         app.press("F8")
-        app.click("Удалить", root=app.app_root())
+        app.click("Delete", root=app.app_root())
         _wait_until(lambda: not app.exists("src", "app", "notes.txt"), "the file is still there")
         _wait_until(lambda: "notes.txt" not in app.panel_files(0), f"the panel has {app.panel_files(0)}")
         assert _names(app) == ["..", "old.txt", "top.txt"]
-        assert "Папка" in app.panel_columns(0)
+        assert "Folder" in app.panel_columns(0)
 
 
 @NEEDS_KEYBOARD
@@ -7458,7 +7494,7 @@ def test_a_folder_not_read_on_a_refresh_keeps_its_rows_in_the_results():
             left = [name for name in found if name != "top.txt"]
             _wait_until(lambda: _names(app) == left, f"the panel has {_names(app)}")
             _wait_until(
-                lambda: any("1 папку не удалось прочитать" in status for status in app.search_statuses()),
+                lambda: any("1 folder could not be read" in status for status in app.search_statuses()),
                 f"nothing says a folder was not read: {app.search_statuses()}",
             )
         finally:
@@ -7467,7 +7503,7 @@ def test_a_folder_not_read_on_a_refresh_keeps_its_rows_in_the_results():
         app.press("r", mods=["ctrl"])
         left.remove("notes.txt")
         _wait_until(lambda: _names(app) == left, f"the panel has {_names(app)}")
-        assert not any("не удалось" in status for status in app.search_statuses()), app.search_statuses()
+        assert not any("could not be read" in status for status in app.search_statuses()), app.search_statuses()
 
 
 @NEEDS_KEYBOARD
@@ -7475,13 +7511,13 @@ def test_nothing_is_copied_or_made_into_the_results():
     with App(**SEARCH_TREE) as app:
         app.search("*.txt")
         app.press("F7")
-        assert app.find("label", "Это результаты поиска, а не папка") is not None
-        assert "Создать новую папку" not in app.window_titles()
+        assert app.find("label", "These are search results, not a folder") is not None
+        assert "Create a new folder" not in app.window_titles()
         app.press("Tab")
         _pick(app, "z")
         app.press("F5")
         time.sleep(1)
-        assert "Копировать файлы" not in app.window_titles()
+        assert "Copy files" not in app.window_titles()
 
 
 @NEEDS_KEYBOARD
@@ -7490,7 +7526,7 @@ def test_a_found_file_is_shown_in_its_folder_from_the_menu():
         app.search("*.txt")
         _pick(app, "note")
         app.open_context_menu()
-        app.click_menu_item("Показать в папке")
+        app.click_menu_item("Show in its folder")
         _wait_for_path(app, os.path.join(app.home, "src", "app"))
         _wait_until(lambda: app.focused_row() == "notes.txt", f"the cursor is on {app.focused_row()}")
         assert app.search_statuses() == []
@@ -7526,17 +7562,17 @@ def test_the_dialog_offers_the_searches_asked_for_lately():
         app.search("*.txt")
         app.search("", text="needle")
         dialog = app.open_search()
-        assert app.field_text(app.search_field(dialog, "Текст внутри")) == "needle"
-        past = app.find("toggle button", "Прошлые поиски", root=dialog, depth=DIALOG_DEPTH)
+        assert app.field_text(app.search_field(dialog, "Text inside")) == "needle"
+        past = app.find("toggle button", "Past searches", root=dialog, depth=DIALOG_DEPTH)
         past.do_action(0)
         app.click("*.txt", root=app.app_root(), depth=MENU_DEPTH)
         _wait_until(
-            lambda: app.field_text(app.search_field(dialog, "Имя")) == "*.txt",
+            lambda: app.field_text(app.search_field(dialog, "Name")) == "*.txt",
             "the past search never came back into the fields",
         )
-        assert app.field_text(app.search_field(dialog, "Текст внутри")) == ""
-        app.click("Найти", root=dialog, depth=DIALOG_DEPTH)
-        app.wait_for_dialog_closed("Поиск файлов")
+        assert app.field_text(app.search_field(dialog, "Text inside")) == ""
+        app.click("Find", root=dialog, depth=DIALOG_DEPTH)
+        app.wait_for_dialog_closed("Find Files")
         _wait_until(
             lambda: _names(app) == ["..", "notes.txt", "old.txt", "top.txt"],
             f"the panel has {_names(app)}",
@@ -7584,8 +7620,8 @@ NEEDS_ADMIN = pytest.mark.skipif(
     not ADMIN_INSTALLED,
     reason="gvfs's admin backend (gvfs-backends) is not installed: no lock button",
 )
-ADMIN_OPEN = "Открыть как администратор"
-ADMIN_EDIT = "Изменить как администратор"
+ADMIN_OPEN = "Open as the administrator"
+ADMIN_EDIT = "Edit as the administrator"
 
 
 def _has_state(node, state):
@@ -7655,7 +7691,7 @@ def test_a_folder_the_user_may_not_open_is_offered_to_the_administrator():
             "the toast offered no way in",
         )
         assert any(
-            label.get_name().startswith("Не удалось открыть папку")
+            label.get_name().startswith("Could not open the folder")
             for label in app.find_all("label", depth=POPOVER_DEPTH)
         )
         assert app.panel_path(0) == app.home, "the panel stays where it was"
@@ -7677,7 +7713,7 @@ def _delete_into_the_wastebasket(app, *names):
         app.press("Home")
         app.focus_row(name)
         app.press("F8")
-        app.click("Удалить", root=app.app_root())
+        app.click("Delete", root=app.app_root())
         _wait_until(lambda: not app.exists(name), f"{name} never went")
 
 
@@ -7720,11 +7756,11 @@ def test_what_goes_into_the_wastebasket_is_listed_there_by_its_name():
         app.go_to(WASTEBASKET)
         _wait_for_files(app, ["alpha.txt"])
         assert app.panel_path(0) == WASTEBASKET
-        assert app.volume_label(0) == "Корзина"
-        _bar_says(app, "В корзине 1 элемент")
+        assert app.volume_label(0) == "Wastebasket"
+        _bar_says(app, "1 item in the wastebasket")
         # Where it came from, and the columns only the wastebasket has.
         headers = app.panel_columns(0)
-        assert "Откуда" in headers and "Удалено" in headers, headers
+        assert "Original location" in headers and "Deleted" in headers, headers
         assert app.row_cells("alpha.txt")[1] == app.home
 
 
@@ -7737,11 +7773,11 @@ def test_restoring_puts_an_item_back_and_ctrl_z_takes_it_away_again():
         _wait_for_files(app, ["alpha.txt"])
 
         _open_menu_on(app, "alpha.txt")
-        app.click_menu_item("Восстановить из корзины")
+        app.click_menu_item("Restore from the Wastebasket")
         _wait_until(lambda: app.exists("alpha.txt"), "the file never came back")
         assert _trashed(app) == [] and _infos(app) == []
-        _bar_says(app, "Корзина пуста")
-        assert app.find("label", "Из корзины восстановлен 1 элемент")
+        _bar_says(app, "The wastebasket is empty")
+        assert app.find("label", "1 item restored from the wastebasket")
 
         _undo(app)
         _wait_until(lambda: not app.exists("alpha.txt"), "Ctrl+Z put nothing back into the wastebasket")
@@ -7759,10 +7795,10 @@ def test_the_bars_button_restores_and_a_place_taken_is_said():
         _wait_for_trashed_rows(app, ["alpha.txt", "beta.txt"])
         app.press("a", mods=["ctrl"])
 
-        app.click("Восстановить")
+        app.click("Restore")
         _wait_until(lambda: app.exists("alpha.txt"), "the marked file never came back")
         # After the toasts of the two deletions, which go first.
-        assert app.find("label", 'На его месте уже есть "beta.txt"', timeout=20)
+        assert app.find("label", 'Something called "beta.txt" is in its place already', timeout=20)
         assert _trashed(app) == ["beta.txt"], "the file whose place was taken left the wastebasket"
         with open(app.path("beta.txt")) as fh:
             assert fh.read() == "another"
@@ -7787,7 +7823,7 @@ def _plant_in_the_wastebasket(app, names):
 @NEEDS_KEYBOARD
 @NEEDS_TEST_TRASH
 def test_restoring_what_came_from_nowhere_known_says_so():
-    """An item whose `.trashinfo` is damaged stands in the list, and "Восстановить" said it was
+    """An item whose `.trashinfo` is damaged stands in the list, and "Restore" said it was
     not in the wastebasket any more."""
     with App() as app:
         _plant_in_the_wastebasket(app, ["alpha.txt"])
@@ -7796,8 +7832,8 @@ def test_restoring_what_came_from_nowhere_known_says_so():
         app.go_to(WASTEBASKET)
         _wait_for_trashed_rows(app, ["alpha.txt"])
         app.focus_row("alpha.txt")
-        app.click("Восстановить")
-        said = '"alpha.txt" остаётся в корзине: прежнее место неизвестно'
+        app.click("Restore")
+        said = '"alpha.txt" stays in the wastebasket: where it was before is not known'
         assert app.find("label", said, timeout=20)
         assert _trashed(app) == ["alpha.txt"]
 
@@ -7806,7 +7842,7 @@ def test_restoring_what_came_from_nowhere_known_says_so():
 @NEEDS_TEST_TRASH
 def test_restoring_is_an_operation_that_pauses_and_stops():
     """Restore from the wastebasket in the operations' list, as a permanent deletion goes:
-    counted by the item while it goes, held by "Пауза", stopped by "Отменить" — what it did
+    counted by the item while it goes, held by "Pause", stopped by "Cancel" — what it did
     not reach stays in the wastebasket, and a toast says how far it got.
 
     It read the whole wastebasket again for every item it put back, twice, with nothing on
@@ -7821,13 +7857,13 @@ def test_restoring_is_an_operation_that_pauses_and_stops():
         _wait_until(lambda: any(name in app.panel_files(0) for name in names),
                     "the planted items are not in the wastebasket")
         app.press("a", mods=["ctrl"])
-        app.click("Восстановить")
+        app.click("Restore")
 
         buttons = app.open_operations()
-        assert "Отменить: Восстановление 60 элементов" in buttons, buttons
-        assert not any(name.startswith("Подробнее:") for name in buttons), buttons
+        assert "Cancel the operation: Restoring 60 items" in buttons, buttons
+        assert not any(name.startswith("Details:") for name in buttons), buttons
         _wait_until(
-            lambda: any(text.startswith("Восстановлено ") and " из 60" in text
+            lambda: any(text.startswith("Restored ") and " of 60" in text
                         for text in _labels_in_the_list(app)),
             "the list does not count what is restored",
         )
@@ -7835,20 +7871,20 @@ def test_restoring_is_an_operation_that_pauses_and_stops():
         def back():
             return sum(app.exists(name) for name in names)
 
-        app.click_operation("Пауза", "Восстановление 60 элементов")
+        app.click_operation("Pause", "Restoring 60 items")
         time.sleep(0.5)
         held = back()
         time.sleep(1.5)
         assert held < 60, "the restore was over before the pause"
         assert back() == held, "the restore went on through the pause"
 
-        app.click_operation("Отменить", "Восстановление 60 элементов")
+        app.click_operation("Cancel the operation", "Restoring 60 items")
         app.wait_for_operations_done()
         restored = back()
         assert 0 < restored < 60, f"{restored} of the 60 came back"
         assert len(_trashed(app)) == 60 - restored, "what was not reached left the wastebasket"
         _wait_until(
-            lambda: any(text.startswith("Восстановление остановлено: восстановлено ")
+            lambda: any(text.startswith("Restoring stopped: ")
                         for text in _labels_in_the_list(app)),
             "no toast said how far the restore got",
         )
@@ -7878,7 +7914,7 @@ def test_a_sticks_trash_copied_elsewhere_is_a_folder_like_any_other():
 
         app.focus_row("a.txt")
         app.press("F8")
-        app.click("Удалить", root=app.app_root())
+        app.click("Delete", root=app.app_root())
         _wait_until(lambda: not os.path.exists(os.path.join(folder, "a.txt")), "F8 put nothing away")
         _wait_until(lambda: _trashed(app) == ["a.txt"], "the file did not go into the wastebasket")
 
@@ -7893,19 +7929,19 @@ def test_deleting_from_the_wastebasket_is_for_good_and_waits_for_the_number():
         app.press("a", mods=["ctrl"])
 
         app.press("F8")
-        dialog = app.wait_for_dialog("Удалить безвозвратно 2 элемента?")
-        assert app.find("label", "Удалённое из корзины вернуть будет нельзя.", root=dialog)
+        dialog = app.wait_for_dialog("Delete 2 items permanently?")
+        assert app.find("label", "What is deleted from the wastebasket cannot be brought back.", root=dialog)
         field = app.find(
-            "text", "Чтобы подтвердить, введите, сколько элементов удаляется:", root=dialog, depth=DIALOG_DEPTH
+            "text", "To confirm, type how many items are deleted:", root=dialog, depth=DIALOG_DEPTH
         )
         app.type_into(field, "2")
-        button = app.find("push button", "Удалить безвозвратно", root=dialog)
+        button = app.find("push button", "Delete permanently", root=dialog)
         _wait_until(lambda: _sensitive(button), "the number typed did not let the deletion go ahead")
-        app.click("Удалить безвозвратно", root=dialog)
+        app.click("Delete permanently", root=dialog)
 
         _wait_until(lambda: _trashed(app) == [], "the wastebasket still holds them")
         assert _infos(app) == [], "what said where they came from stayed"
-        _bar_says(app, "Корзина пуста")
+        _bar_says(app, "The wastebasket is empty")
 
 
 @NEEDS_KEYBOARD
@@ -7915,22 +7951,22 @@ def test_emptying_the_wastebasket_asks_first():
         _delete_into_the_wastebasket(app, "alpha.txt", "beta.txt", "docs")
         app.go_to(WASTEBASKET)
         _wait_for_trashed_rows(app, ["docs", "alpha.txt", "beta.txt"])
-        _bar_says(app, "В корзине 3 элемента")
+        _bar_says(app, "3 items in the wastebasket")
 
-        app.click("Очистить корзину…")
-        dialog = app.wait_for_dialog("Очистить корзину?")
+        app.click("Empty the Wastebasket…")
+        dialog = app.wait_for_dialog("Empty the wastebasket?")
         assert app.find(
-            "label", "Все 3 элемента будут удалены безвозвратно, вернуть их будет нельзя.", root=dialog
+            "label", "All 3 items will be deleted permanently, and they cannot be brought back.", root=dialog
         )
-        app.click("Отмена", root=dialog)
-        app.wait_for_dialog_closed("Очистить корзину?")
+        app.click("Cancel", root=dialog)
+        app.wait_for_dialog_closed("Empty the wastebasket?")
         assert len(_trashed(app)) == 3, "cancelled, and still emptied"
 
-        app.click("Очистить корзину…")
-        dialog = app.wait_for_dialog("Очистить корзину?")
-        app.click("Очистить корзину", root=dialog)
+        app.click("Empty the Wastebasket…")
+        dialog = app.wait_for_dialog("Empty the wastebasket?")
+        app.click("Empty the Wastebasket", root=dialog)
         _wait_until(lambda: _trashed(app) == [] and _infos(app) == [], "the wastebasket was not emptied")
-        _bar_says(app, "Корзина пуста")
+        _bar_says(app, "The wastebasket is empty")
         _wait_for_no_rows(app)
 
 
@@ -7945,17 +7981,17 @@ def test_a_folder_in_the_wastebasket_is_looked_at_only():
         app.press("Return")
         _wait_for_files(app, ["..", "inner.txt"])
         assert app.panel_path(0) == "trash:///docs"
-        assert app.volume_label(0) == "Корзина"
+        assert app.volume_label(0) == "Wastebasket"
 
         app.press("F7")
-        assert app.find("label", "В корзине нельзя создать папку")
+        assert app.find("label", "A folder cannot be created in the wastebasket")
         app.focus_row("inner.txt")
         app.press("F8")
         assert app.find(
-            "label", "Внутри папки из корзины ничего удалить нельзя — удалите или восстановите папку целиком"
+            "label", "Nothing inside a folder in the wastebasket can be deleted; delete or restore the whole folder"
         )
         app.press("F5")
-        assert app.find("label", "Из корзины нельзя копировать и переносить — сначала восстановите файлы")
+        assert app.find("label", "Files cannot be copied or moved out of the wastebasket; restore them first")
         assert os.path.exists(os.path.join(app.trash_files(), "docs", "inner.txt"))
 
         # ".." leads to the wastebasket, not to the trash's own folder.
@@ -7970,12 +8006,12 @@ def test_a_folder_in_the_wastebasket_is_looked_at_only():
 def test_nothing_is_copied_into_the_wastebasket(app):
     app.press("Tab")
     app.go_to(WASTEBASKET)
-    _wait_until(lambda: app.volume_label(1) == "Корзина", "the right panel never went to the wastebasket")
+    _wait_until(lambda: app.volume_label(1) == "Wastebasket", "the right panel never went to the wastebasket")
     _wait_for_no_rows(app, side=1)
     app.press("Tab")
     app.focus_row("alpha.txt")
     app.press("F5")
-    assert app.find("label", "В корзину нельзя копировать и переносить — удалите файлы клавишей F8")
+    assert app.find("label", "Files cannot be copied or moved into the wastebasket; delete them with F8")
     assert _trashed(app) == []
 
 
@@ -7989,13 +8025,13 @@ def test_the_recent_files_come_newest_first_and_only_those_still_there():
     with App(files=["old.txt", "new.txt"], recent=["new.txt", "gone.txt", far, "old.txt"]) as app:
         # From the wastebasket: its bar goes with it.
         app.go_to(WASTEBASKET)
-        _bar_says(app, "Корзина пуста")
+        _bar_says(app, "The wastebasket is empty")
         app.go_to("recent:///")
         _wait_for_files(app, ["..", "new.txt", "far.txt", "old.txt"])
-        assert app.volume_label(0) == "Недавние"
-        assert not any(label.get_name() == "Корзина пуста" for label in app.find_all("label"))
+        assert app.volume_label(0) == "Recent"
+        assert not any(label.get_name() == "The wastebasket is empty" for label in app.find_all("label"))
         headers = app.panel_columns(0)
-        assert "Папка" in headers and "Когда открывали" in headers, headers
+        assert "Folder" in headers and "Last opened" in headers, headers
 
         # ".." leads back where the panel was.
         app.press("Home")
@@ -8032,7 +8068,7 @@ def test_a_file_looked_at_with_f3_comes_up_in_the_recent_files():
         app.focus_row("old.txt")
         app.press("F3")
         _wait_until(
-            lambda: any(title.startswith("Просмотр") for title in app.window_titles()),
+            lambda: any(title.startswith("View") for title in app.window_titles()),
             "F3 opened no viewer",
         )
         _wait_for_files(app, ["..", "old.txt", "new.txt"], side=1)
@@ -8044,7 +8080,7 @@ def test_a_recent_file_is_taken_off_the_list_and_stays_where_it_is():
         app.go_to("recent:///")
         _wait_for_files(app, ["..", "new.txt", "old.txt"])
         _open_menu_on(app, "old.txt")
-        app.click_menu_item("Убрать из недавних")
+        app.click_menu_item("Remove from Recent")
         _wait_for_files(app, ["..", "new.txt"])
         assert app.exists("old.txt")
 
@@ -8099,11 +8135,11 @@ def _share_silent():
 
 
 def _call_off(app, saying):
-    """Presses "Отмена" on the toast that says `saying`, and waits until the toast has gone: a
+    """Presses "Cancel" on the toast that says `saying`, and waits until the toast has gone: a
     button pressed over AT-SPI is clicked a quarter of a second later, and a share that goes on
     before that answers what was not called off yet."""
     assert app.find("label", saying), f"no toast says {saying!r}"
-    app.click("Отмена")
+    app.click("Cancel")
     _wait_until(
         lambda: not any(label.get_name() == saying for label in app.find_all("label")),
         f"{saying!r} was not called off",
@@ -8124,13 +8160,13 @@ def test_a_share_that_stopped_answering_does_not_freeze_the_window(tmp_path):
         app.focus_row("alpha.txt")
         with _share_silent():
             app.press("F5")
-            dialog = app.wait_for_dialog("Копировать файлы")
-            assert app.find("label", 'Копировать файл "alpha.txt" в:', root=dialog)
-            app.click("Отмена", root=dialog)
-            app.wait_for_dialog_closed("Копировать файлы")
+            dialog = app.wait_for_dialog("Copy files")
+            assert app.find("label", 'Copy the file "alpha.txt" to:', root=dialog)
+            app.click("Cancel", root=dialog)
+            app.wait_for_dialog_closed("Copy files")
 
             app.press("F9")
-            _call_off(app, "Открываю терминал...")
+            _call_off(app, "Opening the terminal...")
         time.sleep(1)
         assert not ran_in.exists(), "the terminal was called off and came up"
 
@@ -8176,7 +8212,7 @@ def test_a_quick_drop_onto_a_silent_share_does_not_freeze_the_window():
         _share_subdir_on_the_left(app)
         with _share_silent():
             app.drag(app.row_point(geometry, "alpha.txt", side=1), app.empty_point(geometry, side=0))
-            _call_off(app, "Проверяю, что уже есть в папке назначения...")
+            _call_off(app, "Checking what is in the target folder already...")
         time.sleep(1)
         assert not app.exists("subdir", "alpha.txt"), "the copy was called off and was made"
 
@@ -8192,21 +8228,21 @@ def test_a_search_on_a_silent_share_is_stopped():
             handle.truncate(1 << 40)
         _share_subdir_on_the_left(app, then_switch=False)
         dialog = app.open_search()
-        app.type_into(app.search_field(dialog, "Текст внутри"), "needle")
-        app.click("Найти", root=dialog, depth=DIALOG_DEPTH)
-        app.wait_for_dialog_closed("Поиск файлов")
+        app.type_into(app.search_field(dialog, "Text inside"), "needle")
+        app.click("Find", root=dialog, depth=DIALOG_DEPTH)
+        app.wait_for_dialog_closed("Find Files")
         _wait_until(app.search_statuses, "the search never began")
         with _share_silent():
             time.sleep(0.5)
             assert SEARCH_RUNNING in app.search_statuses()[0], "the search was over before the share was"
             app.press("Escape")
-            assert app.wait_for_search().endswith(" · остановлен")
+            assert app.wait_for_search().endswith(" · stopped")
 
 
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
 def test_a_copy_from_a_silent_share_is_cancelled_and_lets_the_next_one_go():
-    """The copy waits for the share in the middle of a file. "Отменить" did nothing to it, and
+    """The copy waits for the share in the middle of a file. "Cancel" did nothing to it, and
     the disks it held kept the copy after it waiting for good."""
     with App(
         files={"alpha.txt": "alpha", "gamma.log": "", "subdir/inside.txt": ""},
@@ -8221,8 +8257,8 @@ def test_a_copy_from_a_silent_share_is_cancelled_and_lets_the_next_one_go():
         _wait_until(lambda: "gamma.log" in app.panel_files(0), "the share does not show the file")
         app.focus_row("gamma.log")
         app.press("F5")
-        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
-        app.wait_for_dialog_closed("Копировать файлы")
+        app.click("Copy", root=app.wait_for_dialog("Copy files"))
+        app.wait_for_dialog_closed("Copy files")
         _wait_until(lambda: app.exists("subdir", "gamma.log"), "the copy never began")
 
         # The next one has nothing to do with the share, but for the disk they both write to.
@@ -8230,15 +8266,15 @@ def test_a_copy_from_a_silent_share_is_cancelled_and_lets_the_next_one_go():
         _wait_for_path(app, app.home, side=0)
         app.focus_row("alpha.txt")
         app.press("F5")
-        app.click("Копировать", root=app.wait_for_dialog("Копировать файлы"))
+        app.click("Copy", root=app.wait_for_dialog("Copy files"))
         app.open_operations()
         _wait_until(
-            lambda: 'Начать сейчас: Копирование "alpha.txt"' in app.operation_buttons(),
+            lambda: 'Start now: Copying "alpha.txt"' in app.operation_buttons(),
             f"the second copy is not waiting: {app.operation_buttons()}",
         )
         with _share_silent():
             time.sleep(0.5)
-            app.click_operation("Отменить", GAMMA_COPY)
+            app.click_operation("Cancel the operation", GAMMA_COPY)
             _wait_until(lambda: app.exists("subdir", "alpha.txt"), "the next copy waits still", timeout=15)
             app.wait_for_operations_done()
             assert sorted(os.listdir(app.path("subdir"))) == ["alpha.txt", "inside.txt"]
@@ -8267,7 +8303,7 @@ def test_a_move_from_a_silent_share_is_cancelled_and_leaves_the_original():
         _wait_until(lambda: app.exists("subdir", "gamma.log"), "the move never began")
         with _share_silent():
             time.sleep(0.5)
-            app.click_operation("Отменить", GAMMA_MOVE)
+            app.click_operation("Cancel the operation", GAMMA_MOVE)
             app.wait_for_operations_done()
             assert os.listdir(app.path("subdir")) == ["inside.txt"]
         assert os.path.getsize(app.path("gamma.log")) == BIG
@@ -8278,31 +8314,31 @@ def test_a_move_from_a_silent_share_is_cancelled_and_leaves_the_original():
 def test_undoing_on_a_silent_share_is_called_off_and_another_undo_goes_on():
     """Ctrl+Z of a rename on the share waits for it, and says so. Called off, it leaves the
     rename to be undone yet, and lets any other operation be undone: every undo after it was
-    refused, "Предыдущая отмена ещё не закончилась"."""
+    refused, "Another undo is still running"."""
     with App(
         files={"beta.txt": "", "subdir/alpha.txt": "alpha"},
         settings={"recent-servers": f"['{SHARE}']"},
     ) as app:
         _rename(app, "beta.txt", "beta2.txt")
-        app.wait_for_dialog_closed("Переименовать файл")
+        app.wait_for_dialog_closed("Rename the file")
         _share_subdir_on_the_left(app, then_switch=False)
         app.focus_row("alpha.txt")
         app.press("F2")
-        dialog = app.wait_for_dialog("Переименовать файл")
+        dialog = app.wait_for_dialog("Rename the file")
         app.type_into(app.find("text", root=dialog), "alpha2.txt")
-        app.click("Переименовать", root=dialog)
-        app.wait_for_dialog_closed("Переименовать файл")
+        app.click("Rename", root=dialog)
+        app.wait_for_dialog_closed("Rename the file")
         _wait_until(lambda: "alpha2.txt" in app.panel_files(0), "the share does not show the new name")
 
         with _share_silent():
             app.press("z", mods=["ctrl"])
-            app.click_operation("Отменить", 'Переименование "alpha2.txt" обратно в "alpha.txt"')
+            app.click_operation("Cancel the operation", 'Renaming "alpha2.txt" back to "alpha.txt"')
             app.wait_for_operations_done()
             window = _open_history(app)
             app.click(
-                'Отменить: Переименовано: "beta.txt" → "beta2.txt"', root=window, depth=POPOVER_DEPTH
+                'Undo: "beta.txt" renamed to "beta2.txt"', root=window, depth=POPOVER_DEPTH
             )
-            app.wait_for_dialog_closed("История")
+            app.wait_for_dialog_closed("History")
             _wait_until(lambda: app.exists("beta.txt"), "the other rename was not undone")
             assert app.exists("subdir", "alpha2.txt")
 

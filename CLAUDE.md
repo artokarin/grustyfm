@@ -188,9 +188,9 @@ in silence.
 
 ## Testing
 
-Two layers. The unit tests need nothing. The GUI tests need the `ru_RU.UTF-8` locale
-to exist on the machine — see "the locale is pinned" in tests/gui/CLAUDE.md — and generating it takes
-`sudo`, which is the one thing here that may have to be asked for.
+Two layers. The unit tests need nothing. The GUI tests need no locale generated and no
+language pack: they run in `C.UTF-8` and look for the English in the sources, whatever
+languages there are translations into — see "the locale is pinned" in tests/gui/CLAUDE.md.
 
 ```bash
 cargo test                                  # unit tests, headless
@@ -338,7 +338,8 @@ too, which are the msgids. Russian lives in [po/ru.po](po/ru.po) and nowhere els
 Cyrillic is right in two places, and a grep for it should turn up nothing else:
 
 - **in what a test feeds the code** or finds in the interface, where letters past ASCII are
-  the point: names of files, texts searched, the labels the GUI tests look widgets up by;
+  the point: names of files, texts searched. Not a label: the GUI tests look widgets up by
+  the English ones;
 - **quoted, in a comment or a note** — a letter, a word, a label as the screen has it — where
   the note is about that very text: "ё" between "е" and "ж", "1,5 КБ".
 

@@ -118,12 +118,8 @@ tests/gui/x11-session.sh pytest tests/gui/ -v
 ```
 
 The GUI tests drive the real application over AT-SPI and look widgets up by
-their visible label, so they run it in `ru_RU.UTF-8`. That locale has to exist
-on the machine:
-
-```bash
-sudo locale-gen ru_RU.UTF-8 && sudo update-locale
-```
+their visible label: the English one in the sources, whatever language your
+desktop is in. No locale has to be generated for them.
 
 ## Installing
 
