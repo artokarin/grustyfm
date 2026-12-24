@@ -4886,6 +4886,35 @@ def test_where_the_wastebasket_refuses_f8_offers_to_delete_permanently():
 
 @NEEDS_KEYBOARD
 @pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_a_window_closed_right_after_f8_waits_for_the_answer_about_no_wastebasket():
+    """The window closes by itself once a deletion begun a moment ago is over — and closed
+    together with the question that deletion ended in: the file stayed, and nobody said so."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        with open(os.path.join(shm, "a.txt"), "w") as fh:
+            fh.write("a")
+        # A third of a second for the file: closing has to be asked for while it is going.
+        with App(entry_pace=3) as app:
+            app.go_to(shm)
+            app.wait_for_file_in_panel("a.txt")
+            app.focus_row("a.txt")
+            app.press("F8")
+            app.click("Удалить", root=app.app_root())
+            app.request_close()
+
+            dialog = app.wait_for_dialog('Удалить файл "a.txt" безвозвратно?')
+            time.sleep(0.5)
+            assert app.proc.poll() is None, "the window closed over the question"
+            app.click("Удалить безвозвратно", root=dialog)
+            code, _ = app.wait_for_exit()
+            assert code == 0
+            assert not os.path.exists(os.path.join(shm, "a.txt")), "closed before it was deleted"
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
 def test_undoing_a_copy_made_where_there_is_no_wastebasket_asks_to_delete_it():
     """It used to end in an error with the copy still there, and Ctrl+Z went no further than
     that copy ever after."""

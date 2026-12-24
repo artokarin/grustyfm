@@ -106,6 +106,15 @@ pub fn question(heading: &str, body: &str) -> adw::AlertDialog {
     dialog
 }
 
+/// Whether a modal window of ours other than `except` is up: a question or a message the user
+/// has yet to answer, or a dialog they are busy with.
+pub fn modal_up(except: Option<&gtk::Window>) -> bool {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .any(|window| window.is_visible() && window.is_modal() && Some(&window) != except)
+}
+
 /// Tells the user that something went wrong, with one button to acknowledge it.
 ///
 /// libadwaita's question, as every question here is: GTK's `AlertDialog` was a third kind

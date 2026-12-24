@@ -101,13 +101,7 @@ fn place() -> Option<gtk::Window> {
         .iter()
         .filter_map(|operation| operation.window.borrow().as_ref()?.upgrade())
         .find(|window| window.is_visible());
-    let busy = gtk::Window::list_toplevels()
-        .into_iter()
-        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
-        .any(|window| {
-            window.is_visible() && window.is_modal() && Some(&window) != in_front.as_ref()
-        });
-    if busy {
+    if crate::ui::modal_up(in_front.as_ref()) {
         return None;
     }
     in_front.or_else(|| AppWindow::any_window().map(|window| window.upcast()))

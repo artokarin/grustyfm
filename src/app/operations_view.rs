@@ -56,10 +56,17 @@ enum Stopping {
 }
 
 /// What a tick after "Stop and Close" comes to: how many operations are `unfinished`,
-/// whether one `failed` since the stop, how long it has `waited`, and whether it has
-/// `asked` already.
-fn stopping(unfinished: usize, failed: bool, waited: Duration, asked: bool) -> Stopping {
+/// whether an answer is `awaited` to what one of them left behind it, whether one `failed` since
+/// the stop, how long it has `waited`, and whether it has `asked` already.
+fn stopping(
+    unfinished: usize,
+    awaited: bool,
+    failed: bool,
+    waited: Duration,
+    asked: bool,
+) -> Stopping {
     match unfinished {
+        _ if awaited => Stopping::Wait,
         0 if failed => Stopping::Show,
         0 => Stopping::Close,
         _ if !asked && waited >= STOPPING_ASKS_AFTER => Stopping::Ask,
@@ -81,11 +88,19 @@ enum Closing {
     Stay,
 }
 
-/// What a request to close comes to: how many operations are `unfinished`, whether one has been
-/// going long enough to be `shown` in the header bar, whether one `failed` since the request,
-/// and how long ago that was.
-fn closing(unfinished: usize, shown: bool, failed: bool, waited: Duration) -> Closing {
+/// What a request to close comes to: how many operations are `unfinished`, whether an answer is
+/// `awaited` to what one of them asks or says at its end, whether one has been going long enough
+/// to be `shown` in the header bar, whether one `failed` since the request, and how long the
+/// window has `waited`.
+fn closing(
+    unfinished: usize,
+    awaited: bool,
+    shown: bool,
+    failed: bool,
+    waited: Duration,
+) -> Closing {
     match unfinished {
+        _ if awaited => Closing::Wait,
         0 if failed => Closing::Stay,
         0 => Closing::Close,
         _ if shown || waited >= SHOWN_AFTER => Closing::Ask,
@@ -260,7 +275,7 @@ impl AppWindow {
         if self.imp().closing_anyway.get() || others {
             return glib::Propagation::Proceed;
         }
-        match closing(operations::unfinished(), long_going(), false, Duration::ZERO) {
+        match closing(operations::unfinished(), false, long_going(), false, Duration::ZERO) {
             Closing::Close | Closing::Stay => return glib::Propagation::Proceed,
             Closing::Wait => self.close_once_over(),
             Closing::Ask => self.ask_before_closing(),
@@ -270,17 +285,27 @@ impl AppWindow {
 
     /// Closes the window once the operations, all begun a moment ago, are over; asks when they
     /// turn out to take longer.
+    ///
+    /// What one of them ends in may be a question or a message — there is no wastebasket here,
+    /// not everything was copied — and the window waits for the answer too: it used to close
+    /// together with the question, the file still there and nobody told.
     fn close_once_over(&self) {
         if self.imp().closing_soon.replace(true) {
             return;
         }
         let failed_before = operations::failed();
-        let began = Instant::now();
+        let mut began = Instant::now();
         let window = self.downgrade();
         glib::timeout_add_local(Duration::from_millis(20), move || {
             let Some(window) = window.upgrade() else { return glib::ControlFlow::Break };
             let failed = operations::failed().iter().any(|id| !failed_before.contains(id));
-            let next = closing(operations::unfinished(), long_going(), failed, began.elapsed());
+            let awaited = crate::ui::modal_up(None);
+            if awaited {
+                // The answer may begin another operation, with a moment of its own.
+                began = Instant::now();
+            }
+            let next =
+                closing(operations::unfinished(), awaited, long_going(), failed, began.elapsed());
             if next == Closing::Wait {
                 return glib::ControlFlow::Continue;
             }
@@ -338,7 +363,9 @@ impl AppWindow {
                 return glib::ControlFlow::Break;
             }
             let failed = operations::failed().iter().any(|id| !failed_before.contains(id));
-            let next = stopping(operations::unfinished(), failed, began.elapsed(), asked);
+            // Any question but the one asked here.
+            let awaited = open.borrow().is_none() && crate::ui::modal_up(None);
+            let next = stopping(operations::unfinished(), awaited, failed, began.elapsed(), asked);
             if matches!(next, Stopping::Close | Stopping::Show)
                 && let Some(question) = open.take()
                 && question.is_mapped()
@@ -744,13 +771,16 @@ mod tests {
     fn stopping_closes_when_all_have_stopped_and_asks_once_after_a_while() {
         let soon = Duration::from_secs(1);
         let late = STOPPING_ASKS_AFTER;
-        assert_eq!(stopping(0, false, soon, false), Stopping::Close);
-        assert_eq!(stopping(0, true, soon, false), Stopping::Show);
-        assert_eq!(stopping(0, true, late, true), Stopping::Show);
-        assert_eq!(stopping(1, false, soon, false), Stopping::Wait);
-        assert_eq!(stopping(1, false, late, false), Stopping::Ask);
-        assert_eq!(stopping(1, false, late, true), Stopping::Wait);
-        assert_eq!(stopping(2, true, late * 10, true), Stopping::Wait);
+        assert_eq!(stopping(0, false, false, soon, false), Stopping::Close);
+        assert_eq!(stopping(0, false, true, soon, false), Stopping::Show);
+        assert_eq!(stopping(0, false, true, late, true), Stopping::Show);
+        assert_eq!(stopping(1, false, false, soon, false), Stopping::Wait);
+        assert_eq!(stopping(1, false, false, late, false), Stopping::Ask);
+        assert_eq!(stopping(1, false, false, late, true), Stopping::Wait);
+        assert_eq!(stopping(2, false, true, late * 10, true), Stopping::Wait);
+        // One of them ended with something to say.
+        assert_eq!(stopping(0, true, false, late, false), Stopping::Wait);
+        assert_eq!(stopping(1, true, false, late, false), Stopping::Wait);
     }
 
     /// What is begun a moment ago is waited for, and what takes longer is asked about: at once
@@ -758,11 +788,20 @@ mod tests {
     #[test]
     fn closing_asks_only_about_what_has_been_going_for_a_moment() {
         let now = Duration::ZERO;
-        assert_eq!(closing(0, false, false, now), Closing::Close);
-        assert_eq!(closing(1, true, false, now), Closing::Ask);
-        assert_eq!(closing(1, false, false, now), Closing::Wait);
-        assert_eq!(closing(1, false, true, now), Closing::Wait);
-        assert_eq!(closing(1, false, false, SHOWN_AFTER), Closing::Ask);
-        assert_eq!(closing(0, false, true, SHOWN_AFTER / 2), Closing::Stay);
+        assert_eq!(closing(0, false, false, false, now), Closing::Close);
+        assert_eq!(closing(1, false, true, false, now), Closing::Ask);
+        assert_eq!(closing(1, false, false, false, now), Closing::Wait);
+        assert_eq!(closing(1, false, false, true, now), Closing::Wait);
+        assert_eq!(closing(1, false, false, false, SHOWN_AFTER), Closing::Ask);
+        assert_eq!(closing(0, false, false, true, SHOWN_AFTER / 2), Closing::Stay);
+    }
+
+    /// An operation over but for the question it ends in is waited for too, and nothing else is
+    /// asked over that question.
+    #[test]
+    fn closing_waits_for_the_answer_to_what_an_operation_ends_in() {
+        assert_eq!(closing(0, true, false, false, SHOWN_AFTER), Closing::Wait);
+        assert_eq!(closing(0, true, false, true, SHOWN_AFTER), Closing::Wait);
+        assert_eq!(closing(1, true, true, false, SHOWN_AFTER), Closing::Wait);
     }
 }
