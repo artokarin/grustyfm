@@ -212,8 +212,9 @@ fn drop_group(settings: &gio::Settings) -> adw::PreferencesGroup {
     // The choice as the subtitle, under the title: beside it the second one was cut short.
     let action_row = adw::ComboRow::builder()
         .title(tr!("Dropping files"))
-        .model(&choices)
+        // Before the list, or the first choice is not written there until another is made.
         .use_subtitle(true)
+        .model(&choices)
         .build();
     settings
         .bind(DROP_ACTION_KEY, &action_row, "selected")

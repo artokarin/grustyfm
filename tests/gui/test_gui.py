@@ -1511,6 +1511,20 @@ def test_a_move_that_only_renames_flashes_no_window():
 
 
 @NEEDS_KEYBOARD
+def test_the_preferences_say_what_is_chosen():
+    """The first choice of a list as well: its row had none written under the title until another
+    was made, on both libadwaitas."""
+    with App(files=["a.txt"]) as app:
+        app.activate_action("preferences")
+        assert _property(app, "Настройки", "При перетаскивании") == "Копировать"
+        app.press("Escape")
+        app.wait_for_dialog_closed("Настройки")
+        _open_list_preferences(app)
+        picking = _property(app, "Настройки", "Выбор файлов")
+        assert picking == "Пометки, как в Total Commander и Midnight Commander"
+
+
+@NEEDS_KEYBOARD
 def test_the_preferences_choose_whether_operations_run_in_the_background():
     with App(files=["a.txt"], settings=IN_FRONT) as app:
         app.activate_action("preferences")

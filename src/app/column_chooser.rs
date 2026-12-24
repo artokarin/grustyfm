@@ -390,8 +390,10 @@ fn choice_row<T: Copy + PartialEq + 'static>(
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let row = adw::ComboRow::builder()
         .title(title)
-        .model(&gtk::StringList::new(&labels))
+        // Before the list, or the first choice, taken as it comes, is not written there until
+        // another is made (libadwaita 1.5 and 1.9 alike).
         .use_subtitle(true)
+        .model(&gtk::StringList::new(&labels))
         .build();
     settings
         .bind(key, &row, "selected")
