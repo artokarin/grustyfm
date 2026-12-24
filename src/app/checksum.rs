@@ -334,6 +334,7 @@ impl AppWindow {
         Self::build_close_button(&main_box, &dialog_window, all_ok);
 
         dialog_window.set_child(Some(&main_box));
+        crate::ui::close_on_escape(&dialog_window);
         dialog_window.present();
     }
 

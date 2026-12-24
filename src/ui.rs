@@ -199,6 +199,20 @@ pub fn toast(message: &str) -> adw::Toast {
     adw::Toast::builder().title(message).use_markup(false).build()
 }
 
+/// Has Escape close `window`, as its X does. Every window here but the main one has it: a question
+/// is closed by Escape by itself, and a window that was not looked as if it had hung.
+///
+/// Whatever has the keyboard sees the key first, so Escape takes down a menu open in the window
+/// before the window. A search field keeps it for itself: its `stop-search` has to close too.
+pub fn close_on_escape(window: &(impl IsA<gtk::Window> + IsA<gtk::Widget>)) {
+    let escape = gtk::ShortcutController::new();
+    escape.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("Escape"),
+        Some(gtk::NamedAction::new("window.close")),
+    ));
+    window.add_controller(escape);
+}
+
 /// The vertical box a dialog puts its contents in, margins already set.
 pub fn content_box() -> gtk::Box {
     let content = gtk::Box::new(Orientation::Vertical, 12);

@@ -120,12 +120,7 @@ impl AppWindow {
         toolbar.set_content(Some(&toasts));
         window.set_content(Some(&toolbar));
 
-        let escape = gtk::ShortcutController::new();
-        escape.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("Escape"),
-            Some(gtk::NamedAction::new("window.close")),
-        ));
-        window.add_controller(escape);
+        crate::ui::close_on_escape(&window);
         window.present();
     }
 }

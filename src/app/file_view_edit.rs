@@ -149,6 +149,7 @@ impl Viewer {
         toolbar.add_top_bar(&banner);
         toolbar.set_content(Some(&scrolled));
         window.set_content(Some(&toolbar));
+        crate::ui::close_on_escape(&window);
         window.present();
         Self { window, title, banner, text: text.downgrade() }
     }

@@ -43,6 +43,12 @@ The widgets and how they are built and taken down, the two kinds of dialog, the 
   `Gtk-CRITICAL` nobody saw until the GUI tests looked for one. So did every Tab past F5's
   folded options: a `GtkExpander` asks its child for the focus with the child in no window, so
   that one may take it only while unfolded.
+- **Escape closes every window but the main one.** A question does it by itself, and so do
+  GTK's and libadwaita's own windows — the shortcuts, the preferences, "About"; ours ask for
+  it, `ui::close_on_escape`. Those that did not looked as if they had hung. The controller is
+  on the window, in the bubble phase, so what has the keyboard comes first: a menu open there
+  closes before the window. A `GtkSearchEntry` keeps Escape for its `stop-search`, which the
+  history window connects to closing as well.
 - **A dialog whose callback carries an operation must answer when it is closed.** It is
   dismissed by its buttons, by Escape *and* by the window manager's X. Where the callback is
   the only thing that continues the work, losing it loses the work in silence: closing the

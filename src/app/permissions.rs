@@ -661,6 +661,7 @@ impl ContentsDialog {
             }
             glib::Propagation::Proceed
         });
+        crate::ui::close_on_escape(&window);
         window.present();
     }
 

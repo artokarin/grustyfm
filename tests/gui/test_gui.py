@@ -426,6 +426,57 @@ def test_shortcuts_window_opens_and_lists_the_hotkeys(app):
 
 
 @NEEDS_KEYBOARD
+def test_escape_closes_every_window():
+    """A question of libadwaita's closes by Escape by itself; F5's, F6's and the links' dialogs,
+    the question about a name taken, the viewer and the history did not, and looked as if they
+    had hung. Three more are looked at where their tests open them: the MD5 results', the
+    checksums' and that of the permissions of a folder's contents."""
+    with App(files={"a.txt": "one", "subdir/a.txt": "another"}, dirs=["subdir"]) as app:
+        app.press("Tab")
+        app.enter("subdir")
+        app.press("Tab")
+        app.focus_row("a.txt")
+
+        def by_menu(item):
+            app.open_context_menu()
+            app.click_menu_item(item)
+
+        def by_network_menu():
+            app.open_network_menu(0)
+            app.click_network_item(App.CONNECT_ITEM)
+
+        def copied():
+            app.press("F5", mods=["shift"])
+
+        for what, opened, title in [
+            ("F5's dialog", lambda: app.press("F5"), "Копировать файлы"),
+            ("F6's dialog", lambda: app.press("F6"), "Переместить файлы"),
+            ("a symbolic link's dialog", lambda: by_menu(SYMLINK_ITEM), SYMLINK_TITLE),
+            ("a hard link's dialog", lambda: by_menu(HARD_LINK_ITEM), HARD_LINK_TITLE),
+            ("the question about a name taken", copied, FILE_THERE),
+            ("the connection to a server", by_network_menu, "Подключение к серверу"),
+            ("the viewer", lambda: app.press("F3"), f"Просмотр - {app.path('a.txt')}"),
+            ("the history", lambda: app.activate_action("history"), "История"),
+            ("the preferences", lambda: app.activate_action("preferences"), "Настройки"),
+            # Its title is GTK's own, by the version.
+            ("the window about the program", lambda: app.activate_action("about"), None),
+        ]:
+            opened()
+            if title:
+                app.wait_for_dialog(title)
+            else:
+                _wait_until(lambda: len(app.window_titles()) == 2, f"{what} never opened")
+                time.sleep(0.5)
+            app.press("Escape")
+            _wait_until(
+                lambda: app.window_titles() == [""],
+                f"Escape did not close {what}: {app.window_titles()}",
+            )
+        assert open(app.path("subdir", "a.txt")).read() == "another", "Escape replaced the file"
+        assert app.focused_row() == "a.txt", "the list lost the keyboard"
+
+
+@NEEDS_KEYBOARD
 def test_copy_selected_file_to_other_panel(app):
     """Copying end to end: the right panel in subdir, a file from the left -> F5."""
     # The right panel -> subdir
@@ -1845,7 +1896,7 @@ def test_the_lists_of_many_files_build_what_is_seen_and_are_one_stop_of_tab():
         results = app.wait_for_dialog("Результат проверки контрольных сумм")
         assert app.find("label", "file00.txt", root=results, depth=DIALOG_DEPTH)
         assert _labels_built(app, results) < 100, "a row was built for every file"
-        app.click("Закрыть", root=results)
+        app.press("Escape")
         app.wait_for_dialog_closed("Результат проверки контрольных сумм")
 
 
@@ -6118,6 +6169,9 @@ def test_a_folders_contents_change_only_in_the_boxes_set_or_cleared():
         assert _mode(app, "box", "f") == 0o640
         assert _mode(app, "box", "run.sh") == 0o740, "the program lost its running"
         assert _mode(app, "box", "inner", "g") == 0o640
+        app.press("Escape")
+        app.wait_for_dialog_closed("Права содержимого «box»")
+        assert "Свойства «box»" in app.window_titles(), "Escape closed the properties behind it too"
 
 
 # --- checksums ----------------------------------------------------------------------

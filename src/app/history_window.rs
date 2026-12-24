@@ -315,6 +315,12 @@ impl AppWindow {
             move |_| confirm_clearing(&window, refill.clone())
         ));
 
+        crate::ui::close_on_escape(&window);
+        search.connect_stop_search(glib::clone!(
+            #[weak]
+            window,
+            move |_| window.close()
+        ));
         window.present();
         search.grab_focus();
     }

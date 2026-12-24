@@ -318,12 +318,7 @@ impl SearchDialog {
         window.set_content(Some(&toolbar));
         window.set_default_widget(Some(&find));
 
-        let escape = gtk::ShortcutController::new();
-        escape.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("Escape"),
-            Some(gtk::NamedAction::new("window.close")),
-        ));
-        window.add_controller(escape);
+        crate::ui::close_on_escape(&window);
 
         let dialog = Rc::new(SearchDialog {
             window: window.clone(),

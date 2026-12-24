@@ -328,12 +328,7 @@ pub fn present_operation_window(parent: &impl IsA<Window>, operation: &Rc<Operat
 
     window.set_child(Some(&main_box));
 
-    let escape = gtk::ShortcutController::new();
-    escape.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string("Escape"),
-        Some(gtk::NamedAction::new("window.close")),
-    ));
-    window.add_controller(escape);
+    crate::ui::close_on_escape(&window);
 
     // The label says what pressing it will do, as a media player's does; the timer keeps
     // it so, whoever paused the operation — the list has a button of its own. While the

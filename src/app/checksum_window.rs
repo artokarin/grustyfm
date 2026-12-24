@@ -415,12 +415,7 @@ fn present(
         glib::Propagation::Proceed
     });
 
-    let escape = gtk::ShortcutController::new();
-    escape.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string("Escape"),
-        Some(gtk::NamedAction::new("window.close")),
-    ));
-    window.add_controller(escape);
+    crate::ui::close_on_escape(&window);
 
     checker.start();
     window.present();
