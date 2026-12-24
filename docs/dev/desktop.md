@@ -159,11 +159,12 @@ What goes to and comes from the rest of the desktop: the previewer, the terminal
   every folder one mode and every file another, starting from the folder's without `x`,
   which took running away from every program inside. A folder is changed before it is
   entered when its new permissions let its owner in, after when they do not; only what
-  changes is counted. **The walk is never the administrator's**: it goes by paths, and
-  through `admin://` it could go by nothing else, so whoever may write into a folder
+  changes is counted. **The walk is never the administrator's**:
+  through `admin://` it could go by nothing but paths, so whoever may write into a folder
   inside could put a link in a subfolder's place between two calls and have root change
   whatever it leads to — `/etc/shadow` as soon as anything. `chmod -R` walks by
-  descriptors, and gvfs has none to give. So there is no "Retry as the administrator" any
+  descriptors, and so does this one on what the system has mounted
+  ([within.rs](../../src/within.rs)), but gvfs has none to give. So there is no "Retry as the administrator" any
   more, and an administrator's place does not offer "To the contents…"; a file's own
   permissions still change there, in the properties.
 

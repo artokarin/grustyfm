@@ -4,17 +4,19 @@
 //! wastebasket, an item at a time ([`to_wastebasket`]), or for good ([`delete`]) — one walk of
 //! what goes, then each entry in turn, a folder after what is in it.
 //!
-//! [`crate::gfile::delete_tree`] deletes as it walks, which leaves nothing to count
-//! against: a deletion of a tree on a server took minutes with nothing on screen, on the
-//! shared pool, and nothing could stop it. Here the walk comes first — a round trip or two a
-//! folder, whatever it holds — and the deletion then goes down the list, on the operation's
-//! thread of its own ([`crate::operations`]).
+//! [`crate::within::delete_tree`] is one call, which leaves nothing to count against: a deletion
+//! of a tree on a server took minutes with nothing on screen, on the shared pool, and nothing
+//! could stop it. Here the walk comes first — a round trip or two a folder, whatever it holds —
+//! and the deletion then goes down the list, on the operation's thread of its own
+//! ([`crate::operations`]). Between the two minutes may pass, and a link put in a folder's place
+//! meanwhile leads it nowhere ([`crate::within`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::gfile;
 use crate::progress_dialog::{MultiFileProgressReporter, Steps};
+use crate::within::Within;
 use tr::tr;
 
 /// One step of a permanent deletion.
@@ -111,6 +113,8 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
         .then(|| crate::trash::Contents::read(&progress.cancellable));
 
     let mut picked = gfile::Picked::new(items.iter().map(PathBuf::as_path));
+    // The folders the items are in, as they were when the walk began.
+    let mut around = Around::default();
     for (index, item) in items.iter().enumerate() {
         if let Some(listed) = &in_wastebasket
             && crate::trash::is_item(item)
@@ -125,7 +129,10 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             continue;
         }
         let mut entries = Vec::new();
-        match walk(item, &mut picked, &mut entries, progress) {
+        let walked = around
+            .of(item, &progress.cancellable)
+            .and_then(|_| walk(item, &mut picked, &mut entries, progress));
+        match walked {
             Ok(()) => plan.extend(entries.into_iter().map(|entry| (index, Step::Entry(entry)))),
             Err(_) if progress.is_cancelled() => {
                 outcome.cancelled = true;
@@ -152,7 +159,12 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
             break;
         }
         let (entry, deleted) = match step {
-            Step::Entry(entry) => (entry, gfile::delete(entry, &progress.cancellable)),
+            Step::Entry(entry) => {
+                let deleted = around
+                    .of(&items[*index], &progress.cancellable)
+                    .and_then(|around| around.delete(entry, &progress.cancellable));
+                (entry, deleted)
+            }
             Step::Item(item) => (&item.path, crate::trash::delete(item, &progress.cancellable)),
         };
         match deleted {
@@ -181,6 +193,37 @@ pub fn delete(items: &[PathBuf], progress: &MultiFileProgressReporter) -> Delete
     let in_part = items.iter().enumerate().filter(|(index, _)| touched.contains(index));
     outcome.in_part = in_part.map(|(_, item)| item.clone()).collect();
     outcome
+}
+
+/// The folders the items are in, each noted the first time it is asked for. One at a time is
+/// open: a search's results are in thousands of them.
+#[derive(Default)]
+struct Around<'a> {
+    known: HashMap<&'a Path, Within>,
+    open: Option<&'a Path>,
+}
+
+impl<'a> Around<'a> {
+    /// What is around `item`.
+    fn of(
+        &mut self,
+        item: &'a Path,
+        cancellable: &gio::Cancellable,
+    ) -> std::io::Result<&mut Within> {
+        use std::collections::hash_map::Entry;
+        // Of `/` alone there is none, and that is refused.
+        let folder = item.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+        if self.open != Some(folder)
+            && let Some(before) = self.open.replace(folder)
+            && let Some(before) = self.known.get_mut(before)
+        {
+            before.close();
+        }
+        match self.known.entry(folder) {
+            Entry::Occupied(known) => Ok(known.into_mut()),
+            Entry::Vacant(new) => Ok(new.insert(Within::new(folder, cancellable)?)),
+        }
+    }
 }
 
 /// Puts `path` and everything under it into `entries`, each folder after its contents
@@ -259,6 +302,46 @@ mod tests {
             .unwrap();
         let said = String::from_utf8_lossy(&run.stdout);
         assert!(run.status.success() && said.contains("1 passed"), "{said}");
+    }
+
+    #[test]
+    fn a_link_put_in_a_folders_place_meanwhile_leads_the_deletion_nowhere() {
+        let home = tempfile::tempdir().unwrap();
+        with_a_home_of_its_own("a_folder_replaced_while_its_neighbours_go", home.path());
+    }
+
+    /// Minutes pass between the walk and the last entry of a big folder. A folder in it replaced
+    /// by a link meanwhile led the deletion to what the link leads to — in an administrator's
+    /// place as root.
+    #[test]
+    #[ignore = "run by the test above, slowed down"]
+    fn a_folder_replaced_while_its_neighbours_go() {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let (uploads, etc) = (home.join("uploads"), home.join("etc"));
+        for folder in [&uploads.join("zz"), &etc] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("shadow"), b"x").unwrap();
+        }
+        for n in 0..20 {
+            std::fs::write(uploads.join(format!("f{n:02}")), b"x").unwrap();
+        }
+        let progress = MultiFileProgressReporter::new();
+        let deleted = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while progress.files_done.load(std::sync::atomic::Ordering::Relaxed) < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                std::fs::rename(uploads.join("zz"), home.join("zz")).unwrap();
+                std::os::unix::fs::symlink(&etc, uploads.join("zz")).unwrap();
+            });
+            delete(std::slice::from_ref(&uploads), &progress)
+        });
+
+        assert!(etc.join("shadow").exists(), "the deletion went through the link");
+        assert!(deleted.gone.is_empty(), "{deleted:?}");
+        assert_eq!(deleted.in_part, vec![uploads.clone()]);
+        assert_eq!(deleted.failures.len(), 1, "{deleted:?}");
+        assert!(uploads.join("zz").is_symlink());
     }
 
     #[test]

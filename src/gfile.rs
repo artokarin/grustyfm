@@ -219,7 +219,7 @@ fn reach_known<T: Send + 'static>(
 }
 
 /// What a call that was let go answers: that it was cancelled, as GIO says it.
-fn let_go() -> io::Error {
+pub fn let_go() -> io::Error {
     to_io(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))
 }
 
@@ -677,7 +677,25 @@ impl<N: Iterator<Item = io::Result<(u64, OsString)>>> Iterator for Named<N> {
 /// An error of the system's as GIO has them: [`to_io`] the other way round.
 fn from_io(error: &io::Error) -> glib::Error {
     let code = error.raw_os_error().map_or(gio::IOErrorEnum::Failed, gio::io_error_from_errno);
-    glib::Error::new(code, &error.to_string())
+    let said = error.to_string();
+    // Without the number std puts after the system's words.
+    glib::Error::new(code, said.rsplit_once(" (os error").map_or(&said, |(words, _)| words))
+}
+
+/// An error of a system call made here, as GIO would have handed it on: its code is what is
+/// asked for ([`gio_code`]), and its words are what the user reads, with the file it is `about`,
+/// if that needs saying. One made here already stays.
+pub fn in_gios_words(error: io::Error, about: Option<&Path>) -> io::Error {
+    if error.raw_os_error().is_none() {
+        return error;
+    }
+    let said = from_io(&error);
+    to_io(match (about, said.kind::<gio::IOErrorEnum>()) {
+        (Some(about), Some(code)) => {
+            glib::Error::new(code, &format!("{}: {}", about.display(), said.message()))
+        }
+        _ => said,
+    })
 }
 
 /// A folder whose reading fails in the middle, as on a disk that is failing.
@@ -1411,6 +1429,9 @@ pub fn move_new(source: &Path, target: &Path, cancellable: &gio::Cancellable) ->
     move_with(source, target, gio::FileCopyFlags::NONE, cancellable)
 }
 
+/// Deletes what is at `path`, a link as the link, a folder only when it is empty. By the path, and
+/// so through a link on the way to it: what is inside a tree that was walked before goes through
+/// [`crate::within`].
 pub fn delete(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
     reach_file(path, cancellable, |file, cancellable| file.delete(Some(cancellable)))
 }
@@ -1427,8 +1448,8 @@ pub fn trash(path: &Path, cancellable: &gio::Cancellable) -> io::Result<()> {
 /// with an error.
 ///
 /// What an entry is, its folder's listing says. Only a folder is asked about again, right
-/// before it is walked into: a link put in its place since would lead the deletion out of the
-/// tree.
+/// before it is walked into: a link put in its place since would lead the walk out of the tree.
+/// One put there after that does not lead the deletion out ([`crate::within`]).
 ///
 /// A loop over a stack of its own: a folder comes off it twice, its contents put on it the
 /// first time — the first on top — and itself listed the second. A call for each folder, as
@@ -1472,25 +1493,6 @@ pub fn contents_first(
         }
     }
     Ok(entries)
-}
-
-/// Deletes `path` and everything under it, `remove_dir_all` style, in the order
-/// [`contents_first`] gives — the whole tree read before anything goes, so that one that
-/// cannot be read is left whole. `heard` is told of every answer on the way.
-pub fn delete_tree(
-    path: &Path,
-    cancellable: &gio::Cancellable,
-    heard: impl Fn(),
-) -> io::Result<()> {
-    let go_on = || {
-        heard();
-        true
-    };
-    for entry in contents_first(path, None, cancellable, go_on)? {
-        delete(&entry, cancellable)?;
-        heard();
-    }
-    Ok(())
 }
 
 /// Creates a directory and any missing parents; an existing directory is not an error.
@@ -1648,7 +1650,7 @@ mod tests {
 
         let (names, error) = broken::during(tmp.path(), 4, || listed(tmp.path()));
         assert_eq!(names.len(), 4);
-        assert_eq!(to_io(error.unwrap()).to_string(), "Input/output error (os error 5)");
+        assert_eq!(to_io(error.unwrap()).to_string(), "Input/output error");
         let children = broken::during(tmp.path(), 4, || list_children(tmp.path(), &never()));
         assert!(children.is_err());
         // Said once: what goes on past the error comes to the end.
@@ -2032,7 +2034,7 @@ mod tests {
         std::fs::write(tree.join("inner/x.txt"), b"x").unwrap();
         std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
 
-        delete_tree(&tree, &never(), || ()).unwrap();
+        crate::within::delete_tree(&tree, &never(), || ()).unwrap();
 
         assert!(!tree.exists());
         assert!(outside.join("keep.txt").exists());

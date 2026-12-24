@@ -45,8 +45,8 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   size, the permissions given to contents and the count of what a move left are loops over
   a stack of their own, in the order the recursion had. A tree some thousands of folders
   deep overflowed the thread's stack, which aborts the application. The tests walk fifteen
-  hundred levels on a thread of 256 KB (`utils::deep`); deleting them is not tested so,
-  because gvfs's metadata module, which GIO calls on every deletion, recurses over the
+  hundred levels on a thread of 256 KB (`utils::deep`), deleting among them. Not through
+  `g_file_delete`: gvfs's metadata module, which GIO calls on every deletion, recurses over the
   path's parts itself (some 200 bytes a part, more than 256 KB there) and answers over the
   bus — sixteen seconds for those fifteen hundred.
 - **Every file operation goes through GIO** ([gfile.rs](../../src/gfile.rs)): the plan's walk,
@@ -334,6 +334,22 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   Ctrl+Z takes the part away first and moves the rest back after. A folder that was being
   replaced is put back and leaves no part. An item copied whole whose source could not be
   removed is not journalled so: some of the source may be gone, and the copy be all there is.
+- **Nothing inside a tree is deleted through a link** ([within.rs](../../src/within.rs)). A
+  deletion walks the tree first and then goes down the list, by path, and minutes may pass
+  between the two: whoever may write into a folder of it could put a link in the place of a
+  folder inside meanwhile, and what the link leads to was deleted — in an administrator's place
+  by root. On what the system has mounted the way down now goes by open folders (`openat` with
+  `O_NOFOLLOW`, `unlinkat`), as `rm -rf` goes: at most 32 open at once, whatever the depth. The
+  folder the tree is in is open from before the walk; with items in several, as a search finds
+  them, one is open at a time and the others are known again by their inodes. (Not all by the
+  inodes: FAT gives a folder a new one once the kernel has let go of it.) So do deleting for
+  good, clearing away a replaced folder and an unfinished copy, taking the source away after a
+  move, and the permissions given to a folder's contents (`fchmodat`). **gvfs has no open folder
+  to give**: on a server and in `admin://` every folder on the way is asked whether it is one
+  before what is in it goes — in `admin://` before each entry, on a server once a second. What
+  is left there is the moment between the answer and the call; closing that takes the backend.
+  It is faster too, 20 000 files on a tmpfs in 0.3 s for 8 s: `g_file_delete` has gvfs look for
+  its metadata of every file, and here it is told once, of the whole tree.
 - **A merge asks once about what is there already**
   ([merge_question.rs](../../src/app/merge_question.rs), [merge.rs](../../src/merge.rs)). "Merge" used
   to overwrite every file of the same name inside the folder, in silence — an older copy of

@@ -105,6 +105,8 @@ src/
   merge.rs           — what a merge finds already in the folder it pours into, and does with it
   copy_manager.rs    — carrying a copy plan out, with progress
   deletion.rs        — deleting: into the wastebasket by the item, past it one walk and each entry
+  within.rs          — the way down a tree already walked, by open folders: a link put in a
+                       folder's place meanwhile leads a deletion or a change of permissions nowhere
   operations.rs      — the operations in the background: the queue by disks, sleep held off, the dock
   progress_dialog.rs — an operation's counters, and its detailed window (a view, not modal)
   aside.rs           — calls to a server or a far disk, made so that they can be let go; how long

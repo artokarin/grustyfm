@@ -227,6 +227,10 @@ fn remove_moved_items(
     let until = cleanup.until(source);
     let dates = crate::copy_manager::Dates::default();
     let mut first_error = None;
+    let mut around = match crate::within::Within::around(source, until) {
+        Ok(around) => around,
+        Err(error) => return SourceRemoval::Failed(error),
+    };
 
     for item in &plan.items {
         let unchanged = match item {
@@ -250,7 +254,7 @@ fn remove_moved_items(
         {
             dates.carry(target, *modified, cleanup.until(target));
         }
-        if unchanged && let Err(error) = gfile::delete(item.source(), until) {
+        if unchanged && let Err(error) = around.delete(item.source(), until) {
             first_error.get_or_insert(error);
         }
     }
@@ -260,7 +264,7 @@ fn remove_moved_items(
         if until.is_cancelled() {
             break;
         }
-        if let Err(error) = gfile::delete(folder, until) {
+        if let Err(error) = around.delete(folder, until) {
             // Not empty is what a folder with something left in it says — each backend in
             // words of its own, so it is asked rather than read off the error. Something
             // passed over for its name counts.

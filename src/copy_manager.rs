@@ -12,6 +12,7 @@ use crate::gfile::{self, AlignedBuffer, DIRECT_ALIGN, Info, Kind, Writer};
 use crate::merge::{self, Clash, Mismatch, Settled};
 use crate::modes::{self, Carry};
 use crate::progress_dialog::{MultiFileProgressReporter, Wait};
+use crate::within::{self, Within};
 use gio::prelude::*;
 use gtk::glib;
 use std::collections::{HashMap, HashSet};
@@ -1448,7 +1449,7 @@ impl<'a> Displaced<'a> {
     fn commit(mut self) {
         let Some(aside) = self.aside.take() else { return };
         let until = self.cleanup.until(&aside);
-        if let Err(error) = gfile::delete_tree(&aside, until, || self.cleanup.heard()) {
+        if let Err(error) = within::delete_tree(&aside, until, || self.cleanup.heard()) {
             warn!(
                 path = %self.original.display(),
                 %error,
@@ -1597,12 +1598,13 @@ fn delete_made(
 ) -> std::io::Result<bool> {
     let until = cleanup.until(place);
     let mut first_error = None;
+    let mut around = Within::around(place, until)?;
     for path in made.iter().rev() {
         let at = match path.strip_prefix(original) {
             Ok(below) if !below.as_os_str().is_empty() => place.join(below),
             _ => place.to_path_buf(),
         };
-        if let Err(error) = gfile::delete(&at, until).inspect(|()| cleanup.heard())
+        if let Err(error) = around.delete(&at, until).inspect(|()| cleanup.heard())
             && error.kind() != std::io::ErrorKind::NotFound
         {
             // Not empty is said by each backend in words of its own, so it is asked.
@@ -4531,7 +4533,7 @@ pub(crate) mod tests {
 
         // F8.
         let started = Instant::now();
-        crate::gfile::delete_tree(&remote, &gfile::never(), || {}).unwrap();
+        crate::within::delete_tree(&remote, &gfile::never(), || {}).unwrap();
         println!("recursive delete: {:?}", started.elapsed());
         assert!(!gfile::exists(&remote, &gfile::never()));
     }

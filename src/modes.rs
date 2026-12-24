@@ -292,11 +292,11 @@ impl Walk {
 /// Devices, sockets and fifos too: they are not what a folder's permissions are about. Only
 /// what changes is counted.
 ///
-/// This process's own, and never the administrator's: the walk goes by paths, and through
-/// `admin://` it could go by nothing else — whoever may write into a folder inside could
-/// put a link in a subfolder's place between two calls, and root would change whatever it
-/// leads to, `/etc/shadow` as soon as anything. `chmod -R` walks by descriptors, and gvfs
-/// has none to give.
+/// This process's own, and never the administrator's: through `admin://` it could go by nothing
+/// but paths — whoever may write into a folder inside could put a link in a subfolder's place
+/// between two calls, and root would change whatever it leads to, `/etc/shadow` as soon as
+/// anything. `chmod -R` walks by descriptors, as this does ([`crate::within`]), and gvfs has
+/// none to give.
 ///
 /// A folder that gives its owner reading and entry is changed before it is entered, any
 /// other after — a folder made unreadable first could not be walked. Blocking, and
@@ -308,7 +308,11 @@ pub fn apply_to_contents(
     walk: &Walk,
     cancellable: &gio::Cancellable,
 ) {
-    walk_folder(root, modes, walk, cancellable);
+    match crate::within::Within::new(root, cancellable) {
+        Ok(within) => walk_folder(root, within, modes, walk, cancellable),
+        Err(error) if !cancellable.is_cancelled() => walk.fail(root, error),
+        Err(_) => {}
+    }
     walk.done.store(true, Ordering::Release);
 }
 
@@ -322,14 +326,25 @@ enum Step {
 /// a folder's contents before its next sibling — but by a loop over a stack of its own: a
 /// call for each folder overflowed the thread's stack in a tree some thousands deep. A
 /// folder's own mode is a step put before or after its contents, as it closes or not.
-fn walk_folder(root: &Path, modes: ForContents, walk: &Walk, cancellable: &gio::Cancellable) {
+///
+/// Each is given it through `within`, `root`'s own: a link put in a folder's place meanwhile leads
+/// to nothing being changed outside of `root`.
+fn walk_folder(
+    root: &Path,
+    mut within: crate::within::Within,
+    modes: ForContents,
+    walk: &Walk,
+    cancellable: &gio::Cancellable,
+) {
     let mut steps = vec![Step::Folder(root.to_path_buf())];
     while let Some(step) = steps.pop() {
         if cancellable.is_cancelled() {
             return;
         }
         match step {
-            Step::Mode { path, old, new } => set_mode(&path, old, new, walk, cancellable),
+            Step::Mode { path, old, new } => {
+                set_mode(&path, old, new, &mut within, walk, cancellable);
+            }
             Step::Folder(dir) => {
                 // Reversed onto the stack, so that the first comes off it first.
                 for (path, kind, mode) in contents(&dir, walk, cancellable).into_iter().rev() {
@@ -416,6 +431,7 @@ fn set_mode(
     path: &Path,
     old: Option<u32>,
     new: Option<u32>,
+    within: &mut crate::within::Within,
     walk: &Walk,
     cancellable: &gio::Cancellable,
 ) {
@@ -423,7 +439,7 @@ fn set_mode(
     if new == old & PERMISSION_BITS {
         return;
     }
-    match crate::gfile::set_mode(path, new, cancellable) {
+    match within.set_mode(path, new, cancellable) {
         Ok(()) => {
             walk.changed.fetch_add(1, Ordering::Relaxed);
         }
