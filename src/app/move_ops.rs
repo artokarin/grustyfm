@@ -329,6 +329,8 @@ struct MoveTally {
     failed: usize,
     /// What the user had it go on without: no failure, nor anything moved.
     skipped: usize,
+    /// How many of the `moved` left something where they were.
+    in_part: usize,
     /// Where each moved thing was and where it went, and whether it poured into a folder
     /// that was there: what the journal keeps, and what undoing moves back — but what was
     /// merged.
@@ -355,6 +357,12 @@ impl MoveTally {
             None if self.failed == 0 => Outcome::Completed,
             error => Outcome::Failed(error.clone().unwrap_or_default()),
         }
+    }
+
+    /// Of a move back, `asked` items of it: whether it left anything undone, or `None` where
+    /// nothing went back at all, and it can be asked for again.
+    fn undone(&self, asked: usize) -> Option<bool> {
+        (self.moved > 0).then_some(self.moved < asked || self.in_part > 0)
     }
 }
 
@@ -1010,9 +1018,12 @@ impl AppWindow {
                     tally.items.push((item.source.clone(), item.target.clone(), merged));
                 }
                 MoveOutcome::MovedLeaving { source, left, any } => {
-                    tally.moved += 1;
                     if any {
+                        tally.moved += 1;
+                        tally.in_part += 1;
                         tally.items.push((item.source.clone(), item.target.clone(), merged));
+                    } else {
+                        tally.skipped += 1;
                     }
                     // None, where all that stayed is what could not be read, which is said.
                     if left > 0 {
@@ -1247,15 +1258,19 @@ impl AppWindow {
 
     /// A move back, which is journalled as the undoing of the move it takes back.
     fn report_moved_back(window: Option<&AppWindow>, tally: &MoveTally, asked: usize, id: u64) {
-        let partly = tally.moved < asked;
-        crate::journal::end_undo(id, (tally.moved > 0).then_some(partly));
-        if tally.moved == 0 {
-            return;
-        }
-        let message = if partly {
-            tr!("Move undone in part: {} of {} put back", tally.moved, asked)
-        } else {
-            tr!("Move undone: {n} item put back" | "Move undone: {n} items put back" % tally.moved)
+        let undone = tally.undone(asked);
+        crate::journal::end_undo(id, undone);
+        // What stayed of an item is said by name after this.
+        let message = match undone {
+            None => return,
+            Some(true) if tally.moved < asked => {
+                tr!("Move undone in part: {} of {} put back", tally.moved, asked)
+            }
+            Some(true) => tr!("Move undone in part"),
+            Some(false) => {
+                tr!("Move undone: {n} item put back"
+                    | "Move undone: {n} items put back" % tally.moved)
+            }
         };
         if let Some(window) = window {
             window.show_toast(&message);
@@ -1919,10 +1934,14 @@ mod tests {
         let run = move_planned(std::slice::from_ref(&item));
         assert_eq!(run.left, [(tree.clone(), 1)]);
         assert!(run.tally.items.is_empty(), "{:?}", run.tally.items);
+        // Nor is it a move, or an undone one: undoing it stays to be asked for again.
+        assert_eq!((run.tally.moved, run.tally.skipped), (0, 1));
+        assert_eq!(run.tally.undone(1), None);
 
         std::fs::write(tree.join("b.txt"), "b").unwrap();
         let run = move_planned(&[item]);
         assert_eq!(run.left, [(tree.clone(), 1)]);
+        assert_eq!(run.tally.undone(1), Some(true), "something stayed");
         assert_eq!(run.tally.items, [(tree, dest.join("tree"), true)]);
     }
 
