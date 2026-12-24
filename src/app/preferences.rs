@@ -123,16 +123,26 @@ fn file_manager_group() -> adw::PreferencesGroup {
         // The error of a change that failed is shown here, and it is no markup.
         .use_markup(false)
         .title(tr!("Default file manager"))
-        .subtitle(tr!(
-            "Folders open in GrustyFM, from other programs too, as a browser's \"Show in folder\""
-        ))
         .active(crate::file_manager::is_default())
         .build();
+    let say_what_it_does = |row: &adw::SwitchRow| {
+        let others = crate::file_manager::others_service().filter(|_| row.is_active());
+        row.set_subtitle(&match others {
+            Some(file) => tr!(
+                "Folders open in GrustyFM. \"Show in folder\" in other programs starts what the file {} says: it is not GrustyFM's, and was left as it is",
+                crate::utils::format_path_for_display(&file)
+            ),
+            None => tr!(
+                "Folders open in GrustyFM, from other programs too, as a browser's \"Show in folder\""
+            ),
+        });
+    };
+    say_what_it_does(&row);
     if !crate::file_manager::installed() {
         row.set_sensitive(false);
         row.set_subtitle(&tr!("GrustyFM has to be installed first: sudo make install"));
     }
-    row.connect_active_notify(|row| {
+    row.connect_active_notify(move |row| {
         let on = row.is_active();
         if on == crate::file_manager::is_default() {
             return;
@@ -141,7 +151,9 @@ fn file_manager_group() -> adw::PreferencesGroup {
             tracing::warn!(%error, "The default file manager could not be changed");
             row.set_subtitle(&tr!("Could not change it: {}", error));
             row.set_active(!on);
+            return;
         }
+        say_what_it_does(row);
     });
     group.add(&row);
     group

@@ -17,7 +17,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::APP_ID;
 
@@ -216,8 +216,19 @@ fn service_text(exe: &Path) -> String {
     )
 }
 
-fn is_ours(text: &str) -> bool {
-    text.starts_with(MARK)
+fn is_ours(text: &[u8]) -> bool {
+    text.starts_with(MARK.as_bytes())
+}
+
+/// The service file in the place of ours that is not ours, if there is one: the user's own, or
+/// another file manager's. It stays, and the bus starts for the interface what it says.
+pub fn others_service() -> Option<PathBuf> {
+    let path = service_path();
+    is_others(&path).then_some(path)
+}
+
+fn is_others(path: &Path) -> bool {
+    path.symlink_metadata().is_ok() && !std::fs::read(path).is_ok_and(|text| is_ours(&text))
 }
 
 /// Writes the service file for the binary running now: the one last made, or found, the
@@ -227,23 +238,31 @@ fn write_service() {
         return;
     };
     let path = service_path();
-    let text = service_text(&exe);
-    if std::fs::read_to_string(&path).is_ok_and(|now| now == text) {
-        return;
+    match write_service_at(&path, &service_text(&exe)) {
+        Ok(true) => {}
+        Ok(false) => info!(file = %path.display(), "Another's service file stays as it is"),
+        Err(error) => {
+            warn!(file = %path.display(), %error, "The file manager's service could not be written");
+        }
     }
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&path, text));
-    if let Err(error) = written {
-        warn!(file = %path.display(), %error, "The file manager's service could not be written");
+}
+
+/// Writes `text` at `path`, unless what is there is not ours: whether it is there now.
+fn write_service_at(path: &Path, text: &str) -> std::io::Result<bool> {
+    if is_others(path) {
+        return Ok(false);
     }
+    if !std::fs::read(path).is_ok_and(|now| now == text.as_bytes()) {
+        path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+        std::fs::write(path, text)?;
+    }
+    Ok(true)
 }
 
 /// Removes the service file, if it is ours: another file manager's is its own business.
 fn remove_service() {
     let path = service_path();
-    if std::fs::read_to_string(&path).is_ok_and(|text| is_ours(&text))
+    if std::fs::read(&path).is_ok_and(|text| is_ours(&text))
         && let Err(error) = std::fs::remove_file(&path)
     {
         warn!(file = %path.display(), %error, "The file manager's service could not be removed");
@@ -257,7 +276,7 @@ mod tests {
     #[test]
     fn the_service_file_starts_the_binary_as_a_service_and_says_it_is_ours() {
         let text = service_text(Path::new("/home/u/my apps/grustyfm"));
-        assert!(is_ours(&text));
+        assert!(is_ours(text.as_bytes()));
         assert!(text.contains("\n[D-BUS Service]\nName=org.freedesktop.FileManager1\n"));
         assert!(text.ends_with("\nExec='/home/u/my apps/grustyfm' --gapplication-service\n"));
     }
@@ -266,6 +285,33 @@ mod tests {
     fn another_programs_service_file_is_not_ours() {
         let nautilus = "[D-BUS Service]\nName=org.freedesktop.FileManager1\n\
                         Exec=/usr/bin/nautilus --gapplication-service\n";
-        assert!(!is_ours(nautilus));
+        assert!(!is_ours(nautilus.as_bytes()));
+    }
+
+    /// Made the file manager, this wrote its service over one the user had written, and took it
+    /// away with its own when it was the file manager no more.
+    #[test]
+    fn a_service_file_that_is_not_ours_stays_as_it_is() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("dbus-1/services/test.service");
+        let (first, second) = (service_text(Path::new("/a")), service_text(Path::new("/b")));
+
+        for text in [&first, &second, &second] {
+            assert!(write_service_at(&path, text).unwrap());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), *text);
+        }
+
+        // In no encoding there is, too: read as text, it was nobody's.
+        for theirs in [&b"[D-BUS Service]\nExec=/home/u/my-files\n"[..], b"# \xff\n", b""] {
+            std::fs::write(&path, theirs).unwrap();
+            assert!(!write_service_at(&path, &first).unwrap());
+            assert_eq!(std::fs::read(&path).unwrap(), theirs);
+        }
+
+        // Nor is a file made where a link leads.
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("nowhere"), &path).unwrap();
+        assert!(!write_service_at(&path, &first).unwrap());
+        assert!(!tmp.path().join("nowhere").exists());
     }
 }

@@ -99,7 +99,9 @@ What goes to and comes from the rest of the desktop: the previewer, the terminal
   no window). The file names the binary running, rewritten at every start, and carries a
   first line that marks it ours: off, the default goes back to the system's choice
   (`reset_type_associations`, which drops every choice made for folders), our file is
-  removed and the name released. The switch is greyed where the desktop file is not
+  removed and the name released. **One there without that line is the user's own or another
+  program's, and stays**: the switch says so, and what a "Show in folder" starts is then up to
+  that file. The switch is greyed where the desktop file is not
   installed — nothing can be anybody's default without one. **The name is asked of the bus
   directly**, not through `g_bus_own_name`: gio-rs's handler for a name lost takes the
   connection as never missing, GLib hands it over missing as the bus goes away, and the
