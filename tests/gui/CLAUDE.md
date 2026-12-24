@@ -273,7 +273,13 @@ the previewer test passes in the full run; the second run is for 24.04. On the W
 run Sushi comes up on the run's own shell: it finds it as `wayland-0`, the name GTK looks
 for, since nothing D-Bus activates has a `WAYLAND_DISPLAY`.
 
-**`App.close()` sends SIGTERM**, which kills the process before GTK runs dispose — so
+**`App.close()` fails a test whose application ended by itself, panicked or had GTK write a
+`CRITICAL`** (`criticals`): one that crashed after the test's last look at it used to pass. A
+test that means the application to end says so by waiting for it (`wait_for_exit`,
+`close_window_gracefully`); one that has failed already keeps its own reason, and what the
+application said goes to stderr beside it.
+
+**It sends SIGTERM**, which kills the process before GTK runs dispose — so
 nothing about teardown is exercised by an ordinary test. `App.close_window_gracefully()`
 sends a real `WM_DELETE_WINDOW` instead and returns the exit code together with
 everything the application printed; `test_closing_the_window_is_clean` uses it to assert

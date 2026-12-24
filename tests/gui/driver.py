@@ -60,6 +60,7 @@ import pathlib
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -403,6 +404,30 @@ def keyboard_supported():
     return display.keyboard_supported()
 
 
+def complaints(output):
+    """The lines of the application's output in which GTK or GLib complains.
+
+    Only the application's own diagnostics count. A test session brings up portals and an
+    accessibility bus that grumble for reasons of their own.
+    """
+    return [
+        line
+        for line in output.splitlines()
+        if ("CRITICAL" in line or "assertion" in line or "WARNING **" in line)
+        and "xdg-desktop-portal" not in line
+        and "dbind-WARNING" not in line
+        and "libEGL" not in line
+        # gvfs's own, where no udisks2 runs — a container, a CI machine: nothing of ours.
+        and "GVFS-RemoteVolumeMonitor" not in line
+    ]
+
+
+def criticals(output):
+    """Those of them that no test may end with, and the panics of the application's threads."""
+    panics = [line for line in output.splitlines() if "panicked at" in line]
+    return panics + [line for line in complaints(output) if "CRITICAL" in line]
+
+
 class App:
     """A running instance of grustyfm, driven over AT-SPI.
 
@@ -584,13 +609,15 @@ class App:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
+        # Whether the test has seen the application end, as it meant it to.
+        self._seen_off = False
         self._display = display.for_app(self.proc.pid)
         try:
             self._accessible = self._wait_for_app()
         except BaseException:
             # The application never came up — the fixture will not reach close(),
             # because the object is never handed over. Clean up after ourselves.
-            self.close()
+            self.close(quietly=True)
             raise
 
     def open_another_window(self, timeout=STARTUP_TIMEOUT):
@@ -841,10 +868,16 @@ class App:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
-        self.close()
+    def __exit__(self, kind, *_):
+        # A test that failed already says why; what the application had to say goes beside it.
+        self.close(quietly=kind is not None)
 
-    def close(self):
+    def close(self, quietly=False):
+        """Ends the application, and fails the test if it had ended by itself, had panicked or
+        had GTK complain (`criticals`): one that crashed after the test's last look at it used to
+        pass. `quietly` only prints it."""
+        crashed = self.proc.poll() is not None and not self._seen_off
+        self._seen_off = True
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
             try:
@@ -852,6 +885,27 @@ class App:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait(timeout=5)
+        output = self._read_out()
+        wrong = criticals(output)
+        if crashed:
+            wrong = [f"the application ended by itself, with {self.proc.returncode}:", *output.splitlines()[-20:]]
+        self._remove_folders()
+        if wrong and quietly:
+            print("\n".join(wrong), file=sys.stderr)
+        elif wrong:
+            raise AssertionError("\n".join(wrong))
+
+    def _read_out(self, timeout=2):
+        """What the application, ended, has printed since the start — said again when asked again."""
+        try:
+            output, _ = self.proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            # A program started from it still holds the pipe.
+            output = error.output
+        # The pipe is opened in binary mode, and a path in the output need not be UTF-8.
+        return (output or b"").decode("utf-8", "replace")
+
+    def _remove_folders(self):
         _remove_tree(self.home)
         _remove_tree(self.state)
         if self.data_home == TEST_DATA_HOME:
@@ -876,10 +930,11 @@ class App:
     def wait_for_exit(self, timeout=20):
         """Waits for the process to end and returns (exit code, output)."""
         try:
-            output, _ = self.proc.communicate(timeout=timeout)
+            self.proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Timeout(f"the application was still running after {timeout} s")
-        return self.proc.returncode, (output or b"").decode("utf-8", "replace")
+        self._seen_off = True
+        return self.proc.returncode, self._read_out()
 
     def close_window_gracefully(self, timeout=20):
         """Closes the window the way the X button does, and returns (exit code, output).
@@ -892,13 +947,10 @@ class App:
         self._display.close()
 
         try:
-            output, _ = self.proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+            return self.wait_for_exit(timeout)
+        except Timeout:
             self.proc.kill()
-            self.proc.communicate()
             raise Timeout("the window did not close as its X button closes it")
-        # The pipe is opened in binary mode, and a path in the output need not be UTF-8
-        return self.proc.returncode, (output or b"").decode("utf-8", "replace")
 
     def _wait_for_app(self):
         """Finds our own application by PID rather than by name, so no other instance is picked up."""
@@ -1142,9 +1194,9 @@ class App:
         _collect(root, role, found, limit=depth)
         return found
 
-    def click(self, label, root=None, depth=SEARCH_DEPTH):
-        """Clicks a button by its label."""
-        button = self.find("push button", label, root=root, depth=depth)
+    def click(self, label, root=None, depth=SEARCH_DEPTH, timeout=ACTION_TIMEOUT):
+        """Clicks a button by its label, once it is there."""
+        button = self.find("push button", label, root=root, depth=depth, timeout=timeout)
         if not button.do_action(0):
             raise AssertionError(f"could not click {label!r}")
 

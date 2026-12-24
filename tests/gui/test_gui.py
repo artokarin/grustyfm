@@ -24,8 +24,8 @@ import pytest
 
 from disks import two_sticks
 from driver import (
-    App, C_LOCALE, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, TEST_DATA_HOME, gone,
-    gvfs_dir, has_action, keyboard_supported, role_of, tokens_without_a_desktop_file, trash_isolated,
+    App, C_LOCALE, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, SEARCH_RUNNING, TEST_DATA_HOME, complaints,
+    gone, gvfs_dir, has_action, keyboard_supported, role_of, tokens_without_a_desktop_file, trash_isolated,
     widget_points_supported,
 )
 
@@ -987,14 +987,28 @@ def _wait_for_copy_to_close_itself(app, timeout=30):
 
 
 @NEEDS_KEYBOARD
-def test_copy_progress_dialog_closes_itself_when_done(app):
-    """A copy opens no window: it runs in the background, and when it is done nothing
-    stands between the user and the next keystroke."""
+def test_a_copy_in_the_background_opens_no_window(app):
+    """When it is done nothing stands between the user and the next keystroke."""
     dialog = _copy_gamma_into_subdir(app)
     app.click("Копировать", root=dialog)
 
     _wait_for_copy_to_close_itself(app)
     assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
+
+
+@NEEDS_KEYBOARD
+def test_the_window_of_a_copy_goes_by_itself_when_it_is_done():
+    """By default a copy has its window, and no test had seen one of those through to the end:
+    each was sent to the background or stopped."""
+    with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT, copy_limit=50) as app:
+        with open(app.path("gamma.log"), "wb") as handle:
+            handle.truncate(150_000_000)
+        app.click("Копировать", root=_copy_gamma_into_subdir(app))
+        app.wait_for_dialog(GAMMA_COPY)
+        app.wait_for_dialog_closed(GAMMA_COPY, timeout=20)
+        assert os.path.getsize(app.path("subdir", "gamma.log")) == 150_000_000
+        assert app.window_titles() == [""], f"a window stayed open: {app.window_titles()}"
+        _wait_until(lambda: app.focused_row() is not None, "the keyboard did not come back to the list")
 
 
 # The pace a test's copy is held to when it has to be still going as the test pauses it.
@@ -1279,7 +1293,7 @@ def test_stopping_the_operations_closes_the_window_cleanly(app):
     assert code == 0, f"the application exited with {code}:\n{output}"
     leftovers = os.listdir(app.path("subdir"))
     assert leftovers == [], f"a stopped copy left something behind: {leftovers}"
-    ours = _complaints(output)
+    ours = complaints(output)
     assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
 
 
@@ -1505,9 +1519,14 @@ def test_a_move_that_only_renames_flashes_no_window():
     with App(files=APP_FILES, dirs=["subdir"], settings=IN_FRONT) as app:
         _gamma_bound_for_subdir(app)
         app.press("F6", mods=["shift"])
-        _wait_until(lambda: app.exists("subdir", "gamma.log"), "Shift+F6 moved nothing")
-        time.sleep(1)
-        assert app.window_titles() == [""], f"a window came up: {app.window_titles()}"
+        # Looked for all the while, and for a second more: a window that flashed was gone by then.
+        begun, moved = time.monotonic(), None
+        while moved is None or time.monotonic() < moved + 1:
+            titles = app.window_titles()
+            assert titles == [""], f"a window came up: {titles}"
+            if moved is None and app.exists("subdir", "gamma.log"):
+                moved = time.monotonic()
+            assert moved or time.monotonic() < begun + 10, "Shift+F6 moved nothing"
 
 
 @NEEDS_KEYBOARD
@@ -1905,8 +1924,9 @@ def test_the_lists_of_many_files_build_what_is_seen_and_are_one_stop_of_tab():
         _unfold_options(app, dialog, "Параметры копирования")
         _flip_option(app, dialog, CHECKSUMS)
         app.click("Копировать", root=dialog)
-        app.find("label", "Контрольные суммы совпали: 60 файлов", timeout=30)
-        app.click("Показать", depth=POPOVER_DEPTH)
+        # The toast's button at once, not its text first: a slow machine looks for each for a
+        # second or more, and the toast is gone in five.
+        app.click("Показать", depth=POPOVER_DEPTH, timeout=30)
         results = app.wait_for_dialog("Результат проверки контрольных сумм")
         assert app.find("label", "file00.txt", root=results, depth=DIALOG_DEPTH)
         assert _labels_built(app, results) < 100, "a row was built for every file"
@@ -2202,7 +2222,7 @@ def test_closing_the_window_is_clean():
         app.close()
 
     assert code == 0, f"the application exited with {code}:\n{output}"
-    ours = _complaints(output)
+    ours = complaints(output)
     assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
 
 
@@ -2261,7 +2281,7 @@ def test_the_window_opens_at_the_size_it_was_closed_at():
         _wait_for_window(app, lambda size: size == (1250, 700), "the window is not 1250×700")
         _resize_window(app, WINDOW_RESIZED)
         code, output = app.close_window_gracefully()
-        assert code == 0 and not _complaints(output), output
+        assert code == 0 and not complaints(output), output
         assert [app.get_setting(key) for key in WINDOW_KEYS] == ["1270", "760", "false"]
 
 
@@ -2303,24 +2323,6 @@ def test_the_divider_comes_back_where_it_was_unless_the_preferences_say_not_to()
         _wait_until(lambda: abs(_left_share(app) - 0.5) < 0.01, f"the lists are {app.panel_widths()}")
 
 
-def _complaints(output):
-    """The lines of the application's output in which GTK or GLib complains.
-
-    Only the application's own diagnostics count. A test session brings up portals and an
-    accessibility bus that grumble for reasons of their own.
-    """
-    return [
-        line
-        for line in output.splitlines()
-        if ("CRITICAL" in line or "assertion" in line or "WARNING **" in line)
-        and "xdg-desktop-portal" not in line
-        and "dbind-WARNING" not in line
-        and "libEGL" not in line
-        # gvfs's own, where no udisks2 runs — a container, a CI machine: nothing of ours.
-        and "GVFS-RemoteVolumeMonitor" not in line
-    ]
-
-
 @NEEDS_KEYBOARD
 def test_closing_the_window_with_the_completion_up_is_clean():
     """The completion's list is a popover parented to the path entry by hand, and taken
@@ -2336,7 +2338,7 @@ def test_closing_the_window_with_the_completion_up_is_clean():
         app.close()
 
     assert code == 0, f"the application exited with {code}:\n{output}"
-    ours = _complaints(output)
+    ours = complaints(output)
     assert not ours, "GTK complained while shutting down:\n" + "\n".join(ours)
 
 
@@ -3254,6 +3256,8 @@ def test_the_network_menu_opens_a_server():
     with App(
         settings={"recent-servers": f"['{SHARE}']", "sort-left": "('modified', true)"},
     ) as app:
+        # The newest there, whatever other runs of the tests are putting beside it.
+        os.utime(app.home)
         _open_the_share(app)
 
         home = os.path.basename(app.home)
@@ -3632,13 +3636,11 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
     conflict = app.wait_for_dialog(FILE_THERE)
     app.click("Заменить", root=conflict)
 
-    for _ in range(100):
-        with open(app.path("subdir", "beta.txt")) as f:
-            if f.read() == "beta.txt":
-                break
-        time.sleep(0.1)
-    else:
-        raise AssertionError("the file on the share was never replaced")
+    # For a moment there is none: the old one is put aside, and the new one not in its place yet.
+    _wait_until(
+        lambda: _read(app, "subdir", "beta.txt") == "beta.txt",
+        "the file on the share was never replaced",
+    )
     app.wait_for_operations_done()
     assert os.listdir(app.path("subdir")) == ["beta.txt"]
 
