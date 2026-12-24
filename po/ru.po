@@ -4106,6 +4106,21 @@ msgctxt "file size unit"
 msgid "GB"
 msgstr "ГБ"
 
+#: src/search.rs:59
+msgctxt "file size unit"
+msgid "KiB"
+msgstr "КиБ"
+
+#: src/search.rs:60
+msgctxt "file size unit"
+msgid "MiB"
+msgstr "МиБ"
+
+#: src/search.rs:61
+msgctxt "file size unit"
+msgid "GiB"
+msgstr "ГиБ"
+
 #: src/search.rs:92
 msgctxt "not older than"
 msgid "minute"

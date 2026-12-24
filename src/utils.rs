@@ -205,19 +205,24 @@ pub fn follow_size_units(settings: &gio::Settings) {
     });
 }
 
+/// Whether sizes are written by 1024 now: what else counts in them counts as they do.
+pub fn binary_sizes() -> bool {
+    BINARY_SIZES.load(Ordering::Relaxed)
+}
+
 /// A size in bytes as the interface writes it: "5 bytes", "1.5 kB", by 1000 as GNOME
 /// counts — or by 1024 with the setting, "1.5 KiB". GLib's own, as Nautilus's: the units
 /// come from GLib's catalogue and the decimal point from the locale, "1,5 КБ" in Russian.
 /// It used to divide by 1024 and say "kB", with a point in every language.
 pub fn format_file_size(size: u64) -> String {
-    format_size_in(size, BINARY_SIZES.load(Ordering::Relaxed))
+    format_size_in(size, binary_sizes())
 }
 
 /// A size as the properties give it: as the list writes it, and to the byte —
 /// "1.5 kB (1,500 bytes)", or for a few bytes just "5 bytes".
 pub fn format_file_size_in_full(size: u64) -> String {
     let flags = glib::FormatSizeFlags::LONG_FORMAT;
-    glib::format_size_full(size, flags | units(BINARY_SIZES.load(Ordering::Relaxed))).into()
+    glib::format_size_full(size, flags | units(binary_sizes())).into()
 }
 
 pub fn format_size_in(size: u64, binary: bool) -> String {

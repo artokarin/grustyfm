@@ -23,7 +23,9 @@ const BLOCK: usize = 64 * 1024;
 /// `grep -I` does.
 const BINARY_PROBE: usize = 8 * 1024;
 
-/// The units a size is given in: the list's own, which counts in 1024s.
+/// The units a size is given in, the size column's: by 1000, or by 1024 where the settings have
+/// sizes written so. By 1024 whatever the column said, "at least 1 MB" passed over a file the
+/// list called 1.0 MB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SizeUnit {
     #[default]
@@ -36,19 +38,27 @@ impl SizeUnit {
     pub const ALL: [SizeUnit; 3] = [SizeUnit::Kilobytes, SizeUnit::Megabytes, SizeUnit::Gigabytes];
 
     pub fn bytes(self) -> u64 {
+        self.bytes_in(crate::utils::binary_sizes())
+    }
+
+    fn bytes_in(self, binary: bool) -> u64 {
+        let step: u64 = if binary { 1024 } else { 1000 };
         match self {
-            SizeUnit::Kilobytes => 1 << 10,
-            SizeUnit::Megabytes => 1 << 20,
-            SizeUnit::Gigabytes => 1 << 30,
+            SizeUnit::Kilobytes => step,
+            SizeUnit::Megabytes => step.pow(2),
+            SizeUnit::Gigabytes => step.pow(3),
         }
     }
 
     /// As the size column writes it.
     pub fn label(self) -> String {
-        match self {
-            SizeUnit::Kilobytes => tr!("file size unit" => "kB"),
-            SizeUnit::Megabytes => tr!("file size unit" => "MB"),
-            SizeUnit::Gigabytes => tr!("file size unit" => "GB"),
+        match (self, crate::utils::binary_sizes()) {
+            (SizeUnit::Kilobytes, false) => tr!("file size unit" => "kB"),
+            (SizeUnit::Megabytes, false) => tr!("file size unit" => "MB"),
+            (SizeUnit::Gigabytes, false) => tr!("file size unit" => "GB"),
+            (SizeUnit::Kilobytes, true) => tr!("file size unit" => "KiB"),
+            (SizeUnit::Megabytes, true) => tr!("file size unit" => "MiB"),
+            (SizeUnit::Gigabytes, true) => tr!("file size unit" => "GiB"),
         }
     }
 }
@@ -612,21 +622,29 @@ mod tests {
     }
 
     #[test]
-    fn sizes_are_counted_in_1024s_and_both_bounds_are_included() {
+    fn sizes_are_counted_as_the_list_writes_them_and_both_bounds_are_included() {
         let between = query(Fields {
             min_size: Some((1, SizeUnit::Kilobytes)),
             max_size: Some((2, SizeUnit::Kilobytes)),
             ..Fields::default()
         });
-        assert!(!between.accepts(&file(Some(1023), None)));
-        assert!(between.accepts(&file(Some(1024), None)));
-        assert!(between.accepts(&file(Some(2048), None)));
-        assert!(!between.accepts(&file(Some(2049), None)));
+        assert!(!between.accepts(&file(Some(999), None)));
+        assert!(between.accepts(&file(Some(1000), None)));
+        assert!(between.accepts(&file(Some(2000), None)));
+        assert!(!between.accepts(&file(Some(2001), None)));
         assert_eq!(
             query(Fields { min_size: Some((3, SizeUnit::Gigabytes)), ..Fields::default() })
                 .min_size,
-            Some(3 << 30)
+            Some(3_000_000_000)
         );
+        // What the list writes as one of a unit is one of it here, by 1000 and by 1024.
+        for binary in [false, true] {
+            for unit in SizeUnit::ALL {
+                let written = crate::utils::format_size_in(unit.bytes_in(binary), binary);
+                assert!(written.starts_with('1'), "{unit:?} is {written}");
+                assert!(!written.contains("000") && !written.contains("024"), "{written}");
+            }
+        }
     }
 
     #[test]

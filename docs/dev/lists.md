@@ -111,7 +111,9 @@ Lists that are no plain folder: the wastebasket as a place, the recent files, an
   shell — or else a part of the name; `;` separates several; case is aside, by `name_key`,
   so in every alphabet. Text inside, the size and "modified" (not older than N, by the
   calendar; or between two days, both whole) narrow it further, and a size or a text
-  leaves folders out. What it rests on:
+  leaves folders out. The size is counted as the size column writes it, by 1000 or, with
+  `binary-sizes`, by 1024 and in KiB (`SizeUnit::bytes`): always by 1024, "at least 1 MB"
+  passed over a file the list called 1.0 MB. What it rests on:
   - **The walk builds a row only for what answers by name.** On this machine `readdir`
     gives names and kinds, and only a match costs the `lstat` a row needs
     (`directory::read_entry`, the listing's own); on a server a folder is one enumeration,
