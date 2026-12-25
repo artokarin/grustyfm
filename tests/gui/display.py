@@ -267,6 +267,13 @@ class X11Display:
         win.configure(width=width, height=height)
         d.sync()
 
+    def place(self, x, y):
+        """Asks for the main window to stand with its corner at a screen point, as a hand
+        dragging it there would."""
+        d, win, *_ = self._find_closable_window()
+        win.configure(x=int(x), y=int(y))
+        d.sync()
+
     def snapshot(self, box):
         """The pixels of `box` on the screen, a row of bytes per line."""
         from Xlib import X, display as xdisplay
@@ -458,6 +465,13 @@ class WaylandDisplay:
             "const w = windows.find(w => !w.get_transient_for());"
             " if (!w) return null; const r = w.get_frame_rect();"
             f" w.move_resize_frame(true, r.x, r.y, {int(width)}, {int(height)}); return true;"
+        ), "main window")
+
+    def place(self, x, y):
+        """Has the shell put the main window's frame with its corner at a screen point."""
+        self._wait_for(self._windows(
+            "const w = windows.find(w => !w.get_transient_for());"
+            f" if (!w) return null; w.move_frame(true, {int(x)}, {int(y)}); return true;"
         ), "main window")
 
     def snapshot(self, box):

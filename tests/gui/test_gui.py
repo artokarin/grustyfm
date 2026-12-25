@@ -7067,6 +7067,38 @@ def test_the_setting_asks_before_moving_as_f6_does():
 
 
 @NEEDS_KEYBOARD
+def test_another_program_is_not_told_that_its_files_were_moved():
+    """A program told so deletes them, as GTK has it do: for GTK whoever took them has them by
+    then, and here they are moved only after that. The file was gone from both places, and on X11,
+    with the question before a move, it went before the question was answered."""
+    with App(**DND_LISTING, settings={"drop-move-asks": "true"}) as app:
+        geometry = _measure_and_open_dest(app)
+        there = app.empty_point(geometry, side=1)
+        with app.another_program("alpha.txt") as (point, heard):
+            app.drag(point, there, mods=["shift"])
+            dialog = app.wait_for_dialog("Move files")
+            _wait_until(heard, "the other program's drag never ended")
+            app.click("Cancel", root=dialog)
+            app.wait_for_dialog_closed("Move files")
+            assert heard() == ["kept"]
+            assert app.exists("alpha.txt")
+
+        app.set_setting("drop-move-asks", "false")
+        with app.another_program("alpha.txt") as (point, heard):
+            app.drag(point, there, mods=["shift"])
+            _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
+            _wait_until(heard, "the other program's drag never ended")
+            assert heard() == ["kept"]
+            assert not app.exists("alpha.txt")
+
+        # What was left out of the answer is left out for that one drop.
+        app.wait_for_operations_done()
+        app.drag(app.row_point(geometry, "beta.txt"), there, mods=["shift"])
+        _wait_until(lambda: _in_dest(app, "beta.txt"), "nothing was moved out of the panel")
+        assert not app.exists("beta.txt")
+
+
+@NEEDS_KEYBOARD
 def test_a_drop_on_a_folder_with_a_backslash_in_its_name_goes_there():
     """The dialog read its own field as if it had been typed, where a backslash is an escape:
     the file went to the folder beside, and nothing said so."""

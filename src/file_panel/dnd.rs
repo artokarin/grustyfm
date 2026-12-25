@@ -18,6 +18,9 @@
 //! Which action a drop takes is the source's and the compositor's to narrow down: Ctrl
 //! leaves only copying, Shift only moving — GTK does that on X11, Mutter on Wayland. When
 //! both remain, the setting decides ([`drop_action`]).
+//!
+//! What another program is told of its drag is never that its files were moved
+//! ([`answer_a_copy`]).
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -237,6 +240,41 @@ fn drop_facts(drop: Option<&gdk::Drop>, sources: &[PathBuf], place: &Path) -> Pl
     }
 }
 
+/// What a drop onto a panel may do.
+fn taken() -> gdk::DragAction {
+    gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::ASK
+}
+
+/// Where files may be dropped: read as soon as the drag comes over it, so that a place it may not
+/// go is refused while it hovers, not after it was let go.
+fn drop_target() -> gtk::DropTarget {
+    let target = gtk::DropTarget::new(gdk::FileList::static_type(), taken());
+    target.set_preload(true);
+    // What [`answer_a_copy`] left for one drop is over with it.
+    target.connect_current_drop_notify(|target| target.set_actions(taken()));
+    target
+}
+
+/// Has the program whose files `drop` brings to `target` told that they were copied, whatever is
+/// done with them.
+///
+/// Told of a move, a source deletes what it gave: that is what GTK has it do (`drag-end`, with
+/// `delete_data`), for whoever took the files has them by then. Here the move is only begun by
+/// then, and may wait for the F6 dialog's answer: tried with such a source, the file was gone
+/// from both places — on X11 before anybody had said "Move". The files are moved by us, as every file
+/// manager moves those it is given by name, and nothing is left for the source to delete.
+///
+/// It is told twice, for a source goes by the one or by the other (GTK 4.14 and 4.20 alike). By
+/// the answer, on Wayland: GTK gives it as the drop's handler returns, as the action that both
+/// `target` and the drag allow (`gtk_drop_target_do_drop`). By the last thing said while the drag
+/// was still under way, on X11, whatever the answer. Where the drag allows moving alone, Shift
+/// being held, there is nothing to say but "no": the source takes the drag for one called off,
+/// and leaves its files be.
+fn answer_a_copy(target: &gtk::DropTarget, drop: &gdk::Drop) {
+    drop.status(gdk::DragAction::COPY, gdk::DragAction::COPY);
+    target.set_actions(gdk::DragAction::COPY);
+}
+
 /// Whether a drop asks what to do, and then whether moving is on offer. A drag of ours with
 /// the right button asks — decided by that, not by `offered`: over X11's XDND a source
 /// offers one suggested action at a time, a copy unless a key is held, and asking never
@@ -346,13 +384,7 @@ impl FilePanel {
         }
         self.install_drop_menu_actions();
 
-        let target = gtk::DropTarget::new(
-            gdk::FileList::static_type(),
-            gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::ASK,
-        );
-        // Read as soon as the drag comes over the list, so that a place it may not go is
-        // refused while it hovers, not after it was let go.
-        target.set_preload(true);
+        let target = drop_target();
         target.connect_motion(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -536,11 +568,7 @@ impl FilePanel {
         button: &gtk::Button,
         place: PathBuf,
     ) -> gtk::DropTarget {
-        let target = gtk::DropTarget::new(
-            gdk::FileList::static_type(),
-            gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::ASK,
-        );
-        target.set_preload(true);
+        let target = drop_target();
         target.connect_motion(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -607,6 +635,10 @@ impl FilePanel {
         let Some(decision) = self.drop_decision(target, &sources, &place, facts) else {
             return false;
         };
+        // Our own drags delete nothing as they end, and are told what was done.
+        if let Some(drop) = target.current_drop().filter(|drop| drop.drag().is_none()) {
+            answer_a_copy(target, &drop);
+        }
         let files = as_dragged(sources);
         match decision {
             Decision::Act(action) => self.carry_out_drop(files, place, action),

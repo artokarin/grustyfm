@@ -583,6 +583,13 @@ share that is already mounted there) does.
   Wayland run the events go through RemoteDesktop and the rows are placed by AT-SPI and the
   shell instead of pictures (see "Two displays" above); the two rows are still selected, so
   the cursor ends where the tests expect it.
+- **A drag out of another program is out of [another_program.py](another_program.py)**, a
+  window that is all one GTK drag source and deletes its files when told they were moved, as
+  GTK has a source do. `with app.another_program("alpha.txt") as (point, heard)` puts it over
+  the left panel (`display.place`) and gives the point to drag from; `heard()` is what it was
+  told, "moved" or "kept". The window is there before the pointer is known to be over it, and a
+  button pressed in between is nobody's — one Wayland run in two — so the program says when it
+  has seen the pointer, and the driver nudges it until then.
 - **The search dialog is driven over AT-SPI as it stands** (`App.search`), deeper than a
   popover (`DIALOG_DEPTH`). An `AdwEntryRow`'s `text` is named by its title; a switch is a
   `check box` with a `toggle` action — an `AdwExpanderRow`'s enable switch too, named by

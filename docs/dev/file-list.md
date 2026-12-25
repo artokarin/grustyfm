@@ -266,6 +266,18 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
     mounted by its mount point (`mounts::far_point`), and only two places on this machine's
     disks by their device — the folder's where a link to it leads, since that is where the
     files go. `drop_action` is pure.
+  - **Another program is told that its files were copied, whatever is done with them**
+    (`answer_a_copy`). Told of a move, a source deletes what it gave — GTK's contract
+    (`drag-end` with `delete_data`): whoever took the files has them by then. Here the move is
+    only begun by then, and may wait for the F6 dialog's answer. Tried with a source that keeps
+    to the contract, the file was gone from both places, and on X11 with the dialog up it went
+    before anybody had said "Move". The files are moved by us, and nothing is left for the source to
+    delete. It is said twice, since a source goes by the one or by the other (read in GTK 4.14.2
+    and 4.20.1, tried on both displays): on Wayland by the answer, which GTK gives as the drop's
+    handler returns — what the target's actions and the drag's have in common, so the target is
+    left with the copy alone for that one drop; on X11 by the last status said while the drag was
+    under way, and the answer is ignored. Our own drags delete nothing as they end, and are told
+    what was done.
   - **Where**: a folder's row is that folder, ".." the parent, anything else the panel's
     folder — and a breadcrumb is its own folder (`crumb_drop_target`, the same decision and
     the same mark; checked on screen, as a breadcrumb's place cannot be measured as a

@@ -1605,6 +1605,45 @@ class App:
             self._display.key(MODIFIER[mod], False)
         time.sleep(0.3)
 
+    @contextlib.contextmanager
+    def another_program(self, *names):
+        """A window of another program (another_program.py) over the left panel, to drag the
+        home's files `names` out of. Gives the screen point to drag from, and a function that
+        says what the program was told as each drag ended: "moved", and it has deleted them, or
+        "kept"."""
+        told = os.path.join(tempfile.mkdtemp(dir=self.state), "told")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "another_program.py")
+        program = subprocess.Popen(
+            [sys.executable, script, told, *(self.path(name) for name in names)], env=self._env
+        )
+
+        def heard():
+            if not os.path.exists(told):
+                return []
+            with open(told) as fh:
+                return fh.read().split()
+
+        try:
+            window = display.for_app(program.pid)
+            left, top, _, _ = self._display.window_box()
+            for _ in _deadline(ACTION_TIMEOUT):
+                # Where a window manager puts a new window is its own affair, and the pointer
+                # is over it only once the window has been told so: a button pressed before
+                # that is nobody's.
+                window.place(left + 40, top + 200)
+                x, y, width, height = window.window_box()
+                point = (x + width // 2, y + height // 2)
+                self._display.move(*point)
+                if "here" in heard() and abs(x - left - 40) < 20 and abs(y - top - 200) < 50:
+                    break
+                self._display.move(point[0] + 5, point[1])
+            else:
+                raise Timeout(f"the other program's window, at {(x, y)}, has not seen the pointer")
+            yield point, lambda: [what for what in heard() if what != "here"]
+        finally:
+            program.kill()
+            program.wait()
+
     @_read_whole
     def selection_active(self):
         """Whether the "F3 View" button is enabled.
