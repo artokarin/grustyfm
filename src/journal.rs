@@ -17,6 +17,12 @@
 //! | CreateFolder | —         | the folder                                            |
 //! | Symlink, HardLink | what it leads to | the link                                     |
 //!
+//! **A copy loses its undoing to whatever is put in its place later**, above it or in it
+//! ([`Item::taken_by`]). A folder copied somewhere and then moved there, over the copy, is the same to
+//! the last date in every file, and by what it is like ([`crate::fingerprint`]) it is the copy: undoing
+//! that deleted what had been moved, which was nowhere else. So with what was put back from the
+//! wastebasket.
+//!
 //! `items` holds what was really done and `asked` how much was picked, which is where "3 of
 //! 5" comes from. Paths are kept as bytes: a path need not be UTF-8, and undoing has to find
 //! the very file.
@@ -64,6 +70,9 @@ const FILE_TYPE_1: &str = "(ua(tsxxa(ayayssb)ussxb))";
 
 /// The key of a copy's [`Item::made`] in an item's dictionary.
 const MADE: &str = "made";
+
+/// The key of [`Item::taken_by`] there: `at`.
+const TAKEN: &str = "taken";
 
 /// What an operation did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +133,10 @@ pub struct Item {
     /// it away only while it is still so. `None` where nothing was noted — a copy an earlier
     /// version recorded — and undoing asks first.
     pub made: Option<u64>,
+    /// The later operations that put something where this went, above it or in it, but for
+    /// those that have been undone: what is there now is theirs, or may be, and undoing this
+    /// leaves it alone.
+    pub taken_by: Vec<u64>,
 }
 
 impl Item {
@@ -146,8 +159,23 @@ impl Item {
             fresh,
             merged: false,
             made: None,
+            taken_by: Vec::new(),
         }
     }
+
+    /// Whether undoing this would take away what is at its place.
+    fn is_taken_away(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Copy => self.fresh,
+            Kind::Restore => true,
+            _ => false,
+        }
+    }
+}
+
+/// `path` as one of this machine's own where it is an administrator's place: the two are one.
+fn place(path: &Path) -> PathBuf {
+    crate::admin::local_of(path).unwrap_or_else(|| path.to_path_buf())
 }
 
 /// How an operation ended.
@@ -206,6 +234,17 @@ impl Operation {
     pub fn why_not_undoable(&self) -> Option<String> {
         if self.undone.is_some() {
             return Some(tr!("It has been undone already"));
+        }
+        let mut goes = self.items.iter().filter(|item| item.is_taken_away(self.kind)).peekable();
+        if goes.peek().is_some() && goes.all(|item| !item.taken_by.is_empty()) {
+            return Some(match self.kind {
+                Kind::Copy => tr!(
+                    "It cannot be undone: another operation has put something in the place of the copy since"
+                ),
+                _ => tr!(
+                    "It cannot be undone: another operation has put something in the place of what was restored since"
+                ),
+            });
         }
         match self.kind {
             Kind::Delete => Some(tr!("It cannot be undone: the files were deleted permanently")),
@@ -280,6 +319,7 @@ impl Journal {
         self.next_id = id + 1;
         op.id = id;
         op.hidden = hidden;
+        self.take_places(&op);
         self.ops.push(op);
         self.session.push(id);
 
@@ -295,6 +335,31 @@ impl Journal {
         Some(id)
     }
 
+    /// Notes of what earlier operations put somewhere that `op`, the latest, has put something
+    /// there, above it or in it ([`Item::taken_by`]). Not of a folder made or a link: those are
+    /// never all there is of anything.
+    fn take_places(&mut self, op: &Operation) {
+        use std::collections::HashSet;
+        if !matches!(op.kind, Kind::Copy | Kind::Move | Kind::Rename | Kind::Restore) {
+            return;
+        }
+        let taken: HashSet<PathBuf> =
+            op.items.iter().filter_map(|item| item.to.as_deref()).map(place).collect();
+        let above: HashSet<&Path> = taken.iter().flat_map(|place| place.ancestors()).collect();
+        for earlier in self.ops.iter_mut().filter(|op| op.undone.is_none()) {
+            for item in &mut earlier.items {
+                let Some(to) = item.to.as_deref().filter(|_| item.is_taken_away(earlier.kind))
+                else {
+                    continue;
+                };
+                let to = place(to);
+                if above.contains(&*to) || to.ancestors().any(|above| taken.contains(above)) {
+                    item.taken_by.push(op.id);
+                }
+            }
+        }
+    }
+
     pub fn get(&self, id: u64) -> Option<&Operation> {
         self.ops.iter().find(|op| op.id == id)
     }
@@ -303,6 +368,12 @@ impl Journal {
         if let Some(op) = self.ops.iter_mut().find(|op| op.id == id) {
             op.undone = Some(at);
             op.undone_partly = partly;
+        }
+        // What it put there is gone from there, all of it.
+        if !partly {
+            for item in self.ops.iter_mut().flat_map(|op| &mut op.items) {
+                item.taken_by.retain(|taken| *taken != id);
+            }
         }
     }
 
@@ -374,6 +445,9 @@ impl Journal {
                             let mut more = More::new();
                             if let Some(made) = item.made {
                                 more.insert(MADE.to_owned(), made.to_variant());
+                            }
+                            if !item.taken_by.is_empty() {
+                                more.insert(TAKEN.to_owned(), item.taken_by.to_variant());
                             }
                             (
                                 bytes(&item.from),
@@ -454,6 +528,10 @@ impl Journal {
                                 fresh: flag && kind != Kind::Move,
                                 merged: flag && kind == Kind::Move,
                                 made: more.get(MADE).and_then(glib::Variant::get::<u64>),
+                                taken_by: more
+                                    .get(TAKEN)
+                                    .and_then(glib::Variant::get::<Vec<u64>>)
+                                    .unwrap_or_default(),
                             })
                             .collect(),
                         asked,
@@ -469,7 +547,9 @@ impl Journal {
                 },
             )
             .collect();
-        let next_id = ops.iter().map(|op| op.id).max().unwrap_or(0) + 1;
+        // One that has been taken out of the history may be in the notes of others still.
+        let noted = ops.iter().flat_map(|op| op.items.iter().flat_map(|item| &item.taken_by));
+        let next_id = ops.iter().map(|op| &op.id).chain(noted).max().unwrap_or(&0) + 1;
         Ok(Self { ops, session: Vec::new(), next_id })
     }
 }
@@ -669,6 +749,7 @@ mod tests {
             fresh: false,
             merged: false,
             made: None,
+            taken_by: Vec::new(),
         }
     }
 
@@ -688,6 +769,7 @@ mod tests {
                     fresh: false,
                     merged: true,
                     made: None,
+                    taken_by: Vec::new(),
                 }],
                 3,
                 Outcome::Failed("Нет места".to_owned()),
@@ -700,6 +782,7 @@ mod tests {
         let copied = Item {
             fresh: true,
             made: Some(u64::MAX - 7),
+            taken_by: vec![7, 9],
             ..Item::new(Some(Path::new("/a/x")), Some(Path::new("/b/x")), true)
         };
         journal.record(op(Kind::Copy, vec![copied, moved("/a/y", "/b/y")]), false);
@@ -875,6 +958,76 @@ mod tests {
 
     /// Undoing that left part of an operation as it was marks it undone in part, whatever
     /// came of the rest; the next undo starts clean.
+    /// What was put in the place of a copy later — over it, over a folder it is in, or into it — is
+    /// not that copy's to take away, however like it is: a move has left nothing where it was.
+    #[test]
+    fn a_copy_whose_place_was_taken_later_cannot_be_undone() {
+        let copied = |to: &str| Item::new(Some(Path::new("/src/x")), Some(Path::new(to)), true);
+        let recorded = |kind, to: &str| {
+            let mut journal = Journal::default();
+            let copy = journal.record(op(Kind::Copy, vec![copied("/dst/x")]), false).unwrap();
+            let later = journal.record(op(kind, vec![moved("/src/x", to)]), false).unwrap();
+            (journal, copy, later)
+        };
+        for (kind, to, takes) in [
+            (Kind::Move, "/dst/x", true),
+            (Kind::Move, "/dst", true),
+            (Kind::Move, "/dst/x/deep/y", true),
+            (Kind::Copy, "/dst/x", true),
+            (Kind::Rename, "/dst/x", true),
+            (Kind::Restore, "/dst/x", true),
+            (Kind::Move, "/dst/xy", false),
+            (Kind::Move, "/other/x", false),
+            (Kind::CreateFolder, "/dst/x/new", false),
+        ] {
+            let (mut journal, copy, later) = recorded(kind, to);
+            let undoable = |journal: &Journal| journal.get(copy).unwrap().undoable();
+            assert_eq!(undoable(&journal), !takes, "{kind:?} {to}");
+            // Kept with the journal, and forgotten once the later one is undone, all of it.
+            let read_back = Journal::parse(&journal.serialize()).unwrap();
+            assert_eq!(undoable(&read_back), !takes, "{kind:?} {to}, read back");
+            journal.mark_undone(later, 1, true);
+            assert_eq!(undoable(&journal), !takes, "{kind:?} {to}, undone in part");
+            journal.mark_undone(later, 2, false);
+            assert!(undoable(&journal), "{kind:?} {to}, undone");
+        }
+    }
+
+    /// Of several copies only that one is lost whose place was taken; and an administrator's place
+    /// is the same one as the path it stands for.
+    #[test]
+    fn a_place_taken_is_no_matter_to_the_other_copies() {
+        let copied = |to: &str| Item::new(Some(Path::new("/src")), Some(Path::new(to)), true);
+        let mut journal = Journal::default();
+        let copies = vec![copied("/dst/a"), copied("/dst/b")];
+        let copy = journal.record(op(Kind::Copy, copies), false).unwrap();
+        let restored = journal.record(op(Kind::Restore, vec![moved("/t", "/r")]), false).unwrap();
+        let as_admin = crate::admin::path_of(Path::new("/dst/a")).unwrap();
+        journal.record(op(Kind::Move, vec![moved("/x", as_admin.to_str().unwrap())]), false);
+        journal.record(op(Kind::Move, vec![moved("/x", "/r")]), false);
+
+        let op = journal.get(copy).unwrap();
+        assert!(op.undoable());
+        let taken: Vec<bool> = op.items.iter().map(|item| !item.taken_by.is_empty()).collect();
+        assert_eq!(taken, [true, false]);
+        assert!(!journal.get(restored).unwrap().undoable());
+    }
+
+    /// The number of one that has been taken out of the history is not given to another: undoing
+    /// that would give the copy back the right to what is not its own.
+    #[test]
+    fn a_number_in_the_notes_is_not_given_again() {
+        let copied = Item::new(Some(Path::new("/src/x")), Some(Path::new("/dst/x")), true);
+        let mut journal = Journal::default();
+        journal.record(op(Kind::Copy, vec![copied]), false);
+        let later = journal.record(op(Kind::Move, vec![moved("/y", "/dst/x")]), false).unwrap();
+        journal.forget(later);
+        let mut back = Journal::parse(&journal.serialize()).unwrap();
+        assert_eq!(back.ops.len(), 1);
+        let next = back.record(op(Kind::Rename, vec![moved("/a", "/b")]), false);
+        assert_eq!(next, Some(later + 1));
+    }
+
     #[test]
     fn an_undo_that_left_part_is_marked_in_part() {
         let first = record(op(Kind::Copy, vec![moved("/a", "/b/a")])).unwrap();

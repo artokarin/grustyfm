@@ -14,7 +14,8 @@
 //!   or on a server for good, after asking — and each only while it is as it was made
 //!   ([`crate::fingerprint`]): what has been changed since stays, and is said. What it
 //!   replaced or merged into stays too, since taking it away would take the rest; and what
-//!   it replaced is gone in any case, as it is after Nautilus's undo;
+//!   it replaced is gone in any case, as it is after Nautilus's undo. Nor is one touched in
+//!   whose place a later operation has put something ([`Item::taken_by`]);
 //! - a **deletion into the wastebasket** is put back from there ([`crate::trash`]);
 //! - a **permanent deletion** cannot be undone, and says so;
 //! - a **symbolic link** is deleted while it is still a link;
@@ -274,10 +275,20 @@ impl AppWindow {
             .filter(|item| !item.fresh)
             .map(|item| name_in(&item.to_title).to_owned())
             .collect();
+        let taken: Vec<&str> = op
+            .items
+            .iter()
+            .filter(|item| item.fresh && !item.taken_by.is_empty())
+            .map(|item| name_in(&item.to_title))
+            .collect();
+        if !taken.is_empty() {
+            self.say_what_was_taken(&taken);
+            journal::undo_in_part();
+        }
         let copies: Vec<Made> = op
             .items
             .iter()
-            .filter(|item| item.fresh)
+            .filter(|item| item.fresh && item.taken_by.is_empty())
             .filter_map(|item| {
                 let name = name_in(&item.to_title).to_owned();
                 Some(Made { path: item.to.clone()?, name, print: item.made })
@@ -443,6 +454,18 @@ impl AppWindow {
                 Some((_, false)) | None => journal::end_undo(id, None),
             });
         });
+    }
+
+    /// Says that the copies of these names are not touched, their places having been taken since.
+    fn say_what_was_taken(&self, names: &[&str]) {
+        match names {
+            [name] => self.show_toast(&taken_since(name)),
+            many => self.show_toast(&tr!(
+                "{n} item stays as it is: another operation has put something in its place since"
+                    | "{n} items stay as they are: other operations have put something in their places since"
+                    % many.len()
+            )),
+        }
     }
 
     /// Says that undoing the copy leaves the items of these names as they are.
@@ -663,6 +686,10 @@ fn way_back(item: &Item) -> Option<WayBack<'_>> {
     })
 }
 
+fn taken_since(name: &str) -> String {
+    tr!("\"{}\" stays as it is: another operation has put something in its place since", name)
+}
+
 fn not_there(name: &str) -> String {
     tr!("\"{}\" is not there any more", name)
 }
@@ -812,7 +839,11 @@ fn trash_again(item: &Item, cancellable: &gio::Cancellable) -> Result<(), String
     let Some(restored) = &item.to else {
         return Err(tr!("Nothing is known of where \"{}\" went", item.name()));
     };
-    at(restored, name_in(&item.to_title), cancellable)?;
+    let name = name_in(&item.to_title);
+    if !item.taken_by.is_empty() {
+        return Err(taken_since(name));
+    }
+    at(restored, name, cancellable)?;
     if let Some(disk) = crate::mounts::inside([restored.as_path()]).concat().first() {
         return Err(within::another_disk_at(disk).to_string());
     }
@@ -855,6 +886,19 @@ mod tests {
 
     fn made(from: &Path, to: &Path) -> Item {
         Item::new(Some(from), Some(to), false)
+    }
+
+    /// What was put back from the wastebasket does not go there again once another operation has put
+    /// something in its place: that would go for it.
+    #[test]
+    fn what_was_restored_is_left_alone_once_its_place_was_taken() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let place = tmp.path().join("a.txt");
+        std::fs::write(&place, "moved here since").unwrap();
+        let item = Item { taken_by: vec![7], ..made(Path::new("/trash/a.txt"), &place) };
+        let said = trash_again(&item, &gfile::never()).unwrap_err();
+        assert!(said.contains("a.txt"), "{said}");
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "moved here since");
     }
 
     #[test]
