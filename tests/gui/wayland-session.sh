@@ -25,9 +25,9 @@
 # - The shell gets a HOME of its own, with settings in a keyfile there: an extension that
 #   turns unsafe mode on (Eval, which the driver asks where a window is and closes it
 #   with, answers nothing without it), no welcome dialog, no hot corner, no banners over
-#   the windows, no screen lock, and Alt+F7 left to the application. The tests
-#   themselves run with the real HOME, as on X11; the application gets a temporary one
-#   from the driver.
+#   the windows, no screen lock, and Alt+F7 left to the application. The bus has one too
+#   (home_of_our_own in runtime-dir.sh), for what it starts. The tests themselves run with
+#   the real HOME, as on X11; the application gets a temporary one from the driver.
 # - The command starts only once unsafe mode is on, about a second after the shell.
 
 set -u
@@ -127,10 +127,11 @@ export SHELL_ENV="${shell_env[*]}"
 # the start: gvfsd-trash, started before the first test, never noticed them made later.
 mkdir -p "$runtime/data/Trash/files" "$runtime/data/Trash/info"
 disks_of_our_own "$runtime"
+home_of_our_own "$runtime"
 # The runtime directory for the session alone, which is how its processes are told apart
 # when they are waited for (runtime-dir.sh).
 XDG_RUNTIME_DIR=$runtime XDG_DATA_HOME=$runtime/data GRUSTYFM_TEST_DATA_HOME=$runtime/data \
-    dbus-run-session -- bash -c '
+    "${session_env[@]}" dbus-run-session -- bash -c '
     $SHELL_ENV pipewire > "$WORK/pipewire.log" 2>&1 &
     pipewire=$!
     $SHELL_ENV wireplumber --profile=policy > "$WORK/wireplumber.log" 2>&1 &
@@ -161,5 +162,5 @@ XDG_RUNTIME_DIR=$runtime XDG_DATA_HOME=$runtime/data GRUSTYFM_TEST_DATA_HOME=$ru
     fi
 
     export WAYLAND_DISPLAY=wayland-0 GRUSTYFM_GUI_DISPLAY=wayland GRUSTYFM_GUI_KEYBOARD=1
-    "$@"
+    HOME=$DEVELOPERS_HOME "$@"
 ' bash "$@"

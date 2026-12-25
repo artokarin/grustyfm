@@ -41,8 +41,10 @@ touch "$runtime/Xauthority"
 # the start: gvfsd-trash, started before the first test, never noticed them made later.
 mkdir -p "$runtime/data/Trash/files" "$runtime/data/Trash/info"
 disks_of_our_own "$runtime"
+home_of_our_own "$runtime"
 # The runtime directory for the session alone, which is how its processes are told apart
 # when they are waited for (runtime-dir.sh).
 XDG_RUNTIME_DIR=$runtime XDG_DATA_HOME=$runtime/data GRUSTYFM_TEST_DATA_HOME=$runtime/data \
-    xvfb-run -a -f "$runtime/Xauthority" \
-    dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; "$@"' bash "$@"
+    "${session_env[@]}" xvfb-run -a -f "$runtime/Xauthority" \
+    dbus-run-session -- bash -c 'openbox --sm-disable & sleep 2; HOME=$DEVELOPERS_HOME "$@"' \
+    bash "$@"

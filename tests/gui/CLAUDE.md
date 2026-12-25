@@ -77,6 +77,15 @@ windows. What a question holds below its text is deeper than `SEARCH_DEPTH` in p
 switches are — so `depth=DIALOG_DEPTH`; and a grey answer cannot be clicked over AT-SPI
 (the driver raises), so a test asks `_sensitive` instead.
 
+**The bus of a run has a home of its own** (`home_of_our_own` in
+[runtime-dir.sh](runtime-dir.sh)). What D-Bus starts on demand gets the environment of the bus,
+not the application's nor the shell's, and the bus had the developer's `HOME`: the shell asks for
+the calendar, so a second evolution worked in the developer's `~/.cache/evolution` beside the
+desktop's own, and tried to move the calendars' caches out of the way as nobody's; `goa-daemon`
+took up the online accounts, and there was a second `dconf-service`. Only pytest itself has the
+developer's home, which it may be installed in (`DEVELOPERS_HOME`). To look at a session, list
+the `HOME` in `/proc/<pid>/environ` of whatever carries its `XDG_RUNTIME_DIR`.
+
 **Two displays, one set of tests: the Wayland run and the X11 run.** Everything the tests
 do through AT-SPI is the same on both; what is not — where keys and clicks go, where a
 window is, how one is closed as its X button closes it — is

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # shellcheck shell=bash
 # Sourced by the session wrappers, wayland-session.sh and x11-session.sh: what goes into the
-# runtime directory a run of the GUI tests was given (disks_of_our_own), and the removal of
-# that directory (remove_runtime_dir). The wrapper hands it to the
+# runtime directory a run of the GUI tests was given (disks_of_our_own, home_of_our_own), and
+# the removal of that directory (remove_runtime_dir). The wrapper hands it to the
 # session's command alone, not to itself, so that what carries it is the session.
 #
 # Nothing in it is wanted after the run, but it goes only once the session has ended and
@@ -30,6 +30,20 @@ disks_of_our_own() {
     printf '[D-BUS Service]\nName=%s\nExec="%s" -B "%s"\n' \
         org.gtk.vfs.UDisks2VolumeMonitor "$(command -v python3)" "$here/disks.py" \
         > "$1/dbus-1/services/org.gtk.vfs.UDisks2VolumeMonitor.service"
+}
+
+# Makes a home folder in $1 and has `session_env` hold what the session's bus is started with:
+# whatever D-Bus starts on demand gets the bus's environment, not the application's nor the
+# shell's. With the developer's HOME a second copy of the desktop's own services worked in the
+# developer's folders beside the first: the shell asks for the calendar, and evolution's
+# source registry moved the calendars' caches in ~/.cache/evolution out of the way as nobody's,
+# while goa-daemon took up the online accounts. The command itself, which may need what is
+# installed in the developer's home (pytest, say), is given that one back: DEVELOPERS_HOME.
+home_of_our_own() {
+    mkdir -m 700 "$1/home"
+    # shellcheck disable=SC2034 # the wrappers use it
+    session_env=(env -u XDG_CONFIG_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME
+                 HOME="$1/home" DEVELOPERS_HOME="$HOME")
 }
 
 # The processes of the session: whatever was started with $1 for its runtime directory.
