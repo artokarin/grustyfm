@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 12:00+0300\n"
+"POT-Creation-Date: 2026-12-25 12:05+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -136,7 +136,7 @@ msgstr ""
 msgid "F6 Move"
 msgstr ""
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:559
+#: src/app/app_window.blp:124 src/app/move_ops.rs:684
 msgid "Move the file (F6)"
 msgstr ""
 
@@ -701,7 +701,7 @@ msgstr ""
 #: src/app/context_menu.rs:555 src/app/create_rename.rs:91
 #: src/app/delete_ops.rs:243 src/app/delete_ops.rs:333 src/app/helpers.rs:110
 #: src/app/history_window.rs:402 src/app/mark_group.rs:72
-#: src/app/merge_question.rs:145 src/app/move_ops.rs:832
+#: src/app/merge_question.rs:145 src/app/move_ops.rs:957
 #: src/app/permissions.rs:625 src/app/replace_dialog.rs:104
 #: src/app/search_dialog.rs:306 src/app/transfer_dialog.rs:298
 #: src/app/undo.rs:475 src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
@@ -851,7 +851,7 @@ msgstr ""
 msgid "Open the copy dialog (Shift+F5)"
 msgstr ""
 
-#: src/app/copy_ops.rs:575 src/app/move_ops.rs:704
+#: src/app/copy_ops.rs:575 src/app/move_ops.rs:829
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -1510,61 +1510,7 @@ msgstr ""
 msgid "These are search results, not a folder"
 msgstr ""
 
-#: src/app/move_ops.rs:560
-msgid "Move at once, without the dialog (Shift+F6)"
-msgstr ""
-
-#: src/app/move_ops.rs:561
-msgid "Move at once, without the dialog (F6)"
-msgstr ""
-
-#: src/app/move_ops.rs:562
-msgid "Open the move dialog (Shift+F6)"
-msgstr ""
-
-#: src/app/move_ops.rs:711
-msgid ""
-"\"{}\" was not moved: a disk or a server is connected there. What is on it "
-"can be copied with F5."
-msgstr ""
-
-#: src/app/move_ops.rs:803 src/app/move_ops.rs:1291
-msgid "Move error"
-msgstr ""
-
-#: src/app/move_ops.rs:823
-msgid "Move the folder \"{}\"?"
-msgstr ""
-
-#: src/app/move_ops.rs:825
-msgid "Move {n} item?"
-msgid_plural "Move {n} items?"
-msgstr[0] ""
-msgstr[1] ""
-
-#: src/app/move_ops.rs:828
-msgid "Move everything but the disk"
-msgstr ""
-
-#: src/app/move_ops.rs:829
-msgid "Move everything but the disks"
-msgstr ""
-
-#: src/app/move_ops.rs:872
-msgid "Moving \"{}\""
-msgstr ""
-
-#: src/app/move_ops.rs:875
-msgid "Moving {n} item"
-msgid_plural "Moving {n} items"
-msgstr[0] ""
-msgstr[1] ""
-
-#: src/app/move_ops.rs:922 src/copy_manager.rs:1856
-msgid "Moving {} to {}"
-msgstr ""
-
-#: src/app/move_ops.rs:1286
+#: src/app/move_ops.rs:634
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1573,54 +1519,143 @@ msgid ""
 "Both copies are still on disk."
 msgstr ""
 
-#: src/app/move_ops.rs:1302
+#: src/app/move_ops.rs:639
+msgid ""
+"The original \"{}\" could be removed only in part:\n"
+"\n"
+"{}\n"
+"\n"
+"What has gone from it is now only in the copy, \"{}\"."
+msgstr ""
+
+#: src/app/move_ops.rs:645
+msgid ""
+"The files were moved, but the folder \"{}\" could not be removed:\n"
+"\n"
+"{}\n"
+"\n"
+"There are no files left in it: all of them are now in \"{}\"."
+msgstr ""
+
+#: src/app/move_ops.rs:685
+msgid "Move at once, without the dialog (Shift+F6)"
+msgstr ""
+
+#: src/app/move_ops.rs:686
+msgid "Move at once, without the dialog (F6)"
+msgstr ""
+
+#: src/app/move_ops.rs:687
+msgid "Open the move dialog (Shift+F6)"
+msgstr ""
+
+#: src/app/move_ops.rs:836
+msgid ""
+"\"{}\" was not moved: a disk or a server is connected there. What is on it "
+"can be copied with F5."
+msgstr ""
+
+#: src/app/move_ops.rs:928 src/app/move_ops.rs:1442
+msgid "Move error"
+msgstr ""
+
+#: src/app/move_ops.rs:948
+msgid "Move the folder \"{}\"?"
+msgstr ""
+
+#: src/app/move_ops.rs:950
+msgid "Move {n} item?"
+msgid_plural "Move {n} items?"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/move_ops.rs:953
+msgid "Move everything but the disk"
+msgstr ""
+
+#: src/app/move_ops.rs:954
+msgid "Move everything but the disks"
+msgstr ""
+
+#: src/app/move_ops.rs:997
+msgid "Moving \"{}\""
+msgstr ""
+
+#: src/app/move_ops.rs:1000
+msgid "Moving {n} item"
+msgid_plural "Moving {n} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/move_ops.rs:1047 src/copy_manager.rs:1856
+msgid "Moving {} to {}"
+msgstr ""
+
+#: src/app/move_ops.rs:1453
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1356
+#: src/app/move_ops.rs:1507
 msgid "Move undone in part: {} of {} put back"
 msgstr ""
 
-#: src/app/move_ops.rs:1358
+#: src/app/move_ops.rs:1509
 msgid "Move undone in part"
 msgstr ""
 
-#: src/app/move_ops.rs:1360
+#: src/app/move_ops.rs:1511
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1388
+#: src/app/move_ops.rs:1539
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1394
+#: src/app/move_ops.rs:1545
 msgid "Nothing was moved"
 msgstr ""
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1397
+#: src/app/move_ops.rs:1548
 msgid "Moved {} of {}"
 msgstr ""
 
-#: src/app/move_ops.rs:1421
+#: src/app/move_ops.rs:1572
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 
-#: src/app/move_ops.rs:1425
+#: src/app/move_ops.rs:1576
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgid_plural ""
 "{n} items were not moved: only a part of each was copied, and the originals "
 "are untouched"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/move_ops.rs:1584
+msgid ""
+"\"{}\" was copied but not moved: the original has changed meanwhile and "
+"stays where it was"
+msgstr ""
+
+#: src/app/move_ops.rs:1588
+msgid "\"{}\" was copied but not moved: the original stays where it was"
+msgstr ""
+
+#: src/app/move_ops.rs:1591
+msgid "{n} item was copied but not moved: the original stays where it was"
+msgid_plural ""
+"{n} items were copied but not moved: the originals stay where they were"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -4111,21 +4146,21 @@ msgstr ""
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/within.rs:596
+#: src/within.rs:603
 msgid "Something else is in the place of \"{}\" now, and it was not touched"
 msgstr ""
 
-#: src/within.rs:599
+#: src/within.rs:606
 msgid "Something else is in its place now, and it was not touched"
 msgstr ""
 
-#: src/within.rs:627
+#: src/within.rs:634
 msgid ""
 "Another disk or a server is connected at \"{}\", and what is on it was not "
 "touched"
 msgstr ""
 
-#: src/within.rs:637
+#: src/within.rs:644
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

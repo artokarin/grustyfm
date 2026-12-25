@@ -21,12 +21,13 @@
 //! behind it — and every copy made there would pass for somebody else's.
 
 use std::collections::HashMap;
+use std::io;
 use std::os::fd::{AsFd, OwnedFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::gfile::{self, Info, Kind, Thing};
-use crate::within;
+use crate::within::{self, Within};
 
 /// How one thing was left.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +102,50 @@ impl Traces {
         }
         traces
     }
+}
+
+/// Whether what was copied into a folder is there still, asked of one thing after another: before
+/// the original of each goes.
+///
+/// On a server each folder is listed for all that is in it, as for a deletion
+/// ([`Within::by_listings`]): a look at each file would be a round trip more for every one.
+pub struct Copies<'a> {
+    traces: &'a Traces,
+    /// `None`, where the folder copied into is there no more.
+    around: Option<Within>,
+    until: &'a gio::Cancellable,
+}
+
+impl<'a> Copies<'a> {
+    pub fn in_folder(
+        folder: &Path,
+        traces: &'a Traces,
+        until: &'a gio::Cancellable,
+    ) -> io::Result<Self> {
+        let around = match Within::new(folder, until) {
+            // By their numbers a listing of Google Drive's calls them, and a copy by titles.
+            Ok(around) if crate::remote::names_by_id(folder) => Some(around),
+            Ok(around) => Some(around.by_listings()),
+            Err(error) if is_absence(&error) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self { traces, around, until })
+    }
+
+    /// Whether what the copy left at `place` is there.
+    pub fn has(&mut self, place: &Path) -> io::Result<bool> {
+        let Some(around) = &mut self.around else { return Ok(false) };
+        match around.look(place, self.until) {
+            Ok(now) => Ok(self.traces.left(place, &now)),
+            Err(error) if is_absence(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Whether the error of a look is that nothing is there, or no folder that it could be in.
+fn is_absence(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
 }
 
 /// The file a copy is writing, by which it is known whatever name it has by now.

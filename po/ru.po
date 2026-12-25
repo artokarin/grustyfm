@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 12:00+0300\n"
+"POT-Creation-Date: 2026-12-25 12:05+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -150,7 +150,7 @@ msgstr "Копировать файл (F5)"
 msgid "F6 Move"
 msgstr "F6 Переместить"
 
-#: src/app/app_window.blp:124 src/app/move_ops.rs:559
+#: src/app/app_window.blp:124 src/app/move_ops.rs:684
 msgid "Move the file (F6)"
 msgstr "Переместить файл (F6)"
 
@@ -732,7 +732,7 @@ msgstr ""
 #: src/app/context_menu.rs:555 src/app/create_rename.rs:91
 #: src/app/delete_ops.rs:243 src/app/delete_ops.rs:333 src/app/helpers.rs:110
 #: src/app/history_window.rs:402 src/app/mark_group.rs:72
-#: src/app/merge_question.rs:145 src/app/move_ops.rs:832
+#: src/app/merge_question.rs:145 src/app/move_ops.rs:957
 #: src/app/permissions.rs:625 src/app/replace_dialog.rs:104
 #: src/app/search_dialog.rs:306 src/app/transfer_dialog.rs:298
 #: src/app/undo.rs:475 src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
@@ -873,14 +873,19 @@ msgstr ""
 msgid ""
 "\"{}\" was copied, but the copy is not in the target folder any more: it was "
 "renamed or deleted meanwhile, or something else has taken its place."
-msgstr "\"{}\" было скопировано, но копии в папке назначения уже нет: её за это время переименовали, удалили или заменили чем-то другим."
+msgstr ""
+"\"{}\" было скопировано, но копии в папке назначения уже нет: её за это "
+"время переименовали, удалили или заменили чем-то другим."
 
 #: src/app/copy_ops.rs:229
 msgid ""
 "\"{}\" was copied, but the copy in the target folder is not what it was any "
 "more: it was changed, renamed or deleted meanwhile, or something else has "
 "taken its place. So the original stays where it was."
-msgstr "\"{}\" было скопировано, но копия в папке назначения уже не та: её за это время изменили, переименовали, удалили или заменили чем-то другим. Поэтому оригинал остался на месте."
+msgstr ""
+"\"{}\" было скопировано, но копия в папке назначения уже не та: её за это "
+"время изменили, переименовали, удалили или заменили чем-то другим. Поэтому "
+"оригинал остался на месте."
 
 #: src/app/copy_ops.rs:236
 msgid ""
@@ -917,7 +922,7 @@ msgstr "Копировать сразу, без окна (F5)"
 msgid "Open the copy dialog (Shift+F5)"
 msgstr "Открыть окно копирования (Shift+F5)"
 
-#: src/app/copy_ops.rs:575 src/app/move_ops.rs:704
+#: src/app/copy_ops.rs:575 src/app/move_ops.rs:829
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -1615,65 +1620,7 @@ msgstr "Это недавние файлы, а не папка"
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
-#: src/app/move_ops.rs:560
-msgid "Move at once, without the dialog (Shift+F6)"
-msgstr "Переместить сразу, без окна (Shift+F6)"
-
-#: src/app/move_ops.rs:561
-msgid "Move at once, without the dialog (F6)"
-msgstr "Переместить сразу, без окна (F6)"
-
-#: src/app/move_ops.rs:562
-msgid "Open the move dialog (Shift+F6)"
-msgstr "Открыть окно перемещения (Shift+F6)"
-
-#: src/app/move_ops.rs:711
-msgid ""
-"\"{}\" was not moved: a disk or a server is connected there. What is on it "
-"can be copied with F5."
-msgstr ""
-"Папка \"{}\" не перемещена: к ней подключён диск или сервер. То, что на нём, "
-"можно скопировать по F5."
-
-#: src/app/move_ops.rs:803 src/app/move_ops.rs:1291
-msgid "Move error"
-msgstr "Ошибка перемещения"
-
-#: src/app/move_ops.rs:823
-msgid "Move the folder \"{}\"?"
-msgstr "Переместить папку \"{}\"?"
-
-#: src/app/move_ops.rs:825
-msgid "Move {n} item?"
-msgid_plural "Move {n} items?"
-msgstr[0] "Переместить {n} элемент?"
-msgstr[1] "Переместить {n} элемента?"
-msgstr[2] "Переместить {n} элементов?"
-
-#: src/app/move_ops.rs:828
-msgid "Move everything but the disk"
-msgstr "Переместить всё, кроме диска"
-
-#: src/app/move_ops.rs:829
-msgid "Move everything but the disks"
-msgstr "Переместить всё, кроме дисков"
-
-#: src/app/move_ops.rs:872
-msgid "Moving \"{}\""
-msgstr "Перемещение \"{}\""
-
-#: src/app/move_ops.rs:875
-msgid "Moving {n} item"
-msgid_plural "Moving {n} items"
-msgstr[0] "Перемещение {n} объекта"
-msgstr[1] "Перемещение {n} объектов"
-msgstr[2] "Перемещение {n} объектов"
-
-#: src/app/move_ops.rs:922 src/copy_manager.rs:1856
-msgid "Moving {} to {}"
-msgstr "Перемещение {} в {}"
-
-#: src/app/move_ops.rs:1286
+#: src/app/move_ops.rs:634
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1687,52 +1634,128 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:1302
+#: src/app/move_ops.rs:639
+msgid ""
+"The original \"{}\" could be removed only in part:\n"
+"\n"
+"{}\n"
+"\n"
+"What has gone from it is now only in the copy, \"{}\"."
+msgstr "Исходный объект «{}» удалось удалить только частично:\n\n{}\n\nТо, что из него уже удалено, теперь есть только в копии: «{}»."
+
+#: src/app/move_ops.rs:645
+msgid ""
+"The files were moved, but the folder \"{}\" could not be removed:\n"
+"\n"
+"{}\n"
+"\n"
+"There are no files left in it: all of them are now in \"{}\"."
+msgstr "Файлы перемещены, но саму папку «{}» не удалось удалить:\n\n{}\n\nФайлов в ней не осталось: все они теперь в «{}»."
+
+#: src/app/move_ops.rs:685
+msgid "Move at once, without the dialog (Shift+F6)"
+msgstr "Переместить сразу, без окна (Shift+F6)"
+
+#: src/app/move_ops.rs:686
+msgid "Move at once, without the dialog (F6)"
+msgstr "Переместить сразу, без окна (F6)"
+
+#: src/app/move_ops.rs:687
+msgid "Open the move dialog (Shift+F6)"
+msgstr "Открыть окно перемещения (Shift+F6)"
+
+#: src/app/move_ops.rs:836
+msgid ""
+"\"{}\" was not moved: a disk or a server is connected there. What is on it "
+"can be copied with F5."
+msgstr ""
+"Папка \"{}\" не перемещена: к ней подключён диск или сервер. То, что на нём, "
+"можно скопировать по F5."
+
+#: src/app/move_ops.rs:928 src/app/move_ops.rs:1442
+msgid "Move error"
+msgstr "Ошибка перемещения"
+
+#: src/app/move_ops.rs:948
+msgid "Move the folder \"{}\"?"
+msgstr "Переместить папку \"{}\"?"
+
+#: src/app/move_ops.rs:950
+msgid "Move {n} item?"
+msgid_plural "Move {n} items?"
+msgstr[0] "Переместить {n} элемент?"
+msgstr[1] "Переместить {n} элемента?"
+msgstr[2] "Переместить {n} элементов?"
+
+#: src/app/move_ops.rs:953
+msgid "Move everything but the disk"
+msgstr "Переместить всё, кроме диска"
+
+#: src/app/move_ops.rs:954
+msgid "Move everything but the disks"
+msgstr "Переместить всё, кроме дисков"
+
+#: src/app/move_ops.rs:997
+msgid "Moving \"{}\""
+msgstr "Перемещение \"{}\""
+
+#: src/app/move_ops.rs:1000
+msgid "Moving {n} item"
+msgid_plural "Moving {n} items"
+msgstr[0] "Перемещение {n} объекта"
+msgstr[1] "Перемещение {n} объектов"
+msgstr[2] "Перемещение {n} объектов"
+
+#: src/app/move_ops.rs:1047 src/copy_manager.rs:1856
+msgid "Moving {} to {}"
+msgstr "Перемещение {} в {}"
+
+#: src/app/move_ops.rs:1453
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] "{n} файл остался в \"{}\""
 msgstr[1] "{n} файла остались в \"{}\""
 msgstr[2] "{n} файлов остались в \"{}\""
 
-#: src/app/move_ops.rs:1356
+#: src/app/move_ops.rs:1507
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:1358
+#: src/app/move_ops.rs:1509
 msgid "Move undone in part"
 msgstr "Перемещение отменено частично"
 
-#: src/app/move_ops.rs:1360
+#: src/app/move_ops.rs:1511
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:1388
+#: src/app/move_ops.rs:1539
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:1394
+#: src/app/move_ops.rs:1545
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1397
+#: src/app/move_ops.rs:1548
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
-#: src/app/move_ops.rs:1421
+#: src/app/move_ops.rs:1572
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 "Перемещение \"{}\" не закончено: скопирована только часть, оригинал на месте"
 
-#: src/app/move_ops.rs:1425
+#: src/app/move_ops.rs:1576
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
@@ -1747,6 +1770,24 @@ msgstr[1] ""
 msgstr[2] ""
 "{n} элементов не перемещены: скопирована только часть каждого, оригиналы на "
 "месте"
+
+#: src/app/move_ops.rs:1584
+msgid ""
+"\"{}\" was copied but not moved: the original has changed meanwhile and "
+"stays where it was"
+msgstr "\"{}\": сделана копия, но оригинал за это время изменился и остался на месте"
+
+#: src/app/move_ops.rs:1588
+msgid "\"{}\" was copied but not moved: the original stays where it was"
+msgstr "\"{}\": сделана копия, но оригинал остался на месте"
+
+#: src/app/move_ops.rs:1591
+msgid "{n} item was copied but not moved: the original stays where it was"
+msgid_plural ""
+"{n} items were copied but not moved: the originals stay where they were"
+msgstr[0] "{n} элемент скопирован, но не перемещён: оригинал остался на месте"
+msgstr[1] "{n} элемента скопированы, но не перемещены: оригиналы остались на месте"
+msgstr[2] "{n} элементов скопированы, но не перемещены: оригиналы остались на месте"
 
 #: src/app/opening.rs:79
 msgid "Could not show the properties: {}"
@@ -4384,15 +4425,15 @@ msgstr "Источник и приёмник — одна и та же папк�
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
 
-#: src/within.rs:596
+#: src/within.rs:603
 msgid "Something else is in the place of \"{}\" now, and it was not touched"
 msgstr "На месте \"{}\" теперь что-то другое, и оно оставлено как есть"
 
-#: src/within.rs:599
+#: src/within.rs:606
 msgid "Something else is in its place now, and it was not touched"
 msgstr "На этом месте теперь что-то другое, и оно оставлено как есть"
 
-#: src/within.rs:627
+#: src/within.rs:634
 msgid ""
 "Another disk or a server is connected at \"{}\", and what is on it was not "
 "touched"
@@ -4400,7 +4441,7 @@ msgstr ""
 "В \"{}\" подключён другой диск или сервер, и всё, что на нём, оставлено как "
 "есть"
 
-#: src/within.rs:637
+#: src/within.rs:644
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

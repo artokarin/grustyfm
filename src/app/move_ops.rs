@@ -22,6 +22,7 @@ use crate::file_entry::{self, Named};
 use crate::gfile::{Info, Kind};
 use crate::journal::Journalled;
 use crate::merge::{Clash, Mismatch};
+use crate::traces::Copies;
 use crate::transfer_look::Looked;
 use crate::unreadable::Unread;
 
@@ -46,20 +47,26 @@ enum ExistingDir {
 }
 
 /// How one item fared.
-///
-/// `SourceLeftBehind` is deliberately not a plain failure: the data reached the target
-/// and is still there. Only the source could not be cleared away, and the user has to
-/// be told which copy is which.
 enum MoveOutcome {
     Moved,
     /// Moved, all but what was not copied — files a merge kept, what changed or turned up
     /// meanwhile, special files: this many stay where they were.
-    MovedLeaving {
-        source: PathBuf,
-        left: usize,
-        /// Whether anything went at all: merged into a folder that had every file of it, with
-        /// each kept as it was, nothing did.
-        any: bool,
+    MovedLeaving(usize),
+    /// Merged into a folder that had every file of it, with each kept as it was: nothing went, and
+    /// this many stay where they were.
+    Kept(usize),
+    /// Moved, and something of the source could not be removed after it had been copied: what the
+    /// disk said, and whether there are files in it still.
+    NotCleared {
+        error: String,
+        files_left: bool,
+    },
+    /// Copied, and nothing of the source went: it could not be removed, as the disk said why, or
+    /// it had changed, or the copy was not what it had been by then. No failure of the copy, which
+    /// is there, and is journalled as one.
+    Copied {
+        copy: Vec<crate::journal::Item>,
+        why: WhyNotMoved,
     },
     /// Failed, with the sentence that says why.
     Failed(String),
@@ -72,10 +79,16 @@ enum MoveOutcome {
     /// The user stopped the operation. Unlike a failure, that is an answer about the whole
     /// of it, so the items after this one are not tried.
     Cancelled,
-    SourceLeftBehind {
-        source: PathBuf,
-        error: String,
-    },
+}
+
+/// Why something copied was not moved.
+enum WhyNotMoved {
+    /// It could not be removed.
+    Refused(String),
+    /// It was changed while it was copied, or another is in its place.
+    Changed,
+    /// The copy was: that is said of each file.
+    CopyGone,
 }
 
 /// What the disk says about one move, as far as picking a mechanism goes.
@@ -192,15 +205,26 @@ fn falls_back_to_copying(code: Option<gio::IOErrorEnum>, native: bool) -> bool {
     }
 }
 
-/// What became of the source directory or file after a successful cross-volume copy.
+/// What became of the source of a move once it had been copied.
 #[derive(Debug)]
-enum SourceRemoval {
-    /// The source is gone: the move is complete.
-    Removed,
-    /// What the copy took is gone, and this many files are left: what it did not take.
-    Left(usize),
-    /// The copy is in place, but the source could not be removed.
-    Failed(std::io::Error),
+struct Removal {
+    /// How much of it went: files, links and folders.
+    taken: usize,
+    /// What was copied and is not there any more as it was copied, with all that is under it. The
+    /// originals stay.
+    gone: Vec<Mismatch>,
+    left: SourceLeft,
+}
+
+/// What is left of a source.
+#[derive(Debug)]
+enum SourceLeft {
+    /// Nothing: the move is complete.
+    Nothing,
+    /// This many files, which the copy did not take, or has not got any more.
+    Files(usize),
+    /// Something that could not be removed; and whether there may be files in it still.
+    Refused { error: std::io::Error, files_left: bool },
 }
 
 /// Takes away from the source what the copy took over: each file and link of `plan` while
@@ -210,6 +234,10 @@ enum SourceRemoval {
 /// the place of an empty folder, a special file the plan left out — those stay where they are,
 /// and the folders holding them. It used to delete the whole source tree, all of that with it,
 /// and none of it existed anywhere else.
+///
+/// **And only while its copy is there**, as the copy left it ([`Copies`]). By the time a big folder is
+/// copied the first of its files may be hours old: one that had been deleted at the destination
+/// since, or written over, went from the source all the same, and was nowhere then.
 ///
 /// Split out of the GTK callback so the awkward cases are ordinary unit tests: among them a
 /// source directory that can be emptied but not unlinked, because its *parent* is
@@ -221,43 +249,80 @@ enum SourceRemoval {
 /// the freshly made copy on this path used to destroy the last remaining copy of the
 /// data.
 ///
-/// The copies in `undated` are given their source's date here, between the look at the source
+/// The copies not dated yet are given their source's date here, between the look at the source
 /// and its deletion: [`Places::undated`] says why not before.
 fn remove_moved_items(
     plan: &CopyPlan,
     source: &Path,
-    undated: &std::collections::HashSet<PathBuf>,
+    places: &Places,
     leaving: &[PathBuf],
     cleanup: &Cleanup,
-) -> SourceRemoval {
+) -> Removal {
     use crate::gfile;
     let until = cleanup.until(source);
     let dates = crate::copy_manager::Dates::default();
     let mut first_error = None;
-    let mut around = match crate::within::Within::around(source, until) {
-        Ok(around) => around,
-        Err(error) => return SourceRemoval::Failed(error),
+    let (mut taken, mut gone) = (0, Vec::new());
+    // The folder the copy went to: the plan begins with what is at the top of it.
+    let folder = plan.items.first().and_then(|top| top.target().parent()).unwrap_or(source);
+    let copies = Copies::in_folder(folder, &places.traces, cleanup.until(folder));
+    let around = crate::within::Within::around(source, until);
+    let (mut copies, mut around) = match (copies, around) {
+        (Ok(copies), Ok(around)) => (copies, around),
+        (Err(error), _) | (_, Err(error)) => {
+            return Removal { taken, gone, left: SourceLeft::Refused { error, files_left: true } };
+        }
     };
 
+    let mut folders = Vec::new();
+    // The folder whose copy is gone: nothing under it is asked about.
+    let mut stays: Option<&Path> = None;
     for item in &plan.items {
-        if matches!(item, CopyItem::Directory { .. }) {
-            continue;
-        }
         // Given up: nothing more is looked at, and nothing deleted.
         if until.is_cancelled() {
             break;
         }
-        if let CopyItem::File { target, modified, .. } = item
-            && undated.contains(target)
+        let target = item.target();
+        if stays.is_some_and(|folder| target.starts_with(folder)) {
+            continue;
+        }
+        let there = copies.has(target);
+        if !matches!(there, Ok(true)) && matches!(item, CopyItem::Directory { .. }) {
+            stays = Some(target);
+        }
+        match there {
+            Ok(true) => {}
+            Ok(false) => {
+                gone.push(Mismatch { target: target.to_path_buf(), clash: Clash::Gone });
+                continue;
+            }
+            Err(error) => {
+                let given_up = gfile::is_cancelled(&error);
+                first_error.get_or_insert(error);
+                if given_up {
+                    folders.clear();
+                    break;
+                }
+                continue;
+            }
+        }
+        if matches!(item, CopyItem::Directory { .. }) {
+            folders.push(item);
+            continue;
+        }
+        if let CopyItem::File { modified, .. } = item
+            && places.undated.contains(target)
             && gfile::query(item.source(), false, until).is_ok_and(|now| as_planned(item)(&now))
         {
             dates.carry(target, *modified, cleanup.until(target));
         }
-        if let Err(error) = around.delete(item.source(), as_planned(item), until) {
+        match around.delete(item.source(), as_planned(item), until) {
+            Ok(()) => taken += 1,
             // Not what was copied, or gone by itself: nothing for the move to take away.
-            let stays =
-                crate::within::is_another(&error) || error.kind() == std::io::ErrorKind::NotFound;
-            if !stays {
+            Err(error)
+                if crate::within::is_another(&error)
+                    || error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
                 first_error.get_or_insert(error);
             }
         }
@@ -266,19 +331,21 @@ fn remove_moved_items(
         }
     }
 
-    for item in plan.items.iter().rev() {
-        let CopyItem::Directory { source: folder, .. } = item else { continue };
+    for item in folders.into_iter().rev() {
+        let folder = item.source();
         if until.is_cancelled() {
             break;
         }
-        if let Err(error) = around.delete(folder, as_planned(item), until) {
+        match around.delete(folder, as_planned(item), until) {
+            Ok(()) => taken += 1,
             // Not empty is what a folder with something left in it says — each backend in
             // words of its own, so it is asked rather than read off the error. Something
             // passed over for its name counts.
-            let stays = crate::within::is_another(&error)
-                || error.kind() == std::io::ErrorKind::NotFound
-                || gfile::holds_anything(folder, until).unwrap_or(false);
-            if !stays {
+            Err(error)
+                if crate::within::is_another(&error)
+                    || error.kind() == std::io::ErrorKind::NotFound
+                    || gfile::holds_anything(folder, until).unwrap_or(false) => {}
+            Err(error) => {
                 first_error.get_or_insert(error);
             }
         }
@@ -289,14 +356,18 @@ fn remove_moved_items(
 
     // Gone only where the disk says so. That it could not be asked used to pass for that, and
     // with a server that had stopped answering the move counted as done.
-    match gfile::query(source, false, until) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => SourceRemoval::Removed,
-        Err(error) => SourceRemoval::Failed(first_error.unwrap_or(error)),
-        Ok(_) => match first_error {
-            Some(error) => SourceRemoval::Failed(error),
-            None => SourceRemoval::Left(files_under(source, leaving, cleanup)),
-        },
-    }
+    let left = match gfile::query(source, false, until) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => SourceLeft::Nothing,
+        Err(error) => SourceLeft::Refused { error: first_error.unwrap_or(error), files_left: true },
+        Ok(_) => {
+            let (files, all) = files_under(source, leaving, cleanup);
+            match first_error {
+                Some(error) => SourceLeft::Refused { error, files_left: files > 0 || !all },
+                None => SourceLeft::Files(files),
+            }
+        }
+    };
+    Removal { taken, gone, left }
 }
 
 /// Whether what is at the source of `item` now is what the plan found there, as it was.
@@ -313,14 +384,14 @@ fn as_planned(item: &CopyItem) -> impl FnOnce(&Info) -> bool + Send + 'static {
     }
 }
 
-/// How many files and links are at `path` and under it, the disks in `leaving` not looked into.
-/// Blocking.
-fn files_under(path: &Path, leaving: &[PathBuf], cleanup: &Cleanup) -> usize {
+/// How many files and links are at `path` and under it, the disks in `leaving` not looked into; and
+/// whether that is all, or something would not be looked into. Blocking.
+fn files_under(path: &Path, leaving: &[PathBuf], cleanup: &Cleanup) -> (usize, bool) {
     use crate::gfile;
     let until = cleanup.until(path);
     // A loop over a stack of its own: a call for each folder overflowed the thread's stack
     // in a tree some thousands of folders deep.
-    let mut count = 0;
+    let (mut count, mut all) = (0, true);
     let mut stack = vec![(path.to_path_buf(), None)];
     while let Some((entry, info)) = stack.pop() {
         if leaving.contains(&entry) {
@@ -329,19 +400,22 @@ fn files_under(path: &Path, leaving: &[PathBuf], cleanup: &Cleanup) -> usize {
         // What its folder's listing said it is, or else what it says itself.
         match info.map_or_else(|| gfile::query(&entry, false, until), Ok) {
             Ok(info) if info.kind == Kind::Dir => {
-                if let Ok(children) = gfile::list_children(&entry, until) {
-                    // What no name could reach stays as well, and is counted with the rest.
-                    count += children.passed_over.len();
-                    let below = children.entries.into_iter();
-                    stack.extend(below.map(|child| (entry.join(child.name), child.info)));
+                match gfile::list_children(&entry, until) {
+                    Ok(children) => {
+                        // What no name could reach stays as well, and is counted with the rest.
+                        count += children.passed_over.len();
+                        let below = children.entries.into_iter();
+                        stack.extend(below.map(|child| (entry.join(child.name), child.info)));
+                    }
+                    Err(_) => all = false,
                 }
                 cleanup.heard();
             }
             Ok(_) => count += 1,
-            Err(_) => {}
+            Err(error) => all &= error.kind() == std::io::ErrorKind::NotFound,
         }
     }
-    count
+    (count, all)
 }
 
 /// The outcomes of the items moved so far: so that the end shows one toast rather than
@@ -363,6 +437,9 @@ struct MoveTally {
     /// What the items that were not moved have left at the destination: a copy of a part of
     /// each, stopped or broken off, the source being whole. Undone as any copy is.
     parts: Vec<crate::journal::Item>,
+    /// What was copied whole and not moved, nothing having gone from the source; and whether that
+    /// was for its having changed. Undone as any copy is.
+    copied: Vec<(crate::journal::Item, bool)>,
     /// When the walk began.
     began: i64,
 }
@@ -510,7 +587,7 @@ enum Step {
 struct MoveRun {
     tally: MoveTally,
     /// Copied, but the original could not be removed: each says so in a window of its own.
-    left_behind: Vec<(PathBuf, String)>,
+    left_behind: Vec<LeftBehind>,
     /// Moved all but this many files, which stay where they were: a toast each.
     left: Vec<(PathBuf, usize)>,
     /// What was not moved, its place at the destination being taken.
@@ -524,6 +601,54 @@ struct MoveRun {
     /// name, not put back after a failure, not deleted after success.
     cleanup: Cleanup,
     cancelled: bool,
+}
+
+/// An original that could not be removed once it was copied, or not all of it.
+struct LeftBehind {
+    source: PathBuf,
+    target: PathBuf,
+    /// What the disk said.
+    error: String,
+    remains: Remains,
+}
+
+/// What there is of such an original.
+enum Remains {
+    /// All of it.
+    Everything,
+    /// A part, and the rest is only in the copy.
+    APart,
+    /// The folder, with no files in it.
+    NoFiles,
+}
+
+impl LeftBehind {
+    /// The words of its window: the paths and the reason, while the user can still connect them to
+    /// what they picked, and where the files are now. It used to say of each of them that both
+    /// copies were on the disk, with the original emptied and its folder alone left.
+    fn message(&self) -> String {
+        let shown = crate::utils::format_path_for_display;
+        let (source, target, error) = (shown(&self.source), shown(&self.target), &self.error);
+        match self.remains {
+            Remains::Everything => tr!(
+                "The data was copied, but the original \"{}\" could not be removed:\n\n{}\n\nBoth copies are still on disk.",
+                source,
+                error
+            ),
+            Remains::APart => tr!(
+                "The original \"{}\" could be removed only in part:\n\n{}\n\nWhat has gone from it is now only in the copy, \"{}\".",
+                source,
+                error,
+                target
+            ),
+            Remains::NoFiles => tr!(
+                "The files were moved, but the folder \"{}\" could not be removed:\n\n{}\n\nThere are no files left in it: all of them are now in \"{}\".",
+                source,
+                error,
+                target
+            ),
+        }
+    }
 }
 
 impl MoveRun {
@@ -1085,28 +1210,52 @@ impl AppWindow {
             if matches!(
                 outcome,
                 MoveOutcome::Moved
-                    | MoveOutcome::MovedLeaving { .. }
-                    | MoveOutcome::SourceLeftBehind { .. }
+                    | MoveOutcome::MovedLeaving(_)
+                    | MoveOutcome::Kept(_)
+                    | MoveOutcome::NotCleared { .. }
+                    | MoveOutcome::Copied { .. }
             ) {
                 went.insert(index);
             }
             let tally = &mut run.tally;
+            let left_behind = |error, remains| LeftBehind {
+                source: item.source.clone(),
+                target: item.target.clone(),
+                error,
+                remains,
+            };
+            // How many files stayed. None, where all that did is what could not be read, which
+            // is said.
+            if let MoveOutcome::MovedLeaving(left @ 1..) | MoveOutcome::Kept(left @ 1..) = outcome {
+                run.left.push((item.source.clone(), left));
+            }
+            if matches!(
+                outcome,
+                MoveOutcome::Moved | MoveOutcome::MovedLeaving(_) | MoveOutcome::NotCleared { .. }
+            ) {
+                tally.moved += 1;
+                tally.items.push((item.source.clone(), item.target.clone(), merged));
+            }
             match outcome {
-                MoveOutcome::Moved => {
-                    tally.moved += 1;
-                    tally.items.push((item.source.clone(), item.target.clone(), merged));
+                MoveOutcome::Moved => {}
+                MoveOutcome::MovedLeaving(_) => tally.in_part += 1,
+                MoveOutcome::Kept(_) => tally.skipped += 1,
+                MoveOutcome::NotCleared { error, files_left } => {
+                    tally.in_part += 1;
+                    tally.first_error.get_or_insert(error.clone());
+                    let remains = if files_left { Remains::APart } else { Remains::NoFiles };
+                    run.left_behind.push(left_behind(error, remains));
                 }
-                MoveOutcome::MovedLeaving { source, left, any } => {
-                    if any {
-                        tally.moved += 1;
-                        tally.in_part += 1;
-                        tally.items.push((item.source.clone(), item.target.clone(), merged));
-                    } else {
-                        tally.skipped += 1;
-                    }
-                    // None, where all that stayed is what could not be read, which is said.
-                    if left > 0 {
-                        run.left.push((source, left));
+                MoveOutcome::Copied { copy, why } => {
+                    let changed = matches!(why, WhyNotMoved::Changed);
+                    tally.copied.extend(copy.into_iter().map(|copy| (copy, changed)));
+                    match why {
+                        WhyNotMoved::Refused(error) => {
+                            tally.failed += 1;
+                            tally.first_error.get_or_insert(error.clone());
+                            run.left_behind.push(left_behind(error, Remains::Everything));
+                        }
+                        WhyNotMoved::Changed | WhyNotMoved::CopyGone => tally.skipped += 1,
                     }
                 }
                 MoveOutcome::Cancelled => {
@@ -1125,11 +1274,6 @@ impl AppWindow {
                         clash_message(&mismatch.clash, &name, ConflictOperation::Move)
                     });
                     run.mismatches.push(mismatch);
-                }
-                MoveOutcome::SourceLeftBehind { source, error } => {
-                    tally.failed += 1;
-                    tally.first_error.get_or_insert(error.clone());
-                    run.left_behind.push((source, error));
                 }
             }
         }
@@ -1183,42 +1327,42 @@ impl AppWindow {
             // reach it by — stays, and is said.
             Ok(()) => {
                 run.skipped.extend(plan.left_out_messages());
-                match remove_moved_items(
-                    &plan,
-                    source,
-                    &places.undated,
-                    &item.leaving,
-                    &run.cleanup,
-                ) {
-                    SourceRemoval::Removed => {
-                        info!(source = %source.display(), target = %item.target.display(), "Moved by copying");
-                        MoveOutcome::Moved
-                    }
-                    SourceRemoval::Left(left) => {
-                        info!(source = %source.display(), left, "Moved by copying, all but what was not copied");
-                        let any = !places.done.is_empty();
-                        MoveOutcome::MovedLeaving { source: source.clone(), left, any }
-                    }
-                    SourceRemoval::Failed(err) => {
-                        warn!(source = %source.display(), error = %err, "Copied but failed to remove the source; keeping the copy");
-                        MoveOutcome::SourceLeftBehind {
-                            source: source.clone(),
-                            error: crate::copy_manager::why(&err),
-                        }
-                    }
+                let removal =
+                    remove_moved_items(&plan, source, &places, &item.leaving, &run.cleanup);
+                let Removal { taken, mut gone, left } = removal;
+                info!(source = %source.display(), target = %item.target.display(), taken, gone = gone.len(), ?left, "Copied, and removed from its place");
+                // The copy itself, whole: there is nothing at its place to call a copy.
+                if let Some(top) = gone.iter().position(|gone| gone.target == item.target) {
+                    return MoveOutcome::LeftOut(gone.swap_remove(top));
                 }
+                let copy_gone = !gone.is_empty();
+                run.mismatches.append(&mut gone);
+                let why = match left {
+                    SourceLeft::Nothing => return MoveOutcome::Moved,
+                    SourceLeft::Files(left) if places.done.is_empty() => {
+                        return MoveOutcome::Kept(left);
+                    }
+                    SourceLeft::Refused { error, .. } if places.done.is_empty() => {
+                        return MoveOutcome::Failed(crate::copy_manager::why(&error));
+                    }
+                    SourceLeft::Files(left) if taken > 0 => return MoveOutcome::MovedLeaving(left),
+                    SourceLeft::Files(_) if copy_gone => WhyNotMoved::CopyGone,
+                    SourceLeft::Files(_) => WhyNotMoved::Changed,
+                    SourceLeft::Refused { error, files_left } => {
+                        let error = crate::copy_manager::why(&error);
+                        if taken > 0 {
+                            return MoveOutcome::NotCleared { error, files_left };
+                        }
+                        WhyNotMoved::Refused(error)
+                    }
+                };
+                let copy = Self::copied_part(item, &plan, &mut places, progress);
+                MoveOutcome::Copied { copy, why }
             }
             // Nothing goes from the source now, and what has been copied stays: gigabytes of a
             // folder may be there, to go on from. It is journalled as the copy it is.
             Err(error) => {
-                let made = crate::copy_manager::made_by(
-                    std::mem::take(&mut places.made),
-                    &places.traces,
-                    progress,
-                );
-                let folder = &item.arrival.folder;
-                let part = super::copy_ops::journal_items(&plan, &places.done, &made, folder);
-                run.tally.parts.extend(part);
+                run.tally.parts.extend(Self::copied_part(item, &plan, &mut places, progress));
                 if error.is_cancelled() {
                     return MoveOutcome::Cancelled;
                 }
@@ -1226,6 +1370,19 @@ impl AppWindow {
                 MoveOutcome::Failed(error.to_string())
             }
         }
+    }
+
+    /// What a move that did not go through has made of `item` at the destination, for the journal: a
+    /// copy like any other.
+    fn copied_part(
+        item: &Planned,
+        plan: &CopyPlan,
+        places: &mut Places,
+        progress: &crate::progress_dialog::MultiFileProgressReporter,
+    ) -> Vec<crate::journal::Item> {
+        let made = std::mem::take(&mut places.made);
+        let made = crate::copy_manager::made_by(made, &places.traces, progress);
+        super::copy_ops::journal_items(plan, &places.done, &made, &item.arrival.folder)
     }
 
     /// The end of a move, on the main thread: the panels read again, the operation ended,
@@ -1260,7 +1417,7 @@ impl AppWindow {
         // where the folder is for its reason: the list keeps it, and "Stop and Close" stays
         // to show it rather than closing over it. After a move that went through, it is a
         // toast.
-        let stopped_short = run.cancelled || run.tally.failed > 0;
+        let stopped_short = run.cancelled || run.tally.failed > 0 || !run.left_behind.is_empty();
         let left_messages = run.cleanup.into_messages();
         let left_aside = (stopped_short && !left_messages.is_empty()).then(|| {
             let reasons: Vec<&str> =
@@ -1270,7 +1427,7 @@ impl AppWindow {
         let outcome = match (&run.tally.first_error, &left_aside) {
             (_, Some(reason)) => OperationOutcome::Failed(reason.clone()),
             _ if run.cancelled => OperationOutcome::Cancelled,
-            (Some(error), _) if run.tally.failed > 0 => OperationOutcome::Failed(error.clone()),
+            (Some(error), _) if stopped_short => OperationOutcome::Failed(error.clone()),
             _ => OperationOutcome::Completed,
         };
         crate::operations::end(id, outcome);
@@ -1279,16 +1436,10 @@ impl AppWindow {
         }
 
         // A half-done move is the one outcome the toast cannot express: it has to name the
-        // path that was left behind, while the user can still connect it to what they
-        // picked. The data is in two places, which is worth a window.
-        for (source, error) in &run.left_behind {
-            let message = tr!(
-                "The data was copied, but the original \"{}\" could not be removed:\n\n{}\n\nBoth copies are still on disk.",
-                crate::utils::format_path_for_display(source),
-                error
-            );
+        // path that was left behind, and say where the data is. That is worth a window.
+        for left in &run.left_behind {
             if let Some(app_window) = app_window {
-                Self::show_error_dialog(app_window, &tr!("Move error"), &message);
+                Self::show_error_dialog(app_window, &tr!("Move error"), &left.message());
             }
         }
 
@@ -1342,7 +1493,7 @@ impl AppWindow {
             Journalled::New => Self::report_moved(window, &tally, asked, cancelled),
             Journalled::UndoOf(id) => Self::report_moved_back(window, &tally, asked, id),
         }
-        Self::report_parts(window, tally, cancelled);
+        Self::report_copies(window, tally, cancelled);
     }
 
     /// A move back, which is journalled as the undoing of the move it takes back.
@@ -1387,8 +1538,8 @@ impl AppWindow {
         let message = if tally.moved == tally.total() {
             tr!("{n} item moved" | "{n} items moved" % tally.moved)
         } else if tally.moved == 0 {
-            // Said with what there is of it at the destination (`report_parts`).
-            if !tally.parts.is_empty() {
+            // Said with what there is of it at the destination (`report_copies`).
+            if !tally.parts.is_empty() || !tally.copied.is_empty() {
                 return;
             }
             tr!("Nothing was moved")
@@ -1406,35 +1557,53 @@ impl AppWindow {
     }
 
     /// Says what was copied of the items that were not moved, and journals it as a copy, after
-    /// the move: Ctrl+Z takes the part away first, and then moves the rest back.
+    /// the move: Ctrl+Z takes the copy away first, and then moves the rest back.
     ///
     /// It used to stay with nothing said, and Ctrl+Z went on to the operation before.
     ///
-    /// Not so with an item copied whole whose source could not be removed: some of the source
-    /// may be gone by then, and the copy is all there is of that.
-    fn report_parts(window: Option<&AppWindow>, tally: MoveTally, cancelled: bool) {
+    /// Not so with an item some of whose source is gone: the copy is all there is of that. That is a
+    /// move, if not a whole one ([`MoveOutcome::NotCleared`]).
+    fn report_copies(window: Option<&AppWindow>, tally: MoveTally, cancelled: bool) {
         use crate::journal::{Kind, Operation};
         let outcome = tally.outcome(cancelled);
-        let message = match tally.parts.as_slice() {
-            [] => return,
-            [one] => tr!(
+        let parts = match tally.parts.as_slice() {
+            [] => None,
+            [one] => Some(tr!(
                 "\"{}\" was not moved: only a part of it was copied, and the original is untouched",
                 one.name()
-            ),
-            many => tr!(
+            )),
+            many => Some(tr!(
                 "{n} item was not moved: only a part of it was copied, and the original is untouched"
                     | "{n} items were not moved: only a part of each was copied, and the originals are untouched"
                         % many.len()
-            ),
+            )),
         };
-        let asked = tally.parts.len();
-        let copy = Operation::new(Kind::Copy, tally.began, tally.parts, asked, outcome);
-        let undoable = copy.undoable();
-        let id = crate::journal::record(copy);
-        if let Some(window) = window {
-            match id.filter(|_| undoable) {
-                Some(id) => window.show_toast_with_undo(&message, id),
-                None => window.show_toast(&message),
+        let copied = match tally.copied.as_slice() {
+            [] => None,
+            [(one, true)] => Some(tr!(
+                "\"{}\" was copied but not moved: the original has changed meanwhile and stays where it was",
+                one.name()
+            )),
+            [(one, false)] => Some(tr!(
+                "\"{}\" was copied but not moved: the original stays where it was",
+                one.name()
+            )),
+            many => Some(tr!("{n} item was copied but not moved: the original stays where it was"
+                | "{n} items were copied but not moved: the originals stay where they were"
+                    % many.len())),
+        };
+        let copied_items = tally.copied.into_iter().map(|(copy, _)| copy).collect();
+        for (message, items) in [(parts, tally.parts), (copied, copied_items)] {
+            let Some(message) = message else { continue };
+            let asked = items.len();
+            let copy = Operation::new(Kind::Copy, tally.began, items, asked, outcome.clone());
+            let undoable = copy.undoable();
+            let id = crate::journal::record(copy);
+            if let Some(window) = window {
+                match id.filter(|_| undoable) {
+                    Some(id) => window.show_toast_with_undo(&message, id),
+                    None => window.show_toast(&message),
+                }
             }
         }
     }
@@ -1449,7 +1618,10 @@ mod tests {
         use crate::utils::deep;
         let tmp = tempfile::TempDir::new().unwrap();
         let top = deep::tree(tmp.path());
-        assert_eq!(deep::on_a_small_stack(move || files_under(&top, &[], &Cleanup::default())), 1);
+        assert_eq!(
+            deep::on_a_small_stack(move || files_under(&top, &[], &Cleanup::default())),
+            (1, true)
+        );
     }
 
     #[test]
@@ -1463,7 +1635,7 @@ mod tests {
             }
             crate::gfile::asked::by(|| files_under(&folder, &[], &Cleanup::default()))
         };
-        assert_eq!((count(5), count(50)), ((2, 5), (2, 50)));
+        assert_eq!((count(5), count(50)), ((2, (5, true)), (2, (50, true))));
     }
 
     #[cfg(unix)]
@@ -1732,7 +1904,6 @@ mod tests {
 
     // === remove_moved_items ===
 
-    /// The plan of moving `source` into a folder beside it: what is removed afterwards.
     /// Carries out the move of `sources` into `dest`, each planned as the questions plan an
     /// item whose place was free.
     fn move_into_free_places(sources: &[PathBuf], dest: &Path) -> MoveRun {
@@ -2235,27 +2406,30 @@ mod tests {
         }
     }
 
-    /// [`remove_moved_items`] after a copy that wrote over nothing.
-    fn removed(plan: &CopyPlan, source: &Path) -> SourceRemoval {
-        remove_moved_items(
-            plan,
-            source,
-            &std::collections::HashSet::new(),
-            &[],
-            &Cleanup::default(),
-        )
+    /// [`remove_moved_items`], for what became of the source by it.
+    fn removed((plan, places): &(CopyPlan, Places), source: &Path) -> SourceLeft {
+        remove_moved_items(plan, source, places, &[], &Cleanup::default()).left
     }
 
-    fn plan_of(source: &Path) -> CopyPlan {
+    /// `source` copied into the folder `dest` beside it, over what is there, as a move copies it.
+    fn copied(source: &Path) -> (CopyPlan, Places) {
         let dest = source.parent().unwrap().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
-        crate::copy_plan::build_copy_plan(
-            &[source.to_path_buf()],
-            &dest,
-            SymlinkMode::Preserve,
-            &crate::gfile::never(),
+        let sources = [source.to_path_buf()];
+        let never = crate::gfile::never();
+        let plan =
+            crate::copy_plan::build_copy_plan(&sources, &dest, SymlinkMode::Preserve, &never)
+                .unwrap();
+        let mut places = Places::over_everything(&plan, &dest);
+        crate::copy_manager::execute_copy_part(
+            &plan,
+            &crate::progress_dialog::MultiFileProgressReporter::detached(),
+            WriteMode::Cached,
+            &mut places,
+            &Cleanup::default(),
         )
-        .unwrap()
+        .unwrap();
+        (plan, places)
     }
 
     #[test]
@@ -2264,7 +2438,7 @@ mod tests {
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, b"data").unwrap();
 
-        assert!(matches!(removed(&plan_of(&file), &file), SourceRemoval::Removed));
+        assert!(matches!(removed(&copied(&file), &file), SourceLeft::Nothing));
         assert!(!file.exists());
     }
 
@@ -2276,23 +2450,24 @@ mod tests {
         let source = tmp.path().join("tree");
         std::fs::create_dir(&source).unwrap();
         std::fs::write(source.join("a.txt"), "a").unwrap();
-        let plan = plan_of(&source);
+        let copy = copied(&source);
 
         let _far = crate::mounts::pretended::mounted_at(tmp.path());
         let reporter = crate::progress_dialog::MultiFileProgressReporter {
             patience: crate::aside::Patience::lost(),
             ..crate::progress_dialog::MultiFileProgressReporter::detached()
         };
-        let nobody = std::collections::HashSet::new();
-        let removal = remove_moved_items(&plan, &source, &nobody, &[], &Cleanup::of(&reporter));
+        let removal =
+            remove_moved_items(&copy.0, &source, &copy.1, &[], &Cleanup::of(&reporter)).left;
         assert!(
-            matches!(&removal, SourceRemoval::Failed(error) if crate::gfile::is_cancelled(error)),
+            matches!(&removal, SourceLeft::Refused { error, files_left: true }
+                if crate::gfile::is_cancelled(error)),
             "{removal:?}"
         );
         assert_eq!(std::fs::read_to_string(source.join("a.txt")).unwrap(), "a");
 
-        let removal = remove_moved_items(&plan, &source, &nobody, &[], &Cleanup::default());
-        assert!(matches!(removal, SourceRemoval::Removed), "{removal:?}");
+        let removal = removed(&copy, &source);
+        assert!(matches!(removal, SourceLeft::Nothing), "{removal:?}");
         assert!(!source.exists());
     }
 
@@ -2303,7 +2478,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("empty")).unwrap();
         std::fs::write(dir.join("a.txt"), b"data").unwrap();
 
-        assert!(matches!(removed(&plan_of(&dir), &dir), SourceRemoval::Removed));
+        assert!(matches!(removed(&copied(&dir), &dir), SourceLeft::Nothing));
         assert!(!dir.exists());
     }
 
@@ -2319,7 +2494,7 @@ mod tests {
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        assert!(matches!(removed(&plan_of(&link), &link), SourceRemoval::Removed));
+        assert!(matches!(removed(&copied(&link), &link), SourceLeft::Nothing));
         assert!(link.symlink_metadata().is_err());
         assert!(real.join("keep.txt").exists(), "the link's target was deleted");
     }
@@ -2332,10 +2507,10 @@ mod tests {
         let dir = tmp.path().join("d");
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), b"data").unwrap();
-        let plan = plan_of(&dir);
+        let copy = copied(&dir);
         std::fs::write(dir.join("sub/new.txt"), b"arrived meanwhile").unwrap();
 
-        assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
+        assert!(matches!(removed(&copy, &dir), SourceLeft::Files(1)));
         assert!(!dir.join("a.txt").exists(), "what was copied stayed");
         assert_eq!(std::fs::read(dir.join("sub/new.txt")).unwrap(), b"arrived meanwhile");
     }
@@ -2346,10 +2521,10 @@ mod tests {
         let dir = tmp.path().join("d");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), b"data").unwrap();
-        let plan = plan_of(&dir);
+        let copy = copied(&dir);
         std::fs::write(dir.join("a.txt"), b"written to meanwhile").unwrap();
 
-        assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
+        assert!(matches!(removed(&copy, &dir), SourceLeft::Files(1)));
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"written to meanwhile");
     }
 
@@ -2364,15 +2539,15 @@ mod tests {
         std::fs::write(dir.join("a.txt"), b"data").unwrap();
         std::os::unix::fs::symlink("a.txt", dir.join("link")).unwrap();
         std::os::unix::fs::symlink("a.txt", dir.join("same link")).unwrap();
-        let plan = plan_of(&dir);
+        let copy = copied(&dir);
         std::fs::remove_dir(dir.join("tmp")).unwrap();
         std::fs::write(dir.join("tmp"), b"written meanwhile").unwrap();
         std::fs::remove_file(dir.join("link")).unwrap();
         std::os::unix::fs::symlink("b.txt", dir.join("link")).unwrap();
 
-        let removal = removed(&plan, &dir);
+        let removal = removed(&copy, &dir);
 
-        assert!(matches!(removal, SourceRemoval::Left(2)), "{removal:?}");
+        assert!(matches!(removal, SourceLeft::Files(2)), "{removal:?}");
         assert_eq!(std::fs::read(dir.join("tmp")).unwrap(), b"written meanwhile");
         assert_eq!(std::fs::read_link(dir.join("link")).unwrap(), Path::new("b.txt"));
         assert!(!dir.join("a.txt").exists() && !dir.join("same link").is_symlink());
@@ -2381,24 +2556,15 @@ mod tests {
     /// A file moved over another by copying it, as far as the copy goes: the plan, and what is
     /// left to be dated. The source is `dir/a.txt`, dated the start of 2020; the copy is at
     /// `dest/a.txt` and holds the same.
-    fn copied_over(dir: &Path) -> (PathBuf, PathBuf, CopyPlan, Places) {
+    fn copied_over(dir: &Path) -> (PathBuf, PathBuf, (CopyPlan, Places)) {
         let source = dir.join("a.txt");
         std::fs::write(&source, b"data").unwrap();
         set_date(&source, in_2020());
         let copy = dir.join("dest/a.txt");
         std::fs::create_dir(dir.join("dest")).unwrap();
         std::fs::write(&copy, b"what was there").unwrap();
-        let plan = plan_of(&source);
-        let mut places = Places::over_everything(&plan, &dir.join("dest"));
-        crate::copy_manager::execute_copy_part(
-            &plan,
-            &crate::progress_dialog::MultiFileProgressReporter::detached(),
-            WriteMode::Cached,
-            &mut places,
-            &Cleanup::default(),
-        )
-        .unwrap();
-        (source, copy, plan, places)
+        let copied = copied(&source);
+        (source, copy, copied)
     }
 
     fn in_2020() -> std::time::SystemTime {
@@ -2412,11 +2578,11 @@ mod tests {
     #[test]
     fn a_copy_moved_over_a_file_is_dated_as_its_source_goes() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let (source, copy, plan, places) = copied_over(tmp.path());
+        let (source, copy, copied) = copied_over(tmp.path());
 
-        let removal = remove_moved_items(&plan, &source, &places.undated, &[], &Cleanup::default());
+        let removal = removed(&copied, &source);
 
-        assert!(matches!(removal, SourceRemoval::Removed));
+        assert!(matches!(removal, SourceLeft::Nothing));
         assert_eq!(copy.metadata().unwrap().modified().unwrap(), in_2020());
     }
 
@@ -2426,14 +2592,14 @@ mod tests {
     #[test]
     fn a_source_dated_anew_by_its_own_copy_stays() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let (source, copy, plan, places) = copied_over(tmp.path());
+        let (source, copy, copied) = copied_over(tmp.path());
         set_date(&source, in_2020() + std::time::Duration::from_nanos(1_000));
         let written = copy.metadata().unwrap().modified().unwrap();
         assert_ne!(written, in_2020());
 
-        let removal = remove_moved_items(&plan, &source, &places.undated, &[], &Cleanup::default());
+        let removal = removed(&copied, &source);
 
-        assert!(matches!(removal, SourceRemoval::Left(1)));
+        assert!(matches!(removal, SourceLeft::Files(1)));
         assert_eq!(std::fs::read(&source).unwrap(), b"data");
         assert_eq!(copy.metadata().unwrap().modified().unwrap(), written);
     }
@@ -2447,10 +2613,10 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("kept.txt"), b"ours").unwrap();
         std::fs::write(dir.join("moved.txt"), b"data").unwrap();
-        let mut plan = plan_of(&dir);
-        plan.items.retain(|item| !item.target().ends_with("kept.txt"));
+        let mut copy = copied(&dir);
+        copy.0.items.retain(|item| !item.target().ends_with("kept.txt"));
 
-        assert!(matches!(removed(&plan, &dir), SourceRemoval::Left(1)));
+        assert!(matches!(removed(&copy, &dir), SourceLeft::Files(1)));
         assert_eq!(std::fs::read(dir.join("kept.txt")).unwrap(), b"ours");
         assert!(!dir.join("moved.txt").exists());
     }
@@ -2470,18 +2636,168 @@ mod tests {
         let source = parent.join("src");
         std::fs::create_dir(&source).unwrap();
         std::fs::write(source.join("a.txt"), b"data").unwrap();
-        let plan = plan_of(&source);
+        let copy = copied(&source);
 
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let outcome = removed(&plan, &source);
+        let outcome = removed(&copy, &source);
         // Restore write access before the assertions, so a failure still leaves a
         // removable temporary directory behind.
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         assert!(
-            matches!(outcome, SourceRemoval::Failed(_)),
+            matches!(outcome, SourceLeft::Refused { files_left: false, .. }),
             "emptying the directory is not removing it: {outcome:?}"
         );
+    }
+
+    /// What was copied goes from the source only while the copy is there, as it was left: one
+    /// deleted at the destination since, written over, or gone with its folder, is nowhere but in
+    /// the source. Every original used to go, whatever had become of its copy.
+    #[test]
+    fn an_original_whose_copy_is_gone_stays() {
+        for far in [false, true] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (dir, dest) = (tmp.path().join("d"), tmp.path().join("dest"));
+            for folder in [&dir.join("gone/deep"), &dir.join("kept"), &dest] {
+                std::fs::create_dir_all(folder).unwrap();
+            }
+            let files = ["changed", "deleted", "gone/deep/b", "gone/a", "kept/a", "whole"];
+            for file in files {
+                std::fs::write(dir.join(file), b"data").unwrap();
+            }
+            let _far = far.then(|| crate::mounts::pretended::mounted_at(&dest));
+            let (plan, places) = copied(&dir);
+            let there = dest.join("d");
+            std::fs::write(there.join("changed"), b"by somebody else").unwrap();
+            std::fs::remove_file(there.join("deleted")).unwrap();
+            std::fs::remove_dir_all(there.join("gone")).unwrap();
+
+            let removal = remove_moved_items(&plan, &dir, &places, &[], &Cleanup::default());
+
+            let mut gone: Vec<_> = removal.gone.iter().map(|gone| gone.target.clone()).collect();
+            gone.sort();
+            assert_eq!(gone, ["changed", "deleted", "gone"].map(|name| there.join(name)));
+            assert!(removal.gone.iter().all(|gone| gone.clash == Clash::Gone));
+            assert!(matches!(removal.left, SourceLeft::Files(4)), "far: {far}, {removal:?}");
+            // `whole`, `kept/a` and `kept`.
+            assert_eq!(removal.taken, 3);
+            let left: Vec<_> = files.into_iter().filter(|file| dir.join(file).exists()).collect();
+            assert_eq!(left, &files[..4]);
+        }
+    }
+
+    /// The same where the whole folder copied into has gone.
+    #[test]
+    fn nothing_goes_from_the_source_once_the_folder_copied_into_is_gone() {
+        for far in [false, true] {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (file, dest) = (tmp.path().join("a.txt"), tmp.path().join("dest"));
+            std::fs::write(&file, b"data").unwrap();
+            std::fs::create_dir(&dest).unwrap();
+            let _far = far.then(|| crate::mounts::pretended::mounted_at(&dest));
+            let (plan, places) = copied(&file);
+            std::fs::remove_dir_all(&dest).unwrap();
+
+            let removal = remove_moved_items(&plan, &file, &places, &[], &Cleanup::default());
+
+            assert_eq!((removal.taken, removal.gone.len()), (0, 1), "far: {far}");
+            assert_eq!(std::fs::read(&file).unwrap(), b"data");
+        }
+    }
+
+    /// A tree of `files` in a folder of its own, and a folder of its name to pour it into: what is
+    /// moved by copying within one disk.
+    fn to_merge(tmp: &Path, files: &[&str]) -> (PathBuf, PathBuf, Planned) {
+        let (source, dest) = (tmp.join("from/tree"), tmp.join("to"));
+        std::fs::create_dir_all(dest.join("tree")).unwrap();
+        for file in files.iter().map(|file| source.join(file)) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"data").unwrap();
+        }
+        let item = planned(&source, &dest, Some(Standing::Merge));
+        (source, dest, item)
+    }
+
+    /// Of a source that could not be removed it is said what there is of it, and the journal has a
+    /// move wherever something of it is gone: that is only in the copy, which Ctrl+Z would
+    /// take away for the operation before.
+    #[test]
+    fn what_is_left_of_a_source_that_would_not_go_is_said_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = |folder: &Path, mode| {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let moved = |files: &[&str], closed: &str| {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (_, dest, item) = to_merge(tmp.path(), files);
+            let closed = tmp.path().join(closed);
+            locked(&closed, 0o555);
+            let run = move_planned(&[item]);
+            locked(&closed, 0o755);
+            assert!(files.iter().all(|file| dest.join("tree").join(file).exists()));
+            let said = run.left_behind.iter().map(LeftBehind::message).collect::<Vec<_>>();
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(run.tally.first_error.is_some());
+            let tally = run.tally;
+            let journalled = (tally.items.len(), tally.copied.len());
+            ((tally.moved, tally.in_part, tally.failed), journalled, said[0].clone())
+        };
+
+        // Emptied, and not removed itself.
+        let (tally, journalled, said) = moved(&["a.txt"], "from");
+        assert_eq!((tally, journalled), ((1, 1, 0), (1, 0)));
+        assert!(said.contains("no files left"), "{said}");
+
+        // Some of it gone.
+        let (tally, journalled, said) = moved(&["a.txt", "closed/b.txt"], "from/tree/closed");
+        assert_eq!((tally, journalled), ((1, 1, 0), (1, 0)));
+        assert!(said.contains("only in part"), "{said}");
+
+        // None of it: a copy beside its original.
+        let (tally, journalled, said) = moved(&["a.txt"], "from/tree");
+        assert_eq!((tally, journalled), ((0, 0, 1), (0, 1)));
+        assert!(said.contains("Both copies"), "{said}");
+    }
+
+    /// An original written to while it was copied stays, and what there is at the destination is a
+    /// copy: it was journalled as moved, and undoing that put the earlier contents over the later.
+    #[test]
+    fn a_file_written_to_while_it_was_moved_is_journalled_as_copied() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, dest, item) = to_merge(tmp.path(), &["a.txt"]);
+        let (file, written) = (source.join("a.txt"), source.join("a.txt"));
+
+        let run = crate::copy_manager::halfway::through(
+            &file,
+            move || std::fs::write(written, b"an hour of work").unwrap(),
+            || move_planned(&[item]),
+        );
+
+        assert_eq!((run.tally.moved, run.tally.failed, run.tally.skipped), (0, 0, 1));
+        assert!(run.tally.items.is_empty() && run.mismatches.is_empty());
+        let [(copy, changed)] = run.tally.copied.as_slice() else { panic!() };
+        assert_eq!((copy.to.as_deref(), changed), (Some(&*dest.join("tree")), &true));
+        assert_eq!(std::fs::read(&file).unwrap(), b"an hour of work");
+    }
+
+    /// A file whose copy was renamed away while it was being written is not moved, and its original
+    /// is the only one there is under its name.
+    #[test]
+    fn a_file_whose_copy_was_taken_away_meanwhile_is_not_moved() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (source, dest, item) = to_merge(tmp.path(), &["a.txt"]);
+        let copy = dest.join("tree/a.txt");
+        let theirs = copy.clone();
+
+        let run = crate::copy_manager::halfway::through(
+            &source.join("a.txt"),
+            move || std::fs::remove_file(theirs).unwrap(),
+            || move_planned(&[item]),
+        );
+
+        assert_eq!(run.mismatches, [Mismatch { target: copy, clash: Clash::Gone }]);
+        assert_eq!(std::fs::read(source.join("a.txt")).unwrap(), b"data");
+        assert!(run.tally.items.is_empty() && run.tally.copied.is_empty());
     }
 
     /// Moved by copying, everything but the disk mounted inside goes, and what is on the disk stays;

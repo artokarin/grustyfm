@@ -189,6 +189,13 @@ impl Within {
         })
     }
 
+    /// What `entry` is now, looked at the way a deletion looks at it — but for the folders on the way,
+    /// which nothing is asked about where that takes asking.
+    pub fn look(&mut self, entry: &Path, cancellable: &gio::Cancellable) -> io::Result<Info> {
+        let Way::Open { .. } = self.way else { return self.ask_about(entry, cancellable) };
+        self.in_its_folder(entry, cancellable, look_at)
+    }
+
     /// Gives `entry` the permissions `mode`; a link is refused.
     pub fn set_mode(
         &mut self,
@@ -209,12 +216,12 @@ impl Within {
 
     /// Does `work` with the folder `entry` is in, opened, and its name there: aside, where the
     /// place is far away ([`gfile::reach`]).
-    fn in_its_folder(
+    fn in_its_folder<T: Send + 'static>(
         &mut self,
         entry: &Path,
         cancellable: &gio::Cancellable,
-        work: impl FnOnce(BorrowedFd, &CStr) -> io::Result<()> + Send + 'static,
-    ) -> io::Result<()> {
+        work: impl FnOnce(BorrowedFd, &CStr) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
         if cancellable.is_cancelled() {
             return Err(gfile::let_go());
         }
