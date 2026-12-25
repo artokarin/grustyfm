@@ -669,6 +669,18 @@ impl FilePanel {
         }
     }
 
+    /// Gives the list the keyboard as its first rows come in after the window: given before that
+    /// (`AppWindow::new`), it went nowhere, and GTK handed it to a button as the window came up.
+    /// Not if the user has put it somewhere since — into a field, a menu, the other panel.
+    pub(super) fn take_keyboard_for_the_first_rows(&self) {
+        let taken = self.root().and_then(|root| root.focus()).is_some_and(|focus| {
+            focus.is::<gtk::Editable>() || focus.ancestor(gtk::Popover::static_type()).is_some()
+        });
+        if !taken && !self.has_css_class("inactive") {
+            self.focus_cursor();
+        }
+    }
+
     fn list_has_focus(&self) -> bool {
         let column_view = self.imp().column_view.get();
         self.root()

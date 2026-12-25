@@ -345,8 +345,12 @@ Where a panel stands and how it gets there: the path entry, completion, the hist
   active window, so a list that changed behind another one — the history window, or F8's
   question not yet closed while its deletion was already read — got it back on the volumes
   dropdown, and no arrow moved the cursor. Found by a CI run, slower than any of ours, and
-  repeated on X11 with the window manager held still as the question was answered. **Only
-  this machine's folders are watched**: on a gvfs mount, making a monitor is a synchronous
+  repeated on X11 with the window manager held still as the question was answered. **Nothing
+  under gvfs is watched**: there, making a monitor is a synchronous
   D-Bus call to the backend — a hung server would hold the main thread — and
   `gio::FileMonitor` is not `Send`, so it cannot be made on a worker and handed over without
-  `unsafe`.
+  `unsafe`. A folder of a server the system mounted, NFS say, is watched, for the changes made
+  from this machine, and its monitor is made on the main thread as any other: only after a
+  reading the server has just answered, a home there included. A worker would be no safer: GLib
+  has one lock for all of its inotify watches, and a call hung with it would hold the main
+  thread at the next folder watched.

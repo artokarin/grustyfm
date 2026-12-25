@@ -117,9 +117,10 @@ pub(super) fn refresh_directory_async<F, G>(
 
 /// Re-reads the directory into the panel's model, without leaving the current thread.
 ///
-/// Used for the very first load only, where the window is not up yet and the panels
-/// must hold their contents before focus is given to one of them: `grab_focus` on an
-/// empty list model leaves no focused row.
+/// Used for the very first load only, and only of a folder on this machine's disks, where the
+/// window is not up yet and the panels must hold their contents before focus is given to one of
+/// them: `grab_focus` on an empty list model leaves no focused row. What a server has is not
+/// waited for here ([`FilePanel::initialize`](super::FilePanel::initialize)).
 ///
 /// What is far away in the folder it waits for no longer than a moment ([`FAR_ENTRIES_WAIT`]):
 /// with a server mounted in the home folder that said nothing the window never came up.
@@ -380,6 +381,7 @@ fn read_mounted_entries(
     let folder = path.to_path_buf();
     let points = (!far).then(|| crate::mounts::far_in(path));
     let read = crate::gfile::reach(far, cancellable, move |cancellable| {
+        crate::mounts::test_server_answers(&folder);
         let listed = std::fs::read_dir(&folder)?;
         Ok(read_local_entries(listed, points.as_deref(), show_hidden, cancellable))
     });

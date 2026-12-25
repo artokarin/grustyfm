@@ -10,9 +10,10 @@
 //! very object it was, so GTK has nothing to move; only the rows that went or changed are
 //! taken out and the new ones put in.
 //!
-//! Only this machine's folders are watched. Making a monitor on a gvfs mount is a
-//! synchronous D-Bus call to its backend, which a hung server leaves waiting, and nothing
-//! here waits on a server on the main thread.
+//! Nothing under gvfs is watched. Making a monitor there is a synchronous D-Bus call to the
+//! mount's backend, which a hung server leaves waiting, and nothing here waits on a server on
+//! the main thread. A folder of a server the system mounted (NFS) is watched, and only once the
+//! server has answered: see [`FilePanel::watch_folder`].
 
 use glib::subclass::prelude::*;
 use gtk::prelude::*;
@@ -85,7 +86,10 @@ fn nearest_there(path: &Path, cancellable: &gio::Cancellable) -> Option<PathBuf>
 
 impl FilePanel {
     /// Watches `path`, the folder the panel now stands in — or stops watching, for one
-    /// that is not this machine's. Nothing to do for the folder already watched.
+    /// under gvfs. Nothing to do for the folder already watched.
+    ///
+    /// Called only once `path` has been read: a monitor looks its folder up here, on the main
+    /// thread, and on a server that lookup is one it has just answered.
     pub(super) fn watch_folder(&self, path: &Path) {
         let imp = self.imp();
         if imp.watch.borrow().as_ref().is_some_and(|(watched, _)| watched == path) {

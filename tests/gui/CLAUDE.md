@@ -258,6 +258,12 @@ the same name. Its own root is `/`, which is what makes the ".." test possible. 
 cannot cover is the half that only a real server has: authentication, and the operations
 WebDAV refuses. Those are checked by hand, against a wsgidav instance on localhost.
 
+**A home on a server is a folder taken for one** (`App(silent_home=True)`, through
+`GRUSTYFM_TEST_SERVER`): to mount NFS takes a right the tests have not. Its listing waits for
+as long as a file `<home>.silent` stands beside it, which `App.home_answers()` removes; every
+other question about the folder is answered at once. `App.threads()` names the application's
+threads: what waits for a server has one of its own, called after what it does (`listing`).
+
 **Two runs, not one — the archive tests and the previewer test need opposite
 environments.** A runtime directory of its own has no Wayland socket in it, and GNOME
 Sushi (somebody else's GTK application, D-Bus activated) then dies at startup with

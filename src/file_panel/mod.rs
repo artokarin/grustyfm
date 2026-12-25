@@ -213,6 +213,8 @@ mod imp {
         /// meanwhile (a refresh, another navigation) calls the navigation's off, and takes
         /// this over in its place.
         pub(in crate::file_panel) reading_reverts_to: RefCell<Option<super::Revert>>,
+        /// No folder has been read into the list yet: the first, on a server, is still awaited.
+        pub(in crate::file_panel) nothing_read: Cell<bool>,
         /// The history as it stood before the navigation about to be read, which moved it:
         /// put back should the folder not open. Set by the navigations, taken by the read.
         pub(in crate::file_panel) history_before: RefCell<Option<super::NavigationHistory>>,
@@ -513,19 +515,27 @@ impl FilePanel {
         self.sync_volume_selection();
         self.sync_admin_button(&initial_path);
 
-        // Synchronous, and only here: AppWindow grabs focus straight after this, and
-        // grab_focus on an empty list model leaves no focused row at all.
-        let (sniff, unanswered) = refresh_directory_blocking(
-            imp.store(),
-            &initial_path,
-            show_hidden,
-            imp.sort_order.get(),
-        );
-        self.expect_answers(unanswered);
-        if sniff {
-            self.learn_unclaimed_types();
+        if crate::gfile::is_far(&initial_path) {
+            // A home on a server, NFS as a rule: the window is up at once, and the rows come
+            // when they come. Waited for here, there was no window for as long as the server
+            // was busy, and none at all with one that had gone silent.
+            imp.nothing_read.set(true);
+            self.read_directory_into_model(&initial_path, show_hidden, None, None);
+        } else {
+            // Synchronous, and only here: AppWindow grabs focus straight after this, and
+            // grab_focus on an empty list model leaves no focused row at all.
+            let (sniff, unanswered) = refresh_directory_blocking(
+                imp.store(),
+                &initial_path,
+                show_hidden,
+                imp.sort_order.get(),
+            );
+            self.expect_answers(unanswered);
+            if sniff {
+                self.learn_unclaimed_types();
+            }
+            self.watch_folder(&initial_path);
         }
-        self.watch_folder(&initial_path);
 
         // Once the panel knows where it is: the buttons are built for that place.
         self.connect_breadcrumbs();
@@ -636,7 +646,9 @@ impl FilePanel {
                 // it was. A directory that is genuinely empty *is* applied, which is what
                 // clears the previous one. The same folder read again keeps its marks and
                 // its cursor; another folder starts afresh.
-                if error.is_none() {
+                let nothing_read = panel.imp().nothing_read.get();
+                // There are no rows to keep when it is the first one that failed: "..", then.
+                if error.is_none() || (nothing_read && revert.is_none()) {
                     let kept = revert.is_none().then(|| panel.keep_place());
                     if kept.is_some() {
                         panel.keep_known(&mut listing);
@@ -645,6 +657,9 @@ impl FilePanel {
                     directory::apply_listing(panel.imp().store(), listing);
                     if let Some(kept) = kept {
                         panel.restore_place(kept);
+                    }
+                    if nothing_read {
+                        panel.take_keyboard_for_the_first_rows();
                     }
                 }
                 panel.imp().finished_generation.set(generation);
@@ -671,9 +686,13 @@ impl FilePanel {
                         panel.show_where_it_stands(&previous);
                         if let Some(run) = results {
                             panel.show_results(run, false);
+                        } else if nothing_read {
+                            // Its own rows were never there to go back to.
+                            panel.refresh();
                         }
                     }
                 } else {
+                    panel.imp().nothing_read.set(false);
                     if let Some(place) = visit {
                         crate::places::record(&place);
                     }

@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The mount table as the kernel gives it, read now; empty if it cannot be read.
@@ -105,6 +105,8 @@ fn known_for(kept: Duration) -> Arc<Known> {
         _ => {
             let mut now = Known::of(&table());
             now.points.extend(crate::utils::test_hook(TEST_DISK_VARIABLE).map(PathBuf::from));
+            now.points.extend(test_server().map(Path::to_path_buf));
+            now.far.extend(test_server().map(Path::to_path_buf));
             known.insert(Arc::new(now)).clone()
         }
     }
@@ -113,6 +115,27 @@ fn known_for(kept: Duration) -> Arc<Known> {
 /// The environment variable that names a folder taken for a disk mounted there — for the GUI tests,
 /// and nothing else sets it: to mount one takes a right they have not.
 const TEST_DISK_VARIABLE: &str = "GRUSTYFM_TEST_DISK";
+
+/// The environment variable that names a folder taken for a server's mounted there — for the GUI
+/// tests, and nothing else sets it. The server says nothing for as long as there is a file of the
+/// folder's name with `.silent` after it ([`test_server_answers`]).
+const TEST_SERVER_VARIABLE: &str = "GRUSTYFM_TEST_SERVER";
+
+fn test_server() -> Option<&'static Path> {
+    static SERVER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let named = || crate::utils::test_hook(TEST_SERVER_VARIABLE).map(PathBuf::from);
+    SERVER.get_or_init(named).as_deref()
+}
+
+/// Returns once the tests' server would answer about `path`, which is at once anywhere else:
+/// called where a folder that is far away is read.
+pub fn test_server_answers(path: &Path) {
+    let Some(server) = test_server().filter(|server| path.starts_with(server)) else { return };
+    let silent = server.with_added_extension("silent");
+    while silent.exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 
 fn known() -> Arc<Known> {
     known_for(KEPT)

@@ -180,8 +180,18 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   newer one; `finished_generation` next to `listing_generation` is what tells "still
   running" from "done".
 - **Directory reads are asynchronous** ([directory.rs](../../src/file_panel/directory.rs)),
-  except the very first one: `AppWindow::new` grabs focus straight after it, and
-  `grab_focus` on an empty list model leaves no focused row. `FileEntry` is a GObject
+  except the very first one, and that only of a folder on this machine's disks:
+  `AppWindow::new` grabs focus straight after it, and `grab_focus` on an empty list model
+  leaves no focused row. **A home on a server is read as any other folder is**
+  (`FilePanel::initialize`): it held the window up for as long as the server took, and with
+  one that had gone silent none ever came. The window is up without a row, then, and what the
+  first reading gives is given with it when it lands: the keyboard to the active panel's list,
+  unless it is in a field or a menu by then (`take_keyboard_for_the_first_rows`), and ".."
+  even if the reading failed. Until one has succeeded (`nothing_read`) a navigation that comes
+  to nothing goes back to a folder with no rows to show, so that folder is read again. It is
+  no cure for a home that says nothing at all: GTK reads its own settings there before any of
+  this code runs. In the tests the server is a folder taken for one
+  (`GRUSTYFM_TEST_SERVER`, a debug build's, `App(silent_home=True)`). `FileEntry` is a GObject
   and not `Send`, so the worker returns plain `EntryData` and the objects are built on
   the main thread. Reads finish in whatever order the disk gives them back, so each
   carries a generation number and a stale one is discarded — otherwise walking quickly

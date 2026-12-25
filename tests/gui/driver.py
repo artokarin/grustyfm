@@ -450,6 +450,7 @@ class App:
         recent=(),
         file_manager=None,
         bookmarks=(),
+        silent_home=False,
     ):
         """files is names, each written with its own name for contents, or {name: contents}.
 
@@ -514,6 +515,9 @@ class App:
 
         bookmarks is ``(uri, name)`` each, written to GTK's bookmarks file in the temporary
         config home; see `write_bookmarks`.
+
+        silent_home has the home taken for a server's, mounted there, that says nothing until
+        `home_answers` (``GRUSTYFM_TEST_SERVER``, which nothing but the tests sets).
 
         The home trash is in the data folder the application is given
         (`_fresh_data_home`): under the wrappers the run's own, which gvfsd-trash looks in.
@@ -594,6 +598,10 @@ class App:
         env.pop("GRUSTYFM_TEST_DISK", None)
         if disk:
             env["GRUSTYFM_TEST_DISK"] = os.path.join(os.path.realpath(self.home), disk)
+        env.pop("GRUSTYFM_TEST_SERVER", None)
+        if silent_home:
+            env["GRUSTYFM_TEST_SERVER"] = os.path.realpath(self.home)
+            pathlib.Path(self._silence()).touch()
         if recent:
             self._plant_recent(env["XDG_DATA_HOME"], recent)
         self._config_home = env["XDG_CONFIG_HOME"]
@@ -606,6 +614,7 @@ class App:
             # No compiled schema, say: the application is never started, and the two
             # directories would be left in /tmp — where, sorted by name, they come before
             # the home of any later test that lists /tmp, and push it out of sight.
+            self.home_answers()
             _remove_tree(self.home)
             _remove_tree(self.state)
             raise
@@ -628,6 +637,14 @@ class App:
             # because the object is never handed over. Clean up after ourselves.
             self.close(quietly=True)
             raise
+
+    def _silence(self):
+        return os.path.realpath(self.home) + ".silent"
+
+    def home_answers(self):
+        """Has the server the home is on (`silent_home`) answer, now and from then on."""
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(self._silence())
 
     def open_another_window(self, timeout=STARTUP_TIMEOUT):
         """Starts the application again, as a launcher in the dock would: the second process
@@ -923,6 +940,7 @@ class App:
         return (output or b"").decode("utf-8", "replace")
 
     def _remove_folders(self):
+        self.home_answers()
         _remove_tree(self.home)
         _remove_tree(self.state)
         if self.data_home == TEST_DATA_HOME:

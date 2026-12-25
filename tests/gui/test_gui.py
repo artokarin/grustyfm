@@ -27,7 +27,7 @@ import pytest
 
 from disks import two_sticks
 from driver import (
-    App, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, REPO_ROOT, SEARCH_RUNNING, TEST_DATA_HOME,
+    App, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, REPO_ROOT, SEARCH_RUNNING, TEST_DATA_HOME, Timeout,
     build_real_locale, complaints, gone, gvfs_dir, has_action, keyboard_supported, role_of,
     tokens_without_a_desktop_file, trash_isolated, widget_points_supported,
 )
@@ -8570,6 +8570,51 @@ def test_a_window_closed_on_a_silent_share_takes_nothing_from_the_other_one():
             app.enter("subdir")
             _wait_for_files(app, ["..", "inside.txt"])
             _wait_until(lambda: "listing" not in app.threads(), "the closed window reads on")
+
+
+def _has_no_rows(app, side=0):
+    """Not even "..": the panel's first folder has not been read yet."""
+    with pytest.raises(Timeout):
+        app.panel_files(side, timeout=0.5)
+
+
+@NEEDS_KEYBOARD
+def test_a_home_on_a_server_holds_up_no_window():
+    """The first folder was read before there was a window: with the home on a server that had
+    gone silent none ever came up. Its rows come after the window, and the keyboard is on the
+    first of them, as it is with a home of this machine's."""
+    with App(files=["alpha.txt", "beta.txt"], silent_home=True) as app:
+        _has_no_rows(app)
+        app.home_answers()
+        for side in (0, 1):
+            _wait_for_files(app, ["..", "alpha.txt", "beta.txt"], side)
+        _wait_until(lambda: app.focused_row() == "..", "the keyboard is not in the list")
+        app.press("Down")
+        _wait_until(lambda: app.focused_row() == "alpha.txt", "the arrows do not move the cursor")
+
+
+@NEEDS_KEYBOARD
+def test_a_home_never_read_is_read_when_the_panel_comes_back_to_it():
+    """Going elsewhere calls the first reading off. The folder would not open, and the panel is
+    back in the home, with no rows of its own to show again. Nor does the home open at first:
+    ".." is there all the same, to leave it by."""
+    with tempfile.TemporaryDirectory() as elsewhere, App(files=["alpha.txt"], silent_home=True) as app:
+        locked = os.path.join(elsewhere, "locked")
+        os.mkdir(locked, 0o000)
+        app.go_to(locked)
+        _wait_for_path(app, app.home)
+        _has_no_rows(app)
+        # The rows take the keyboard from no one: the line being typed is gone on with.
+        app.press("l", mods=["ctrl"])
+        app.type_into(app.path_entry(0), elsewhere)
+        os.chmod(app.home, 0o000)
+        app.home_answers()
+        _wait_for_files(app, [".."])
+        app.press("Return")
+        _wait_for_files(app, ["..", "locked"])
+        os.chmod(app.home, 0o700)
+        app.press("Left", mods=["alt"])
+        _wait_for_files(app, ["..", "alpha.txt"])
 
 
 @NEEDS_GVFS
