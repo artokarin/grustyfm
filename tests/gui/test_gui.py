@@ -4771,6 +4771,65 @@ def test_ctrl_z_keeps_a_copied_folder_worked_on_since(app_with_tree):
 
 
 @NEEDS_KEYBOARD
+def test_a_copy_is_not_undone_once_its_original_was_moved_over_it(app_with_tree):
+    """F5, then F6 of the same folder over its copy: what is there now is the original, the
+    same as the copy to the last date. Undoing the copy deleted it, and it was nowhere else."""
+    app = app_with_tree
+    dialog = _copy_into_dest(app, "tree")
+    app.click("Copy", root=dialog)
+    _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "the copy never arrived")
+    app.wait_for_operations_done()
+    app.focus_row("tree")
+    app.press("F6")
+    _confirm_move(app)
+    app.click("Replace", root=app.wait_for_dialog(FOLDER_THERE))
+    _wait_until(lambda: not app.exists("tree"), "the folder was never moved")
+    app.wait_for_operations_done()
+
+    def offered():
+        window = _open_history(app)
+        _wait_for_labels(app, window, lambda labels: 'Copied "tree"' in labels, "no copy in the history")
+        names = [
+            button.get_name() or ""
+            for button in app.find_all("push button", root=window, depth=POPOVER_DEPTH)
+        ]
+        app.press("Escape")
+        app.wait_for_dialog_closed("History")
+        return [name for name in names if name.startswith("Undo: ")]
+
+    offers = offered()
+    assert len(offers) == 1 and "Copied" not in offers[0], offers
+    _undo(app)
+    _wait_until(lambda: app.exists("tree", "inner.txt"), "Ctrl+Z never moved the folder back")
+    assert not app.exists("dest", "tree")
+
+
+@NEEDS_KEYBOARD
+def test_a_folder_that_would_not_go_after_its_files_is_said_to_be_empty():
+    """F6 out of a folder closed to writing: the files of "tree" go once they are copied, and
+    "tree" itself cannot. It was said that the original was there whole."""
+    with App(
+        files={"closed/tree/inner.txt": "inner"}, dirs=["dest/tree"], modes={"closed": 0o555}
+    ) as app:
+        app.press("Tab")
+        app.enter("dest")
+        app.press("Tab")
+        app.enter("closed")
+        app.focus_row("tree")
+        app.press("F6")
+        _confirm_move(app)
+        app.click("Merge", root=app.wait_for_dialog(FOLDER_THERE))
+        said = "\n".join(_texts(app, app.wait_for_dialog("Move error")))
+        folder, copy = app.path("closed", "tree"), app.path("dest", "tree")
+        assert f'The files were moved, but the folder "{folder}" could not be removed' in said, said
+        assert f'There are no files left in it: all of them are now in "{copy}".' in said, said
+        app.press("Escape")
+        app.wait_for_dialog_closed("Move error")
+        assert os.listdir(folder) == []
+        assert _read(app, "dest", "tree", "inner.txt") == "inner"
+
+
+@NEEDS_KEYBOARD
 @NEEDS_TEST_TRASH
 def test_ctrl_z_puts_back_from_the_wastebasket(app):
     app.focus_row("alpha.txt")
