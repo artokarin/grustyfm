@@ -132,21 +132,24 @@ pub fn why(error: &std::io::Error) -> String {
 
 /// The file a copy is writing, and what it takes to give it up cleanly.
 ///
-/// **On this machine's disks** a file replaced is a `g_file_replace` stream
-/// ([`gfile::replace`]): the content goes to `.goutputstream-XXXXXX` beside it and replaces the
-/// old file only on `close`, so a copy that is cancelled or fails leaves the previous version
-/// as it was, and a link in the destination is replaced rather than written through. One that
-/// may not be written to is replaced as on a server, below ([`not_to_be_written`]).
+/// **What replaces a file is written beside it** under a name of its own, and goes to its place
+/// once it is whole ([`Self::place`]): a copy that is cancelled or fails leaves the previous
+/// version as it was, and a link there is replaced rather than written through. And what is there
+/// is looked at once more right before: the copy of a big file takes minutes, and whatever was
+/// saved to the old one meanwhile is not what the user answered about ([`put_in_place`]).
 ///
-/// **A gvfs backend has no way to give a file up.** Whatever is done about the stream — closed
+/// GIO has a call for this, `g_file_replace`, and neither here nor on a server does it do. On
+/// this machine's disks it puts the new file over whatever is there by the time it is closed, and
+/// says nothing; and it refuses a file that may not itself be written to — read-only, somebody
+/// else's, a program that is running — though a name is its folder's to give, and `mv` replaces
+/// one. A gvfs backend has no way to give the file up: whatever is done about the stream — closed
 /// with a cancelled `Cancellable`, dropped, the program killed — gvfsd takes the client's going
 /// for the end of the file, and completes the replacement with what had come (`gvfschannel.c`,
-/// `g_vfs_channel_connection_closed`; measured on `localtest://`). "Replace" on a file on a
-/// server, stopped halfway, left a piece of the new one, and the old one was gone. So what
-/// replaces a file there is written beside it under a name of its own, and goes to its place
-/// once it is whole ([`Self::place`]). An online drive is the exception: a file there is what
-/// other people have links to, and one put in its place is another file. It keeps the versions
-/// of each by itself, so there the file is written over, and a copy that stops says so.
+/// `g_vfs_channel_connection_closed`; measured on `localtest://`).
+///
+/// An online drive is the exception: a file there is what other people have links to, and one put
+/// in its place is another file. It keeps the versions of each by itself, so there the file is
+/// written over, and a copy that stops says so.
 ///
 /// A *new* file is written under its own name from the first byte, so on every way out other
 /// than success it is deleted here.
@@ -184,8 +187,6 @@ struct Destination<'a> {
 /// How a file is replaced at a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Replacing {
-    /// By `g_file_replace`, which puts the new one in place on `close` and can be given up.
-    AtOnce,
     /// Written beside it, and put in its place once it is whole.
     Beside,
     /// Written over, the drive keeping the version before.
@@ -194,13 +195,7 @@ enum Replacing {
 
 impl Replacing {
     fn at(path: &Path) -> Self {
-        if gfile::file(path).is_native() {
-            Self::AtOnce
-        } else if crate::remote::keeps_versions(path) {
-            Self::Version
-        } else {
-            Self::Beside
-        }
+        if crate::remote::keeps_versions(path) { Self::Version } else { Self::Beside }
     }
 }
 
@@ -234,23 +229,10 @@ impl<'a> Destination<'a> {
         if replacing == Replacing::Beside {
             return Self::open_beside(path, mode, seen, cleanup, cancellable);
         }
-        let writer = match gfile::replace(path, cancellable, cleanup.until(path)) {
-            Ok(writer) => writer,
-            Err(refused) => {
-                if replacing == Replacing::AtOnce
-                    && not_to_be_written(&refused)
-                    && let Ok(beside) = Self::open_beside(path, mode, seen, cleanup, cancellable)
-                {
-                    return Ok(beside);
-                }
-                return Err(FmError::io(
-                    refused,
-                    tr!("Creating {}", format_path_for_display(path)),
-                ));
-            }
-        };
+        let writer = gfile::replace(path, cancellable, cleanup.until(path))
+            .io_ctx(|| tr!("Creating {}", format_path_for_display(path)))?;
         let mut over = Self::opened(path, writer, false, mode, cleanup)?;
-        over.over_a_version = replacing == Replacing::Version;
+        over.over_a_version = true;
         Ok(over)
     }
 
@@ -262,8 +244,15 @@ impl<'a> Destination<'a> {
         cleanup: &'a Cleanup,
         cancellable: &gio::Cancellable,
     ) -> FmResult<Self> {
-        let mut beside =
-            Self::open_new(&gfile::temp_path_beside(path), mode, cleanup, cancellable)?;
+        let temp = gfile::temp_path_beside(path);
+        let opened = Self::open_new(&temp, mode, cleanup, cancellable);
+        let mut beside = opened.map_err(|error| match error {
+            FmError::Io { source, .. } => FmError::io(
+                gfile::io_named(source, &temp, path),
+                tr!("Creating {}", format_path_for_display(path)),
+            ),
+            error => error,
+        })?;
         // Of its own whatever the backend can say about it: the name is nobody else's.
         beside.created = true;
         beside.place = Some((path.to_path_buf(), seen.clone()));
@@ -368,17 +357,15 @@ impl<'a> Destination<'a> {
     ///
     /// Through the cache a copy waits for no disk, as `cp` and Nautilus wait for none: an
     /// `fsync` at the end of every file made a thousand small files onto a USB stick take
-    /// many times as long as theirs. A file replaced is safe all the same — `g_file_replace`
-    /// syncs the new content itself before its rename over the old (strace, GLib 2.88; a
-    /// file it creates it does not). A gvfs stream has no descriptor; its backend decides
+    /// many times as long as theirs. A file replaced is safe all the same: what is to take its
+    /// place is waited for ([`Self::close`]). A gvfs stream has no descriptor; its backend decides
     /// when data is written, and `close` is where it finishes.
     fn sync(&mut self) -> std::io::Result<()> {
         self.writer.sync(false)
     }
 
-    /// Completes the file. Locally that is the rename of the temporary file over the old
-    /// one; on a camera it is the whole upload (gphoto2 buffers everything until here). One
-    /// written beside its place goes there ([`put_in_place`]).
+    /// Completes the file: on a camera that is the whole upload (gphoto2 buffers everything
+    /// until here). One written beside its place goes there ([`put_in_place`]).
     fn close(&mut self, cancellable: &gio::Cancellable) -> FmResult<()> {
         let place = self.place.as_ref().map_or(&self.path, |(place, _)| place);
         // On the disk before it takes the old one's place, as `g_file_replace` has it: a power
@@ -429,15 +416,6 @@ impl Drop for Destination<'_> {
             _ => self.cleanup.heard(),
         }
     }
-}
-
-/// Whether a file on this machine's disk was not replaced only because it may not itself be
-/// written to: it is read-only, somebody else's, or a program that is running (`ETXTBSY`).
-/// `g_file_replace` opens the old file for writing before anything else, though it goes on to
-/// put a new one in its place — which the folder decides about, not the file: `mv` does it, and
-/// so did F6 within one disk, where "Replace" in F5 ended in "Permission denied".
-fn not_to_be_written(error: &std::io::Error) -> bool {
-    matches!(error.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy)
 }
 
 /// Turns `O_DIRECT` on or off on an open descriptor.
@@ -1303,7 +1281,11 @@ impl<'a> Execution<'a> {
                         )?;
                         return Ok(Went::Unread(unread));
                     }
-                    Err(error) if error.is_already_there() => Err(error),
+                    // Found out as late as the file was whole, once it had been counted.
+                    Err(error) if error.is_already_there() => {
+                        self.reporter.take_back_current_file();
+                        Err(error)
+                    }
                     // The file counts as dealt with whatever the outcome, so the dialog
                     // does not leave it spinning.
                     result => {
@@ -1416,10 +1398,7 @@ fn create_symlink(
 
     let temp = gfile::temp_path_beside(target);
     gfile::make_symlink(&temp, link_target, cancellable).io_ctx(context)?;
-    let swapped = match Replacing::at(target) {
-        Replacing::AtOnce => gfile::move_to(&temp, target, cancellable).io_ctx(context),
-        _ => put_in_place(&temp, target, seen, cleanup),
-    };
+    let swapped = put_in_place(&temp, target, seen, cleanup);
     if swapped.is_err() {
         let _ = gfile::delete(&temp, cleanup.until(&temp));
     }
@@ -2464,21 +2443,14 @@ pub(crate) mod tests {
         assert_eq!(made_by(vec![copy.clone()], &reporter), [(copy, None)]);
     }
 
-    /// Replaces `dst` as on a server, by a file written beside it; what `then` does with it
-    /// before it is closed or given up.
+    /// Replaces `dst` by a file written beside it; what `then` does with it before it is closed
+    /// or given up.
     fn replaced_beside(dst: &Path, then: impl FnOnce(&mut Destination)) -> Vec<String> {
         let left_aside = Cleanup::default();
         let shown = seen(dst);
-        let mode = WriteMode::Cached;
-        let mut destination = Destination::open_over(
-            dst,
-            mode,
-            &shown,
-            Replacing::Beside,
-            &left_aside,
-            &gfile::never(),
-        )
-        .unwrap();
+        let (mode, never) = (WriteMode::Cached, gfile::never());
+        let mut destination =
+            Destination::open(dst, mode, Some(&shown), &left_aside, &never).unwrap();
         destination.write_block(b"the new", &gfile::never()).unwrap();
         then(&mut destination);
         drop(destination);
@@ -2489,7 +2461,7 @@ pub(crate) mod tests {
     /// for the end of it. "Replace" stopped halfway left a piece of the new file there and
     /// nothing of the old one. So the old one stays in its place until the new one is whole.
     #[test]
-    fn what_replaces_a_file_on_a_server_leaves_the_old_one_until_it_is_whole() {
+    fn what_replaces_a_file_leaves_the_old_one_until_it_is_whole() {
         let tmp = tempfile::TempDir::new().unwrap();
         let dst = make_temp_file(tmp.path(), "dst.bin", b"the old");
 
@@ -2521,6 +2493,54 @@ pub(crate) mod tests {
         });
         assert_eq!(std::fs::read(&dst).unwrap(), b"somebody else's work");
         assert_eq!(entries(tmp.path()), ["dst.bin"]);
+    }
+
+    /// The same of a whole copy with the answer "Replace", which a big file makes last for
+    /// minutes: what was saved to the file at the destination meanwhile stays, and is said. It
+    /// went with nothing said, the look at it being over before the first byte. The bar goes by
+    /// what is left to copy.
+    #[test]
+    fn work_saved_to_a_file_while_it_was_being_replaced_stays() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (src, dst) = (make_temp_dir(tmp.path(), "src"), make_temp_dir(tmp.path(), "dst"));
+        let sources = ["big.bin", "other.txt"].map(|name| make_temp_file(&src, name, b"new"));
+        let theirs = make_temp_file(&dst, "big.bin", b"old");
+        let answers = replace(&sources, &dst);
+        let reporter = MultiFileProgressReporter::detached();
+        let saved = theirs.clone();
+
+        let ran = halfway::through(
+            &sources[0],
+            move || std::fs::write(saved, b"an hour of work").unwrap(),
+            || copy_reported(&sources, &dst, &answers, &reporter, || {}),
+        );
+
+        ran.result.as_ref().unwrap();
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"an hour of work");
+        assert_eq!(ran.left(&dst), [("big.bin".to_string(), Clash::Changed)]);
+        assert_eq!(entries(&dst), ["big.bin", "other.txt"]);
+        assert_eq!(ran.places.done, [dst.join("other.txt")]);
+        assert_eq!((reporter.get_copied(), reporter.total_bytes.load(Relaxed)), (3, 3));
+    }
+
+    /// Nor is a link put over what is not there any more to be replaced.
+    #[test]
+    fn a_link_goes_over_nothing_but_what_was_answered_about() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dst = make_temp_file(tmp.path(), "dst", b"old");
+        let shown = seen(&dst);
+        std::fs::write(&dst, b"somebody else's work").unwrap();
+
+        let (left_aside, never) = (Cleanup::default(), gfile::never());
+        let link = |over| create_symlink(Path::new("there"), &dst, Some(over), &left_aside, &never);
+        assert!(link(&shown).unwrap_err().is_already_there());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"somebody else's work");
+        assert_eq!(entries(tmp.path()), ["dst"]);
+
+        link(&seen(&dst)).unwrap();
+        assert_eq!(std::fs::read_link(&dst).unwrap(), Path::new("there"));
+        assert_eq!(entries(tmp.path()), ["dst"]);
     }
 
     /// The file at `path` replaced through [`Destination::open`] by one holding `new`, on this

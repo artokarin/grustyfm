@@ -93,36 +93,34 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   (`gfile::query(path, false, …)`). `is_dir()`/`is_file()` resolve the link, which is why a
   link the user picked directly ignored the chosen `SymlinkMode` and was copied as a plain
   file.
-- **A file on this machine is replaced with `g_file_replace`** (`Destination` in
-  [copy_manager.rs](../../src/copy_manager.rs), flags `PRIVATE | REPLACE_DESTINATION`), which
-  does exactly what is wanted: the content goes to `.goutputstream-XXXXXX` and replaces the old file only on
-  `close`, so a cancelled or failed copy leaves the previous version as it was; and
-  `REPLACE_DESTINATION` replaces a link rather than writing through it (without it GIO
-  opens what the link points at — checked). A **new** file is written under its own name
-  from the first byte, so `Destination`'s `Drop` deletes it on every way out but success —
-  **and only a file made with `g_file_create` counts as new**. It used to be `!exists()`, and
-  a look that failed — a server timing out, a `stat` refused — made the file there "new":
-  written over, then deleted when the copy failed. Which of the two a file is written with is
-  the answer's to say, not a look's: see "Nothing is written over unless the user answered
-  about it" below.
-  **The stream must be closed, never dropped, on a failure**: its finalizer would close it
-  normally and complete the replacement with the partial content. `Drop` closes it with an
-  already-cancelled `Cancellable`, and GIO then discards the temporary file (checked;
-  `a_replacement_cancelled_halfway_keeps_the_old_content` is the test).
-  **A file that may not itself be written to** — read-only, somebody else's in a folder of the
-  user's, a program that is running — `g_file_replace` refuses, opening it for writing before
-  anything else (`not_to_be_written`), though a name is its folder's to give: `mv` replaces one,
-  and F6 within a disk did. It is replaced as on a server, below, by a file written beside it,
-  synced, and put in its place by one `rename(2)`.
+- **What replaces a file is written beside it**, under a name of its own, and goes to its place
+  once it is whole (`Destination` and `put_in_place` in
+  [copy_manager.rs](../../src/copy_manager.rs)): a cancelled or failed copy leaves the previous
+  version as it was, and a link there is replaced rather than written through. **Right before
+  that the place is looked at again**, by the answer (`Info::still`): the copy of a big file takes
+  minutes, and what was saved to the old one meanwhile stays, and is said. On this machine the
+  last step is a sync and one `rename(2)`; so it is in an administrator's place, where a file of
+  the system's is not to be missing for a moment. On a server the old one is renamed aside, the
+  new one to its name, and the old one deleted — renames within one folder, which every backend
+  does.
+  `g_file_replace` was the way of it on this machine, and would not do: it puts the new file over
+  whatever is there as it is closed, with no question and no word (measured), and refuses a file
+  that may not itself be written to — read-only, somebody else's, a program that is running —
+  though a name is its folder's to give. Nothing was lost with it: with `REPLACE_DESTINATION`,
+  which a link in the place needs, it keeps neither the group nor the attributes of the old file
+  (measured, GLib 2.88).
   **On a server there is no giving a file up**: gvfsd takes the client's going for the end of
   the file and completes the replacement with what had come, whatever was done about the stream
   (`g_vfs_channel_connection_closed` in `gvfschannel.c`; measured on `localtest://`, and every
   backend's `close_write` is alike). "Replace" there, stopped halfway, left a piece of the new
-  file and nothing of the old one. So what replaces a file there is written beside it, under a
-  name of its own, and goes to its place whole (`put_in_place`): the old one renamed aside, the
-  new one to its name, the old one deleted — renames within one folder, which every backend
-  does. In an administrator's place the last step is one `rename(2)` instead: a file of the
-  system's is not to be missing for a moment. **Google Drive and OneDrive are the exception**
+  file and nothing of the old one.
+  A **new** file is written under its own name from the first byte, so `Destination`'s `Drop`
+  deletes it on every way out but success — **and only a file made with `g_file_create` counts as
+  new**. It used to be `!exists()`, and a look that failed — a server timing out, a `stat`
+  refused — made the file there "new": written over, then deleted when the copy failed. Which of
+  the two a file is written with is the answer's to say, not a look's: see "Nothing is written
+  over unless the user answered about it" below.
+  **Google Drive and OneDrive are the exception**
   (`remote::keeps_versions`): a file put in another's place there is another file, and the links
   people have to it go nowhere; so it is written over, and a copy that stops says that the
   version before is in the drive's own history. A stream given up on a server is closed

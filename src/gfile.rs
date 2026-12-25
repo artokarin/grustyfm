@@ -341,6 +341,21 @@ pub fn gio_code(error: &io::Error) -> Option<gio::IOErrorEnum> {
         .and_then(|inner| inner.kind::<gio::IOErrorEnum>())
 }
 
+/// The error with another name in what GIO says: a file is worked on now and then under a name
+/// that the user has never seen.
+pub fn named(error: glib::Error, name: &Path, shown: &Path) -> glib::Error {
+    let said = error.message().replace(&*name.to_string_lossy(), &shown.to_string_lossy());
+    error.kind::<gio::IOErrorEnum>().map_or(error, |code| glib::Error::new(code, &said))
+}
+
+/// [`named`] of an error from this module.
+pub fn io_named(error: io::Error, name: &Path, shown: &Path) -> io::Error {
+    match error.downcast::<glib::Error>() {
+        Ok(error) => to_io(named(error, name, shown)),
+        Err(error) => error,
+    }
+}
+
 /// Whether the error is GIO reporting that its `Cancellable` was cancelled.
 pub fn is_cancelled(error: &io::Error) -> bool {
     gio_code(error) == Some(gio::IOErrorEnum::Cancelled)
@@ -1243,15 +1258,9 @@ fn open_file(
     if !kind.is_file() && !kind.is_dir() {
         return Err(not_a_file());
     }
-    let itself = format!("/proc/self/fd/{}", held.as_raw_fd());
+    let itself = PathBuf::from(format!("/proc/self/fd/{}", held.as_raw_fd()));
     let opened = gio::File::for_path(&itself).read(Some(cancellable));
-    // GIO names the file in what it says.
-    opened.map_err(|error| match error.kind::<gio::IOErrorEnum>() {
-        Some(code) => {
-            glib::Error::new(code, &error.message().replace(&itself, &path.to_string_lossy()))
-        }
-        None => error,
-    })
+    opened.map_err(|error| named(error, &itself, path))
 }
 
 /// That what was to be read has no contents to read: it is no regular file, or not any more.
