@@ -153,7 +153,7 @@ fn is_absence(error: &io::Error) -> bool {
 pub struct Data {
     /// A file of this machine's is held on to: not open, which would put off what is done as it is
     /// closed. For as long as it is held, its number is nobody else's.
-    held: Option<OwnedFd>,
+    held: Option<(OwnedFd, Option<String>)>,
     /// How much of it was taken, and how much it was given: more, while a block is on its way.
     taken: u64,
     given: u64,
@@ -164,9 +164,12 @@ impl Data {
     pub fn of(path: &Path, fd: Option<RawFd>) -> Self {
         let held = fd.filter(|_| !gfile::is_far_itself(path)).and_then(|fd| {
             let itself = format!("/proc/self/fd/{fd}");
-            std::fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(itself).ok()
+            let mut held = std::fs::OpenOptions::new();
+            let held = held.read(true).custom_flags(libc::O_PATH).open(itself).ok()?;
+            let number = within::look_held(held.as_fd()).ok()?.file_id;
+            Some((held.into(), number))
         });
-        Self { held: held.map(OwnedFd::from), ..Self::default() }
+        Self { held, ..Self::default() }
     }
 
     /// So many bytes are about to be given to it.
@@ -191,11 +194,10 @@ impl Data {
     /// What tells whether something is this file, whole or not. Good for as long as this is
     /// held on to.
     pub fn is_it(&self) -> impl FnOnce(&Info) -> bool + Send + 'static {
-        let number = self.held.as_ref().map(|held| within::look_held(held.as_fd()));
+        let number = self.held.as_ref().map(|(_, number)| number.clone());
         let sizes = self.taken..=self.given;
         move |now| match number {
-            Some(Ok(held)) => now.file_id == held.file_id,
-            Some(Err(_)) => false,
+            Some(number) => now.file_id == number,
             None => now.kind == Kind::File && sizes.contains(&now.size),
         }
     }
