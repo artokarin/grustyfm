@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 12:08+0300\n"
+"POT-Creation-Date: 2026-12-25 12:16+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1587,7 +1587,7 @@ msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1047 src/copy_manager.rs:1856
+#: src/app/move_ops.rs:1047 src/copy_manager.rs:1859
 msgid "Moving {} to {}"
 msgstr ""
 
@@ -3098,7 +3098,7 @@ msgstr ""
 msgid "The unfinished copy \"{}\" was not deleted: {}"
 msgstr ""
 
-#: src/copy_manager.rs:581 src/copy_manager.rs:901 src/copy_manager.rs:1867
+#: src/copy_manager.rs:581 src/copy_manager.rs:901 src/copy_manager.rs:1870
 #: src/copy_plan.rs:282 src/copy_plan.rs:451 src/merge.rs:196
 msgid "Metadata of {}"
 msgstr ""
@@ -3111,77 +3111,77 @@ msgstr ""
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:1267 src/copy_manager.rs:1404
+#: src/copy_manager.rs:1270 src/copy_manager.rs:1407
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:1428
+#: src/copy_manager.rs:1431
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:1530
+#: src/copy_manager.rs:1533
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:1531
+#: src/copy_manager.rs:1534
 msgid "Replacing the file {}"
 msgstr ""
 
-#: src/copy_manager.rs:1546
+#: src/copy_manager.rs:1549
 msgid ""
 "\"{}\" was being put aside when the server or the disk stopped answering. If "
 "it is not in its place, it is beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1579
+#: src/copy_manager.rs:1582
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1586
+#: src/copy_manager.rs:1589
 msgid ""
 "The old file \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1629
+#: src/copy_manager.rs:1632
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1635
+#: src/copy_manager.rs:1638
 msgid ""
 "The file \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1658
+#: src/copy_manager.rs:1661
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1665
+#: src/copy_manager.rs:1668
 msgid ""
 "The file \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1679
+#: src/copy_manager.rs:1682
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1691
+#: src/copy_manager.rs:1694
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1814
+#: src/copy_manager.rs:1817
 msgid ""
 "\"{}\" was being moved when the server or the disk stopped answering. Look "
 "whether it is in its old place or in the new one: \"{}\"."
@@ -3709,11 +3709,11 @@ msgstr[1] ""
 msgid "The folder \"{}\" is no longer there"
 msgstr ""
 
-#: src/gfile.rs:1269
+#: src/gfile.rs:1299
 msgid "it is not a regular file"
 msgstr ""
 
-#: src/gfile.rs:1523
+#: src/gfile.rs:1553
 msgid "\"{}\" could not be renamed, and is called \"{}\" now: {}"
 msgstr ""
 
@@ -3783,7 +3783,7 @@ msgstr[1] ""
 msgid "it is not known where the link \"{}\" on the server leads"
 msgstr ""
 
-#: src/main.rs:73
+#: src/main.rs:74
 msgid "Failed to initialise libadwaita: {}"
 msgstr ""
 
@@ -4173,21 +4173,21 @@ msgstr ""
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/within.rs:603
+#: src/within.rs:604
 msgid "Something else is in the place of \"{}\" now, and it was not touched"
 msgstr ""
 
-#: src/within.rs:606
+#: src/within.rs:607
 msgid "Something else is in its place now, and it was not touched"
 msgstr ""
 
-#: src/within.rs:634
+#: src/within.rs:635
 msgid ""
 "Another disk or a server is connected at \"{}\", and what is on it was not "
 "touched"
 msgstr ""
 
-#: src/within.rs:644
+#: src/within.rs:645
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

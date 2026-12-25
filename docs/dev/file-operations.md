@@ -194,11 +194,11 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   done once the kernel holds its data, and ejecting a stick waits for the rest. There used
   to be an `fsync` at the end of every file, and a thousand small files onto a stick took
   many times as long as `cp`'s (on this machine's NVMe, a thousand files of 4 KB: 0.01 s
-  without, 1.19 s with — on a stick each one writes the FAT besides). A file replaced is
-  safe all the same: `g_file_replace` syncs the new content itself before its rename over
-  the old (strace, GLib 2.88; a file it creates, it does not), and a move across disks
-  removes its source as `mv` does. **Done meaning on the disk is the copy dialog's "Write
-  directly to the disk"**, below, which keeps the `fsync` at the end of every file
+  without, 1.19 s with — on a stick each one writes the FAT besides). A file replaced is safe
+  all the same: what was written beside it is synced before it takes the old one's place
+  (`Destination::close`), and a move across disks removes its source as `mv` does. **Done
+  meaning on the disk is the copy dialog's "Write directly to the disk"**, below, which keeps
+  the `fsync` at the end of every file
   (`Destination::waits_for_the_disk`).
 - **"Write directly to the disk" in the copy dialog is `O_DIRECT`** (`WriteMode` in
   [copy_manager.rs](../../src/copy_manager.rs)), not a periodic `fsync`: the cache is left alone
@@ -325,14 +325,49 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
   merge kept, what changed or turned up while the copy ran, and the special files and
   online documents the plan leaves out, none of which existed anywhere else. What stays is
   counted and said in a toast; the move counts as done.
+  - **And only while the copy of it is there as the copy left it** (`Copies`, below). By the end of
+    a big folder its first files may be hours old, and one deleted at the destination since, or
+    written over, went from the source too and was nowhere. Such an original stays, with a folder's
+    all that is under it, and is named (`Clash::Gone`).
+  - **What is said is what is so** (`Removal`, `LeftBehind`). "Both copies are still on disk" was
+    said of a source that had been emptied, its folder alone refusing to go. There are three
+    messages: nothing went; a part did, and that is only in the copy; the files all did, and a
+    folder is left. Where anything went, it is a move in the journal, with an undo that moves back;
+    where nothing did, it is a copy (`MoveOutcome::Copied`), undone as one.
+- **What a copy made is known by how it was left, not by its path** ([traces.rs](../../src/traces.rs)).
+  By the path alone, whatever stood there by then was taken for the copy's own, in three places: a
+  file put under the name of a half-written one was deleted for it when the copy was stopped; what
+  another program had put into the new folder went with it at Ctrl+Z; and F6 took an original away
+  though its copy was gone.
+  - **On this machine's disks** each thing is looked at once it is done with (`Trace::Seen`): one
+    `statx`, a tenth of what `g_file_query_info` takes. The file being written is held on to by an
+    `O_PATH` descriptor (`Data`), so its number is nobody else's meanwhile, and it does not count as
+    open, which would put off what is done on closing.
+  - **On a server** a look at each would be a round trip more a file, so a file is known by how
+    much of it was sent, and a folder by being one. Not by its date: an rclone mount says that it
+    has set one and shows another later, and every copy there would pass for somebody else's. So F6
+    to a server does not notice a copy replaced meanwhile by a file of the same size. Its copies are
+    asked about a folder at a time, by listings, as a deletion does it.
+  - **The print undoing goes by is of the copy's own things alone** (`fingerprint::of_left`). It was
+    taken of all that was in the folder as the copy ended, so what others had put there by then
+    counted as unchanged, and was deleted. Without it the folder is another from the start, and
+    undoing leaves it and says so.
+  - Whole, and not at its place any more: the bytes are taken back from the counters, and the end
+    names it.
+- **A copy loses its undoing to what a later operation puts in its place** (`Item::taken_by` in
+  [journal.rs](../../src/journal.rs)), above it or in it. F5, then F6 of the same folder over the
+  copy, gives a tree the same to the last date, print and all: Ctrl+Z on the F5 deleted the only one
+  there was. The numbers of such operations are kept with the item, in the file too, and go once
+  that one is undone, all of it. A new folder and a link take no place: neither is ever all there is
+  of anything. So with what was put back from the wastebasket.
 - **What a move stopped or broken off halfway has copied stays, and is said**
-  (`MoveTally::parts`, `report_parts`): the source is whole, since nothing goes from it before
+  (`MoveTally::parts`, `report_copies`): the source is whole, since nothing goes from it before
   its copy is, and gigabytes of a folder may be at the destination. It used to stay in
   silence, and Ctrl+Z went on to the operation before. The part is journalled as a copy of its
   own, after the move's entry, with the likeness undoing goes by: a toast offers "Undo", and
   Ctrl+Z takes the part away first and moves the rest back after. A folder that was being
-  replaced is put back and leaves no part. An item copied whole whose source could not be
-  removed is not journalled so: some of the source may be gone, and the copy be all there is.
+  replaced is put back and leaves no part. An item copied whole is journalled so only while
+  nothing of its source has gone: otherwise the copy is all there is of that.
 - **Nothing inside a tree is deleted through a link** ([within.rs](../../src/within.rs)). A
   deletion walks the tree first and then goes down the list, by path, and minutes may pass
   between the two: whoever may write into a folder of it could put a link in the place of a
@@ -472,6 +507,13 @@ Copying, moving, deleting, links and checksums: the plan, GIO underneath, how a 
     left out, said with the other refusals once the questions are over, once for each name
     (`duplicate_message`). Only what was taken claims a place: an item skipped leaves it to
     the next of its name, which is asked about what is in the folder as the first was.
+  - **What this program has put somewhere since the look is not what was looked at**
+    ([placed.rs](../../src/placed.rs)). Two folders moved to the place of a third on a server, each
+    answered "Replace" about that third: the second replaced the first, whose original was gone. A
+    server does not say when a folder was made, and a move keeps the date it has. So the program
+    numbers what it puts anywhere, a look notes the latest number for the place and the folders
+    above it (`Info::placed`), and a later number is another thing. A deletion waiting in the queue
+    goes by it too. Two different places are compared without it (`Info::is_like`).
   - What it does not see: a folder to be replaced is compared by itself, so a file added only
     in a folder below it since the question goes with the rest. And between the look and the
     write there is the time of one call. A backend that cannot `create` is given `replace`

@@ -96,6 +96,9 @@ src/
   places.rs          — the history of visited folders: frecency, search, its file
   journal.rs         — the journal of file operations: what each did, for undoing
   fingerprint.rs     — what a copy was like when made, one number for a tree: undoing checks it
+  traces.rs          — how a copy left each thing it made: F6, a stop and undoing know it by that
+  placed.rs          — where this program has put something, in order: an answer older than that is
+                       out of date
   links.rs           — links from the menu: where one may be made, what a symbolic one holds
   state_file.rs      — the files in $XDG_STATE_HOME/grustyfm, written a moment late, 0600
   trash.rs           — the wastebasket, gvfs's trash:///: what it holds, a path's place in it,
@@ -272,9 +275,11 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
 - **Nothing is written over or deleted unless the user answered about it**, and only while it
   is still what they were shown: the answer carries it (`Info::still`), and everything else is
   made only as new. A path is not the thing: a deletion looks at it once more right before
-  (`Within::delete`, `Info::is`), and never goes by the path alone; and another disk mounted
-  inside a folder is not the folder's (`mounts::inside`). A name may be another's place too — FAT
-  does not tell the case of letters. See [File operations](docs/dev/file-operations.md).
+  (`Within::delete`, `Info::is`), and never goes by the path alone; nor is what stands at a
+  copy's path the copy, unless it is as the copy left it ([traces.rs](src/traces.rs)); and
+  another disk mounted inside a folder is not the folder's (`mounts::inside`). A name may be
+  another's place too — FAT does not tell the case of letters. See [File
+  operations](docs/dev/file-operations.md).
 - **A dialog whose answer carries an operation answers when it is closed**, and a modal one
   closes before its answer runs. A question is made by `ui::question`, never by hand: the
   libadwaita of Ubuntu 24.04 says nothing of one closed by Escape. See

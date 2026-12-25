@@ -956,8 +956,6 @@ mod tests {
         assert!(!journal.forget(id));
     }
 
-    /// Undoing that left part of an operation as it was marks it undone in part, whatever
-    /// came of the rest; the next undo starts clean.
     /// What was put in the place of a copy later — over it, over a folder it is in, or into it — is
     /// not that copy's to take away, however like it is: a move has left nothing where it was.
     #[test]
@@ -1028,6 +1026,8 @@ mod tests {
         assert_eq!(next, Some(later + 1));
     }
 
+    /// Undoing that left part of an operation as it was marks it undone in part, whatever
+    /// came of the rest; the next undo starts clean.
     #[test]
     fn an_undo_that_left_part_is_marked_in_part() {
         let first = record(op(Kind::Copy, vec![moved("/a", "/b/a")])).unwrap();
