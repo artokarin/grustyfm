@@ -464,7 +464,8 @@ pub fn settable(
     .map(Loose::take)
 }
 
-fn info_of(info: &gio::FileInfo) -> Info {
+/// What a [`gio::FileInfo`] says, as far as it was asked.
+pub fn info_of(info: &gio::FileInfo) -> Info {
     let kind = match info.file_type() {
         gio::FileType::Regular => Kind::File,
         gio::FileType::Directory => Kind::Dir,

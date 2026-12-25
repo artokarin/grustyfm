@@ -1211,7 +1211,11 @@ impl AppWindow {
             // Nothing goes from the source now, and what has been copied stays: gigabytes of a
             // folder may be there, to go on from. It is journalled as the copy it is.
             Err(error) => {
-                let made = crate::copy_manager::made_by(std::mem::take(&mut places.made), progress);
+                let made = crate::copy_manager::made_by(
+                    std::mem::take(&mut places.made),
+                    &places.traces,
+                    progress,
+                );
                 let folder = &item.arrival.folder;
                 let part = super::copy_ops::journal_items(&plan, &places.done, &made, folder);
                 run.tally.parts.extend(part);
@@ -2096,15 +2100,6 @@ mod tests {
         (tree, dest)
     }
 
-    /// What a copy of `tree` into `dest` takes, in the order it goes: the folder, then the files
-    /// as the disk lists them.
-    fn order_of(tree: &Path, dest: &Path) -> Vec<PathBuf> {
-        let sources = [tree.to_path_buf()];
-        let never = crate::gfile::never();
-        let plan = crate::copy_plan::build_copy_plan(&sources, dest, SymlinkMode::Preserve, &never);
-        plan.unwrap().items.iter().map(|item| item.source().to_path_buf()).collect()
-    }
-
     /// A move onto another disk stopped halfway used to leave what it had copied with nothing
     /// said of it, and nothing for Ctrl+Z, which went on to the operation before.
     #[test]
@@ -2113,7 +2108,7 @@ mod tests {
         let (tree, dest) = three_to_move(tmp.path());
         let item = planned(&tree, &dest, None);
         let progress = crate::progress_dialog::MultiFileProgressReporter::detached();
-        let order = order_of(&tree, &dest);
+        let order = crate::copy_manager::tests::order_of(&tree, &dest);
 
         let (outcome, run) = crate::copy_manager::tests::stopped_at(
             &order[2],
@@ -2190,7 +2185,7 @@ mod tests {
         let progress = crate::progress_dialog::MultiFileProgressReporter::detached();
 
         let (_, run) = crate::copy_manager::tests::stopped_at(
-            &order_of(&tree, &dest)[2],
+            &crate::copy_manager::tests::order_of(&tree, &dest)[2],
             &progress,
             || {},
             || move_copying(&item, &progress, &|| {}),

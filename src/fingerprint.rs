@@ -21,17 +21,28 @@
 //! A folder that cannot be listed — the copy gives a folder its source's permissions, `000`
 //! included — is no failure: it goes in as unreadable, the same each time it is looked at.
 //! Any other error is, and the caller says it could not tell.
+//!
+//! **The print of a copy is of what the copy made** ([`of_left`]): while it lasted another program may
+//! have put a file into the new folder, or saved its own over one that was copied. Taken with all
+//! that was there by the end, the print said of such a folder that nothing had changed in it since,
+//! and Ctrl+Z deleted it with what was never the copy's. Without them it is another folder from
+//! the beginning, and undoing the copy leaves it and says so.
 
+use std::collections::HashSet;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use crate::gfile;
+use crate::traces::Traces;
 
 /// What is asked of every entry. `is-volatile` is Google Drive's title path, which is
-/// followed — see [`gfile::query`].
+/// followed — see [`gfile::query`]. The nanoseconds, when it was made and what it is called there
+/// tell the copy's own from another's ([`Left`]), and are not in the sum.
 const ATTRIBUTES: &str = "standard::name,standard::type,standard::size,standard::symlink-target,\
-                          standard::is-volatile,time::modified,time::modified-usec";
+                          standard::is-volatile,standard::display-name,\
+                          time::modified,time::modified-usec,time::modified-nsec,\
+                          time::created,time::created-usec,time::created-nsec";
 
 /// What a copy was like: whether it was a folder, and the number for all of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,9 +51,62 @@ pub struct Print {
     pub value: u64,
 }
 
+/// What a copy left, by its `traces`, for telling it from what others have put there.
+struct Left<'a> {
+    traces: &'a Traces,
+    /// The path as the copy knows it of each folder by the path it is walked by: on Google Drive
+    /// they are not one, the first being made of titles and the second of numbers.
+    /// `None` where they are.
+    titles: Option<Titles>,
+}
+
+#[derive(Default)]
+struct Titles {
+    folders: std::collections::HashMap<PathBuf, PathBuf>,
+    /// Two may have one title there, and the copy made one.
+    met: HashSet<PathBuf>,
+}
+
+impl<'a> Left<'a> {
+    fn at(path: &Path, traces: &'a Traces) -> Self {
+        let titles = crate::remote::names_by_id(path).then(|| Titles {
+            folders: [(path.to_path_buf(), path.to_path_buf())].into(),
+            met: HashSet::new(),
+        });
+        Self { traces, titles }
+    }
+
+    /// Whether the entry of the folder `dir` is the copy's.
+    fn has(&mut self, dir: &Path, entry: &gio::FileInfo) -> bool {
+        let by_name = dir.join(entry.name());
+        let now = gfile::info_of(entry);
+        let Some(titles) = &mut self.titles else { return self.traces.left(&by_name, &now) };
+        let Some(folder) = titles.folders.get(dir) else { return false };
+        let place = folder.join(entry.display_name());
+        if !self.traces.left(&place, &now) || !titles.met.insert(place.clone()) {
+            return false;
+        }
+        titles.folders.insert(by_name, place);
+        true
+    }
+}
+
 /// The print of what is at `path` now. `NotFound` when nothing is.
 pub fn of(path: &Path, cancellable: &gio::Cancellable) -> io::Result<Print> {
+    print(path, None, cancellable)
+}
+
+/// The print of what a copy left at `path`, and of nothing that others have put there or written
+/// to since. `NotFound` when nothing of it is there.
+pub fn of_left(path: &Path, traces: &Traces, cancellable: &gio::Cancellable) -> io::Result<Print> {
+    print(path, Some(Left::at(path, traces)), cancellable)
+}
+
+fn print(path: &Path, mut left: Option<Left>, cancellable: &gio::Cancellable) -> io::Result<Print> {
     let root = info(path, None, cancellable)?;
+    if left.as_ref().is_some_and(|left| !left.traces.left(path, &gfile::info_of(&root))) {
+        return Err(io::ErrorKind::NotFound.into());
+    }
     let folder = root.file_type() == gio::FileType::Directory;
     let mut sum = glib::Checksum::new(glib::ChecksumType::Sha256).expect("GLib knows SHA-256");
     entry(&mut sum, Path::new(""), &root);
@@ -62,6 +126,9 @@ pub fn of(path: &Path, cancellable: &gio::Cancellable) -> io::Result<Print> {
             }
             Err(error) => return Err(error),
         };
+        if let Some(left) = &mut left {
+            children.retain(|child| left.has(&dir, child));
+        }
         children.sort_by_key(|child| child.name());
         let mut folders = Vec::new();
         for child in &children {
@@ -162,6 +229,30 @@ mod tests {
 
     fn print(path: &Path) -> Print {
         of(path, &gfile::never()).unwrap()
+    }
+
+    /// What others have put into the copy, or saved over a file of it, is not in its print, and
+    /// the tree with them has another.
+    #[test]
+    fn the_print_of_a_copy_is_of_what_the_copy_left() {
+        let (_tmp, root) = tree();
+        let traces = Traces::of_all_at(&root);
+        let of_left = |path: &Path| of_left(path, &traces, &gfile::never());
+        let made = print(&root);
+        assert_eq!(of_left(&root).unwrap(), made);
+
+        std::fs::create_dir(root.join("theirs")).unwrap();
+        std::fs::write(root.join("theirs/a.txt"), "x").unwrap();
+        std::fs::write(root.join("src/deep/b.txt"), "x").unwrap();
+        assert_eq!(of_left(&root).unwrap(), made);
+        assert_ne!(print(&root), made);
+
+        // Saved over one of the copy's, as an editor does it: a file of its own renamed there.
+        std::fs::write(root.join("new"), "read you").unwrap();
+        std::fs::rename(root.join("new"), root.join("README")).unwrap();
+        let without = of_left(&root).unwrap();
+        assert!(without != made && without != print(&root));
+        assert_eq!(of_left(&root.join("README")).unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     /// A tree of a folder in a folder, a file in each, and a link.

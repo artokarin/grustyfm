@@ -39,6 +39,7 @@ mod settings;
 mod state_file;
 mod terminal;
 mod thread_pool;
+mod traces;
 mod transfer_look;
 mod trash;
 mod ui;

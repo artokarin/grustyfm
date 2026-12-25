@@ -459,9 +459,27 @@ fn unlink(folder: BorrowedFd, name: &CStr, is_folder: bool) -> io::Result<()> {
     done(unsafe { libc::unlinkat(folder.as_raw_fd(), name.as_ptr(), flags) })
 }
 
+/// What is at `path`, on a disk of this machine's, a link not followed: what [`gfile::query`] says
+/// of it, for a tenth of the time. For what is asked of every file of a copy.
+pub fn look_near(path: &Path) -> io::Result<Info> {
+    // SAFETY: not a descriptor but the word for the folder the program is in, which the system's
+    // calls take in the place of one, and which a full path has no need of.
+    let nowhere = unsafe { BorrowedFd::borrow_raw(libc::AT_FDCWD) };
+    look_at(nowhere, &c_string(path.as_os_str())?)
+}
+
+/// What a descriptor is of, whatever its name is by now.
+pub fn look_held(held: BorrowedFd) -> io::Result<Info> {
+    look(held, c"", libc::AT_EMPTY_PATH)
+}
+
 /// What `name` in `folder` is, a link not followed: what [`gfile::query`] says of it.
 fn look_at(folder: BorrowedFd, name: &CStr) -> io::Result<Info> {
-    let stat = statx(folder, name, libc::AT_SYMLINK_NOFOLLOW, libc::STATX_BASIC_STATS | BTIME)?;
+    look(folder, name, libc::AT_SYMLINK_NOFOLLOW)
+}
+
+fn look(folder: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<Info> {
+    let stat = statx(folder, name, flags, libc::STATX_BASIC_STATS | BTIME)?;
     let mode = u32::from(stat.stx_mode);
     let kind = match mode & libc::S_IFMT {
         libc::S_IFREG => Kind::File,

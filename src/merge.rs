@@ -84,6 +84,9 @@ pub enum Clash {
     /// are one there: to a disk that does not tell the case of letters — FAT, exFAT, a
     /// Windows share — or altogether, as two files on Google Drive may have one title.
     OneName(String),
+    /// It was copied, and what is there now is not that copy as it was left
+    /// ([`crate::traces`]). An original it was made from stays.
+    Gone,
 }
 
 impl Clash {

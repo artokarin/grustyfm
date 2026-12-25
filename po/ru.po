@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 11:49+0300\n"
+"POT-Creation-Date: 2026-12-25 12:00+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -142,7 +142,7 @@ msgstr "Редактировать файл (F4)"
 msgid "F5 Copy"
 msgstr "F5 Копия"
 
-#: src/app/app_window.blp:116 src/app/copy_ops.rs:463
+#: src/app/app_window.blp:116 src/app/copy_ops.rs:471
 msgid "Copy the file (F5)"
 msgstr "Копировать файл (F5)"
 
@@ -869,7 +869,20 @@ msgstr ""
 "тронули, а то, что перемещалось туда, осталось на месте. Переместите ещё "
 "раз, чтобы решить, что с ним делать."
 
-#: src/app/copy_ops.rs:228
+#: src/app/copy_ops.rs:225
+msgid ""
+"\"{}\" was copied, but the copy is not in the target folder any more: it was "
+"renamed or deleted meanwhile, or something else has taken its place."
+msgstr "\"{}\" было скопировано, но копии в папке назначения уже нет: её за это время переименовали, удалили или заменили чем-то другим."
+
+#: src/app/copy_ops.rs:229
+msgid ""
+"\"{}\" was copied, but the copy in the target folder is not what it was any "
+"more: it was changed, renamed or deleted meanwhile, or something else has "
+"taken its place. So the original stays where it was."
+msgstr "\"{}\" было скопировано, но копия в папке назначения уже не та: её за это время изменили, переименовали, удалили или заменили чем-то другим. Поэтому оригинал остался на месте."
+
+#: src/app/copy_ops.rs:236
 msgid ""
 "\"{}\" was not copied. The disk it was to go to does not tell this name from "
 "\"{}\". Rename one of the two and copy it again."
@@ -877,7 +890,7 @@ msgstr ""
 "Не скопировано: \"{}\". Диск назначения не отличает это имя от \"{}\". "
 "Переименуйте одно из них и скопируйте ещё раз."
 
-#: src/app/copy_ops.rs:233
+#: src/app/copy_ops.rs:241
 msgid ""
 "\"{}\" was not moved and stays where it was. The disk it was to go to does "
 "not tell this name from \"{}\". Rename one of the two and move it again."
@@ -885,26 +898,26 @@ msgstr ""
 "Не перемещено и осталось на месте: \"{}\". Диск назначения не отличает это "
 "имя от \"{}\". Переименуйте одно из них и переместите ещё раз."
 
-#: src/app/copy_ops.rs:262
+#: src/app/copy_ops.rs:270
 msgid "…and {n} more"
 msgid_plural "…and {n} more"
 msgstr[0] "…и ещё {n}"
 msgstr[1] "…и ещё {n}"
 msgstr[2] "…и ещё {n}"
 
-#: src/app/copy_ops.rs:464
+#: src/app/copy_ops.rs:472
 msgid "Copy at once, without the dialog (Shift+F5)"
 msgstr "Копировать сразу, без окна (Shift+F5)"
 
-#: src/app/copy_ops.rs:465
+#: src/app/copy_ops.rs:473
 msgid "Copy at once, without the dialog (F5)"
 msgstr "Копировать сразу, без окна (F5)"
 
-#: src/app/copy_ops.rs:466
+#: src/app/copy_ops.rs:474
 msgid "Open the copy dialog (Shift+F5)"
 msgstr "Открыть окно копирования (Shift+F5)"
 
-#: src/app/copy_ops.rs:567 src/app/move_ops.rs:704
+#: src/app/copy_ops.rs:575 src/app/move_ops.rs:704
 msgid ""
 "The file or directory does not exist:\n"
 "{}"
@@ -912,11 +925,11 @@ msgstr ""
 "Файл или директория не существует:\n"
 "{}"
 
-#: src/app/copy_ops.rs:659
+#: src/app/copy_ops.rs:667
 msgid "Copy error"
 msgstr "Ошибка копирования"
 
-#: src/app/copy_ops.rs:788
+#: src/app/copy_ops.rs:796
 msgid "{n} file was not replaced: it was in the target folder already"
 msgid_plural ""
 "{n} files were not replaced: they were in the target folder already"
@@ -924,15 +937,15 @@ msgstr[0] "{n} файл не заменён: он уже был в папке н
 msgstr[1] "{n} файла не заменены: они уже были в папке назначения"
 msgstr[2] "{n} файлов не заменены: они уже были в папке назначения"
 
-#: src/app/copy_ops.rs:867
+#: src/app/copy_ops.rs:875
 msgid "Copying failed: {}"
 msgstr "Копирование не удалось: {}"
 
-#: src/app/copy_ops.rs:886
+#: src/app/copy_ops.rs:894
 msgid "Copying \"{}\""
 msgstr "Копирование \"{}\""
 
-#: src/app/copy_ops.rs:889
+#: src/app/copy_ops.rs:897
 msgid "Copying {n} item"
 msgid_plural "Copying {n} items"
 msgstr[0] "Копирование {n} объекта"
@@ -1622,7 +1635,7 @@ msgstr ""
 "Папка \"{}\" не перемещена: к ней подключён диск или сервер. То, что на нём, "
 "можно скопировать по F5."
 
-#: src/app/move_ops.rs:803 src/app/move_ops.rs:1287
+#: src/app/move_ops.rs:803 src/app/move_ops.rs:1291
 msgid "Move error"
 msgstr "Ошибка перемещения"
 
@@ -1656,11 +1669,11 @@ msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:922 src/copy_manager.rs:1836
+#: src/app/move_ops.rs:922 src/copy_manager.rs:1856
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 
-#: src/app/move_ops.rs:1282
+#: src/app/move_ops.rs:1286
 msgid ""
 "The data was copied, but the original \"{}\" could not be removed:\n"
 "\n"
@@ -1674,52 +1687,52 @@ msgstr ""
 "\n"
 "Обе копии остались на диске."
 
-#: src/app/move_ops.rs:1298
+#: src/app/move_ops.rs:1302
 msgid "{n} file stayed in \"{}\""
 msgid_plural "{n} files stayed in \"{}\""
 msgstr[0] "{n} файл остался в \"{}\""
 msgstr[1] "{n} файла остались в \"{}\""
 msgstr[2] "{n} файлов остались в \"{}\""
 
-#: src/app/move_ops.rs:1352
+#: src/app/move_ops.rs:1356
 msgid "Move undone in part: {} of {} put back"
 msgstr "Перемещение отменено частично: на место возвращено {} из {}"
 
-#: src/app/move_ops.rs:1354
+#: src/app/move_ops.rs:1358
 msgid "Move undone in part"
 msgstr "Перемещение отменено частично"
 
-#: src/app/move_ops.rs:1356
+#: src/app/move_ops.rs:1360
 msgid "Move undone: {n} item put back"
 msgid_plural "Move undone: {n} items put back"
 msgstr[0] "Перемещение отменено: на место возвращён {n} объект"
 msgstr[1] "Перемещение отменено: на место возвращено {n} объекта"
 msgstr[2] "Перемещение отменено: на место возвращено {n} объектов"
 
-#: src/app/move_ops.rs:1384
+#: src/app/move_ops.rs:1388
 msgid "{n} item moved"
 msgid_plural "{n} items moved"
 msgstr[0] "Перемещён {n} элемент"
 msgstr[1] "Перемещено {n} элемента"
 msgstr[2] "Перемещено {n} элементов"
 
-#: src/app/move_ops.rs:1390
+#: src/app/move_ops.rs:1394
 msgid "Nothing was moved"
 msgstr "Ничего не перемещено"
 
 #. Every failure has its own reason, and each is already in the log
-#: src/app/move_ops.rs:1393
+#: src/app/move_ops.rs:1397
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
-#: src/app/move_ops.rs:1417
+#: src/app/move_ops.rs:1421
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 "Перемещение \"{}\" не закончено: скопирована только часть, оригинал на месте"
 
-#: src/app/move_ops.rs:1421
+#: src/app/move_ops.rs:1425
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
@@ -3218,23 +3231,24 @@ msgstr "Не удалось открыть архив"
 msgid "Archive support needs the gvfs-fuse package"
 msgstr "Для работы с архивами нужен пакет gvfs-fuse"
 
-#: src/copy_manager.rs:127
+#: src/copy_manager.rs:128
 msgid "the server or the disk does not answer"
 msgstr "сервер или диск не отвечает"
 
-#: src/copy_manager.rs:248 src/copy_manager.rs:288 src/copy_manager.rs:340
+#: src/copy_manager.rs:236 src/copy_manager.rs:255 src/copy_manager.rs:280
+#: src/copy_manager.rs:333
 msgid "Creating {}"
 msgstr "Создание {}"
 
-#: src/copy_manager.rs:389 src/copy_manager.rs:639
+#: src/copy_manager.rs:382 src/copy_manager.rs:632
 msgid "Flushing the buffer of {}"
 msgstr "Сброс буфера {}"
 
-#: src/copy_manager.rs:393 src/copy_manager.rs:622
+#: src/copy_manager.rs:386 src/copy_manager.rs:615
 msgid "Writing {}"
 msgstr "Запись {}"
 
-#: src/copy_manager.rs:413
+#: src/copy_manager.rs:406
 msgid ""
 "The copy stopped while it was writing over \"{}\", and only a part of the "
 "new file is there now. The version before it is in the file's version "
@@ -3244,40 +3258,40 @@ msgstr ""
 "сейчас там только часть нового. Прежняя версия есть в истории версий этого "
 "файла на диске."
 
-#: src/copy_manager.rs:424
+#: src/copy_manager.rs:420
 msgid "The unfinished copy \"{}\" was not deleted: {}"
 msgstr "Недописанная копия \"{}\" не удалена: {}"
 
-#: src/copy_manager.rs:588 src/copy_manager.rs:901 src/copy_manager.rs:1847
-#: src/copy_plan.rs:282 src/copy_plan.rs:451 src/merge.rs:193
+#: src/copy_manager.rs:581 src/copy_manager.rs:901 src/copy_manager.rs:1867
+#: src/copy_plan.rs:282 src/copy_plan.rs:451 src/merge.rs:196
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
-#: src/copy_manager.rs:589
+#: src/copy_manager.rs:582
 msgid "Opening {}"
 msgstr "Открытие {}"
 
-#: src/copy_manager.rs:612
+#: src/copy_manager.rs:605
 msgid "Reading {}"
 msgstr "Чтение {}"
 
-#: src/copy_manager.rs:1265 src/copy_manager.rs:1387
+#: src/copy_manager.rs:1267 src/copy_manager.rs:1404
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:1411
+#: src/copy_manager.rs:1428
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:1516
+#: src/copy_manager.rs:1530
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:1517
+#: src/copy_manager.rs:1531
 msgid "Replacing the file {}"
 msgstr "Замена файла {}"
 
-#: src/copy_manager.rs:1532
+#: src/copy_manager.rs:1546
 msgid ""
 "\"{}\" was being put aside when the server or the disk stopped answering. If "
 "it is not in its place, it is beside it, under the name \"{}\"."
@@ -3285,7 +3299,7 @@ msgstr ""
 "Сервер или диск перестал отвечать, когда \"{}\" убирали в сторону. Если на "
 "прежнем месте его нет, он лежит рядом под именем \"{}\"."
 
-#: src/copy_manager.rs:1565
+#: src/copy_manager.rs:1579
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -3293,7 +3307,7 @@ msgstr ""
 "Старую папку \"{}\" не удалось удалить: она лежит рядом с новой под именем "
 "\"{}\" ({})"
 
-#: src/copy_manager.rs:1572
+#: src/copy_manager.rs:1586
 msgid ""
 "The old file \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -3301,7 +3315,7 @@ msgstr ""
 "Старый файл \"{}\" не удалось удалить: он лежит рядом с новым под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1614
+#: src/copy_manager.rs:1629
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
@@ -3309,7 +3323,7 @@ msgstr ""
 "Папка \"{}\" не возвращена на место: там теперь что-то другое, а старая "
 "лежит рядом под именем \"{}\""
 
-#: src/copy_manager.rs:1620
+#: src/copy_manager.rs:1635
 msgid ""
 "The file \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
@@ -3317,7 +3331,7 @@ msgstr ""
 "Файл \"{}\" не возвращён на место: там теперь что-то другое, а старый лежит "
 "рядом под именем \"{}\""
 
-#: src/copy_manager.rs:1643
+#: src/copy_manager.rs:1658
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -3325,7 +3339,7 @@ msgstr ""
 "Папку \"{}\" не удалось вернуть на место: старая лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1650
+#: src/copy_manager.rs:1665
 msgid ""
 "The file \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -3333,7 +3347,7 @@ msgstr ""
 "Файл \"{}\" не удалось вернуть на место: старый лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1664
+#: src/copy_manager.rs:1679
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
@@ -3341,7 +3355,7 @@ msgstr ""
 "Пока копировалась папка \"{}\", в ней появились другие файлы. Они лежат "
 "рядом, под именем \"{}\"."
 
-#: src/copy_manager.rs:1676
+#: src/copy_manager.rs:1691
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
@@ -3349,7 +3363,7 @@ msgstr ""
 "Недописанную копию \"{}\" не удалось удалить: она лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1794
+#: src/copy_manager.rs:1814
 msgid ""
 "\"{}\" was being moved when the server or the disk stopped answering. Look "
 "whether it is in its old place or in the new one: \"{}\"."
@@ -3901,11 +3915,11 @@ msgstr[2] "В корзине {n} элементов"
 msgid "The folder \"{}\" is no longer there"
 msgstr "Папки \"{}\" больше нет"
 
-#: src/gfile.rs:1259
+#: src/gfile.rs:1269
 msgid "it is not a regular file"
 msgstr "это не обычный файл"
 
-#: src/gfile.rs:1513
+#: src/gfile.rs:1523
 msgid "\"{}\" could not be renamed, and is called \"{}\" now: {}"
 msgstr "Переименовать \"{}\" не удалось, и сейчас имя другое, \"{}\": {}"
 
@@ -3968,7 +3982,7 @@ msgstr[2] "В этой папке уже есть {n} из этих имён"
 msgid "it is not known where the link \"{}\" on the server leads"
 msgstr "неизвестно, куда ведёт ссылка \"{}\" на сервере"
 
-#: src/main.rs:72
+#: src/main.rs:73
 msgid "Failed to initialise libadwaita: {}"
 msgstr "Не удалось инициализировать libadwaita: {}"
 
@@ -4370,15 +4384,15 @@ msgstr "Источник и приёмник — одна и та же папк�
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
 
-#: src/within.rs:578
+#: src/within.rs:596
 msgid "Something else is in the place of \"{}\" now, and it was not touched"
 msgstr "На месте \"{}\" теперь что-то другое, и оно оставлено как есть"
 
-#: src/within.rs:581
+#: src/within.rs:599
 msgid "Something else is in its place now, and it was not touched"
 msgstr "На этом месте теперь что-то другое, и оно оставлено как есть"
 
-#: src/within.rs:609
+#: src/within.rs:627
 msgid ""
 "Another disk or a server is connected at \"{}\", and what is on it was not "
 "touched"
@@ -4386,7 +4400,7 @@ msgstr ""
 "В \"{}\" подключён другой диск или сервер, и всё, что на нём, оставлено как "
 "есть"
 
-#: src/within.rs:619
+#: src/within.rs:637
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

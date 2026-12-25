@@ -221,6 +221,14 @@ pub(crate) fn clash_message(clash: &Clash, name: &str, operation: ConflictOperat
             "\"{}\" in the target folder changed after the question about it, so it was left as it is, and what was to be moved there stays where it was. Move it again to say what to do with it.",
             name
         ),
+        (Clash::Gone, ConflictOperation::Copy) => tr!(
+            "\"{}\" was copied, but the copy is not in the target folder any more: it was renamed or deleted meanwhile, or something else has taken its place.",
+            name
+        ),
+        (Clash::Gone, ConflictOperation::Move) => tr!(
+            "\"{}\" was copied, but the copy in the target folder is not what it was any more: it was changed, renamed or deleted meanwhile, or something else has taken its place. So the original stays where it was.",
+            name
+        ),
         (Clash::OneName(other), _) if name.rsplit('/').next() == Some(other) => {
             duplicate_message(name, operation)
         }
