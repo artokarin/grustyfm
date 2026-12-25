@@ -4,7 +4,8 @@
 //!
 //! The pool is sized to the processors, and a folder's listing waits for a thread of it:
 //! one task that waits for as long as it likes — a walk of a tree, a server's round trips —
-//! holds a thread a listing needs, and a few of them leave none. Those go to [`spawn_own`].
+//! holds a thread a listing needs, and a few of them leave none. Those go to [`spawn_own`], and
+//! so does the listing of a folder on a server ([`spawn_for`]).
 //!
 //! It is GLib's `GThreadPool`, a pool of our own with our limit. GLib keeps the idle
 //! threads of every shared pool together, GIO's as well, but runs no more of a pool's
@@ -16,6 +17,7 @@
 //! What only the main thread may touch, a window or a panel the answer is for, goes through a
 //! thread as [`Carried`].
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -55,6 +57,22 @@ pub fn spawn_own(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(error) = std::thread::Builder::new().name(name.to_owned()).spawn(runner(&slot)) {
         tracing::warn!(%error, name, "No thread of its own; running on the pool");
         spawn(runner(&slot));
+    }
+}
+
+/// Runs `work`, which reads what is at `path`: on the shared pool where that is on a disk of this
+/// machine, and on a thread of its own, called `name`, where it is far away. A server may never
+/// answer, and what is read of it is given up only once somebody goes elsewhere: until then one
+/// that had gone silent held a thread of the pool, and on a machine with one processor no folder
+/// was read any more, near or far.
+///
+/// Such a thread opens a connection of its own to gvfs, where one of the pool has it already:
+/// 1.3 ms a listing, measured on `localtest://`, which has no network behind it.
+pub fn spawn_for(path: &Path, name: &str, work: impl FnOnce() + Send + 'static) {
+    if crate::gfile::is_far(path) {
+        spawn_own(name, work);
+    } else {
+        spawn(work);
     }
 }
 
@@ -175,6 +193,28 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         spawn(move || sender.send(()).unwrap());
         assert!(receiver.recv_timeout(Duration::from_secs(10)).is_ok());
+    }
+
+    /// What a server that says nothing holds up is not the pool: with as many folders of it being
+    /// read as the pool has threads, one of this machine's is read all the same.
+    #[test]
+    fn a_silent_server_leaves_the_pool_alone() {
+        let far = tempfile::TempDir::new().unwrap();
+        let near = tempfile::TempDir::new().unwrap();
+        let _mounted = crate::mounts::pretended::mounted_at(far.path());
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        let (answer, silence) = mpsc::channel::<()>();
+        let silence = Arc::new(Mutex::new(silence));
+        for _ in 0..n {
+            let silence = silence.clone();
+            spawn_for(&far.path().join("folder"), "listing", move || {
+                let _ = silence.lock().map(|silence| silence.recv());
+            });
+        }
+        let (sender, receiver) = mpsc::channel();
+        spawn_for(near.path(), "listing", move || sender.send(()).unwrap());
+        assert!(receiver.recv_timeout(Duration::from_secs(10)).is_ok());
+        drop(answer);
     }
 
     #[test]

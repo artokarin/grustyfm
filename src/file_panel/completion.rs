@@ -1222,7 +1222,7 @@ impl FilePanel {
 
     /// The entry has lost the keyboard: the list goes, and so does the read behind it. The
     /// folder is forgotten too, so coming back reads it afresh.
-    fn stop_completing(&self) {
+    pub(super) fn stop_completing(&self) {
         self.hide_completion();
         let mut completion = self.imp().completion.borrow_mut();
         if let Some(reading) = completion.reading.take() {

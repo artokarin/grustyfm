@@ -485,6 +485,19 @@ impl AppWindow {
         app.windows().into_iter().find_map(|window| window.downcast().ok())
     }
 
+    /// Has the panels of a window that closes let go of what they wait for
+    /// ([`FilePanel::let_go`]).
+    pub fn call_off_what_closed_windows_wait_for(app: &Application) {
+        app.connect_window_removed(|_, window| {
+            if let Some(window) = window.downcast_ref::<Self>()
+                && !window.imp().disposed.get()
+            {
+                window.imp().left_panel.let_go();
+                window.imp().right_panel.let_go();
+            }
+        });
+    }
+
     /// The application's actions, once for the process: the menu's, a toast's "Undo", a
     /// notification's. Each asks for the window as it is activated. Installed by every window
     /// for itself, as they were, they were the last one's: close it, and in the window that was

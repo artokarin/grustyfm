@@ -787,13 +787,18 @@ impl FilePanel {
     /// One search at a time in a panel: one still going in its history — the panel having
     /// gone into a folder it found — is stopped, what it found kept.
     pub fn search(&self, fields: Fields, query: Query) {
+        self.stop_every_search();
+        self.show_results(Run::start(fields, query), true);
+        self.grab_focus();
+    }
+
+    /// Stops the searches in the panel's history that still go on: what they found is kept.
+    pub(super) fn stop_every_search(&self) {
         for place in self.imp().history.borrow().entries() {
             if let Place::Results(run) = place {
                 run.stop();
             }
         }
-        self.show_results(Run::start(fields, query), true);
-        self.grab_focus();
     }
 
     /// Whether the list holds the results of a search, or the recent files, rather than a
@@ -846,7 +851,7 @@ impl FilePanel {
     /// when `record`, a new search; not for one the history already holds.
     pub(super) fn show_results(&self, run: Rc<Run>, record: bool) {
         let imp = self.imp();
-        imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
+        self.next_address_generation();
         imp.pending_focus.take();
         imp.pending_keyboard_stays.set(false);
         imp.pending_marks.take();
@@ -1061,7 +1066,7 @@ impl FilePanel {
         let known: HashMap<PathBuf, EntryData> =
             rows.into_iter().map(|row| (row.path.clone(), row)).collect();
         let query = run.query.clone();
-        let panel = crate::thread_pool::Carried::new(self.clone());
+        let panel = glib::SendWeakRef::from(self.downgrade());
         let weak = crate::thread_pool::Carried::new(Rc::downgrade(&run));
         // Not the run's cancellable: a search the user stopped is still refreshed. One of
         // its own, which the next refresh calls off, and a new search, and leaving the
@@ -1078,7 +1083,7 @@ impl FilePanel {
             let folders: Vec<PathBuf> = folders.into_iter().collect();
             let again = search_again(&query, &folders, &known, &cancellable);
             glib::idle_add_once(move || {
-                let panel = panel.get_ref();
+                let Some(panel) = panel.upgrade() else { return };
                 let shown = panel.imp().results.borrow().clone();
                 let still = match (shown, weak.get_ref().upgrade()) {
                     (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run),
@@ -1108,10 +1113,10 @@ impl FilePanel {
     /// Reads the recent files again, and merges them: a file opened since comes in, one
     /// taken off the list goes, and the marks and the cursor stay.
     fn refresh_recent(&self, run: Rc<Run>) {
-        let panel = crate::thread_pool::Carried::new(self.clone());
+        let panel = glib::SendWeakRef::from(self.downgrade());
         let weak = crate::thread_pool::Carried::new(Rc::downgrade(&run));
         read_recent(move |fresh| {
-            let panel = panel.get_ref();
+            let Some(panel) = panel.upgrade() else { return };
             let shown = panel.imp().results.borrow().clone();
             let still = match (shown, weak.get_ref().upgrade()) {
                 (Some(shown), Some(run)) => Rc::ptr_eq(&shown, &run),

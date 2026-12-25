@@ -166,8 +166,8 @@ impl FilePanel {
     fn reread_quietly(&self) {
         let imp = self.imp();
         // One at a time: a folder on a slow share that changes all the while is read as often
-        // as it can be, and one that does not answer holds one thread of the pool, not one more
-        // with every change — and not even that once the panel leaves.
+        // as it can be, and one that does not answer holds one thread, not one more with every
+        // change — and not even that once the panel leaves.
         if imp.watch_reading.borrow().is_some() {
             imp.watch_again.set(true);
             return;
@@ -180,11 +180,11 @@ impl FilePanel {
         let path = self.current_path();
         let show_hidden = imp.show_hidden.get();
         let order = imp.sort_order.get();
-        let panel = crate::thread_pool::Carried::new(self.clone());
+        let panel = glib::SendWeakRef::from(self.downgrade());
         let cancellable = gio::Cancellable::new();
         imp.watch_reading.replace(Some(cancellable.clone()));
 
-        crate::thread_pool::spawn(move || {
+        crate::thread_pool::spawn_for(&path.clone(), "listing", move || {
             let mut listing = read_listing(&path, show_hidden, order, &cancellable);
             // Asked here, not on the main thread: what cannot be read may be a server's that
             // has stopped answering.
@@ -195,7 +195,7 @@ impl FilePanel {
                 if cancellable.is_cancelled() {
                     return;
                 }
-                let panel = panel.get_ref();
+                let Some(panel) = panel.upgrade() else { return };
                 let imp = panel.imp();
                 imp.watch_reading.take();
                 if imp.watch_again.take() {

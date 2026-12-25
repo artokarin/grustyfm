@@ -21,6 +21,21 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   synchronous call genuinely has no async form — `find_enclosing_mount` — it goes to
   `gio::spawn_blocking`, which is Gio's own pool and not ours.
 
+  **A server's folder is read on a thread of its own** (`thread_pool::spawn_for`, which asks
+  `gfile::is_far`), and not on the pool with its Cancellable, as it was. The Cancellable helps
+  only when somebody cancels: a panel that stood waiting for a silent share kept a thread of the
+  pool for as long as it stood there, and one whose window was closed kept it for good — the
+  reading held the panel, and the panel, never disposed of, called nothing off. With one processor
+  there is one thread, and in the other window no folder was read any more, near or far. A thread
+  begun for a listing opens a connection of its own to gvfs: 3.9 ms a listing against 2.6 on
+  `localtest://`, which has no network behind it.
+
+  **A window that closes calls off all that its panels wait for** (`FilePanel::let_go`, from the
+  application's `window-removed`): the folder being read, the results of a search read again, the
+  search itself, what a typed path is, the folder being completed. Not left to `dispose`, which
+  does it too: a future that waits for a typed path or a mount holds the panel, and it is not
+  disposed of while the wait lasts. **And a thread holds the panel weakly** (`SendWeakRef`).
+
   **So no operation is in it at all** — neither a copy, nor F8, nor an undo: each has a thread
   of its own (`thread_pool::spawn_own`), and so do the walks of unknown size outside the
   queue — a folder counted for its properties, the reading again of a search's results, the
@@ -124,7 +139,7 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   it touch widgets directly, with no guard.
 - **UI state**: `RefCell`/`Cell` fields on the `imp` struct
 - **Thread safety**: `Arc<AtomicU64>`, `Arc<AtomicBool>` for copy progress across threads
-- **File operations**: whatever is in the operations' list on a thread of its own (`thread_pool::spawn_own`); the short ones — a listing, the wastebasket's included, with the read's cancellable — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
+- **File operations**: whatever is in the operations' list on a thread of its own (`thread_pool::spawn_own`); the short ones — a listing of a folder on this machine's disks, with the read's cancellable — in the shared pool (`thread_pool::spawn`). Results come back through `glib::idle_add_once()` — i.e. completion callbacks run on the main thread
 - **Panel refresh**: happens in those completion callbacks, when the folder's watch
   reports a change (see "The panel's folder is watched" in [navigation.md](navigation.md)), and by hand — never on a timer. By hand is each panel's
   button between the history's and the path, and Ctrl+R (Total Commander's, Double
@@ -138,7 +153,8 @@ What runs where: the shared pool and threads of their own, asynchronous reads, D
   not there. So does another navigation (`Revert::of`): the panel goes back to the folder it
   last read, not to the one it had only set out for, whose path then stood over the old rows.
 - **What only the main thread may touch goes through a thread as `thread_pool::Carried`.**
-  Callbacks must be `Send`, and `FilePanel` or `gtk::Window` is not. glib's own `ThreadGuard`
+  Callbacks must be `Send`, and `gtk::Window` is not, nor is `FilePanel` — which goes as a weak
+  reference where a server may keep the thread waiting, see above. glib's own `ThreadGuard`
   does it too, but **panics when it is dropped on another thread**, and two of them dropped
   together end the process, a panic within a panic: the thread that read a search's results
   again returned early once it was called off, and leaving the results at that moment took the

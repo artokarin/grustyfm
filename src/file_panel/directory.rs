@@ -79,7 +79,8 @@ impl DirectoryListing {
     }
 }
 
-/// Reads the directory on a worker thread and hands the listing over on the main one, for
+/// Reads the directory on a worker thread — a server's on one of its own
+/// ([`crate::thread_pool::spawn_for`]) — and hands the listing over on the main one, for
 /// the panel to apply ([`apply_listing`]) — it keeps the marks and the cursor across it
 /// when the folder is the one it shows.
 ///
@@ -99,10 +100,10 @@ pub(super) fn refresh_directory_async<F, G>(
     F: Fn() -> bool + Send + 'static,
     G: FnOnce(DirectoryListing) + Send + 'static,
 {
-    let path = path.to_path_buf();
+    let folder = path.to_path_buf();
 
-    crate::thread_pool::spawn(move || {
-        let listing = read_listing(&path, show_hidden, order, &cancellable);
+    crate::thread_pool::spawn_for(path, "listing", move || {
+        let listing = read_listing(&folder, show_hidden, order, &cancellable);
 
         glib::idle_add_once(move || {
             // A read that has been overtaken says nothing and reports nothing: the

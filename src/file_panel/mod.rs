@@ -198,7 +198,7 @@ mod imp {
         ///
         /// The generation counter already throws the stale listing away, but the worker
         /// had run to the end regardless — and over a server that is a round trip nobody
-        /// is waiting for any more, holding a thread of the shared pool while it lasts.
+        /// is waiting for any more.
         pub listing_cancellable: RefCell<Option<gio::Cancellable>>,
         /// Bumped by every directory read. A read whose generation is no longer the
         /// current one has been overtaken by a later navigation and is discarded:
@@ -404,8 +404,8 @@ mod imp {
             if let Some(popover) = self.context_popover.take() {
                 popover.unparent();
             }
+            self.obj().let_go();
             self.obj().drop_completion();
-            self.obj().stop_watching();
             // Otherwise GTK complains about template children left attached
             self.dispose_template();
         }
@@ -531,6 +531,28 @@ impl FilePanel {
         self.connect_breadcrumbs();
     }
 
+    /// Calls off all the panel waits for from a disk or a server: its window is closed. A
+    /// server that has gone silent answers nothing ever, and what is asked of it is given up
+    /// only when somebody says so.
+    ///
+    /// The window says so as it closes, and not the panel alone as it is disposed of: a mount
+    /// being waited for holds the panel, and it is then not disposed of yet.
+    pub(crate) fn let_go(&self) {
+        let imp = self.imp();
+        // First, so that an answer on its way already is nobody's.
+        let generation = imp.listing_generation.get().wrapping_add(1);
+        imp.listing_generation.set(generation);
+        imp.finished_generation.set(generation);
+        imp.address_generation.set(imp.address_generation.get().wrapping_add(1));
+        imp.address_asks.no_more();
+        let readings = [imp.listing_cancellable.take(), imp.results_refresh.take()];
+        readings.iter().flatten().for_each(gio::Cancellable::cancel);
+        imp.unanswered.take();
+        self.stop_watching();
+        self.stop_every_search();
+        self.stop_completing();
+    }
+
     pub fn current_path(&self) -> PathBuf {
         self.imp().current_path.borrow().clone()
     }
@@ -572,42 +594,41 @@ impl FilePanel {
         let called_off = imp.reading_reverts_to.take().filter(|_| in_flight);
         let asked = revert_to.map(|path| Revert { path, results, history });
         let reverting = Revert::of(called_off, asked);
-        imp.reading_reverts_to.replace(reverting.clone());
-        let (revert_to, results) = match reverting {
-            Some(Revert { path, results, .. }) => (Some(path), results),
-            None => (None, None),
-        };
+        // A navigation is exactly a read with somewhere to go back to; a refresh has none.
+        // It is a visit once the read has succeeded, so a path that would not open is not
+        // remembered.
+        let visit = reverting.is_some().then(|| path.to_path_buf());
+        imp.reading_reverts_to.replace(reverting);
         let generation = imp.listing_generation.get().wrapping_add(1);
         imp.listing_generation.set(generation);
         self.show_loading_after_a_moment(generation);
 
         // Call off whatever is still being read: its answer is already unwanted, and on a
-        // server it is a thread of the shared pool waiting on a round trip.
+        // server it is a thread waiting on a round trip.
         let cancellable = gio::Cancellable::new();
         if let Some(previous) = imp.listing_cancellable.replace(Some(cancellable.clone())) {
             previous.cancel();
         }
 
-        // The panel itself cannot be captured — it is not Send — so both the check and
-        // the completion go through a guard.
-        let for_check = crate::thread_pool::Carried::new(self.clone());
-        let for_done = crate::thread_pool::Carried::new(self.clone());
+        // Weakly: a panel held for as long as a server takes to answer outlived its window,
+        // and never got to calling the reading off.
+        let for_check = glib::SendWeakRef::from(self.downgrade());
+        let for_done = for_check.clone();
         // What the entry says now, to tell later whether the user has typed into it since.
         let shown = imp.path_entry.text().to_string();
-        // A navigation is exactly a read with somewhere to go back to; a refresh has none.
-        // It is a visit once the read has succeeded, so a path that would not open is not
-        // remembered.
-        let visit = revert_to.is_some().then(|| path.to_path_buf());
-        let results = crate::thread_pool::Carried::new(results);
 
         refresh_directory_async(
             path,
             show_hidden,
             imp.sort_order.get(),
             cancellable,
-            move || for_check.get_ref().imp().listing_generation.get() == generation,
+            move || {
+                let panel = for_check.upgrade();
+                panel.is_some_and(|panel| panel.imp().listing_generation.get() == generation)
+            },
             move |mut listing| {
-                let panel = for_done.get_ref();
+                let Some(panel) = for_done.upgrade() else { return };
+                let revert = panel.imp().reading_reverts_to.take();
                 let error = listing.error.clone();
                 let (denied, sniff) = (listing.denied, listing.sniff);
                 // A listing that failed is not applied: an empty model would wipe the rows
@@ -616,7 +637,7 @@ impl FilePanel {
                 // clears the previous one. The same folder read again keeps its marks and
                 // its cursor; another folder starts afresh.
                 if error.is_none() {
-                    let kept = revert_to.is_none().then(|| panel.keep_place());
+                    let kept = revert.is_none().then(|| panel.keep_place());
                     if kept.is_some() {
                         panel.keep_known(&mut listing);
                     }
@@ -627,7 +648,6 @@ impl FilePanel {
                     }
                 }
                 panel.imp().finished_generation.set(generation);
-                let history = panel.imp().reading_reverts_to.take().and_then(|r| r.history);
                 if !panel.is_waiting_for_mount() {
                     panel.set_loading(false);
                 }
@@ -642,16 +662,16 @@ impl FilePanel {
                         Some(place) if denied => panel.report_denied(place, &message),
                         _ => panel.report_error(&message),
                     }
-                    if let Some(previous) = revert_to {
+                    if let Some(Revert { path: previous, results, history }) = revert {
                         // The history as it was, less the folder that would not open.
                         if let (Some(mut history), Some(failed)) = (history, &visit) {
                             history.forget(&Place::Folder(failed.clone()));
                             panel.imp().history.replace(history);
                         }
                         panel.show_where_it_stands(&previous);
-                    }
-                    if let Some(run) = results.into_inner() {
-                        panel.show_results(run, false);
+                        if let Some(run) = results {
+                            panel.show_results(run, false);
+                        }
                     }
                 } else {
                     if let Some(place) = visit {

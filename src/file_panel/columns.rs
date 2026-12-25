@@ -555,9 +555,11 @@ impl FilePanel {
         }
         let cancellable =
             imp.listing_cancellable.borrow_mut().get_or_insert_with(gio::Cancellable::new).clone();
-        let panel = crate::thread_pool::Carried::new(self.clone());
+        let panel = glib::SendWeakRef::from(self.downgrade());
         super::directory::sniff_types_async(files, cancellable, move |found| {
-            panel.get_ref().take_learnt_types(found);
+            if let Some(panel) = panel.upgrade() {
+                panel.take_learnt_types(found);
+            }
         });
     }
 

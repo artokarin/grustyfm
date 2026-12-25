@@ -104,6 +104,7 @@ fn main() -> glib::ExitCode {
         search_history::load(&at_startup);
         utils::follow_size_units(&at_startup);
         app::AppWindow::install_actions(app, &at_startup);
+        app::AppWindow::call_off_what_closed_windows_wait_for(app);
         // Started by the bus for a call to the file manager (`--gapplication-service`):
         // no window until the call asks for one, and a moment for the call to arrive.
         if app.flags().contains(gio::ApplicationFlags::IS_SERVICE) {

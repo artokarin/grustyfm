@@ -652,6 +652,14 @@ class App:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
         )
 
+    def threads(self):
+        """The names of the application's threads: what it waits for has one of its own."""
+        names = []
+        for comm in pathlib.Path(f"/proc/{self.proc.pid}/task").glob("*/comm"):
+            with contextlib.suppress(OSError):  # It has ended since it was listed.
+                names.append(comm.read_text().strip())
+        return names
+
     def set_setting(self, key, value):
         """Changes a setting while the application runs, as the preferences window does.
 

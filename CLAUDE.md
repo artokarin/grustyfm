@@ -260,8 +260,8 @@ The notes are by topic in [docs/dev](docs/dev), each read when its part is worke
 
 - **Nothing that can wait without bound goes into the shared thread pool** — an operation,
   a walk of unknown size, a call that a server may never answer: each has a thread of its
-  own (`thread_pool::spawn_own`). One such task starves every listing, in silence. See
-  [Threads and I/O](docs/dev/threads-and-io.md).
+  own (`thread_pool::spawn_own`, or `spawn_for` where the path says which). One such task
+  starves every listing, in silence. See [Threads and I/O](docs/dev/threads-and-io.md).
 - **Nothing on the main thread asks the disk about a path that may be a server's** —
   `exists()`, `is_dir()`, a synchronous GIO call: a hung mount freezes the window. The
   answer is asked off it, and the panel goes back if it is no.

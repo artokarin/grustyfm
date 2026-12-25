@@ -8533,6 +8533,45 @@ def test_a_folder_that_will_not_open_leads_back_past_one_not_read_yet():
             assert "alpha.txt" in app.panel_files(0)
 
 
+@contextlib.contextmanager
+def _one_processor():
+    """What is started inside has one processor to run on, and so one thread for what it does by
+    the way."""
+    all_of_them = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, {min(all_of_them)})
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, all_of_them)
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_window_closed_on_a_silent_share_takes_nothing_from_the_other_one():
+    """The folder a window was still reading when it closed was never given up, and held the one
+    thread there is with one processor: in the other window no folder was read any more."""
+    with _one_processor():
+        started = App(files=["subdir/inside.txt"], settings={"recent-servers": f"['{SHARE}']"})
+    with started as app:
+        _open_the_share(app)
+        app.go_to(app.home)
+        app.wait_for_file_in_panel("subdir")
+        with _share_silent():
+            app.press("Left", mods=["alt"])
+            _wait_until(lambda: "listing" in app.threads(), f"nothing reads the share: {app.threads()}")
+            # What a typed path is, the share is asked too, and that question holds the panel: it
+            # is not the panel's going that calls the reading off, but the window's closing.
+            app.go_to(f"{SHARE}/{os.path.basename(app.home)}/subdir")
+            app.open_another_window()
+            windows = app.app_root().get_child_count()
+            app.click("Close", root=app.main_window())
+            # From here on the other window is the first there is.
+            _wait_until(lambda: app.app_root().get_child_count() < windows, "the window never closed")
+            app.enter("subdir")
+            _wait_for_files(app, ["..", "inside.txt"])
+            _wait_until(lambda: "listing" not in app.threads(), "the closed window reads on")
+
+
 @NEEDS_GVFS
 @NEEDS_KEYBOARD
 def test_a_quick_drop_onto_a_silent_share_does_not_freeze_the_window():
