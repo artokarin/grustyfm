@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 21:32+0300\n"
+"POT-Creation-Date: 2026-12-25 11:49+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -93,7 +93,7 @@ msgstr "Снять пометки по шаблону…"
 msgid "Invert Marks"
 msgstr "Обратить пометки"
 
-#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:55
+#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:56
 msgid "Undo"
 msgstr "Отменить"
 
@@ -651,7 +651,7 @@ msgid "Edit as the administrator"
 msgstr "Изменить как администратор"
 
 #: src/app/context_menu.rs:211 src/app/delete_ops.rs:237
-#: src/app/shortcuts.rs:108 src/app/undo.rs:473
+#: src/app/shortcuts.rs:108 src/app/undo.rs:474
 msgid "Delete"
 msgstr "Удалить"
 
@@ -735,7 +735,7 @@ msgstr ""
 #: src/app/merge_question.rs:145 src/app/move_ops.rs:832
 #: src/app/permissions.rs:625 src/app/replace_dialog.rs:104
 #: src/app/search_dialog.rs:306 src/app/transfer_dialog.rs:298
-#: src/app/undo.rs:474 src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
+#: src/app/undo.rs:475 src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1070
 msgid "Cancel"
 msgstr "Отмена"
@@ -1005,7 +1005,9 @@ msgstr "Проверяю, что будет удалено..."
 msgid ""
 "\"{}\" was not deleted: a disk or a server is connected there. Disconnect it "
 "first"
-msgstr "Папка \"{}\" не удалена: к ней подключён диск или сервер. Сначала отключите его"
+msgstr ""
+"Папка \"{}\" не удалена: к ней подключён диск или сервер. Сначала отключите "
+"его"
 
 #: src/app/delete_ops.rs:231
 msgid "Delete the folder \"{}\"?"
@@ -1261,7 +1263,9 @@ msgstr "Внутри подключён диск \"{}\". Он и всё, что 
 msgid ""
 "Disks are connected inside. They will stay, with everything on them:\n"
 "{}"
-msgstr "Внутри подключены диски. Они и всё, что на них, останутся:\n{}"
+msgstr ""
+"Внутри подключены диски. Они и всё, что на них, останутся:\n"
+"{}"
 
 #: src/app/helpers.rs:67
 msgctxt "shown when a file's details cannot be read"
@@ -1614,7 +1618,9 @@ msgstr "Открыть окно перемещения (Shift+F6)"
 msgid ""
 "\"{}\" was not moved: a disk or a server is connected there. What is on it "
 "can be copied with F5."
-msgstr "Папка \"{}\" не перемещена: к ней подключён диск или сервер. То, что на нём, можно скопировать по F5."
+msgstr ""
+"Папка \"{}\" не перемещена: к ней подключён диск или сервер. То, что на нём, "
+"можно скопировать по F5."
 
 #: src/app/move_ops.rs:803 src/app/move_ops.rs:1287
 msgid "Move error"
@@ -1650,7 +1656,7 @@ msgstr[0] "Перемещение {n} объекта"
 msgstr[1] "Перемещение {n} объектов"
 msgstr[2] "Перемещение {n} объектов"
 
-#: src/app/move_ops.rs:922 src/copy_manager.rs:1829
+#: src/app/move_ops.rs:922 src/copy_manager.rs:1836
 msgid "Moving {} to {}"
 msgstr "Перемещение {} в {}"
 
@@ -1927,7 +1933,7 @@ msgstr "Нужны права администратора, а бэкенд admi
 msgid "\"{}\" cannot be changed here"
 msgstr "«{}» здесь не изменить"
 
-#: src/app/permissions.rs:473 src/app/undo.rs:104 src/file_panel/address.rs:467
+#: src/app/permissions.rs:473 src/app/undo.rs:105 src/file_panel/address.rs:467
 #: src/remote.rs:607
 msgid "Could not act as the administrator: {}"
 msgstr "Не удалось получить права администратора: {}"
@@ -2949,48 +2955,48 @@ msgstr "Здесь не нужно: в это место запись и так 
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr "Здесь не нужно: на одном диске файлы только переименовываются"
 
-#: src/app/undo.rs:72
+#: src/app/undo.rs:73
 msgid "Nothing to undo"
 msgstr "Отменять нечего"
 
-#: src/app/undo.rs:111
+#: src/app/undo.rs:112
 msgid "Another undo is still running"
 msgstr "Предыдущая отмена ещё не закончилась"
 
-#: src/app/undo.rs:117
+#: src/app/undo.rs:118
 msgid "Rename undone"
 msgstr "Переименование отменено"
 
-#: src/app/undo.rs:121
+#: src/app/undo.rs:122
 msgid "The new folder is removed"
 msgstr "Созданная папка удалена"
 
-#: src/app/undo.rs:131
+#: src/app/undo.rs:132
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] "Из корзины возвращён {n} объект"
 msgstr[1] "Из корзины возвращено {n} объекта"
 msgstr[2] "Из корзины возвращено {n} объектов"
 
-#: src/app/undo.rs:141
+#: src/app/undo.rs:142
 msgid "{n} item put back into the wastebasket"
 msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] "В корзину возвращён {n} элемент"
 msgstr[1] "В корзину возвращено {n} элемента"
 msgstr[2] "В корзину возвращено {n} элементов"
 
-#: src/app/undo.rs:203 src/app/undo.rs:368
+#: src/app/undo.rs:204 src/app/undo.rs:369
 msgid "Undo error"
 msgstr "Ошибка отмены"
 
-#: src/app/undo.rs:227
+#: src/app/undo.rs:228
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 "Папка \"{}\" остаётся на месте: перемещение слило её с той, что там уже была"
 
-#: src/app/undo.rs:231
+#: src/app/undo.rs:232
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -3003,43 +3009,43 @@ msgstr[1] ""
 msgstr[2] ""
 "{n} папок остаются на месте: перемещение слило их с теми, что там уже были"
 
-#: src/app/undo.rs:297
+#: src/app/undo.rs:298
 msgid "Checking whether the copies have been changed..."
 msgstr "Проверяю, не изменились ли копии..."
 
-#: src/app/undo.rs:341
+#: src/app/undo.rs:342
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr "Папка \"{}\" оставлена: в ней что-то изменилось после копирования"
 
-#: src/app/undo.rs:345
+#: src/app/undo.rs:346
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr "Копия \"{}\" оставлена: её изменили после копирования"
 
-#: src/app/undo.rs:349
+#: src/app/undo.rs:350
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] "{n} копия оставлена: её изменили после копирования"
 msgstr[1] "{n} копии оставлены: их изменили после копирования"
 msgstr[2] "{n} копий оставлено: их изменили после копирования"
 
-#: src/app/undo.rs:360
+#: src/app/undo.rs:361
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 "\"{}\" оставлено: не удалось проверить, меняли ли его после копирования: {}"
 
-#: src/app/undo.rs:387
+#: src/app/undo.rs:388
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr "Копии \"{}\" уже нет, убирать нечего"
 
-#: src/app/undo.rs:391
+#: src/app/undo.rs:392
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr "Копий уже нет, убирать нечего"
 
-#: src/app/undo.rs:416
+#: src/app/undo.rs:417
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
@@ -3047,7 +3053,7 @@ msgstr ""
 "Неизвестно, меняли ли копии после копирования: о том, какими они были, "
 "ничего не записано. Они будут перемещены в корзину."
 
-#: src/app/undo.rs:419
+#: src/app/undo.rs:420
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
@@ -3057,19 +3063,19 @@ msgstr ""
 "ничего не записано. Они на сервере и будут удалены безвозвратно, минуя "
 "корзину."
 
-#: src/app/undo.rs:422
+#: src/app/undo.rs:423
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 "Копии находятся на сервере и будут удалены безвозвратно, минуя корзину."
 
-#: src/app/undo.rs:452
+#: src/app/undo.rs:453
 msgid ""
 "\"{}\" stays as it is: the copy replaced what was there, or merged into it"
 msgstr "\"{}\" остаётся: копия заменила то, что там было, или слилась с ним"
 
-#: src/app/undo.rs:456
+#: src/app/undo.rs:457
 msgid ""
 "{n} item stays as it is: the copy replaced what was there, or merged into it"
 msgid_plural ""
@@ -3082,77 +3088,77 @@ msgstr[1] ""
 msgstr[2] ""
 "{n} объектов остаются: копии заменили то, что там было, или слились с ним"
 
-#: src/app/undo.rs:472
+#: src/app/undo.rs:473
 msgid "Undo the copy?"
 msgstr "Отменить копирование?"
 
-#: src/app/undo.rs:473
+#: src/app/undo.rs:474
 msgid "Move to Wastebasket"
 msgstr "В корзину"
 
-#: src/app/undo.rs:519
+#: src/app/undo.rs:520
 msgid "Renaming \"{}\" back to \"{}\""
 msgstr "Переименование \"{}\" обратно в \"{}\""
 
-#: src/app/undo.rs:520
+#: src/app/undo.rs:521
 msgid "Deleting the link \"{}\""
 msgstr "Удаление ссылки \"{}\""
 
-#: src/app/undo.rs:522
+#: src/app/undo.rs:523
 msgid "Deleting {n} link"
 msgid_plural "Deleting {n} links"
 msgstr[0] "Удаление {n} ссылки"
 msgstr[1] "Удаление {n} ссылок"
 msgstr[2] "Удаление {n} ссылок"
 
-#: src/app/undo.rs:524 src/app/wastebasket.rs:78
+#: src/app/undo.rs:525 src/app/wastebasket.rs:78
 msgid "Restoring \"{}\""
 msgstr "Восстановление \"{}\""
 
-#: src/app/undo.rs:525 src/app/wastebasket.rs:79
+#: src/app/undo.rs:526 src/app/wastebasket.rs:79
 msgid "Restoring {n} item"
 msgid_plural "Restoring {n} items"
 msgstr[0] "Восстановление {n} элемента"
 msgstr[1] "Восстановление {n} элементов"
 msgstr[2] "Восстановление {n} элементов"
 
-#: src/app/undo.rs:666
+#: src/app/undo.rs:667
 msgid "\"{}\" is not there any more"
 msgstr "\"{}\" там уже нет"
 
-#: src/app/undo.rs:681 src/app/undo.rs:717 src/app/undo.rs:744
-#: src/app/undo.rs:771 src/app/undo.rs:787
+#: src/app/undo.rs:682 src/app/undo.rs:718 src/app/undo.rs:754
+#: src/app/undo.rs:789 src/app/undo.rs:813
 msgid "Nothing is known of where \"{}\" went"
 msgstr "Неизвестно, куда делся \"{}\""
 
-#: src/app/undo.rs:689 src/trash.rs:744
+#: src/app/undo.rs:690 src/trash.rs:744
 msgid "Something called \"{}\" is in its place already"
 msgstr "На его месте уже есть \"{}\""
 
-#: src/app/undo.rs:721
-msgid "\"{}\" is not a folder any more"
-msgstr "\"{}\" уже не папка"
-
-#: src/app/undo.rs:725
+#: src/app/undo.rs:724
 msgid "The folder \"{}\" is not empty any more"
 msgstr "Папка \"{}\" уже не пуста"
 
-#: src/app/undo.rs:733
+#: src/app/undo.rs:727
+msgid "\"{}\" is not a folder any more"
+msgstr "\"{}\" уже не папка"
+
+#: src/app/undo.rs:743
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] "Удалена {n} ссылка"
 msgstr[1] "Удалено {n} ссылки"
 msgstr[2] "Удалено {n} ссылок"
 
-#: src/app/undo.rs:749
+#: src/app/undo.rs:759
 msgid "\"{}\" is not a link any more"
 msgstr "\"{}\" — уже не ссылка"
 
-#: src/app/undo.rs:760
+#: src/app/undo.rs:773
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr "Ссылка \"{}\" оставлена: она ведёт не туда, куда вела созданная"
 
-#: src/app/undo.rs:777
+#: src/app/undo.rs:801
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
@@ -3160,7 +3166,7 @@ msgstr ""
 "Ссылка \"{}\" оставлена: исходный файл удалён или заменён, и данные могут "
 "остаться только в ней"
 
-#: src/app/undo.rs:810
+#: src/app/undo.rs:839
 msgid "Nothing is known of where \"{}\" was"
 msgstr "Неизвестно, где был \"{}\""
 
@@ -3220,11 +3226,11 @@ msgstr "сервер или диск не отвечает"
 msgid "Creating {}"
 msgstr "Создание {}"
 
-#: src/copy_manager.rs:389 src/copy_manager.rs:632
+#: src/copy_manager.rs:389 src/copy_manager.rs:639
 msgid "Flushing the buffer of {}"
 msgstr "Сброс буфера {}"
 
-#: src/copy_manager.rs:393 src/copy_manager.rs:617
+#: src/copy_manager.rs:393 src/copy_manager.rs:622
 msgid "Writing {}"
 msgstr "Запись {}"
 
@@ -3242,36 +3248,36 @@ msgstr ""
 msgid "The unfinished copy \"{}\" was not deleted: {}"
 msgstr "Недописанная копия \"{}\" не удалена: {}"
 
-#: src/copy_manager.rs:588 src/copy_manager.rs:894 src/copy_manager.rs:1840
+#: src/copy_manager.rs:588 src/copy_manager.rs:901 src/copy_manager.rs:1847
 #: src/copy_plan.rs:282 src/copy_plan.rs:451 src/merge.rs:193
 msgid "Metadata of {}"
 msgstr "Метаданные {}"
 
-#: src/copy_manager.rs:590
+#: src/copy_manager.rs:589
 msgid "Opening {}"
 msgstr "Открытие {}"
 
-#: src/copy_manager.rs:607
+#: src/copy_manager.rs:612
 msgid "Reading {}"
 msgstr "Чтение {}"
 
-#: src/copy_manager.rs:1258 src/copy_manager.rs:1380
+#: src/copy_manager.rs:1265 src/copy_manager.rs:1387
 msgid "Creating the directory {}"
 msgstr "Создание директории {}"
 
-#: src/copy_manager.rs:1404
+#: src/copy_manager.rs:1411
 msgid "Creating the symbolic link {}"
 msgstr "Создание симлинка {}"
 
-#: src/copy_manager.rs:1509
+#: src/copy_manager.rs:1516
 msgid "Replacing the folder {}"
 msgstr "Замена папки {}"
 
-#: src/copy_manager.rs:1510
+#: src/copy_manager.rs:1517
 msgid "Replacing the file {}"
 msgstr "Замена файла {}"
 
-#: src/copy_manager.rs:1525
+#: src/copy_manager.rs:1532
 msgid ""
 "\"{}\" was being put aside when the server or the disk stopped answering. If "
 "it is not in its place, it is beside it, under the name \"{}\"."
@@ -3279,7 +3285,7 @@ msgstr ""
 "Сервер или диск перестал отвечать, когда \"{}\" убирали в сторону. Если на "
 "прежнем месте его нет, он лежит рядом под именем \"{}\"."
 
-#: src/copy_manager.rs:1558
+#: src/copy_manager.rs:1565
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -3287,7 +3293,7 @@ msgstr ""
 "Старую папку \"{}\" не удалось удалить: она лежит рядом с новой под именем "
 "\"{}\" ({})"
 
-#: src/copy_manager.rs:1565
+#: src/copy_manager.rs:1572
 msgid ""
 "The old file \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
@@ -3295,7 +3301,7 @@ msgstr ""
 "Старый файл \"{}\" не удалось удалить: он лежит рядом с новым под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1607
+#: src/copy_manager.rs:1614
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
@@ -3303,7 +3309,7 @@ msgstr ""
 "Папка \"{}\" не возвращена на место: там теперь что-то другое, а старая "
 "лежит рядом под именем \"{}\""
 
-#: src/copy_manager.rs:1613
+#: src/copy_manager.rs:1620
 msgid ""
 "The file \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
@@ -3311,7 +3317,7 @@ msgstr ""
 "Файл \"{}\" не возвращён на место: там теперь что-то другое, а старый лежит "
 "рядом под именем \"{}\""
 
-#: src/copy_manager.rs:1636
+#: src/copy_manager.rs:1643
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -3319,7 +3325,7 @@ msgstr ""
 "Папку \"{}\" не удалось вернуть на место: старая лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1643
+#: src/copy_manager.rs:1650
 msgid ""
 "The file \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
@@ -3327,7 +3333,7 @@ msgstr ""
 "Файл \"{}\" не удалось вернуть на место: старый лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1657
+#: src/copy_manager.rs:1664
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
@@ -3335,7 +3341,7 @@ msgstr ""
 "Пока копировалась папка \"{}\", в ней появились другие файлы. Они лежат "
 "рядом, под именем \"{}\"."
 
-#: src/copy_manager.rs:1669
+#: src/copy_manager.rs:1676
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
@@ -3343,7 +3349,7 @@ msgstr ""
 "Недописанную копию \"{}\" не удалось удалить: она лежит рядом под именем \"{}"
 "\" ({})"
 
-#: src/copy_manager.rs:1787
+#: src/copy_manager.rs:1794
 msgid ""
 "\"{}\" was being moved when the server or the disk stopped answering. Look "
 "whether it is in its old place or in the new one: \"{}\"."
@@ -3895,7 +3901,11 @@ msgstr[2] "В корзине {n} элементов"
 msgid "The folder \"{}\" is no longer there"
 msgstr "Папки \"{}\" больше нет"
 
-#: src/gfile.rs:1469
+#: src/gfile.rs:1259
+msgid "it is not a regular file"
+msgstr "это не обычный файл"
+
+#: src/gfile.rs:1513
 msgid "\"{}\" could not be renamed, and is called \"{}\" now: {}"
 msgstr "Переименовать \"{}\" не удалось, и сейчас имя другое, \"{}\": {}"
 
@@ -4360,15 +4370,15 @@ msgstr "Источник и приёмник — одна и та же папк�
 msgid "A folder cannot be placed inside itself"
 msgstr "Нельзя поместить папку внутрь самой себя"
 
-#: src/within.rs:577
+#: src/within.rs:578
 msgid "Something else is in the place of \"{}\" now, and it was not touched"
 msgstr "На месте \"{}\" теперь что-то другое, и оно оставлено как есть"
 
-#: src/within.rs:580
+#: src/within.rs:581
 msgid "Something else is in its place now, and it was not touched"
 msgstr "На этом месте теперь что-то другое, и оно оставлено как есть"
 
-#: src/within.rs:608
+#: src/within.rs:609
 msgid ""
 "Another disk or a server is connected at \"{}\", and what is on it was not "
 "touched"
@@ -4376,7 +4386,7 @@ msgstr ""
 "В \"{}\" подключён другой диск или сервер, и всё, что на нём, оставлено как "
 "есть"
 
-#: src/within.rs:618
+#: src/within.rs:619
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

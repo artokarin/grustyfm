@@ -1209,13 +1209,54 @@ fn cancelled() -> gio::Cancellable {
     cancellable
 }
 
+/// Opens the file at `path`, a link followed, for reading. Only a regular one: see [`open_file`].
 pub fn read<'a>(path: &Path, cancellable: &'a gio::Cancellable) -> io::Result<Reader<'a>> {
     let far = is_far(path);
     let opened = reach_known(path, far, cancellable, |file, cancellable| {
-        file.read(Some(cancellable)).map(Loose)
+        match file.path().filter(|_| file.is_native()) {
+            Some(path) => open_file(&path, cancellable),
+            None => file.read(Some(cancellable)),
+        }
+        .map(Loose)
     })?;
     let stream = Some(opened.take());
     Ok(Reader { stream, far, block: AlignedBuffer::default(), cancellable })
+}
+
+/// Opens the file the system has at `path` — if it is a regular one, which it may have been a
+/// moment ago and not be now. A FIFO in its place has whoever opens it wait for a writer, for ever
+/// and past any cancellation, and a device never comes to an end.
+///
+/// What is there is taken hold of first, which opens nothing and waits for nobody (`O_PATH`), and
+/// that very thing is opened then, whatever has come to the path meanwhile. Not by opening it
+/// without waiting (`O_NONBLOCK`), as a search does: a file that Samba has lent to a client is
+/// refused so, where it is to be waited for until the client has let go of it.
+fn open_file(
+    path: &Path,
+    cancellable: &gio::Cancellable,
+) -> Result<gio::FileInputStream, glib::Error> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let held = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(path);
+    let held = held.map_err(|error| from_io(&error))?;
+    let kind = held.metadata().map_err(|error| from_io(&error))?.file_type();
+    if !kind.is_file() && !kind.is_dir() {
+        return Err(not_a_file());
+    }
+    let itself = format!("/proc/self/fd/{}", held.as_raw_fd());
+    let opened = gio::File::for_path(&itself).read(Some(cancellable));
+    // GIO names the file in what it says.
+    opened.map_err(|error| match error.kind::<gio::IOErrorEnum>() {
+        Some(code) => {
+            glib::Error::new(code, &error.message().replace(&itself, &path.to_string_lossy()))
+        }
+        None => error,
+    })
+}
+
+/// That what was to be read has no contents to read: it is no regular file, or not any more.
+pub fn not_a_file() -> glib::Error {
+    glib::Error::new(gio::IOErrorEnum::NotRegularFile, &tr!("it is not a regular file"))
 }
 
 /// A file opened for writing. A far away one is written aside, as it is read ([`Reader`]).
@@ -1998,12 +2039,56 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
             later.cancel();
         });
-        let error = read(&fifo, &cancellable).err().expect("a FIFO nobody writes to was opened");
+        let opened = fifo.clone();
+        let error = reach(true, &cancellable, move |_| std::fs::File::open(opened)).err();
+        let error = error.expect("a FIFO nobody writes to was opened");
         assert!(is_cancelled(&error), "{error}");
         assert!(exists(&fifo, &never()));
 
         // It ends after all, so that the test leaves no thread behind in it.
         drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    }
+
+    /// A pipe where a file was a moment ago is neither waited for nor read, near or far away; and
+    /// what refuses to be opened is named by its own name.
+    #[test]
+    fn a_pipe_is_not_opened_as_a_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp();
+        let fifo = dir.path().join("fifo");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: the path ends in a NUL.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&fifo, &link).unwrap();
+
+        // On a thread of its own, so that a wait for ever fails the test rather than hangs it.
+        let refused = |path: &Path, far: bool| {
+            let (path, folder) = (path.to_path_buf(), dir.path().to_path_buf());
+            let (sender, answer) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _far = far.then(|| crate::mounts::pretended::mounted_at(&folder));
+                let error = read(&path, &never()).err().map(|error| gio_code(&error));
+                sender.send(error).ok();
+            });
+            answer.recv_timeout(std::time::Duration::from_secs(5)).expect("the pipe was waited for")
+        };
+        for (path, far) in [(&fifo, false), (&fifo, true), (&link, false)] {
+            assert_eq!(refused(path, far), Some(Some(gio::IOErrorEnum::NotRegularFile)), "{far}");
+        }
+
+        let closed = dir.path().join("closed");
+        std::fs::write(&closed, b"x").unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root may read it all the same.
+        if let Err(error) = read(&closed, &never()) {
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            assert!(!error.to_string().contains("/proc/"), "{error}");
+        }
+        assert_eq!(
+            read(&dir.path().join("gone"), &never()).err().unwrap().kind(),
+            io::ErrorKind::NotFound
+        );
     }
 
     /// A stream is read, written and closed aside as it is directly, block by block.

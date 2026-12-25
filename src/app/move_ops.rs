@@ -2119,7 +2119,7 @@ mod tests {
             &order[2],
             &progress,
             || {},
-            |stop_here| move_copying(&item, &progress, stop_here),
+            || move_copying(&item, &progress, &|| {}),
         );
 
         assert!(matches!(outcome, MoveOutcome::Cancelled));
@@ -2171,7 +2171,7 @@ mod tests {
             &tree.join("c.txt"),
             &progress,
             || {},
-            |stop_here| move_copying(&replacing(&tree, &dest), &progress, stop_here),
+            || move_copying(&replacing(&tree, &dest), &progress, &|| {}),
         );
 
         assert!(matches!(outcome, MoveOutcome::Cancelled));
@@ -2193,7 +2193,7 @@ mod tests {
             &order_of(&tree, &dest)[2],
             &progress,
             || {},
-            |stop_here| move_copying(&item, &progress, stop_here),
+            || move_copying(&item, &progress, &|| {}),
         );
 
         assert_eq!(run.tally.parts.len(), 1);

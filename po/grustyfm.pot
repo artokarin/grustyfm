@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-24 21:32+0300\n"
+"POT-Creation-Date: 2026-12-25 11:49+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -79,7 +79,7 @@ msgstr ""
 msgid "Invert Marks"
 msgstr ""
 
-#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:55
+#: src/app/app_window.blp:53 src/app/shortcuts.rs:113 src/app/undo.rs:56
 msgid "Undo"
 msgstr ""
 
@@ -622,7 +622,7 @@ msgid "Edit as the administrator"
 msgstr ""
 
 #: src/app/context_menu.rs:211 src/app/delete_ops.rs:237
-#: src/app/shortcuts.rs:108 src/app/undo.rs:473
+#: src/app/shortcuts.rs:108 src/app/undo.rs:474
 msgid "Delete"
 msgstr ""
 
@@ -704,7 +704,7 @@ msgstr ""
 #: src/app/merge_question.rs:145 src/app/move_ops.rs:832
 #: src/app/permissions.rs:625 src/app/replace_dialog.rs:104
 #: src/app/search_dialog.rs:306 src/app/transfer_dialog.rs:298
-#: src/app/undo.rs:474 src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
+#: src/app/undo.rs:475 src/file_panel/connect.rs:327 src/file_panel/dnd.rs:669
 #: src/file_panel/volumes.rs:1070
 msgid "Cancel"
 msgstr ""
@@ -1547,7 +1547,7 @@ msgid_plural "Moving {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:922 src/copy_manager.rs:1829
+#: src/app/move_ops.rs:922 src/copy_manager.rs:1836
 msgid "Moving {} to {}"
 msgstr ""
 
@@ -1799,7 +1799,7 @@ msgstr ""
 msgid "\"{}\" cannot be changed here"
 msgstr ""
 
-#: src/app/permissions.rs:473 src/app/undo.rs:104 src/file_panel/address.rs:467
+#: src/app/permissions.rs:473 src/app/undo.rs:105 src/file_panel/address.rs:467
 #: src/remote.rs:607
 msgid "Could not act as the administrator: {}"
 msgstr ""
@@ -2768,45 +2768,45 @@ msgstr ""
 msgid "Not needed here: on one disk the files are only renamed"
 msgstr ""
 
-#: src/app/undo.rs:72
+#: src/app/undo.rs:73
 msgid "Nothing to undo"
 msgstr ""
 
-#: src/app/undo.rs:111
+#: src/app/undo.rs:112
 msgid "Another undo is still running"
 msgstr ""
 
-#: src/app/undo.rs:117
+#: src/app/undo.rs:118
 msgid "Rename undone"
 msgstr ""
 
-#: src/app/undo.rs:121
+#: src/app/undo.rs:122
 msgid "The new folder is removed"
 msgstr ""
 
-#: src/app/undo.rs:131
+#: src/app/undo.rs:132
 msgid "{n} item put back from the wastebasket"
 msgid_plural "{n} items put back from the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:141
+#: src/app/undo.rs:142
 msgid "{n} item put back into the wastebasket"
 msgid_plural "{n} items put back into the wastebasket"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:203 src/app/undo.rs:368
+#: src/app/undo.rs:204 src/app/undo.rs:369
 msgid "Undo error"
 msgstr ""
 
-#: src/app/undo.rs:227
+#: src/app/undo.rs:228
 msgid ""
 "The folder \"{}\" stays where it is: the move merged it into the one that "
 "was there"
 msgstr ""
 
-#: src/app/undo.rs:231
+#: src/app/undo.rs:232
 msgid ""
 "{n} folder stays where it is: the move merged it into the one that was there"
 msgid_plural ""
@@ -2815,65 +2815,65 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:297
+#: src/app/undo.rs:298
 msgid "Checking whether the copies have been changed..."
 msgstr ""
 
-#: src/app/undo.rs:341
+#: src/app/undo.rs:342
 msgid ""
 "The folder \"{}\" is kept: something in it has been changed since it was "
 "copied"
 msgstr ""
 
-#: src/app/undo.rs:345
+#: src/app/undo.rs:346
 msgid "The copy \"{}\" is kept: it has been changed since it was made"
 msgstr ""
 
-#: src/app/undo.rs:349
+#: src/app/undo.rs:350
 msgid "{n} copy is kept: it has been changed since it was made"
 msgid_plural "{n} copies are kept: they have been changed since they were made"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:360
+#: src/app/undo.rs:361
 msgid ""
 "\"{}\" is kept: whether it has been changed since it was copied could not be "
 "checked: {}"
 msgstr ""
 
-#: src/app/undo.rs:387
+#: src/app/undo.rs:388
 msgid "The copy \"{}\" is not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:391
+#: src/app/undo.rs:392
 msgid "The copies are not there any more, so there is nothing to take away"
 msgstr ""
 
-#: src/app/undo.rs:416
+#: src/app/undo.rs:417
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They will be moved to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:419
+#: src/app/undo.rs:420
 msgid ""
 "Whether the copies have been changed since they were made is not known: "
 "nothing was noted of them then. They are on a server and will be deleted "
 "permanently, without going to the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:422
+#: src/app/undo.rs:423
 msgid ""
 "The copies are on a server and will be deleted permanently, without going to "
 "the wastebasket."
 msgstr ""
 
-#: src/app/undo.rs:452
+#: src/app/undo.rs:453
 msgid ""
 "\"{}\" stays as it is: the copy replaced what was there, or merged into it"
 msgstr ""
 
-#: src/app/undo.rs:456
+#: src/app/undo.rs:457
 msgid ""
 "{n} item stays as it is: the copy replaced what was there, or merged into it"
 msgid_plural ""
@@ -2882,80 +2882,80 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:472
+#: src/app/undo.rs:473
 msgid "Undo the copy?"
 msgstr ""
 
-#: src/app/undo.rs:473
+#: src/app/undo.rs:474
 msgid "Move to Wastebasket"
 msgstr ""
 
-#: src/app/undo.rs:519
+#: src/app/undo.rs:520
 msgid "Renaming \"{}\" back to \"{}\""
 msgstr ""
 
-#: src/app/undo.rs:520
+#: src/app/undo.rs:521
 msgid "Deleting the link \"{}\""
 msgstr ""
 
-#: src/app/undo.rs:522
+#: src/app/undo.rs:523
 msgid "Deleting {n} link"
 msgid_plural "Deleting {n} links"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:524 src/app/wastebasket.rs:78
+#: src/app/undo.rs:525 src/app/wastebasket.rs:78
 msgid "Restoring \"{}\""
 msgstr ""
 
-#: src/app/undo.rs:525 src/app/wastebasket.rs:79
+#: src/app/undo.rs:526 src/app/wastebasket.rs:79
 msgid "Restoring {n} item"
 msgid_plural "Restoring {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:666
+#: src/app/undo.rs:667
 msgid "\"{}\" is not there any more"
 msgstr ""
 
-#: src/app/undo.rs:681 src/app/undo.rs:717 src/app/undo.rs:744
-#: src/app/undo.rs:771 src/app/undo.rs:787
+#: src/app/undo.rs:682 src/app/undo.rs:718 src/app/undo.rs:754
+#: src/app/undo.rs:789 src/app/undo.rs:813
 msgid "Nothing is known of where \"{}\" went"
 msgstr ""
 
-#: src/app/undo.rs:689 src/trash.rs:744
+#: src/app/undo.rs:690 src/trash.rs:744
 msgid "Something called \"{}\" is in its place already"
 msgstr ""
 
-#: src/app/undo.rs:721
-msgid "\"{}\" is not a folder any more"
-msgstr ""
-
-#: src/app/undo.rs:725
+#: src/app/undo.rs:724
 msgid "The folder \"{}\" is not empty any more"
 msgstr ""
 
-#: src/app/undo.rs:733
+#: src/app/undo.rs:727
+msgid "\"{}\" is not a folder any more"
+msgstr ""
+
+#: src/app/undo.rs:743
 msgid "{n} link removed"
 msgid_plural "{n} links removed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/undo.rs:749
+#: src/app/undo.rs:759
 msgid "\"{}\" is not a link any more"
 msgstr ""
 
-#: src/app/undo.rs:760
+#: src/app/undo.rs:773
 msgid "The link \"{}\" is kept: it leads elsewhere than the one that was made"
 msgstr ""
 
-#: src/app/undo.rs:777
+#: src/app/undo.rs:801
 msgid ""
 "The link \"{}\" is kept: the original file was deleted or replaced, and the "
 "data may be left only in this link"
 msgstr ""
 
-#: src/app/undo.rs:810
+#: src/app/undo.rs:839
 msgid "Nothing is known of where \"{}\" was"
 msgstr ""
 
@@ -3015,11 +3015,11 @@ msgstr ""
 msgid "Creating {}"
 msgstr ""
 
-#: src/copy_manager.rs:389 src/copy_manager.rs:632
+#: src/copy_manager.rs:389 src/copy_manager.rs:639
 msgid "Flushing the buffer of {}"
 msgstr ""
 
-#: src/copy_manager.rs:393 src/copy_manager.rs:617
+#: src/copy_manager.rs:393 src/copy_manager.rs:622
 msgid "Writing {}"
 msgstr ""
 
@@ -3034,90 +3034,90 @@ msgstr ""
 msgid "The unfinished copy \"{}\" was not deleted: {}"
 msgstr ""
 
-#: src/copy_manager.rs:588 src/copy_manager.rs:894 src/copy_manager.rs:1840
+#: src/copy_manager.rs:588 src/copy_manager.rs:901 src/copy_manager.rs:1847
 #: src/copy_plan.rs:282 src/copy_plan.rs:451 src/merge.rs:193
 msgid "Metadata of {}"
 msgstr ""
 
-#: src/copy_manager.rs:590
+#: src/copy_manager.rs:589
 msgid "Opening {}"
 msgstr ""
 
-#: src/copy_manager.rs:607
+#: src/copy_manager.rs:612
 msgid "Reading {}"
 msgstr ""
 
-#: src/copy_manager.rs:1258 src/copy_manager.rs:1380
+#: src/copy_manager.rs:1265 src/copy_manager.rs:1387
 msgid "Creating the directory {}"
 msgstr ""
 
-#: src/copy_manager.rs:1404
+#: src/copy_manager.rs:1411
 msgid "Creating the symbolic link {}"
 msgstr ""
 
-#: src/copy_manager.rs:1509
+#: src/copy_manager.rs:1516
 msgid "Replacing the folder {}"
 msgstr ""
 
-#: src/copy_manager.rs:1510
+#: src/copy_manager.rs:1517
 msgid "Replacing the file {}"
 msgstr ""
 
-#: src/copy_manager.rs:1525
+#: src/copy_manager.rs:1532
 msgid ""
 "\"{}\" was being put aside when the server or the disk stopped answering. If "
 "it is not in its place, it is beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1558
+#: src/copy_manager.rs:1565
 msgid ""
 "The old folder \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1565
+#: src/copy_manager.rs:1572
 msgid ""
 "The old file \"{}\" could not be deleted: it is beside the new one, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1607
+#: src/copy_manager.rs:1614
 msgid ""
 "The folder \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1613
+#: src/copy_manager.rs:1620
 msgid ""
 "The file \"{}\" was not put back: something else is in its place now, and "
 "the old one is beside it, under the name \"{}\""
 msgstr ""
 
-#: src/copy_manager.rs:1636
+#: src/copy_manager.rs:1643
 msgid ""
 "The folder \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1643
+#: src/copy_manager.rs:1650
 msgid ""
 "The file \"{}\" could not be put back: the old one is beside it, under the "
 "name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1657
+#: src/copy_manager.rs:1664
 msgid ""
 "While the folder \"{}\" was being copied, other files turned up in it. They "
 "are beside it, under the name \"{}\"."
 msgstr ""
 
-#: src/copy_manager.rs:1669
+#: src/copy_manager.rs:1676
 msgid ""
 "The unfinished copy of \"{}\" could not be deleted: it is beside it, under "
 "the name \"{}\" ({})"
 msgstr ""
 
-#: src/copy_manager.rs:1787
+#: src/copy_manager.rs:1794
 msgid ""
 "\"{}\" was being moved when the server or the disk stopped answering. Look "
 "whether it is in its old place or in the new one: \"{}\"."
@@ -3645,7 +3645,11 @@ msgstr[1] ""
 msgid "The folder \"{}\" is no longer there"
 msgstr ""
 
-#: src/gfile.rs:1469
+#: src/gfile.rs:1259
+msgid "it is not a regular file"
+msgstr ""
+
+#: src/gfile.rs:1513
 msgid "\"{}\" could not be renamed, and is called \"{}\" now: {}"
 msgstr ""
 
@@ -4093,21 +4097,21 @@ msgstr ""
 msgid "A folder cannot be placed inside itself"
 msgstr ""
 
-#: src/within.rs:577
+#: src/within.rs:578
 msgid "Something else is in the place of \"{}\" now, and it was not touched"
 msgstr ""
 
-#: src/within.rs:580
+#: src/within.rs:581
 msgid "Something else is in its place now, and it was not touched"
 msgstr ""
 
-#: src/within.rs:608
+#: src/within.rs:609
 msgid ""
 "Another disk or a server is connected at \"{}\", and what is on it was not "
 "touched"
 msgstr ""
 
-#: src/within.rs:618
+#: src/within.rs:619
 msgid ""
 "The folder \"{}\" has been replaced by something else meanwhile; what is in "
 "its place was not touched"

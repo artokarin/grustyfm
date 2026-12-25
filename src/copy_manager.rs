@@ -586,8 +586,13 @@ fn copy_file(
     // what it points at.
     let source_info = gfile::query(source_path, true, cancellable)
         .read_ctx(|| tr!("Metadata of {}", format_path_for_display(source_path)))?;
-    let mut reader = gfile::read(source_path, cancellable)
-        .read_ctx(|| tr!("Opening {}", format_path_for_display(source_path)))?;
+    let opening = || tr!("Opening {}", format_path_for_display(source_path));
+    // A pipe that has come to its place would be waited for by a server and an administrator's
+    // backend too, where opening it does not tell ([`gfile::read`]).
+    if source_info.kind != Kind::File {
+        return Err(FmError::unreadable(gfile::to_io(gfile::not_a_file()), opening()));
+    }
+    let mut reader = gfile::read(source_path, cancellable).read_ctx(opening)?;
 
     let mut destination = Destination::open(target_path, mode, over, cleanup, cancellable)?;
     let mut pace = test_pace().map(Pace::new);
@@ -616,6 +621,8 @@ fn copy_file(
         on_wait(None);
         written.io_ctx(|| tr!("Writing {}", format_path_for_display(target_path)))?;
         on_bytes_copied(bytes_read as u64);
+        #[cfg(test)]
+        halfway::reached(source_path);
         if let Some(pace) = pace.as_mut()
             && !pace.wait(bytes_read as u64, &is_cancelled)
         {
@@ -2052,6 +2059,40 @@ pub(crate) fn made_by(
         .collect()
 }
 
+/// Something done while a copy is in the middle of a file, its first block written and the end of
+/// it not come to: for the tests that have the tree changed between the steps of an operation.
+#[cfg(test)]
+pub(crate) mod halfway {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    type Then = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static THEN: RefCell<Vec<(PathBuf, Then)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Does `work`, and `then` as a copy made by it on this thread is halfway through the file
+    /// `source`, which is not to be empty.
+    pub fn through<T>(source: &Path, then: impl FnOnce() + 'static, work: impl FnOnce() -> T) -> T {
+        THEN.with_borrow_mut(|waiting| waiting.push((source.to_path_buf(), Box::new(then))));
+        let came = work();
+        let left = THEN.take();
+        assert!(left.is_empty(), "the copy never came to {:?}", left[0].0);
+        came
+    }
+
+    pub(super) fn reached(source: &Path) {
+        let then = THEN.with_borrow_mut(|waiting| {
+            let at = waiting.iter().position(|(file, _)| file == source)?;
+            Some(waiting.remove(at).1)
+        });
+        if let Some(then) = then {
+            then();
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -2998,6 +3039,35 @@ pub(crate) mod tests {
         let closed = std::fs::Permissions::from_mode(0o000);
         std::fs::set_permissions(tree.join("closed.txt"), closed).unwrap();
         (tree, make_temp_dir(tmp, "dst"))
+    }
+
+    /// A pipe that has come to the place of a file since the plan was made is not waited for:
+    /// nothing but its writer would have ended that, "Cancel" least of all. It cannot be read, as
+    /// any other such file.
+    #[test]
+    fn a_pipe_in_the_place_of_a_file_is_not_waited_for() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tree = make_temp_dir(&make_temp_dir(tmp.path(), "src"), "tree");
+        let file = make_temp_file(&tree, "a.txt", b"12");
+        let dst = make_temp_dir(tmp.path(), "dst");
+
+        let (sender, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let reporter = MultiFileProgressReporter::detached();
+            let ran = copy_reported(&[tree], &dst, &Answers::default(), &reporter, || {
+                std::fs::remove_file(&file).unwrap();
+                let name = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
+                // SAFETY: a path that ends in a zero, alive for the call.
+                assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+            });
+            sender.send((ran.result.unwrap_err(), entries(&dst.join("tree")))).ok();
+        });
+
+        let waited = std::time::Duration::from_secs(5);
+        let (error, there) = answer.recv_timeout(waited).expect("the pipe was waited for");
+        assert!(error.is_unreadable(), "{error:?}");
+        assert!(there.is_empty(), "{there:?}");
     }
 
     /// One file nobody may read stopped the copy, and everything after it was not copied. The
@@ -4373,51 +4443,27 @@ pub(crate) mod tests {
         sources: &[PathBuf],
         folder: &Path,
         answers: &Answers,
-        meanwhile: impl FnOnce() + Send,
+        meanwhile: impl FnOnce() + 'static,
     ) -> Ran {
         let reporter = MultiFileProgressReporter::detached();
-        stopped_at(file, &reporter, meanwhile, |wait_at_the_file| {
-            copy_reported(sources, folder, answers, &reporter, wait_at_the_file)
-        })
+        let copy = || copy_reported(sources, folder, answers, &reporter, || {});
+        stopped_at(file, &reporter, meanwhile, copy)
     }
 
-    /// Does `work`, a copy, and stops it while it reads `file`, having run `meanwhile`. The
-    /// file is a FIFO once `work` has called what it is given, with its plan made: the copy
-    /// waits there for as long as it takes, so whatever the machine, it is stopped in the
-    /// middle of that file.
+    /// Does `work`, a copy with `reporter`, and stops it in the middle of `file`, having run
+    /// `meanwhile`.
     pub(crate) fn stopped_at<T>(
         file: &Path,
         reporter: &MultiFileProgressReporter,
-        meanwhile: impl FnOnce() + Send,
-        work: impl FnOnce(&dyn Fn()) -> T,
+        meanwhile: impl FnOnce() + 'static,
+        work: impl FnOnce() -> T,
     ) -> T {
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-        let wait_at_the_file = || {
-            std::fs::remove_file(file).unwrap();
-            let name = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
-            // SAFETY: a path that ends in a zero, alive for the call.
-            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let reporter = reporter.clone();
+        let then = move || {
+            meanwhile();
+            reporter.cancel();
         };
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                let started = std::time::Instant::now();
-                // Refused for as long as nobody reads it.
-                let _writer = loop {
-                    let mut options = std::fs::File::options();
-                    match options.write(true).custom_flags(libc::O_NONBLOCK).open(file) {
-                        Ok(writer) if writer.metadata().unwrap().file_type().is_fifo() => {
-                            break writer;
-                        }
-                        _ => assert!(started.elapsed().as_secs() < 20, "the file was never read"),
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                };
-                meanwhile();
-                reporter.cancel();
-            });
-            work(&wait_at_the_file)
-        })
+        halfway::through(file, then, work)
     }
 
     /// Stopped on the second folder: the first is the new one, whole, the second the old one,
