@@ -1582,24 +1582,27 @@ class App:
             time.sleep(0.1)
         time.sleep(0.3)
 
-    def drag(self, start, end, button=display.BUTTON_LEFT, mods=()):
+    def drag(self, start, end, button=display.BUTTON_LEFT, mods=(), over=(), steps=20):
         """Drags with the mouse from `start` to `end`, screen points, through the display:
         down, across in steps past GTK's threshold, a moment over the target, up. `mods`
-        are held throughout, as a user holds Shift to move."""
+        are held throughout, as a user holds Shift to move. `over` is more points to go by on
+        the way, with a moment over each; in one step the pointer is there at once, and moves no
+        more."""
         self._display.move(*start)
         time.sleep(0.2)
         for mod in mods:
             self._display.key(MODIFIER[mod], True)
         self._display.button(button, True)
         time.sleep(0.1)
-        steps = 20
-        for step in range(1, steps + 1):
-            self._display.move(
-                int(start[0] + (end[0] - start[0]) * step / steps),
-                int(start[1] + (end[1] - start[1]) * step / steps),
-            )
-            time.sleep(0.03)
-        time.sleep(0.5)
+        for target in (*over, end):
+            for step in range(1, steps + 1):
+                self._display.move(
+                    int(start[0] + (target[0] - start[0]) * step / steps),
+                    int(start[1] + (target[1] - start[1]) * step / steps),
+                )
+                time.sleep(0.03)
+            time.sleep(0.5)
+            start = target
         self._display.button(button, False)
         for mod in reversed(mods):
             self._display.key(MODIFIER[mod], False)

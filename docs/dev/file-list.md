@@ -266,6 +266,18 @@ What a panel shows and what is done in it: columns, sorting, the cursor and the 
     mounted by its mount point (`mounts::far_point`), and only two places on this machine's
     disks by their device — the folder's where a link to it leads, since that is where the
     files go. `drop_action` is pure.
+  - **On Wayland a hover does not go by what the drop says is offered** (`offered_to_a_hover`).
+    There that is all the source offers only until the first answer, and from then on what the
+    compositor made of the answer, one action (`wl_data_offer.action`, seen with `WAYLAND_DEBUG`):
+    the first place's action stayed for the rest of the drag. With `by-location`, a file led over
+    its own disk and let go on another was moved there, and another program's was never moved, a
+    copy being the answer while its drag is still being read. So a hover chooses from all the
+    source has shown to offer, and the keys are left to the compositor, which puts them before the
+    answer; the drop goes by what it came to. The answer is given again as soon as what the drag
+    carries has been read: the pointer may be standing still by then. On X11 the source itself
+    says what the keys leave, at every move, and that is what a hover goes by. The
+    compositor's word is one round trip old: a file let go in the very moment of crossing onto
+    another disk goes as it would have a moment before.
   - **Another program is told that its files were copied, whatever is done with them**
     (`answer_a_copy`). Told of a move, a source deletes what it gave — GTK's contract
     (`drag-end` with `delete_data`): whoever took the files has them by then. Here the move is

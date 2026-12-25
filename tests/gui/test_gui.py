@@ -26,6 +26,7 @@ import urllib.parse
 import pytest
 
 from disks import two_sticks
+from display import kind as display_kind
 from driver import (
     App, DIALOG_DEPTH, GLib, MENU_DEPTH, POPOVER_DEPTH, REPO_ROOT, SEARCH_RUNNING, TEST_DATA_HOME, Timeout,
     build_real_locale, complaints, gone, gvfs_dir, has_action, keyboard_supported, role_of,
@@ -7047,6 +7048,60 @@ def test_the_setting_moves_a_drop_within_a_disk():
         app.drag(app.row_point(geometry, "alpha.txt"), app.empty_point(geometry, side=1))
         _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing was moved")
         assert not os.path.exists(os.path.join(app.home, "alpha.txt"))
+
+
+@NEEDS_KEYBOARD
+def test_a_drop_goes_by_where_it_is_let_go_and_not_by_the_places_on_the_way():
+    """On Wayland the compositor says back what the first place came to, and every place after it
+    was taken for the same: a file led over a folder of another disk and let go on its own was
+    copied, and one led the other way was moved off its disk."""
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as another_disk:
+        listing = dict(DND_LISTING, links={"dest/far": another_disk})
+        with App(**listing, settings={"drop-action": "'by-location'"}) as app:
+            geometry = _measure_and_open_dest(app)
+            far = app.row_point(geometry, "far", side=1)
+            here = app.empty_point(geometry, side=1)
+            app.drag(app.row_point(geometry, "alpha.txt"), here, over=[far])
+            _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing reached the folder")
+            app.wait_for_operations_done()
+            assert not app.exists("alpha.txt"), "copied, and within one disk"
+
+            far = app.row_point(geometry, "far", side=1)
+            here = app.empty_point(geometry, side=1)
+            app.drag(app.row_point(geometry, "beta.txt"), far, over=[here])
+            _wait_until(lambda: _in_dest(app, "far/beta.txt"), "nothing reached the other disk")
+            app.wait_for_operations_done()
+            assert app.exists("beta.txt"), "moved, and onto another disk"
+
+
+@NEEDS_KEYBOARD
+def test_the_setting_moves_a_file_of_another_program_within_a_disk_too():
+    """What such a drag carries takes a moment to read. The panel said "a copy" until then, and
+    on Wayland a copy it stayed. With Ctrl held it is one all the same."""
+    with App(**DND_LISTING, settings={"drop-action": "'by-location'"}) as app:
+        geometry = _measure_and_open_dest(app)
+        there = app.empty_point(geometry, side=1)
+        with app.another_program("alpha.txt") as (point, heard):
+            app.drag(point, there)
+            _wait_until(lambda: _in_dest(app, "alpha.txt"), "nothing reached the folder")
+            app.wait_for_operations_done()
+            assert not app.exists("alpha.txt"), "copied, and within one disk"
+            _wait_until(heard, "the other program's drag never ended")
+            assert heard() == ["kept"]
+        # The pointer is there before what the drag carries has been read, and then stands still —
+        # on X11 after one move more, without which GTK's source does not find the window.
+        with app.another_program("gamma.log") as (point, _):
+            begun = (point[0] + 30, point[1])
+            found = [(there[0] - 5, there[1])] if display_kind() == "x11" else []
+            app.drag(point, there, over=[begun, *found], steps=1)
+            _wait_until(lambda: _in_dest(app, "gamma.log"), "nothing reached the folder")
+            app.wait_for_operations_done()
+            assert not app.exists("gamma.log"), "copied, let go where it came in"
+        with app.another_program("beta.txt") as (point, _):
+            app.drag(point, there, mods=["ctrl"])
+            _wait_until(lambda: _in_dest(app, "beta.txt"), "nothing reached the folder")
+            app.wait_for_operations_done()
+            assert app.exists("beta.txt"), "moved, with Ctrl held"
 
 
 @NEEDS_KEYBOARD

@@ -29,6 +29,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use tr::tr;
 
 use crate::file_entry::Named;
@@ -163,6 +164,8 @@ struct Hovered {
     /// The drag they are for, by its `gdk::Drop`, held weakly: once it is gone, a new one
     /// at the same address is still another drag.
     drop: glib::WeakRef<gdk::Drop>,
+    /// What its source offers, as far as it has shown ([`offered_to_a_hover`]).
+    offered: Option<gdk::DragAction>,
     /// Calls off what is still asked for that drag.
     asking: gio::Cancellable,
     places: HashMap<PathBuf, Seen>,
@@ -177,6 +180,7 @@ impl Hovered {
         }
         self.asking.cancel();
         self.drop.set(Some(drop));
+        self.offered = None;
         self.asking = gio::Cancellable::new();
         self.places.clear();
         // Nor once this one is over, let go or taken elsewhere: with the last reference to it.
@@ -186,6 +190,27 @@ impl Hovered {
             move || asking.cancel()
         ));
     }
+}
+
+/// What a hover chooses from: all that the source of `drop` offers, whatever was answered so far.
+///
+/// On X11 the drop itself says so at every moment, less what the keys rule out. On Wayland it does
+/// until the first answer: what it says from then on is what the compositor made of that answer,
+/// a single action. Taken for all there was, the action of the first place stayed for the rest of
+/// the drag: a file led over its own disk and let go on another was moved there, and one of
+/// another program's was only ever copied, a copy being the answer while its drag is still being
+/// read. So what it has shown is put together, all of it being shown whenever nothing is
+/// answered. The keys are none of a hover's business there: the compositor puts them before our
+/// answer, and what it came to is what the drop goes by.
+fn offered_to_a_hover(drop: &gdk::Drop) -> gdk::DragAction {
+    let shown = drop.actions();
+    if !drop.display().backend().is_wayland() {
+        return shown;
+    }
+    HOVERED.with_borrow_mut(|hovered| {
+        hovered.turn_to(drop);
+        *hovered.offered.insert(hovered.offered.map_or(shown, |before| before | shown))
+    })
 }
 
 /// What `place` comes to for `drop`, the drag carrying `sources`. Asked of a place for the
@@ -227,9 +252,9 @@ fn hover_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFact
 /// anything is written — a transfer with no dialog together with its items
 /// ([`crate::transfer_look`]), the dialog as it judges its path. Asked here, on the main thread,
 /// a quick drop onto a server that had stopped answering froze the window.
-fn drop_facts(drop: Option<&gdk::Drop>, sources: &[PathBuf], place: &Path) -> PlaceFacts {
+fn drop_facts(drop: &gdk::Drop, sources: &[PathBuf], place: &Path) -> PlaceFacts {
     let seen = HOVERED.with_borrow(|hovered| {
-        if drop.is_none() || hovered.drop.upgrade().as_ref() != drop {
+        if hovered.drop.upgrade().as_ref() != Some(drop) {
             return None;
         }
         hovered.places.get(place).copied()
@@ -246,12 +271,50 @@ fn taken() -> gdk::DragAction {
 }
 
 /// Where files may be dropped: read as soon as the drag comes over it, so that a place it may not
-/// go is refused while it hovers, not after it was let go.
-fn drop_target() -> gtk::DropTarget {
+/// go is refused while it hovers, not after it was let go. `hover` marks the place at a point and
+/// says what a drop there would do.
+fn drop_target(
+    hover: impl Fn(&gtk::DropTarget, f64, f64) -> gdk::DragAction + 'static,
+) -> gtk::DropTarget {
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), taken());
     target.set_preload(true);
-    // What [`answer_a_copy`] left for one drop is over with it.
-    target.connect_current_drop_notify(|target| target.set_actions(taken()));
+    let hover = Rc::new(hover);
+    // Where the drag was answered last, while it is here.
+    let answered = Rc::new(Cell::new(None));
+    let over = glib::clone!(
+        #[strong]
+        hover,
+        #[strong]
+        answered,
+        move |target: &gtk::DropTarget, x: f64, y: f64| {
+            answered.set(Some((x, y)));
+            hover(target, x, y)
+        }
+    );
+    // As it comes in, too: GTK's own answer to that is a copy, wherever it is.
+    target.connect_enter(over.clone());
+    target.connect_motion(over);
+    // What another program's drag carries has just been read: answered anew, for the pointer may
+    // not move again before it lets go.
+    target.connect_value_notify(glib::clone!(
+        #[strong]
+        answered,
+        move |target| {
+            let (Some(drop), Some((x, y))) = (target.current_drop(), answered.get()) else {
+                return;
+            };
+            if target.value().is_some() {
+                let action = hover(target, x, y);
+                let any_of = if action.is_empty() { action } else { target.actions() };
+                drop.status(any_of, action);
+            }
+        }
+    ));
+    target.connect_current_drop_notify(move |target| {
+        answered.set(None);
+        // What [`answer_a_copy`] left for one drop is over with it.
+        target.set_actions(taken());
+    });
     target
 }
 
@@ -384,8 +447,7 @@ impl FilePanel {
         }
         self.install_drop_menu_actions();
 
-        let target = drop_target();
-        target.connect_motion(glib::clone!(
+        let target = drop_target(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             #[upgrade_or]
@@ -496,16 +558,16 @@ impl FilePanel {
     }
 
     /// What a drop of `sources` at `place` comes to, or nothing where it may not go: into
-    /// itself, where the files already are, into an archive. `facts` is what the disk says
-    /// of the place; the rest is told by the paths alone.
+    /// itself, where the files already are, into an archive. `offered` is the actions there are
+    /// to choose from, `facts` what the disk says of the place; the rest is told by the paths
+    /// alone.
     fn drop_decision(
         &self,
-        target: &gtk::DropTarget,
+        offered: gdk::DragAction,
         sources: &[PathBuf],
         place: &Path,
         facts: PlaceFacts,
     ) -> Option<Decision> {
-        let offered = target.current_drop()?.actions();
         let allowed = |action: DropAction| {
             !facts.blocked
                 && crate::trash::transfer_block(sources, place).is_none()
@@ -538,15 +600,17 @@ impl FilePanel {
     /// copy, for now, while what it carries is still being read; none where it may not go.
     /// Nothing here waits on the disk ([`hover_facts`]).
     fn hover_action(&self, target: &gtk::DropTarget, place: &Path) -> gdk::DragAction {
+        let Some(drop) = target.current_drop() else {
+            return gdk::DragAction::empty();
+        };
+        // Before anything is answered, this being all that shows it.
+        let offered = offered_to_a_hover(&drop);
         let Some(value) = target.value() else {
             return gdk::DragAction::COPY;
         };
         let sources = paths_of(&value);
-        let facts = match target.current_drop() {
-            Some(drop) => hover_facts(&drop, &sources, place),
-            None => PlaceFacts::at_once(&sources, place),
-        };
-        match self.drop_decision(target, &sources, place, facts) {
+        let facts = hover_facts(&drop, &sources, place);
+        match self.drop_decision(offered, &sources, place, facts) {
             Some(Decision::Act(action)) => action.as_gdk(),
             Some(Decision::Ask { .. }) => gdk::DragAction::ASK,
             None => gdk::DragAction::empty(),
@@ -568,8 +632,7 @@ impl FilePanel {
         button: &gtk::Button,
         place: PathBuf,
     ) -> gtk::DropTarget {
-        let target = drop_target();
-        target.connect_motion(glib::clone!(
+        let target = drop_target(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             #[weak]
@@ -631,12 +694,15 @@ impl FilePanel {
         if sources.is_empty() {
             return false;
         }
-        let facts = drop_facts(target.current_drop().as_ref(), &sources, &place);
-        let Some(decision) = self.drop_decision(target, &sources, &place, facts) else {
+        let Some(drop) = target.current_drop() else {
+            return false;
+        };
+        let facts = drop_facts(&drop, &sources, &place);
+        let Some(decision) = self.drop_decision(drop.actions(), &sources, &place, facts) else {
             return false;
         };
         // Our own drags delete nothing as they end, and are told what was done.
-        if let Some(drop) = target.current_drop().filter(|drop| drop.drag().is_none()) {
+        if drop.drag().is_none() {
             answer_a_copy(target, &drop);
         }
         let files = as_dragged(sources);
