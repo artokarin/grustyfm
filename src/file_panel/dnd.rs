@@ -261,8 +261,8 @@ fn drop_target() -> gtk::DropTarget {
 /// Told of a move, a source deletes what it gave: that is what GTK has it do (`drag-end`, with
 /// `delete_data`), for whoever took the files has them by then. Here the move is only begun by
 /// then, and may wait for the F6 dialog's answer: tried with such a source, the file was gone
-/// from both places — on X11 before anybody had said "Move". The files are moved by us, as every file
-/// manager moves those it is given by name, and nothing is left for the source to delete.
+/// from both places — on X11 before anybody had said "Move". The files are moved by us, as every
+/// file manager moves those it is given by name, and nothing is left for the source to delete.
 ///
 /// It is told twice, for a source goes by the one or by the other (GTK 4.14 and 4.20 alike). By
 /// the answer, on Wayland: GTK gives it as the drop's handler returns, as the action that both
