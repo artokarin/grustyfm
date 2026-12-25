@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 12:16+0300\n"
+"POT-Creation-Date: 2026-12-25 12:30+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1494,19 +1494,19 @@ msgstr ""
 msgid "the same date"
 msgstr ""
 
-#: src/app/mod.rs:682
+#: src/app/mod.rs:694
 msgid "A folder cannot be viewed"
 msgstr ""
 
-#: src/app/mod.rs:699
+#: src/app/mod.rs:711
 msgid "A folder cannot be edited"
 msgstr ""
 
-#: src/app/mod.rs:792
+#: src/app/mod.rs:804
 msgid "These are the recent files, not a folder"
 msgstr ""
 
-#: src/app/mod.rs:796
+#: src/app/mod.rs:808
 msgid "These are search results, not a folder"
 msgstr ""
 
@@ -1626,13 +1626,13 @@ msgstr ""
 msgid "Moved {} of {}"
 msgstr ""
 
-#: src/app/move_ops.rs:1572
+#: src/app/move_ops.rs:1569
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 
-#: src/app/move_ops.rs:1576
+#: src/app/move_ops.rs:1573
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
@@ -1642,17 +1642,17 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/move_ops.rs:1584
+#: src/app/move_ops.rs:1581
 msgid ""
 "\"{}\" was copied but not moved: the original has changed meanwhile and "
 "stays where it was"
 msgstr ""
 
-#: src/app/move_ops.rs:1588
+#: src/app/move_ops.rs:1585
 msgid "\"{}\" was copied but not moved: the original stays where it was"
 msgstr ""
 
-#: src/app/move_ops.rs:1591
+#: src/app/move_ops.rs:1588
 msgid "{n} item was copied but not moved: the original stays where it was"
 msgid_plural ""
 "{n} items were copied but not moved: the originals stay where they were"

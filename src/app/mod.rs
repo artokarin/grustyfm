@@ -666,6 +666,18 @@ impl AppWindow {
         }
     }
 
+    /// Shows a toast of operation `id`, with a button that undoes it where that can be done: one
+    /// that would only answer why not is not offered.
+    fn show_toast_of(&self, message: &str, id: Option<u64>) {
+        let undoable = |id: &u64| {
+            crate::journal::with(|journal| journal.get(*id).is_some_and(|op| op.undoable()))
+        };
+        match id.filter(undoable) {
+            Some(id) => self.show_toast_with_undo(message, id),
+            None => self.show_toast(message),
+        }
+    }
+
     /// Shows a toast with a button that undoes operation `id`.
     fn show_toast_with_undo(&self, message: &str, id: u64) {
         self.imp().toast_overlay.add_toast(undo::undo_toast(message, id));

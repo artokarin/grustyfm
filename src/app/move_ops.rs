@@ -1549,10 +1549,7 @@ impl AppWindow {
         };
 
         if let Some(window) = window {
-            match id {
-                Some(id) => window.show_toast_with_undo(&message, id),
-                None => window.show_toast(&message),
-            }
+            window.show_toast_of(&message, id);
         }
     }
 
@@ -1597,13 +1594,9 @@ impl AppWindow {
             let Some(message) = message else { continue };
             let asked = items.len();
             let copy = Operation::new(Kind::Copy, tally.began, items, asked, outcome.clone());
-            let undoable = copy.undoable();
             let id = crate::journal::record(copy);
             if let Some(window) = window {
-                match id.filter(|_| undoable) {
-                    Some(id) => window.show_toast_with_undo(&message, id),
-                    None => window.show_toast(&message),
-                }
+                window.show_toast_of(&message, id);
             }
         }
     }

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grustyfm 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 12:16+0300\n"
+"POT-Creation-Date: 2026-12-25 12:30+0300\n"
 "PO-Revision-Date: 2026-09-08 18:18+0300\n"
 "Last-Translator: GrustyFM contributors\n"
 "Language-Team: Russian\n"
@@ -1604,19 +1604,19 @@ msgstr "в источнике старше"
 msgid "the same date"
 msgstr "даты одинаковые"
 
-#: src/app/mod.rs:682
+#: src/app/mod.rs:694
 msgid "A folder cannot be viewed"
 msgstr "Невозможно просмотреть папку"
 
-#: src/app/mod.rs:699
+#: src/app/mod.rs:711
 msgid "A folder cannot be edited"
 msgstr "Невозможно редактировать папку"
 
-#: src/app/mod.rs:792
+#: src/app/mod.rs:804
 msgid "These are the recent files, not a folder"
 msgstr "Это недавние файлы, а не папка"
 
-#: src/app/mod.rs:796
+#: src/app/mod.rs:808
 msgid "These are search results, not a folder"
 msgstr "Это результаты поиска, а не папка"
 
@@ -1758,14 +1758,14 @@ msgstr "Ничего не перемещено"
 msgid "Moved {} of {}"
 msgstr "Перемещено {} из {}"
 
-#: src/app/move_ops.rs:1572
+#: src/app/move_ops.rs:1569
 msgid ""
 "\"{}\" was not moved: only a part of it was copied, and the original is "
 "untouched"
 msgstr ""
 "Перемещение \"{}\" не закончено: скопирована только часть, оригинал на месте"
 
-#: src/app/move_ops.rs:1576
+#: src/app/move_ops.rs:1573
 msgid ""
 "{n} item was not moved: only a part of it was copied, and the original is "
 "untouched"
@@ -1781,18 +1781,18 @@ msgstr[2] ""
 "{n} элементов не перемещены: скопирована только часть каждого, оригиналы на "
 "месте"
 
-#: src/app/move_ops.rs:1584
+#: src/app/move_ops.rs:1581
 msgid ""
 "\"{}\" was copied but not moved: the original has changed meanwhile and "
 "stays where it was"
 msgstr ""
 "\"{}\": сделана копия, но оригинал за это время изменился и остался на месте"
 
-#: src/app/move_ops.rs:1588
+#: src/app/move_ops.rs:1585
 msgid "\"{}\" was copied but not moved: the original stays where it was"
 msgstr "\"{}\": сделана копия, но оригинал остался на месте"
 
-#: src/app/move_ops.rs:1591
+#: src/app/move_ops.rs:1588
 msgid "{n} item was copied but not moved: the original stays where it was"
 msgid_plural ""
 "{n} items were copied but not moved: the originals stay where they were"
