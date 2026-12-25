@@ -1699,6 +1699,7 @@ def test_move_reports_result_with_toast(app):
     # The count is part of the text: the toast goes through ngettext, and Russian
     # picks a different form for 1, for 2-4 and for the rest.
     assert app.find("label", "1 item moved") is not None
+    assert app.find("push button", "Undo", depth=POPOVER_DEPTH) is not None
 
     assert app.exists("subdir", "gamma.log")
     assert not app.exists("gamma.log")
@@ -2775,7 +2776,8 @@ def test_a_merging_move_leaves_in_the_source_what_it_kept(app_with_tree):
 @NEEDS_KEYBOARD
 def test_ctrl_z_does_not_take_back_a_folder_a_move_merged_into(app_with_tree):
     """Undoing a move that merged "tree" into a folder that was there took that folder back
-    whole, with what it held before. It is not undone now, and says why."""
+    whole, with what it held before. It is not undone now, and says why; and the message that it
+    is done has no button for it."""
     app = app_with_tree
     os.makedirs(app.path("dest", "tree"))
     with open(app.path("dest", "tree", "old.txt"), "w") as handle:
@@ -2784,6 +2786,9 @@ def test_ctrl_z_does_not_take_back_a_folder_a_move_merged_into(app_with_tree):
     _merge_tree_into_dest(app, "move")
     app.wait_for_operations_done()
     _wait_until(lambda: app.exists("dest", "tree", "inner.txt"), "tree was never merged into dest")
+    assert app.find("label", "1 item moved", depth=POPOVER_DEPTH)
+    buttons = [button.get_name() for button in app.find_all("push button", depth=POPOVER_DEPTH)]
+    assert "Undo" not in buttons, "undoing is offered"
 
     _undo(app)
     assert app.find(
@@ -3678,6 +3683,36 @@ def test_replacing_a_file_on_a_share(app_on_a_share):
     )
     app.wait_for_operations_done()
     assert os.listdir(app.path("subdir")) == ["beta.txt"]
+
+
+@NEEDS_GVFS
+@NEEDS_KEYBOARD
+def test_a_folder_is_moved_onto_a_share_and_back_whole():
+    """F6 takes an original away only while its copy is seen to be there, which on a server is
+    looked up in the listings of the copy's folders: of a big folder every file has to be found
+    in them. Ctrl+Z goes the other way."""
+    names = [f"{n:02}.txt" for n in range(40)]
+    with App(
+        files={**{f"tree/{name}": name for name in names}, "tree/deep/er/last.txt": "last"},
+        dirs=["subdir", "tree/empty"],
+        links={"tree/link": "00.txt"},
+        settings={"recent-servers": f"['{SHARE}']"},
+    ) as app:
+        everything = sorted([*names, "deep", "empty", "link"])
+        there, here = app.path("subdir", "tree"), app.path("tree")
+        _share_subdir_on_the_left(app)
+        app.focus_row("tree")
+        app.press("F6")
+        _confirm_move(app)
+        _wait_until(lambda: not os.path.exists(here), "the folder was never moved", timeout=30)
+        assert sorted(os.listdir(there)) == everything
+        assert _read(app, "subdir", "tree", "deep", "er", "last.txt") == "last"
+        assert os.readlink(os.path.join(there, "link")) == "00.txt"
+
+        _undo(app)
+        _wait_until(lambda: not os.path.exists(there), "the folder never came back", timeout=30)
+        assert sorted(os.listdir(here)) == everything
+        assert _read(app, "tree", "39.txt") == "39.txt"
 
 
 @NEEDS_GVFS
@@ -4827,6 +4862,48 @@ def test_a_folder_that_would_not_go_after_its_files_is_said_to_be_empty():
         app.wait_for_dialog_closed("Move error")
         assert os.listdir(folder) == []
         assert _read(app, "dest", "tree", "inner.txt") == "inner"
+
+
+@NEEDS_KEYBOARD
+@pytest.mark.skipif(not os.path.isdir("/dev/shm"), reason="no /dev/shm here")
+def test_ctrl_z_after_a_move_that_left_an_empty_folder_deletes_nothing():
+    """F5 onto another disk, F6 over that copy, and the original gives up its files but not its
+    folder. That was no move, for the journal, and Ctrl+Z went on to the F5: the copy it
+    deleted, for good, was the only one."""
+    shm = tempfile.mkdtemp(dir="/dev/shm", prefix="grustyfm-test-")
+    try:
+        with App(files={"closed/tree/x.txt": "the only one"}, modes={"closed": 0o555}) as app:
+            app.press("Tab")
+            app.go_to(shm)
+            app.press("Tab")
+            app.enter("closed")
+            for key, title, button in (("F5", "Copy files", "Copy"), ("F6", "Move files", "Move")):
+                app.focus_row("tree")
+                app.press(key)
+                app.click(button, root=app.wait_for_dialog(title))
+                if key == "F6":
+                    app.click("Replace", root=app.wait_for_dialog(FOLDER_THERE))
+                    app.wait_for_dialog("Move error")
+                    app.press("Escape")
+                    app.wait_for_dialog_closed("Move error")
+                else:
+                    app.wait_for_file_in_panel("tree", side=1)
+                    app.wait_for_operations_done()
+            assert not app.exists("closed", "tree", "x.txt")
+
+            # Not `_undo`: a move that could not take its source away stays in the operations' list.
+            app.press("z", mods=["ctrl"])
+            app.click("Merge", root=app.wait_for_dialog(FOLDER_THERE))
+            _wait_until(lambda: os.listdir(shm) == [], "the move was never undone")
+            assert _read(app, "closed", "tree", "x.txt") == "the only one"
+            assert app.find("label", "Move undone: 1 item put back", depth=POPOVER_DEPTH)
+
+            app.press("z", mods=["ctrl"])
+            said = 'The copy "tree" is not there any more, so there is nothing to take away'
+            assert app.find("label", said, depth=POPOVER_DEPTH)
+            assert _read(app, "closed", "tree", "x.txt") == "the only one"
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)
 
 
 @NEEDS_KEYBOARD
