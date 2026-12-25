@@ -2079,6 +2079,38 @@ mod tests {
         }
     }
 
+    /// As it is on a server that does not say when a thing was made: two folders moved to the place
+    /// of a third, each answered "Replace" about that one, and all three of one date, which a move
+    /// keeps. The second took the first for the third, and its original was gone.
+    #[test]
+    fn a_folder_that_a_move_has_put_there_is_not_the_one_asked_about() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let folder = |at: &str| {
+            let path = tmp.path().join(at);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("a.txt"), at).unwrap();
+            set_date(&path, in_2020());
+            path
+        };
+        let there = folder("server/project");
+        let sources = ["one/project", "two/project"].map(folder);
+        let dest = there.parent().unwrap();
+        let moves = sources.each_ref().map(|source| {
+            let mut item = replacing(source, dest);
+            let Some(Standing::Replace(seen)) = &mut item.standing else { unreachable!() };
+            seen.created = None;
+            item
+        });
+
+        let first = move_planned(&moves[..1]);
+        let second = move_planned(&moves[1..]);
+
+        assert_eq!((first.tally.moved, second.tally.moved), (1, 0));
+        assert_eq!(second.mismatches, [Mismatch { target: there.clone(), clash: Clash::Changed }]);
+        assert_eq!(std::fs::read_to_string(there.join("a.txt")).unwrap(), "one/project");
+        assert!(sources[1].join("a.txt").exists());
+    }
+
     /// The answer was about a file, and a folder is in its place: said as a change, with the
     /// rest of what was left out, and not as a file that met a folder.
     #[test]

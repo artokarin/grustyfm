@@ -76,6 +76,9 @@ pub struct Info {
     pub created: Option<Modified>,
     /// Under how many names a file is there, its hard links, where that is known.
     pub names: Option<u32>,
+    /// What this program had last put at its place, or above it ([`crate::placed`]). `None` where a
+    /// look has not taken it down: of what is in an open folder, whose disk says when it was made.
+    pub placed: Option<u32>,
 }
 
 impl Info {
@@ -89,6 +92,11 @@ impl Info {
     /// number of the one deleted a moment ago. A folder tells of what is right in it alone: a
     /// file added in a folder below changes that folder's date.
     pub fn still(&self, seen: &Info) -> bool {
+        no_other_put(self.placed, seen.placed) && self.is_like(seen)
+    }
+
+    /// [`Self::still`] of what is at two places, or as if it might be.
+    pub fn is_like(&self, seen: &Info) -> bool {
         self.kind == seen.kind
             && one_moment(self.created, seen.created)
             && self.modified == seen.modified
@@ -105,7 +113,7 @@ impl Info {
     /// nothing about it is different. Of a folder there is only its kind to go by then: its
     /// date changes with what is put into it, and with what the deletion takes out.
     pub fn is(&self, seen: &Thing) -> bool {
-        if self.kind != seen.kind {
+        if self.kind != seen.kind || !no_other_put(self.placed, seen.placed) {
             return false;
         }
         match (self.created, seen.created) {
@@ -129,7 +137,13 @@ impl Info {
     }
 
     pub fn thing(&self) -> Thing {
-        Thing { kind: self.kind, size: self.size, modified: self.modified, created: self.created }
+        Thing {
+            kind: self.kind,
+            size: self.size,
+            modified: self.modified,
+            created: self.created,
+            placed: self.placed,
+        }
     }
 }
 
@@ -141,11 +155,17 @@ pub struct Thing {
     size: u64,
     modified: Option<Modified>,
     created: Option<Modified>,
+    placed: Option<u32>,
 }
 
 /// Whether two moments are one, as far as both are known.
 fn one_moment(a: Option<Modified>, b: Option<Modified>) -> bool {
     a.is_none() || b.is_none() || a == b
+}
+
+/// Whether this program has put nothing at a place between two looks at it ([`Info::placed`]).
+fn no_other_put(now: Option<u32>, then: Option<u32>) -> bool {
+    now.is_none() || then.is_none() || now == then
 }
 
 /// When something was last changed, or was made: unix seconds, and the part of the second in
@@ -379,7 +399,10 @@ pub fn is_cancelled(error: &io::Error) -> bool {
 /// **What may not be looked at is an error**, as for `stat`: see [`refused`].
 pub fn query(path: &Path, follow: bool, cancellable: &gio::Cancellable) -> io::Result<Info> {
     let read = |file: &gio::File, info: &gio::FileInfo| refused(file, info).map(|()| info_of(info));
-    query_info(path, follow, QUERY_ATTRIBUTES.to_owned(), read, cancellable)
+    // Before the look, not after: what is put there in between is then out of date at once.
+    let placed = Some(crate::placed::last_at(path));
+    let info = query_info(path, follow, QUERY_ATTRIBUTES.to_owned(), read, cancellable)?;
+    Ok(Info { placed, ..info })
 }
 
 /// [`query`], and what the backend calls the entry besides its name — [`Titles`] — in the
@@ -393,7 +416,9 @@ pub fn query_titled(
     let read = |file: &gio::File, info: &gio::FileInfo| {
         refused(file, info).map(|()| (info_of(info), titles_of(info)))
     };
-    query_info(path, follow, attributes, read, cancellable)
+    let placed = Some(crate::placed::last_at(path));
+    let (info, titles) = query_info(path, follow, attributes, read, cancellable)?;
+    Ok((Info { placed, ..info }, titles))
 }
 
 /// The error in what GIO says of a file it was not let look at: in a folder that may be listed
@@ -502,6 +527,7 @@ pub fn info_of(info: &gio::FileInfo) -> Info {
         modified: moment("time::modified", "time::modified-usec", "time::modified-nsec"),
         created: moment("time::created", "time::created-usec", "time::created-nsec"),
         names: info.has_attribute("unix::nlink").then(|| info.attribute_uint32("unix::nlink")),
+        placed: None,
     }
 }
 
@@ -953,6 +979,7 @@ pub struct Children {
 pub fn list_children(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<Children> {
     #[cfg(test)]
     asked::note();
+    let (before, above) = (crate::placed::last(), crate::placed::last_at(dir));
     let mut listing = listing(
         &file(dir),
         &format!("{QUERY_ATTRIBUTES},{TITLE_ATTRIBUTES}"),
@@ -964,11 +991,14 @@ pub fn list_children(dir: &Path, cancellable: &gio::Cancellable) -> io::Result<C
     let mut entries = Vec::new();
     for info in &mut listing {
         let info = info.map_err(to_io)?;
-        entries.push(Child {
-            name: info.name().into_os_string(),
-            titles: titles_of(&info),
-            info: told(&info),
+        let name = info.name().into_os_string();
+        let told = told(&info).map(|told| {
+            // What has been put there since the listing began may not be what it tells of.
+            let placed =
+                Some(crate::placed::last_right_at(&dir.join(&name)).max(above).min(before));
+            Info { placed, ..told }
         });
+        entries.push(Child { name, titles: titles_of(&info), info: told });
     }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Children { entries, passed_over: listing.passed_over })
@@ -1941,6 +1971,7 @@ mod tests {
             modified,
             created,
             names: None,
+            placed: None,
         };
         for kind in [Kind::File, Kind::Dir, Kind::Symlink] {
             let seen = info(kind, 10, at(100), at(90));

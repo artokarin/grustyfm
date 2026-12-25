@@ -943,6 +943,9 @@ impl Places {
             }
             return;
         }
+        if at_the_top || over {
+            crate::placed::note(target);
+        }
         self.done.extend(self.poured.take());
         if at_the_top {
             self.done.push(target.to_path_buf());
@@ -1053,7 +1056,7 @@ fn one_place(a: &Path, b: &Path, cancellable: &gio::Cancellable) -> bool {
     a == b
         || match (gfile::query(a, false, cancellable), gfile::query(b, false, cancellable)) {
             (Ok(a), Ok(b)) if a.file_id.is_some() && b.file_id.is_some() => a.file_id == b.file_id,
-            (Ok(a), Ok(b)) => a.still(&b),
+            (Ok(a), Ok(b)) => a.is_like(&b),
             _ => false,
         }
 }
@@ -1898,6 +1901,8 @@ fn rename_over_with(
     } else {
         moved.io_ctx(context)?;
     }
+
+    crate::placed::note(target);
 
     if let Some(displaced) = displaced {
         displaced.commit();
@@ -4638,6 +4643,39 @@ pub(crate) mod tests {
 
         let (made, now) = copied(saved);
         assert!(made[0].1.is_some() && made[0].1 != Some(now));
+    }
+
+    /// Two copies to the place of one folder, each answered "Replace" about that one, on a server
+    /// that does not say when a thing was made: the folder the first has made is of the same date,
+    /// and the second does not take it for the one asked about.
+    #[test]
+    fn a_folder_another_copy_has_put_there_is_not_replaced_by_an_answer_before_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_577_836_800);
+        let folder = |at: &str| {
+            std::fs::create_dir_all(tmp.path().join(at)).unwrap();
+            make_temp_file(&tmp.path().join(at), "a.txt", at.as_bytes());
+            std::fs::File::open(tmp.path().join(at)).unwrap().set_modified(date).unwrap();
+            tmp.path().join(at)
+        };
+        let there = folder("server/project");
+        let copies = ["one/project", "two/project"].map(|at| {
+            let sources = [folder(at)];
+            let mut answers = replace(&sources, there.parent().unwrap());
+            for answer in answers.places.values_mut() {
+                let Standing::Replace(seen) = answer else { unreachable!() };
+                seen.created = None;
+            }
+            (sources, answers)
+        });
+
+        let [first, second] =
+            copies.map(|(sources, answers)| copy_by(&sources, there.parent().unwrap(), &answers));
+
+        first.result.as_ref().unwrap();
+        assert!(first.places.left.is_empty());
+        assert_eq!(second.left(there.parent().unwrap()), [("project".to_string(), Clash::Changed)]);
+        assert_eq!(std::fs::read(there.join("a.txt")).unwrap(), b"one/project");
     }
 
     /// A copy that is stopped clears away the file it was writing — that one, whatever has its

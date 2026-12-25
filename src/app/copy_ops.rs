@@ -925,6 +925,7 @@ mod tests {
             modified: None,
             created: None,
             names: None,
+            placed: None,
         }
     }
 

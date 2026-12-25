@@ -673,6 +673,25 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 
+    /// A folder asked about on a server that does not say when it was made, and another of its name
+    /// that a move has put there since, the deletion waiting for its disk behind it: not that
+    /// one goes, whose original is gone.
+    #[test]
+    fn a_folder_a_move_has_put_there_since_the_question_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let (place, other) = (tree(&dir.path().join("server")), tree(&dir.path().join("one")));
+        let seen = gfile::query(&place, false, &gfile::never()).unwrap();
+        let about = gfile::Info { created: None, ..seen.clone() }.thing();
+        let asked = [Item::whole(place.clone(), Asked::About(about))];
+        let (cleanup, never) = (crate::copy_manager::Cleanup::default(), gfile::never());
+        crate::copy_manager::rename_over(&other, &place, Some(&seen), &cleanup, &never).unwrap();
+
+        let deleted = delete(&asked, &MultiFileProgressReporter::new());
+
+        assert_eq!(deleted.failures.len(), 1, "{deleted:?}");
+        assert!(place.join("inner/c.txt").exists());
+    }
+
     #[test]
     fn what_came_in_the_place_of_what_was_asked_about_stays() {
         let home = tempfile::tempdir().unwrap();

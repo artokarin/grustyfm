@@ -511,6 +511,7 @@ fn look(folder: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<Info>
         modified: Some(moment(stat.stx_mtime)),
         created: (stat.stx_mask & BTIME != 0).then(|| moment(stat.stx_btime)),
         names: Some(stat.stx_nlink),
+        placed: None,
     })
 }
 
@@ -839,7 +840,7 @@ mod tests {
         for name in ["file", "folder", "link", "broken", "socket"] {
             let seen = look_at(folder.as_fd(), &c_string(OsStr::new(name)).unwrap()).unwrap();
             let said = gfile::query(&tmp.path().join(name), false, &never()).unwrap();
-            assert_eq!(seen, said, "{name}");
+            assert_eq!(seen, Info { placed: None, ..said }, "{name}");
             assert!(seen.created.is_some(), "this disk does not keep when a thing was made");
         }
         drop(socket);

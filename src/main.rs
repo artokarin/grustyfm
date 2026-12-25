@@ -29,6 +29,7 @@ mod mounts;
 mod name_pattern;
 mod open_with;
 mod operations;
+mod placed;
 mod places;
 mod previewer;
 mod progress_dialog;
